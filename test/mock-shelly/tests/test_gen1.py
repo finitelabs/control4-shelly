@@ -65,3 +65,28 @@ async def test_door_window_sleeps_and_wakes_with_new_state(mock):
     status = await (await client.get("/status")).json()
     assert status["sensor"]["state"] == "open"
     assert status["act_reasons"] == ["sensor"]
+
+
+async def test_relay_turn_toggle_and_timer(mock):
+    inst, client = await mock("gen1-25", password="pw")
+    good = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
+    assert (await client.get("/relay/0?turn=on")).status == 401
+    relay = await (await client.get("/relay/0?turn=on", headers=good)).json()
+    assert relay["ison"] is True and relay["has_timer"] is False
+    relay = await (await client.get("/relay/1?turn=on&timer=30", headers=good)).json()
+    assert relay["has_timer"] is True and relay["timer_duration"] == 30
+    await client.get("/relay/0?turn=toggle", headers=good)
+    status = await (await client.get("/status", headers=good)).json()
+    assert [r["ison"] for r in status["relays"]] == [False, True]
+    assert (await client.get("/relay/0", headers=good)).status == 200
+    assert (await client.get("/relay/5?turn=on", headers=good)).status == 400
+    assert (await client.get("/relay/0?turn=up", headers=good)).status == 400
+
+
+async def test_reboot_endpoint(mock):
+    inst, client = await mock("gen1-25")
+    await client.get("/relay/0?turn=on")
+    assert await (await client.get("/reboot")).json() == {"ok": True}
+    await wait_up(inst)
+    status = await (await client.get("/status")).json()
+    assert status["relays"][0]["ison"] is True

@@ -104,6 +104,8 @@ class Instance:
         if self.gen1:
             r.add_route("GET", "/status", self.gen1_status)
             r.add_route("GET", "/settings", self.gen1_settings)
+            r.add_route("GET", "/relay/{id:\\d+}", self.gen1_relay)
+            r.add_route("GET", "/reboot", self.gen1_reboot)
         else:
             r.add_route("GET", "/rpc", self.rpc_get)
             r.add_route("POST", "/rpc", self.rpc_post)
@@ -341,6 +343,19 @@ class Instance:
         out = self.device.settings()
         self.after_call()
         return web.json_response(out)
+
+    async def gen1_relay(self, request):
+        self.basic_auth(request)
+        relay, err = self.device.relay(int(request.match_info["id"]), request.query)
+        if err:
+            raise web.HTTPBadRequest(text=err)
+        return web.json_response(relay)
+
+    async def gen1_reboot(self, request):
+        self.basic_auth(request)
+        self.device.reboot_requests.append({})
+        self.after_call()
+        return web.json_response({"ok": True})
 
     # ---- reboot and sleep --------------------------------------------------------------------
 
