@@ -1,0 +1,77 @@
+{
+  "name": "Mock Pro RGBWW PM",
+  "gen": 2,
+  "model": "SPDC-0D5PE",
+  "app": "ProRGBWWPM",
+  "id_prefix": "shellyprorgbwwpm",
+  "mac": "02000000A008",
+  "ip": "192.0.2.18",
+  "profile": "rgbcct",
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:1": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:2": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:3": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:4": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "eth": {},
+    "ble": {},
+    "bthome": {}
+  },
+  "profiles": {
+    "light": {
+      "light:0": {},
+      "light:1": {},
+      "light:2": {},
+      "light:3": {},
+      "light:4": {}
+    },
+    "rgbcct": {
+      "rgb:0": {},
+      "cct:0": {}
+    },
+    "cctx2": {
+      "cct:0": {},
+      "cct:1": {}
+    },
+    "rgbx2light": {
+      "rgb:0": {},
+      "light:0": {},
+      "light:1": {}
+    }
+  }
+}

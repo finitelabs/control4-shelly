@@ -1,0 +1,58 @@
+{
+  "host": "0.0.0.0",
+  "instances": [
+    {
+      "port": 18101,
+      "profile": "2pm-gen4",
+      "tls_port": 18443
+    },
+    {
+      "port": 18102,
+      "profile": "3em-gen3"
+    },
+    {
+      "port": 18103,
+      "profile": "dimmer-gen4-us"
+    },
+    {
+      "port": 18104,
+      "profile": "flood-s-gen4"
+    },
+    {
+      "port": 18105,
+      "profile": "gen1-25"
+    },
+    {
+      "port": 18106,
+      "profile": "gen1-dimmer2"
+    },
+    {
+      "port": 18107,
+      "profile": "gen1-dw2"
+    },
+    {
+      "port": 18108,
+      "profile": "gen1-rgbw2"
+    },
+    {
+      "port": 18109,
+      "profile": "ht-gen3"
+    },
+    {
+      "port": 18110,
+      "profile": "i4-gen3"
+    },
+    {
+      "port": 18111,
+      "profile": "plus-uni"
+    },
+    {
+      "port": 18112,
+      "profile": "presence-gen4"
+    },
+    {
+      "port": 18113,
+      "profile": "pro-rgbww-pm"
+    }
+  ]
+}

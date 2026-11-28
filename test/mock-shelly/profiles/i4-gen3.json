@@ -1,0 +1,94 @@
+{
+  "name": "Mock i4 Gen3",
+  "gen": 3,
+  "model": "S3SN-0024X",
+  "app": "I4G3",
+  "id_prefix": "shellyi4g3",
+  "mac": "02000000A003",
+  "ip": "192.0.2.13",
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:1": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:2": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "input:3": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "ble": {},
+    "bthome": {},
+    "bthomedevice:200": {
+      "config": {
+        "addr": "02:00:00:00:b0:01",
+        "name": "Mock BLU Button"
+      },
+      "status": {
+        "battery": 100,
+        "rssi": -62
+      }
+    },
+    "bthomedevice:201": {
+      "config": {
+        "addr": "02:00:00:00:b0:02",
+        "name": "Mock BLU Door/Window"
+      },
+      "status": {
+        "battery": 96,
+        "rssi": -70
+      }
+    },
+    "bthomesensor:200": {
+      "config": {
+        "addr": "02:00:00:00:b0:01",
+        "name": "Battery",
+        "obj_id": 1,
+        "idx": 0
+      },
+      "status": {
+        "value": 100
+      }
+    },
+    "bthomesensor:201": {
+      "config": {
+        "addr": "02:00:00:00:b0:02",
+        "name": "Window",
+        "obj_id": 45,
+        "idx": 0
+      },
+      "status": {
+        "value": false
+      }
+    },
+    "bthomesensor:202": {
+      "config": {
+        "addr": "02:00:00:00:b0:02",
+        "name": "Illuminance",
+        "obj_id": 5,
+        "idx": 0
+      },
+      "status": {
+        "value": 120
+      }
+    }
+  }
+}

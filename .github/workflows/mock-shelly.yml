@@ -1,0 +1,32 @@
+# Kept out of build.yml so `copier update` cannot clobber this.
+name: Mock Shelly
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  mock-shelly:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # test/mock-shelly/requirements.txt is compiled for this Python.
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Check formatting
+        run: make check-mock-shelly-fmt
+
+      - name: Test the mock
+        run: make test-mock-shelly

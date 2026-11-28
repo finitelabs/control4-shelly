@@ -1,0 +1,7 @@
+# The mock Shelly devices' Python dependencies. Compile with:
+#   pip-compile --no-strip-extras requirements.in   (UPGRADE=1 make mock-shelly-deps upgrades)
+aiohttp
+trustme
+pytest
+pytest-aiohttp
+black

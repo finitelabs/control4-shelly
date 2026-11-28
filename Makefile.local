@@ -1,0 +1,40 @@
+# Kept out of Makefile so `copier update` cannot clobber these.
+
+# ─── Mock Shelly devices (test/mock-shelly) ───────────────────────────────────
+
+MOCK_DIR    := test/mock-shelly
+MOCK_VENV   := $(MOCK_DIR)/.venv
+MOCK_PY     := $(MOCK_VENV)/bin/python3
+MOCK_STAMP  := $(MOCK_VENV)/.requirements-installed
+MOCK_CONFIG ?= instances/all.json
+MOCK_ARGS   ?=
+
+$(MOCK_STAMP): $(MOCK_DIR)/requirements.txt
+	@test -x $(MOCK_PY) || python3 -m venv $(MOCK_VENV)
+	$(MOCK_PY) -m pip install --quiet pip-tools
+	cd $(MOCK_DIR) && .venv/bin/pip-sync requirements.txt
+	@touch $@
+
+.PHONY: mock-shelly-deps mock-shelly test-mock-shelly fmt-mock-shelly check-mock-shelly-fmt
+
+mock-shelly-deps: ## Recompile the mock's requirements.txt (UPGRADE=1 to upgrade)
+	@test -x $(MOCK_PY) || python3 -m venv $(MOCK_VENV)
+	$(MOCK_PY) -m pip install --quiet pip-tools
+	cd $(MOCK_DIR) && .venv/bin/pip-compile --quiet --no-strip-extras \
+		$(if $(UPGRADE),--upgrade,) requirements.in
+
+mock-shelly: $(MOCK_STAMP) ## Run mock Shelly devices (MOCK_CONFIG=, MOCK_ARGS=)
+	cd $(MOCK_DIR) && .venv/bin/python3 -m mock_shelly --config $(MOCK_CONFIG) $(MOCK_ARGS)
+
+test-mock-shelly: $(MOCK_STAMP) ## Run the mock's own tests
+	cd $(MOCK_DIR) && .venv/bin/python3 -m pytest -q
+
+# Formatter settings stay here, not in a config file.
+MOCK_BLACK := $(MOCK_VENV)/bin/black --line-length 100
+MOCK_PY_FILES := $(MOCK_DIR)/mock_shelly $(MOCK_DIR)/tests
+
+fmt-mock-shelly: $(MOCK_STAMP) ## Format the mock's Python
+	$(MOCK_BLACK) $(MOCK_PY_FILES)
+
+check-mock-shelly-fmt: $(MOCK_STAMP) ## Assert the mock's Python is formatted
+	$(MOCK_BLACK) --check $(MOCK_PY_FILES)

@@ -1,0 +1,34 @@
+{
+  "name": "Mock Dimmer Gen4 US",
+  "gen": 4,
+  "model": "S4DM-0A1WW",
+  "app": "DimmerG4US",
+  "id_prefix": "shellydimmerg4us",
+  "mac": "02000000A002",
+  "ip": "192.0.2.12",
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "input:1": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "light:0": {
+      "status": {
+        "brightness": 50
+      }
+    },
+    "ble": {},
+    "bthome": {}
+  }
+}
