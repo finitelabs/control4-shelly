@@ -136,25 +136,42 @@ async def test_backoff_answers_429(mock, rpc, clock):
     assert "result" in ok
 
 
-async def test_http_digest(mock):
-    inst, client = await mock(password="pw")
-    resp = await client.get("/rpc/Shelly.GetStatus")
-    assert resp.status == 401
-    fields = auth.parse_digest(resp.headers["WWW-Authenticate"])
-    assert fields["algorithm"] == "SHA-256" and fields["qop"] == "auth"
-    uri = "/rpc/Shelly.GetStatus"
-    ha1 = sha256(f"admin:{fields['realm']}:pw")
-    ha2 = sha256(f"GET:{uri}")
+def http_digest_header(challenge, method, uri, password="pw"):
+    fields = auth.parse_digest(challenge)
+    ha1 = sha256(f"admin:{fields['realm']}:{password}")
+    ha2 = sha256(f"{method}:{uri}")
     nc, cnonce = "00000001", "abcd1234"
     resp_hash = sha256(f"{ha1}:{fields['nonce']}:{nc}:{cnonce}:auth:{ha2}")
-    header = (
+    return (
         f'Digest username="admin", realm="{fields["realm"]}", nonce="{fields["nonce"]}", '
         f'uri="{uri}", algorithm=SHA-256, response="{resp_hash}", qop=auth, nc={nc}, '
         f'cnonce="{cnonce}"'
     )
+
+
+async def test_http_digest(mock):
+    inst, client = await mock(password="pw")
+    uri = "/rpc/Shelly.GetStatus"
+    resp = await client.get(uri)
+    assert resp.status == 401
+    fields = auth.parse_digest(resp.headers["WWW-Authenticate"])
+    assert fields["algorithm"] == "SHA-256" and fields["qop"] == "auth"
+    header = http_digest_header(resp.headers["WWW-Authenticate"], "GET", uri)
     resp = await client.get(uri, headers={"Authorization": header})
     assert resp.status == 200
     assert (await client.get("/shelly")).status == 200
+
+
+async def test_http_digest_on_post_rpc(mock):
+    inst, client = await mock(password="pw")
+    frame = {"id": 1, "method": "Shelly.GetStatus"}
+    resp = await client.post("/rpc", json=frame)
+    assert resp.status == 401
+    header = http_digest_header(resp.headers["WWW-Authenticate"], "POST", "/rpc")
+    resp = await client.post("/rpc", json=frame, headers={"Authorization": header})
+    assert resp.status == 200
+    body = await resp.json()
+    assert "result" in body and "error" not in body
 
 
 async def test_set_auth_and_the_password_control(mock, rpc):

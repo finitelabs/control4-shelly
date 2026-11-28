@@ -216,8 +216,8 @@ class Instance:
             out["result"] = result
         return out
 
-    def run_frame(self, frame, source):
-        """Returns (reply, authorized)."""
+    def run_frame(self, frame, source, checked=False):
+        """Returns (reply, authorized). checked: the HTTP Digest header already passed."""
         if not isinstance(frame, dict) or not isinstance(frame.get("method"), str):
             err = {"code": INVALID_ARGUMENT, "message": "Bad request frame"}
             return self.reply(frame if isinstance(frame, dict) else {}, None, error=err), False
@@ -225,7 +225,7 @@ class Instance:
         method = frame["method"]
         # A call that skips auth must not subscribe the connection to notifications.
         authorized = method not in UNAUTHENTICATED or not self.device.auth.enabled
-        if method not in UNAUTHENTICATED:
+        if method not in UNAUTHENTICATED and not checked:
             try:
                 self.device.auth.check_rpc(frame.get("auth"))
             except AuthError as e:
@@ -288,10 +288,12 @@ class Instance:
             frame = await request.json()
         except ValueError:
             raise web.HTTPBadRequest(text="Bad JSON")
+        checked = False
         if isinstance(frame, dict) and frame.get("method") not in UNAUTHENTICATED:
             self.http_auth(request)
             frame = {k: v for k, v in frame.items() if k != "auth"}
-        reply, _ = self.run_frame(frame, "HTTP_in")
+            checked = True
+        reply, _ = self.run_frame(frame, "HTTP_in", checked)
         await self.flush()
         self.after_call()
         return web.json_response(reply)
