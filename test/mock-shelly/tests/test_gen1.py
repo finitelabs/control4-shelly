@@ -90,3 +90,10 @@ async def test_reboot_endpoint(mock):
     await wait_up(inst)
     status = await (await client.get("/status")).json()
     assert status["relays"][0]["ison"] is True
+
+
+async def test_basic_auth_rejects_a_wrong_password_or_user(mock):
+    inst, client = await mock("gen1-dimmer2", password="pw")
+    for cred in (b"admin:nope", b"root:pw", b"admin:"):
+        header = {"Authorization": "Basic " + base64.b64encode(cred).decode()}
+        assert (await client.get("/status", headers=header)).status == 401

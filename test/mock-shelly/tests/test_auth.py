@@ -1,6 +1,8 @@
 import base64
 import json
 
+import pytest
+
 from conftest import digest_auth, sha256, wait_up
 from mock_shelly import auth
 
@@ -182,3 +184,69 @@ async def test_reboot_forgets_nonces_and_failures(mock, rpc):
     assert old["error"]["code"] == 401
     fresh = json.loads(old["error"]["message"])
     assert "result" in await r.call("Shelly.GetStatus", auth=digest_auth(fresh, "pw", "00000001"))
+
+
+async def test_wrong_username_or_realm_is_401(mock, rpc):
+    inst, client = await mock(password="pw")
+    r = await rpc(client)
+    ch = await challenge_of(r)
+    bad_user = {**digest_auth(ch, "pw", "00000001"), "username": "root"}
+    assert (await r.call("Shelly.GetStatus", auth=bad_user))["error"]["code"] == 401
+    bad_realm = {**digest_auth(ch, "pw", "00000002"), "realm": "shellymock-02000000ffff"}
+    assert (await r.call("Shelly.GetStatus", auth=bad_realm))["error"]["code"] == 401
+
+
+def failing(d, nonce):
+    with pytest.raises(auth.AuthError) as e:
+        d.check_rpc(
+            {
+                "realm": d.realm,
+                "username": "admin",
+                "nonce": nonce,
+                "nc": "00000001",
+                "cnonce": "c",
+                "response": "0" * 64,
+            }
+        )
+    return e.value.code
+
+
+def test_lockout_grows_to_five_minutes_after_40_failures(clock):
+    d = auth.Digest("shellymock-02000000a0ff", clock)
+    d.set_password("pw")
+    nonce = d.new_nonce()
+    for _ in range(41):
+        assert failing(d, nonce) == 401
+        # Each 401 carries a new challenge; drop those so the 32-nonce throttle stays out.
+        d.nonces = {nonce: d.nonces[nonce]}
+        clock.advance(11)
+    clock.advance(-11)
+    assert d.locked_until - clock() == 300.0
+    clock.advance(11)
+    with pytest.raises(auth.AuthError) as e:
+        d.check_rpc(None)
+    assert e.value.code == 429
+
+
+def test_33rd_live_nonce_is_throttled(clock):
+    d = auth.Digest("shellymock-02000000a0ff", clock)
+    d.set_password("pw")
+    for _ in range(auth.MAX_NONCES):
+        d.new_nonce()
+    with pytest.raises(auth.AuthError) as e:
+        d.new_nonce()
+    assert e.value.code == 429
+    clock.advance(auth.FULL_THROTTLE + 0.1)
+    d.new_nonce()
+    assert len(d.nonces) == auth.MAX_NONCES
+
+
+async def test_nonce_goes_stale_after_its_use_limit(mock, rpc, monkeypatch):
+    monkeypatch.setattr(auth, "NONCE_MAX_USES", 2)
+    inst, client = await mock(password="pw")
+    r = await rpc(client)
+    ch = await challenge_of(r)
+    for nc in ("00000001", "00000002"):
+        assert "result" in await r.call("Shelly.GetStatus", auth=digest_auth(ch, "pw", nc))
+    spent = await r.call("Shelly.GetStatus", auth=digest_auth(ch, "pw", "00000003"))
+    assert json.loads(spent["error"]["message"])["stale"] is True
