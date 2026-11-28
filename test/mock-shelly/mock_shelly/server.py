@@ -15,7 +15,6 @@ import asyncio
 import json
 import logging
 import ssl
-import tempfile
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
@@ -442,9 +441,7 @@ class Instance:
         return web.json_response(out)
 
     async def mock_ca(self, request):
-        with tempfile.NamedTemporaryFile(suffix=".pem") as f:
-            throwaway_ca().cert_pem.write_to_path(f.name)
-            return web.Response(body=open(f.name, "rb").read(), content_type="text/plain")
+        return web.Response(body=throwaway_ca().cert_pem.bytes(), content_type="text/plain")
 
     async def mock_action(self, request):
         action = request.match_info["action"]
