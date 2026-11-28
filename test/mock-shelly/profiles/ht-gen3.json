@@ -1,0 +1,17 @@
+{
+  "name": "Mock H&T Gen3",
+  "gen": 3,
+  "model": "S3SN-0U12A",
+  "app": "HTG3",
+  "id_prefix": "shellyhtg3",
+  "mac": "02000000A006",
+  "ip": "192.0.2.16",
+  "battery": true,
+  "components": {
+    "temperature:0": {},
+    "humidity:0": {},
+    "devicepower:0": {},
+    "ht_ui": {},
+    "ble": {}
+  }
+}

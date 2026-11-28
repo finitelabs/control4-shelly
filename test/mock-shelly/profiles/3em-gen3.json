@@ -1,0 +1,28 @@
+{
+  "name": "Mock 3EM Gen3",
+  "gen": 3,
+  "model": "S3EM-003CXCEU63",
+  "app": "3EMG3",
+  "id_prefix": "shelly3emg3",
+  "mac": "02000000A004",
+  "ip": "192.0.2.14",
+  "profile": "triphase",
+  "components": {
+    "ble": {},
+    "bthome": {}
+  },
+  "profiles": {
+    "triphase": {
+      "em:0": {},
+      "emdata:0": {}
+    },
+    "monophase": {
+      "em1:0": {},
+      "em1:1": {},
+      "em1:2": {},
+      "em1data:0": {},
+      "em1data:1": {},
+      "em1data:2": {}
+    }
+  }
+}

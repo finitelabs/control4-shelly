@@ -1,0 +1,43 @@
+{
+  "name": "Mock Door/Window 2",
+  "gen": 1,
+  "type": "SHDW-2",
+  "hostname_prefix": "shellydw2",
+  "mac": "02000000B004",
+  "ip": "192.0.2.24",
+  "battery": true,
+  "status": {
+    "sensor": {
+      "state": "close",
+      "is_valid": true
+    },
+    "lux": {
+      "value": 10,
+      "illumination": "dark",
+      "is_valid": true
+    },
+    "accel": {
+      "tilt": 0,
+      "vibration": 0
+    },
+    "tmp": {
+      "tC": 21.0,
+      "tF": 69.8,
+      "units": "C",
+      "is_valid": true
+    },
+    "bat": {
+      "value": 100,
+      "voltage": 6.0
+    },
+    "act_reasons": [
+      "poweron"
+    ],
+    "sensor_error": 0
+  },
+  "settings": {
+    "dark_threshold": 100,
+    "twilight_threshold": 300,
+    "report_url": null
+  }
+}

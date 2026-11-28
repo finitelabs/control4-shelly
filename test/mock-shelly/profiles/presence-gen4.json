@@ -1,0 +1,16 @@
+{
+  "name": "Mock Presence Gen4",
+  "gen": 4,
+  "model": "S4SN-0U61X",
+  "app": "PresenceG4ZB",
+  "ver": "2.2.0-beta2",
+  "id_prefix": "shellypresenceg4",
+  "mac": "02000000A009",
+  "ip": "192.0.2.19",
+  "components": {
+    "presence": {},
+    "presencezone:200": {},
+    "illuminance:0": {},
+    "ble": {}
+  }
+}

@@ -1,0 +1,38 @@
+# Kept out of build.yml so `copier update` cannot clobber this.
+name: Mock Shelly
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Main and tags group by run_id: a shared group would cancel their pending runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  mock-shelly:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # test/mock-shelly/requirements.txt is compiled for this Python.
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Check formatting
+        run: make check-mock-shelly-fmt
+
+      - name: Test the mock
+        run: make test-mock-shelly

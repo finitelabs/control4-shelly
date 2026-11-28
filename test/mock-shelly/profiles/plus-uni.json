@@ -1,0 +1,48 @@
+{
+  "name": "Mock Plus Uni",
+  "gen": 2,
+  "model": "SNSN-0043X",
+  "app": "PlusUni",
+  "id_prefix": "shellyplusuni",
+  "mac": "02000000A007",
+  "ip": "192.0.2.17",
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "input:1": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "input:2": {
+      "config": {
+        "type": "count"
+      },
+      "status": {
+        "state": null,
+        "counts": {
+          "total": 0,
+          "by_minute": [
+            0,
+            0,
+            0
+          ],
+          "minute_ts": 0
+        },
+        "freq": 0.0
+      }
+    },
+    "switch:0": {
+      "pm": false
+    },
+    "switch:1": {
+      "pm": false
+    },
+    "ble": {}
+  }
+}

@@ -1,0 +1,638 @@
+"""One Gen2+ device: its components, RPC methods, notifications, profiles and webhooks.
+
+Transport-free: the server feeds it frames and carries what it emits. Behavior follows
+https://shelly-api-docs.shelly.cloud/gen2/: the Shelly, Sys, Webhook, Switch, Cover, Light,
+RGB and CCT pages, General/Notifications and General/SleepManagementForBatteryDevices.
+"""
+
+import copy
+import re
+import time
+from pathlib import Path
+
+from . import components
+from .auth import Digest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Error codes: -100 minus the matching gRPC status code.
+INVALID_ARGUMENT = -103
+NOT_FOUND = -105
+RESOURCE_EXHAUSTED = -108
+FAILED_PRECONDITION = -109
+NO_HANDLER = 404
+
+UNAUTHENTICATED = {"Shelly.GetDeviceInfo"}
+SYSTEM = ("sys", "wifi", "cloud", "mqtt", "ws")
+EV_TOKEN = re.compile(r"\$\{ev\.(\w+)\}")
+
+
+class RpcError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def delta(old, new):
+    """What NotifyStatus carries: changed keys, with removed keys as null."""
+    out = {}
+    for k, v in new.items():
+        if k not in old:
+            out[k] = copy.deepcopy(v)
+        elif isinstance(v, dict) and isinstance(old[k], dict):
+            d = delta(old[k], v)
+            if d:
+                out[k] = d
+        elif old[k] != v:
+            out[k] = copy.deepcopy(v)
+    for k in old:
+        if k not in new:
+            out[k] = None
+    return out
+
+
+def merge_status(base, patch):
+    """deep_merge where null at any depth removes the key, as delta reports it."""
+    out = copy.deepcopy(base)
+    for k, v in patch.items():
+        if v is None:
+            out.pop(k, None)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merge_status(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+class Device:
+    def __init__(self, profile, clock=time.monotonic, wall=time.time):
+        self.profile = profile
+        self.clock, self.wall = clock, wall
+        self.gen = profile["gen"]
+        self.model = profile["model"]
+        self.app = profile["app"]
+        self.ver = profile.get("ver", "2.2.1")
+        self.fw_id = profile.get("fw_id", f"20261113-000000/{self.ver}-0000000")
+        self.mac = profile["mac"].upper()
+        self.id = f"{profile['id_prefix']}-{self.mac.lower()}"
+        self.auth_domain = profile.get("auth_domain", self.id)
+        self.name = profile.get("name")
+        self.battery = bool(profile.get("battery"))
+        self.webhook_limit = 10 if self.battery else 20
+        self.url_limit = 2 if self.battery else 5
+        self.ip = profile.get("ip", "192.0.2.10")
+        self.profiles = profile.get("profiles")
+        self.active_profile = profile.get("profile")
+        self.enhanced_security = bool(profile.get("enhanced_security"))
+        self.factory_secure = self.enhanced_security
+        self.pending_secure = None
+        self.restart_required = False
+        self.auth = Digest(self.auth_domain, clock)
+        if profile.get("password") is not None:
+            self.auth.set_password(profile["password"])
+        self.webhooks = []
+        self.webhook_rev = 0
+        self.next_hook_id = 1
+        self.cfg_rev = 1
+        self.asleep = False
+        self.boot_at = clock()
+        self.listeners = []
+        self.reboot_requests = []
+        self.webhook_log = []
+        self.components = {}
+        self.build_components()
+
+    # ---- components --------------------------------------------------------------------------
+
+    def component_specs(self):
+        specs = dict(self.profile.get("components", {}))
+        if self.profiles:
+            specs.update(self.profiles[self.active_profile])
+        return specs
+
+    def build_components(self):
+        comps = {}
+        for key in SYSTEM:
+            comps[key] = {"config": self.system_config(key), "status": {}}
+        for key, spec in self.component_specs().items():
+            comps[key] = components.make(key, spec)
+        self.components = comps
+
+    def system_config(self, key):
+        if key == "sys":
+            return {
+                "device": {
+                    "name": self.name,
+                    "mac": self.mac,
+                    "fw_id": self.fw_id,
+                    "discoverable": True,
+                    "eco_mode": False,
+                    **({"profile": self.active_profile} if self.profiles else {}),
+                    "enhanced_security": self.enhanced_security,
+                },
+                "location": {"tz": "UTC", "lat": None, "lon": None},
+                "rpc_udp": {"dst_addr": None, "listen_port": None},
+                "cfg_rev": self.cfg_rev,
+            }
+        if key == "ws":
+            return {"enable": False, "server": None, "ssl_ca": "ca.pem"}
+        if key == "wifi":
+            return {"sta": {"ssid": "mock", "enable": True, "ipv4mode": "dhcp"}}
+        return {"enable": False}
+
+    def system_status(self, key):
+        if key == "sys":
+            return {
+                "mac": self.mac,
+                "restart_required": self.restart_required,
+                "uptime": int(self.clock() - self.boot_at),
+                "unixtime": int(self.wall()),
+                "cfg_rev": self.cfg_rev,
+                "webhook_rev": self.webhook_rev,
+                "available_updates": {},
+            }
+        if key == "wifi":
+            return {"sta_ip": self.ip, "status": "got ip", "ssid": "mock", "rssi": -55}
+        if key == "ws":
+            return {"connected": False}
+        return {"connected": False}
+
+    def status_of(self, key):
+        if key in SYSTEM:
+            return self.system_status(key)
+        return copy.deepcopy(self.components[key]["status"])
+
+    def status_all(self):
+        return {key: self.status_of(key) for key in self.components}
+
+    def config_all(self):
+        return {key: copy.deepcopy(c["config"]) for key, c in self.components.items()}
+
+    # ---- notifications -----------------------------------------------------------------------
+
+    def notify(self, method, params):
+        params = {"ts": round(self.wall(), 2), **params}
+        for fn in list(self.listeners):
+            fn(method, params)
+
+    def set_status(self, key, patch):
+        """Merge a status change and send NotifyStatus with only what changed."""
+        comp = self.components[key]
+        old = comp["status"]
+        new = merge_status(old, patch)
+        comp["status"] = new
+        d = delta(old, new)
+        if d:
+            self.notify("NotifyStatus", {key: d})
+        return d
+
+    def emit_event(self, key, event, data=None):
+        kind, idx = components.split_key(key)
+        ev = {"component": key, **({"id": idx} if idx is not None else {}), "event": event}
+        ev.update(data or {})
+        ev["ts"] = round(self.wall(), 2)
+        self.notify("NotifyEvent", {"events": [ev]})
+        self.fire_hooks(f"{kind}.{event}", idx, ev)
+
+    def full_status(self):
+        self.notify("NotifyFullStatus", self.status_all())
+
+    # ---- webhooks ----------------------------------------------------------------------------
+
+    def fire_hooks(self, event, cid, ev):
+        for h in self.webhooks:
+            if not h["enable"] or h["event"] != event:
+                continue
+            if cid is not None and h.get("cid", 0) != cid:
+                continue
+            for url in h["urls"]:
+                url = EV_TOKEN.sub(lambda m: str(ev.get(m.group(1), "")), url)
+                self.webhook_log.append({"hook": h["id"], "event": event, "url": url})
+
+    # ---- RPC ---------------------------------------------------------------------------------
+
+    def call(self, method, params, source="WS_in"):
+        params = params or {}
+        if not isinstance(params, dict):
+            raise RpcError(INVALID_ARGUMENT, "params must be an object")
+        handler = self.METHODS.get(method)
+        if handler is not None:
+            return handler(self, params, source)
+        prefix, _, verb = method.partition(".")
+        if verb in ("GetStatus", "GetConfig", "SetConfig"):
+            key = self.key_for(prefix.lower(), params)
+            if key is not None:
+                return self.generic(key, verb, params)
+        raise RpcError(NO_HANDLER, f"No handler for {method}")
+
+    def key_for(self, kind, params):
+        if kind in self.components:
+            return kind
+        if not any(k.startswith(kind + ":") for k in self.components):
+            return None
+        key = f"{kind}:{params.get('id', 0)}"
+        if key not in self.components:
+            raise RpcError(NOT_FOUND, f"Argument 'id', value {params.get('id')} not found!")
+        return key
+
+    def generic(self, key, verb, params):
+        if verb == "GetStatus":
+            return self.status_of(key)
+        if verb == "GetConfig":
+            return copy.deepcopy(self.components[key]["config"])
+        if key == "sys":
+            return self.sys_set_config(params)
+        cfg = params.get("config")
+        if not isinstance(cfg, dict):
+            raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config'!")
+        self.components[key]["config"] = components.deep_merge(self.components[key]["config"], cfg)
+        self.config_changed(key)
+        return {"restart_required": False}
+
+    def config_changed(self, key):
+        self.cfg_rev += 1
+        if "sys" in self.components:
+            self.components["sys"]["config"]["cfg_rev"] = self.cfg_rev
+        self.emit_event(
+            "sys", "config_changed", {"cfg_rev": self.cfg_rev, "restart_required": False}
+        )
+
+    def need(self, params, kind):
+        key = f"{kind}:{params.get('id', 0)}"
+        if key not in self.components:
+            raise RpcError(NOT_FOUND, f"Argument 'id', value {params.get('id')} not found!")
+        return key
+
+    # ---- Shelly ------------------------------------------------------------------------------
+
+    def device_info(self, params=None, source=None):
+        info = {
+            "name": self.name,
+            "id": self.id,
+            "mac": self.mac,
+            "slot": 0,
+            "model": self.model,
+            "gen": self.gen,
+            "fw_id": self.fw_id,
+            "ver": self.ver,
+            "app": self.app,
+            "auth_en": self.auth.enabled,
+            "auth_domain": self.auth_domain if self.auth.enabled else None,
+        }
+        if self.profiles:
+            info["profile"] = self.active_profile
+        return info
+
+    def get_components(self, params, source):
+        include = params.get("include") or []
+        keys = params.get("keys")
+        offset = int(params.get("offset", 0))
+        out = []
+        for key in self.components:
+            if keys is not None and key not in keys:
+                continue
+            item = {"key": key}
+            if "status" in include:
+                item["status"] = self.status_of(key)
+            if "config" in include:
+                item["config"] = copy.deepcopy(self.components[key]["config"])
+            out.append(item)
+        return {
+            "components": out[offset:],
+            "cfg_rev": self.cfg_rev,
+            "offset": offset,
+            "total": len(out),
+        }
+
+    def list_profiles(self, params, source):
+        if not self.profiles:
+            raise RpcError(NO_HANDLER, "No handler for Shelly.ListProfiles")
+        out = {}
+        for name, specs in self.profiles.items():
+            counts = {}
+            for key in specs:
+                kind, _ = components.split_key(key)
+                counts[kind] = counts.get(kind, 0) + 1
+            out[name] = {"components": [{"type": t, "count": n} for t, n in counts.items()]}
+        return {"profiles": out}
+
+    def set_profile(self, params, source):
+        if not self.profiles:
+            raise RpcError(NO_HANDLER, "No handler for Shelly.SetProfile")
+        name = params.get("name")
+        if name not in self.profiles:
+            raise RpcError(INVALID_ARGUMENT, f"Invalid profile '{name}'")
+        was = self.active_profile
+        if name != was:
+            self.reboot_requests.append({"profile": name})
+        return {"profile_was": was}
+
+    def reboot_rpc(self, params, source):
+        self.reboot_requests.append({})
+        return None
+
+    def set_auth(self, params, source):
+        if params.get("user", "admin") != "admin":
+            raise RpcError(INVALID_ARGUMENT, "Invalid user")
+        if params.get("realm") != self.auth_domain:
+            raise RpcError(INVALID_ARGUMENT, "Invalid realm")
+        self.auth.set_ha1(params.get("ha1"))
+        return None
+
+    def list_methods(self, params, source):
+        names = set(self.METHODS)
+        for key in self.components:
+            kind, _ = components.split_key(key)
+            prefix = (
+                "Sys"
+                if kind == "sys"
+                else kind.upper() if kind in ("rgb", "cct", "ws") else kind.title()
+            )
+            names.update(f"{prefix}.{v}" for v in ("GetStatus", "GetConfig", "SetConfig"))
+        return {"methods": sorted(names)}
+
+    # ---- Sys ---------------------------------------------------------------------------------
+
+    def sys_set_config(self, params):
+        cfg = params.get("config")
+        if not isinstance(cfg, dict):
+            raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config'!")
+        dev = cfg.get("device") or {}
+        restart = False
+        if "enhanced_security" in dev:
+            want = bool(dev.pop("enhanced_security"))
+            on = self.enhanced_security or self.pending_secure
+            if self.factory_secure or (on and not want):
+                raise RpcError(INVALID_ARGUMENT, "enhanced_security can only be turned on")
+            if want and not self.enhanced_security:
+                self.pending_secure = True
+                self.restart_required = True
+                restart = True
+        if "name" in dev:
+            self.name = dev["name"]
+        sys_cfg = self.components["sys"]["config"]
+        self.components["sys"]["config"] = components.deep_merge(sys_cfg, cfg)
+        self.components["sys"]["config"]["device"]["enhanced_security"] = (
+            self.enhanced_security or bool(self.pending_secure)
+        )
+        self.config_changed("sys")
+        return {"restart_required": restart}
+
+    def set_password(self, password):
+        self.auth.set_password(password)
+
+    def turn_on_enhanced_security(self):
+        """What a reboot after setting it does, or a unit that left the factory with 2.x."""
+        self.enhanced_security = True
+        self.pending_secure = None
+        self.components["sys"]["config"]["device"]["enhanced_security"] = True
+
+    # ---- reboot ------------------------------------------------------------------------------
+
+    def reboot(self, profile=None):
+        """Apply a reboot. Config survives it; a profile change rebuilds the components and
+        drops every webhook (and schedule)."""
+        if profile is not None and profile != self.active_profile:
+            self.active_profile = profile
+            self.webhooks = []
+            self.webhook_rev += 1
+            self.cfg_rev += 1
+            saved = {k: c["config"] for k, c in self.components.items() if k in ("ws",)}
+            self.build_components()
+            for k, cfg in saved.items():
+                self.components[k]["config"] = cfg
+        else:
+            self.power_on_outputs()
+        if self.pending_secure:
+            self.turn_on_enhanced_security()
+        self.restart_required = False
+        self.boot_at = self.clock()
+        self.auth.reset()
+
+    def power_on_outputs(self):
+        """Set each output the way its initial_state says it comes up."""
+        for key, comp in self.components.items():
+            st = comp["status"]
+            if "output" not in st:
+                continue
+            mode = comp["config"].get("initial_state")
+            if mode in ("on", "off"):
+                st["output"] = mode == "on"
+            elif mode == "match_input":
+                _, idx = components.split_key(key)
+                state = self.components.get(f"input:{idx}", {}).get("status", {}).get("state")
+                if isinstance(state, bool):
+                    st["output"] = state
+            st["source"] = "init"
+
+    # ---- Webhook -----------------------------------------------------------------------------
+
+    def _check_hook(self, params):
+        urls = params.get("urls")
+        if urls is not None:
+            if not isinstance(urls, list) or len(urls) > self.url_limit:
+                raise RpcError(INVALID_ARGUMENT, f"At most {self.url_limit} urls")
+            if any(not isinstance(u, str) or len(u) > 300 for u in urls):
+                raise RpcError(INVALID_ARGUMENT, "Each url is at most 300 characters")
+
+    def webhook_create(self, params, source):
+        if len(self.webhooks) >= self.webhook_limit:
+            raise RpcError(RESOURCE_EXHAUSTED, "No free webhook slots")
+        if not params.get("event") or not params.get("urls"):
+            raise RpcError(INVALID_ARGUMENT, "event and urls are required")
+        self._check_hook(params)
+        hook = {
+            "id": self.next_hook_id,
+            "cid": params.get("cid", 0),
+            "enable": params.get("enable", True),
+            "event": params["event"],
+            "name": params.get("name"),
+            "urls": list(params["urls"]),
+        }
+        self.next_hook_id += 1
+        self.webhooks.append(hook)
+        self.webhook_rev += 1
+        return {"id": hook["id"], "rev": self.webhook_rev}
+
+    def webhook_update(self, params, source):
+        hook = self._hook(params)
+        self._check_hook(params)
+        for k in ("cid", "enable", "event", "name", "urls"):
+            if k in params:
+                hook[k] = params[k]
+        self.webhook_rev += 1
+        return {"rev": self.webhook_rev}
+
+    def _hook(self, params):
+        for h in self.webhooks:
+            if h["id"] == params.get("id"):
+                return h
+        raise RpcError(NOT_FOUND, f"Argument 'id', value {params.get('id')} not found!")
+
+    def webhook_list(self, params, source):
+        return {"hooks": copy.deepcopy(self.webhooks), "rev": self.webhook_rev}
+
+    def webhook_delete(self, params, source):
+        self.webhooks.remove(self._hook(params))
+        self.webhook_rev += 1
+        return {"rev": self.webhook_rev}
+
+    def webhook_delete_all(self, params, source):
+        self.webhooks = []
+        self.webhook_rev += 1
+        return {"rev": self.webhook_rev}
+
+    # ---- outputs -----------------------------------------------------------------------------
+
+    def _output(self, key, on, source, extra=None):
+        st = self.components[key]["status"]
+        was = st["output"]
+        patch = {"output": on, "source": source, **(extra or {})}
+        self.set_status(key, patch)
+        if on != was:
+            kind, idx = components.split_key(key)
+            self.fire_hooks(f"{kind}.{'on' if on else 'off'}", idx, {"id": idx})
+        return was
+
+    def _timer(self, params):
+        if "toggle_after" in params:
+            return {
+                "timer_started_at": round(self.wall(), 2),
+                "timer_duration": params["toggle_after"],
+            }
+        return {}
+
+    def switch_set(self, params, source):
+        key = self.need(params, "switch")
+        if not isinstance(params.get("on"), bool):
+            raise RpcError(INVALID_ARGUMENT, "Missing required argument 'on'!")
+        return {"was_on": self._output(key, params["on"], source, self._timer(params))}
+
+    def switch_toggle(self, params, source):
+        key = self.need(params, "switch")
+        on = not self.components[key]["status"]["output"]
+        return {"was_on": self._output(key, on, source)}
+
+    def _light_like(self, kind, params, source):
+        key = self.need(params, kind)
+        st = self.components[key]["status"]
+        cfg = self.components[key]["config"]
+        extra = self._timer(params)
+        if "brightness" in params:
+            b = params["brightness"]
+            if not isinstance(b, (int, float)) or not 0 <= b <= 100:
+                raise RpcError(INVALID_ARGUMENT, "brightness must be 0 to 100")
+            extra["brightness"] = b
+        if kind == "rgb" and "rgb" in params:
+            rgb = params["rgb"]
+            if not (isinstance(rgb, list) and len(rgb) == 3 and all(0 <= c <= 255 for c in rgb)):
+                raise RpcError(INVALID_ARGUMENT, "rgb must be [r, g, b], each 0 to 255")
+            extra["rgb"] = rgb
+        if kind == "cct" and "ct" in params:
+            lo, hi = cfg["ct_range"]
+            if not lo <= params["ct"] <= hi:
+                raise RpcError(INVALID_ARGUMENT, f"ct must be {lo} to {hi}")
+            extra["ct"] = params["ct"]
+        on = params.get("on", st["output"])
+        if not extra and "on" not in params:
+            raise RpcError(INVALID_ARGUMENT, "Nothing to set")
+        self._output(key, on, source, extra)
+        return None
+
+    def _light_toggle(self, kind, params, source):
+        key = self.need(params, kind)
+        self._output(key, not self.components[key]["status"]["output"], source)
+        return None
+
+    # ---- cover -------------------------------------------------------------------------------
+
+    def _move(self, key, target, source):
+        st = self.components[key]["status"]
+        cur = st["current_pos"]
+        direction = "open" if cur is None or target >= cur else "close"
+        self.set_status(
+            key,
+            {
+                "state": "opening" if direction == "open" else "closing",
+                "source": source,
+                "target_pos": target,
+                "last_direction": direction,
+            },
+        )
+        final = "open" if target == 100 else "closed" if target == 0 else "stopped"
+        self.set_status(key, {"state": final, "current_pos": target, "target_pos": None})
+        kind, idx = components.split_key(key)
+        self.fire_hooks(f"cover.{final}", idx, {"id": idx})
+
+    def cover_open(self, params, source):
+        self._move(self.need(params, "cover"), 100, source)
+        return None
+
+    def cover_close(self, params, source):
+        self._move(self.need(params, "cover"), 0, source)
+        return None
+
+    def cover_stop(self, params, source):
+        key = self.need(params, "cover")
+        self.set_status(key, {"state": "stopped", "source": source, "target_pos": None})
+        return None
+
+    def cover_goto(self, params, source):
+        key = self.need(params, "cover")
+        st = self.components[key]["status"]
+        if not st.get("pos_control") or st.get("current_pos") is None:
+            raise RpcError(FAILED_PRECONDITION, "Cover position is unknown; calibrate first")
+        if "pos" in params:
+            target = params["pos"]
+        elif "rel" in params:
+            target = max(0, min(100, st["current_pos"] + params["rel"]))
+        elif "slat_pos" not in params:
+            raise RpcError(INVALID_ARGUMENT, "One of pos, rel or slat_pos is required")
+        else:
+            target = None
+        if "slat_pos" in params:
+            if not self.components[key]["config"]["slat"]["enable"]:
+                raise RpcError(FAILED_PRECONDITION, "Slat control is off")
+            self.set_status(key, {"slat_pos": params["slat_pos"]})
+        if target is not None:
+            if not 0 <= target <= 100:
+                raise RpcError(INVALID_ARGUMENT, "pos must be 0 to 100")
+            self._move(key, target, source)
+        return None
+
+    def cover_calibrate(self, params, source):
+        key = self.need(params, "cover")
+        self.set_status(key, {"state": "calibrating", "source": source})
+        self.set_status(key, {"state": "stopped", "pos_control": True, "current_pos": 0})
+        return None
+
+    METHODS = {
+        "Shelly.GetDeviceInfo": device_info,
+        "Shelly.GetStatus": lambda self, p, s: self.status_all(),
+        "Shelly.GetConfig": lambda self, p, s: self.config_all(),
+        "Shelly.GetComponents": get_components,
+        "Shelly.ListMethods": list_methods,
+        "Shelly.ListProfiles": list_profiles,
+        "Shelly.SetProfile": set_profile,
+        "Shelly.Reboot": reboot_rpc,
+        "Shelly.SetAuth": set_auth,
+        "Webhook.Create": webhook_create,
+        "Webhook.Update": webhook_update,
+        "Webhook.List": webhook_list,
+        "Webhook.Delete": webhook_delete,
+        "Webhook.DeleteAll": webhook_delete_all,
+        "Switch.Set": switch_set,
+        "Switch.Toggle": switch_toggle,
+        "Light.Set": lambda self, p, s: self._light_like("light", p, s),
+        "Light.Toggle": lambda self, p, s: self._light_toggle("light", p, s),
+        "RGB.Set": lambda self, p, s: self._light_like("rgb", p, s),
+        "RGB.Toggle": lambda self, p, s: self._light_toggle("rgb", p, s),
+        "CCT.Set": lambda self, p, s: self._light_like("cct", p, s),
+        "CCT.Toggle": lambda self, p, s: self._light_toggle("cct", p, s),
+        "Cover.Open": cover_open,
+        "Cover.Close": cover_close,
+        "Cover.Stop": cover_stop,
+        "Cover.GoToPosition": cover_goto,
+        "Cover.Calibrate": cover_calibrate,
+    }

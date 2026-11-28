@@ -1,0 +1,157 @@
+{
+  "name": "Mock RGBW2",
+  "gen": 1,
+  "type": "SHRGBW2",
+  "hostname_prefix": "shellyrgbw2",
+  "mac": "02000000B003",
+  "ip": "192.0.2.23",
+  "mode": "color",
+  "status": {
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ]
+  },
+  "modes": {
+    "color": {
+      "shelly": {
+        "num_outputs": 1,
+        "num_meters": 1
+      },
+      "status": {
+        "lights": [
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "color",
+            "red": 255,
+            "green": 255,
+            "blue": 255,
+            "white": 0,
+            "gain": 100,
+            "effect": 0,
+            "transition": 0,
+            "power": 0.0,
+            "overpower": false
+          }
+        ],
+        "meters": [
+          {
+            "power": 0.0,
+            "is_valid": true
+          }
+        ]
+      },
+      "settings": {
+        "lights": [
+          {
+            "name": null,
+            "default_state": "off",
+            "auto_on": 0,
+            "auto_off": 0
+          }
+        ]
+      }
+    },
+    "white": {
+      "shelly": {
+        "num_outputs": 4,
+        "num_meters": 4
+      },
+      "status": {
+        "lights": [
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "white",
+            "brightness": 100,
+            "transition": 0,
+            "power": 0.0,
+            "overpower": false
+          },
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "white",
+            "brightness": 100,
+            "transition": 0,
+            "power": 0.0,
+            "overpower": false
+          },
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "white",
+            "brightness": 100,
+            "transition": 0,
+            "power": 0.0,
+            "overpower": false
+          },
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "white",
+            "brightness": 100,
+            "transition": 0,
+            "power": 0.0,
+            "overpower": false
+          }
+        ],
+        "meters": [
+          {
+            "power": 0.0,
+            "is_valid": true
+          },
+          {
+            "power": 0.0,
+            "is_valid": true
+          },
+          {
+            "power": 0.0,
+            "is_valid": true
+          },
+          {
+            "power": 0.0,
+            "is_valid": true
+          }
+        ]
+      },
+      "settings": {
+        "lights": [
+          {
+            "name": null,
+            "default_state": "off",
+            "auto_on": 0,
+            "auto_off": 0
+          },
+          {
+            "name": null,
+            "default_state": "off",
+            "auto_on": 0,
+            "auto_off": 0
+          },
+          {
+            "name": null,
+            "default_state": "off",
+            "auto_on": 0,
+            "auto_off": 0
+          },
+          {
+            "name": null,
+            "default_state": "off",
+            "auto_on": 0,
+            "auto_off": 0
+          }
+        ]
+      }
+    }
+  }
+}

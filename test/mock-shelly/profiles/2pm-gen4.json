@@ -1,0 +1,35 @@
+{
+  "name": "Mock 2PM Gen4",
+  "gen": 4,
+  "model": "S4SW-002P16EU",
+  "app": "S2PMG4",
+  "id_prefix": "shelly2pmg4",
+  "mac": "02000000A001",
+  "ip": "192.0.2.11",
+  "profile": "switch",
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "input:1": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "ble": {},
+    "bthome": {}
+  },
+  "profiles": {
+    "switch": {
+      "switch:0": {},
+      "switch:1": {}
+    },
+    "cover": {
+      "cover:0": {}
+    }
+  }
+}

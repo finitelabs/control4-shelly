@@ -1,0 +1,64 @@
+{
+  "name": "Mock Dimmer 2",
+  "gen": 1,
+  "type": "SHDM-2",
+  "hostname_prefix": "shellydimmer2",
+  "mac": "02000000B002",
+  "ip": "192.0.2.22",
+  "shelly": {
+    "num_outputs": 1,
+    "num_meters": 1
+  },
+  "status": {
+    "lights": [
+      {
+        "ison": false,
+        "source": "input",
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "mode": "white",
+        "brightness": 50,
+        "transition": 0
+      }
+    ],
+    "meters": [
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      }
+    ],
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      },
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ]
+  },
+  "settings": {
+    "lights": [
+      {
+        "name": null,
+        "default_state": "last",
+        "auto_on": 0,
+        "auto_off": 0,
+        "btn_type": "toggle"
+      }
+    ]
+  }
+}
