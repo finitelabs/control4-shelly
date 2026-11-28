@@ -52,6 +52,19 @@ def delta(old, new):
     return out
 
 
+def merge_status(base, patch):
+    """deep_merge where null at any depth removes the key, as delta reports it."""
+    out = copy.deepcopy(base)
+    for k, v in patch.items():
+        if v is None:
+            out.pop(k, None)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = merge_status(out[k], v)
+        else:
+            out[k] = copy.deepcopy(v)
+    return out
+
+
 class Device:
     def __init__(self, profile, clock=time.monotonic, wall=time.time):
         self.profile = profile
@@ -167,10 +180,7 @@ class Device:
         """Merge a status change and send NotifyStatus with only what changed."""
         comp = self.components[key]
         old = comp["status"]
-        new = components.deep_merge(old, patch)
-        for k, v in patch.items():
-            if v is None:
-                new.pop(k, None)
+        new = merge_status(old, patch)
         comp["status"] = new
         d = delta(old, new)
         if d:

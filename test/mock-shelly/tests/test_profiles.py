@@ -1,3 +1,5 @@
+import asyncio
+
 import aiohttp
 import pytest
 
@@ -145,3 +147,15 @@ async def test_reboot_follows_initial_state(mock, rpc):
     await reboot(inst, r)
     r = await rpc(client)
     assert (await r.call("Switch.GetStatus", {"id": 1}))["result"]["output"] is True
+
+
+async def test_overlapping_reboots_stay_down_until_the_last(mock):
+    inst, client = await mock()
+    inst.reboot_ms = 40
+    first = inst.spawn(inst.reboot({}))
+    await asyncio.sleep(0.02)
+    second = inst.spawn(inst.reboot({}))
+    await first
+    assert inst.down is True
+    await second
+    assert inst.down is False

@@ -87,7 +87,9 @@ class Instance:
         self.clients = []
         self.outbox = []
         self.outbound = None
+        self.session = None
         self.down = False
+        self.rebooting = 0
         self.tasks = set()
         self.webhooks_sent = 0
         self.runner = None
@@ -360,11 +362,16 @@ class Instance:
     # ---- reboot and sleep --------------------------------------------------------------------
 
     async def reboot(self, req):
+        self.rebooting += 1
         self.down = True
-        await self.drop_clients()
-        await asyncio.sleep(self.reboot_ms / 1000)
-        self.device.reboot(**req)
-        self.down = False
+        try:
+            await self.drop_clients()
+            await asyncio.sleep(self.reboot_ms / 1000)
+            self.device.reboot(**req)
+        finally:
+            self.rebooting -= 1
+            if not self.rebooting:
+                self.down = False
 
     async def go_to_sleep(self):
         if not self.gen1:
@@ -401,7 +408,7 @@ class Instance:
             await self.flush()
         await asyncio.sleep(body.get("awake_ms", self.awake_ms) / 1000)
         await self.go_to_sleep()
-        if getattr(self, "session", None) is not None:
+        if self.session is not None:
             await self.session.close()
             self.session = None
 

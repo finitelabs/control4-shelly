@@ -181,3 +181,13 @@ async def test_battery_device_sleeps_and_reports_on_wake(mock, rpc, receiver):
     full = receiver["frames"][0]["params"]
     assert full["temperature:0"]["tC"] == 23.5
     assert receiver["frames"][-1]["params"]["events"][0]["event"] == "sleep"
+
+
+async def test_nested_null_removes_the_nested_key(mock, rpc):
+    inst, client = await mock()
+    r = await rpc(client)
+    await r.call("Shelly.GetDeviceInfo")
+    patch = {"temperature": {"tF": None}}
+    await client.post("/_mock/status", json={"key": "switch:0", "status": patch})
+    assert (await r.note())["params"]["switch:0"] == patch
+    assert inst.device.components["switch:0"]["status"]["temperature"] == {"tC": 35.0}
