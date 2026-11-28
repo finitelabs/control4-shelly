@@ -49,6 +49,14 @@ async def test_device_info_needs_no_auth(mock, rpc):
     assert info["auth_domain"] == inst.device.id
 
 
+async def test_device_info_alone_does_not_subscribe(mock, rpc):
+    inst, client = await mock(password="pw")
+    r = await rpc(client)
+    await r.call("Shelly.GetDeviceInfo")
+    await client.post("/_mock/status", json={"key": "input:0", "status": {"state": True}})
+    assert await r.nothing()
+
+
 async def test_realm_is_auth_domain_when_it_differs_from_id(mock, rpc):
     inst, client = await mock(password="pw", auth_domain="shellymock-02000000a0ff")
     r = await rpc(client)

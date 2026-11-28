@@ -219,6 +219,8 @@ class Instance:
             return self.reply(frame if isinstance(frame, dict) else {}, None, error=err), False
         src = frame.get("src")
         method = frame["method"]
+        # A call that skips auth must not subscribe the connection to notifications.
+        authorized = method not in UNAUTHENTICATED or not self.device.auth.enabled
         if method not in UNAUTHENTICATED:
             try:
                 self.device.auth.check_rpc(frame.get("auth"))
@@ -231,8 +233,8 @@ class Instance:
         try:
             result = self.device.call(method, frame.get("params"), source)
         except RpcError as e:
-            return self.reply(frame, src, error={"code": e.code, "message": e.message}), True
-        return self.reply(frame, src, result=result), True
+            return self.reply(frame, src, error={"code": e.code, "message": e.message}), authorized
+        return self.reply(frame, src, result=result), authorized
 
     def after_call(self):
         while self.device.reboot_requests:
