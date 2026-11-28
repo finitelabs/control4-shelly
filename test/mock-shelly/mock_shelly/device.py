@@ -131,7 +131,7 @@ class Device:
                     **({"profile": self.active_profile} if self.profiles else {}),
                     "enhanced_security": self.enhanced_security,
                 },
-                "location": {"tz": "America/Chicago", "lat": None, "lon": None},
+                "location": {"tz": "UTC", "lat": None, "lon": None},
                 "rpc_udp": {"dst_addr": None, "listen_port": None},
                 "cfg_rev": self.cfg_rev,
             }
