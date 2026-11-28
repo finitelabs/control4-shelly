@@ -381,20 +381,39 @@ class Device:
     # ---- reboot ------------------------------------------------------------------------------
 
     def reboot(self, profile=None):
-        """Apply a reboot. A profile change also drops every webhook (and schedule)."""
+        """Apply a reboot. Config survives it; a profile change rebuilds the components and
+        drops every webhook (and schedule)."""
         if profile is not None and profile != self.active_profile:
             self.active_profile = profile
             self.webhooks = []
             self.webhook_rev += 1
             self.cfg_rev += 1
+            saved = {k: c["config"] for k, c in self.components.items() if k in ("ws",)}
+            self.build_components()
+            for k, cfg in saved.items():
+                self.components[k]["config"] = cfg
+        else:
+            self.power_on_outputs()
         if self.pending_secure:
             self.turn_on_enhanced_security()
         self.restart_required = False
         self.boot_at = self.clock()
-        saved = {k: c["config"] for k, c in self.components.items() if k in ("ws",)}
-        self.build_components()
-        for k, cfg in saved.items():
-            self.components[k]["config"] = cfg
+
+    def power_on_outputs(self):
+        """Set each output the way its initial_state says it comes up."""
+        for key, comp in self.components.items():
+            st = comp["status"]
+            if "output" not in st:
+                continue
+            mode = comp["config"].get("initial_state")
+            if mode in ("on", "off"):
+                st["output"] = mode == "on"
+            elif mode == "match_input":
+                _, idx = components.split_key(key)
+                state = self.components.get(f"input:{idx}", {}).get("status", {}).get("state")
+                if isinstance(state, bool):
+                    st["output"] = state
+            st["source"] = "init"
 
     # ---- Webhook -----------------------------------------------------------------------------
 

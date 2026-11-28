@@ -111,3 +111,37 @@ async def test_reboot_drops_connections(mock, rpc):
         await client.get("/shelly")
     await wait_up(inst)
     assert (await client.get("/shelly")).status == 200
+
+
+async def reboot(inst, r):
+    await r.call("Shelly.Reboot")
+    await wait_up(inst)
+
+
+async def test_reboot_keeps_config_and_restores_last_state(mock, rpc):
+    inst, client = await mock("dimmer-gen4-us")
+    r = await rpc(client)
+    await r.call("Light.SetConfig", {"id": 0, "config": {"name": "Porch"}})
+    await r.call("Light.Set", {"id": 0, "on": True, "brightness": 40})
+    await reboot(inst, r)
+    r = await rpc(client)
+    assert (await r.call("Light.GetConfig", {"id": 0}))["result"]["name"] == "Porch"
+    st = (await r.call("Light.GetStatus", {"id": 0}))["result"]
+    assert st["output"] is True and st["brightness"] == 40
+
+
+async def test_reboot_follows_initial_state(mock, rpc):
+    inst, client = await mock()
+    r = await rpc(client)
+    await r.call("Switch.SetConfig", {"id": 0, "config": {"initial_state": "off"}})
+    await r.call("Switch.Set", {"id": 0, "on": True})
+    await r.call("Switch.Set", {"id": 1, "on": True})
+    await reboot(inst, r)
+    r = await rpc(client)
+    assert (await r.call("Switch.GetStatus", {"id": 0}))["result"]["output"] is False
+    # switch:1 keeps match_input, and input:1 is off.
+    assert (await r.call("Switch.GetStatus", {"id": 1}))["result"]["output"] is False
+    await client.post("/_mock/status", json={"key": "input:1", "status": {"state": True}})
+    await reboot(inst, r)
+    r = await rpc(client)
+    assert (await r.call("Switch.GetStatus", {"id": 1}))["result"]["output"] is True
