@@ -398,6 +398,7 @@ class Device:
             self.turn_on_enhanced_security()
         self.restart_required = False
         self.boot_at = self.clock()
+        self.auth.reset()
 
     def power_on_outputs(self):
         """Set each output the way its initial_state says it comes up."""

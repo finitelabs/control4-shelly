@@ -68,6 +68,13 @@ class Digest:
         self.ha1 = None if password is None else make_ha1(self.realm, password)
         self.nonces.clear()
 
+    def reset(self):
+        """A reboot forgets every nonce and failure count."""
+        self.nonces.clear()
+        self.failures = 0
+        self.locked_until = 0.0
+        self.throttled_until = 0.0
+
     def set_ha1(self, ha1):
         self.ha1 = ha1
         self.nonces.clear()

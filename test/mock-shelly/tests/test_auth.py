@@ -1,7 +1,7 @@
 import base64
 import json
 
-from conftest import digest_auth, sha256
+from conftest import digest_auth, sha256, wait_up
 from mock_shelly import auth
 
 # Computed separately with Python's hashlib from the Authentication page's formulas.
@@ -165,3 +165,20 @@ async def test_set_auth_and_the_password_control(mock, rpc):
     assert "result" in await r.call("Shelly.GetStatus", auth=digest_auth(ch, "secret", "00000001"))
     await client.post("/_mock/password", json={"password": None})
     assert "result" in await r.call("Shelly.GetStatus")
+
+
+async def test_reboot_forgets_nonces_and_failures(mock, rpc):
+    inst, client = await mock(password="pw")
+    r = await rpc(client)
+    ch = await challenge_of(r)
+    assert "result" in await r.call("Shelly.GetStatus", auth=digest_auth(ch, "pw", "00000001"))
+    for nc in range(2, 13):
+        await r.call("Shelly.GetStatus", auth=digest_auth(ch, "nope", f"{nc:08x}"))
+    assert inst.device.auth.locked_until > 0
+    await client.post("/_mock/reboot")
+    await wait_up(inst)
+    r = await rpc(client)
+    old = await r.call("Shelly.GetStatus", auth=digest_auth(ch, "pw", "00000020"))
+    assert old["error"]["code"] == 401
+    fresh = json.loads(old["error"]["message"])
+    assert "result" in await r.call("Shelly.GetStatus", auth=digest_auth(fresh, "pw", "00000001"))
