@@ -78,7 +78,7 @@ class Gen1Device:
             "wifi_sta": {"connected": True, "ssid": "mock", "ip": self.ip, "rssi": -55},
             "cloud": {"enabled": False, "connected": False},
             "mqtt": {"connected": False},
-            "time": time.strftime("%H:%M", time.localtime(self.wall())),
+            "time": time.strftime("%H:%M", time.gmtime(self.wall())),
             "unixtime": int(self.wall()),
             "has_update": False,
             "mac": self.mac,
