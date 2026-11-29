@@ -266,10 +266,11 @@ end
 function Connection:_scheduleReconnect()
   local wait = self.delay
   self.delay = math.min(self.delay * 2, RECONNECT_CAP)
-  self:_setStatus(string.format(STATUS.OFFLINE, wait), false)
+  -- Armed before the status goes out, so a connect from the status callback cancels it.
   SetTimer(self.timerPrefix .. "Reconnect", wait * ONE_SECOND, function()
     self:connect()
   end)
+  self:_setStatus(string.format(STATUS.OFFLINE, wait), false)
 end
 
 --- @private
