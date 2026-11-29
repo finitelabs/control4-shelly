@@ -14,7 +14,18 @@
     <category>Other</category>
   </composer_categories>
   <conditionals/>
-  <events/>
+  <events>
+    <event>
+      <id>1</id>
+      <name>Connected</name>
+      <description>When NAME connects to its Shelly, at start and after every reconnect</description>
+    </event>
+    <event>
+      <id>2</id>
+      <name>Lost Connection</name>
+      <description>When NAME loses its connection to its Shelly</description>
+    </event>
+  </events>
   <config>
     <script file="driver.lua" jit="1"/>
     <documentation file="www/documentation/index.html"/>
@@ -83,7 +94,67 @@
         <password>true</password>
       </property>
       <!-- #endif -->
+      <property>
+        <name>Device</name>
+        <type>LABEL</type>
+        <default>Device Settings</default>
+      </property>
+      <property>
+        <name>IP Address</name>
+        <type>STRING</type>
+        <default/>
+        <description>The Shelly's IP address on the local network.</description>
+      </property>
+      <property>
+        <name>Password</name>
+        <type>STRING</type>
+        <default/>
+        <description>The device's password, if one is set in the Shelly app or web page.</description>
+        <password>true</password>
+      </property>
+      <property>
+        <name>Connection Status</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Model</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Firmware</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Encrypted Connection</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Signal Strength</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>MAC Address</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
     </properties>
+    <actions>
+      <action>
+        <name>Refresh Device</name>
+        <command>Refresh_Device</command>
+      </action>
+    </actions>
   </config>
   <capabilities/>
   <proxies/>
