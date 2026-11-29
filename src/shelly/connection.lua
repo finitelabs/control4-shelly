@@ -49,14 +49,22 @@ Connection.__index = Connection
 
 Connection.STATUS = STATUS
 
+--- Whether a decoded value is a JSON array (or empty), which a delta sends whole.
+--- @param value table The decoded value.
+--- @return boolean array True for an array or an empty table.
+local function isArray(value)
+  return #value > 0 or next(value) == nil
+end
+
 --- Merge a NotifyStatus delta into a status table, removing keys sent as null.
+--- Objects merge key by key; arrays replace the old value.
 --- @param target table The table to update.
 --- @param delta table The delta.
 local function merge(target, delta)
   for k, v in pairs(delta) do
     if v == NULL then
       target[k] = nil
-    elseif type(v) == "table" and type(target[k]) == "table" then
+    elseif type(v) == "table" and not isArray(v) and type(target[k]) == "table" then
       merge(target[k], v)
     else
       target[k] = RpcClient.stripNulls(v)
