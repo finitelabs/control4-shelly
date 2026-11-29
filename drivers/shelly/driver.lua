@@ -15,6 +15,7 @@ local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
 local Inputs = require("shelly.inputs")
 local Outputs = require("shelly.outputs")
+local Power = require("shelly.power")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -126,6 +127,9 @@ end, function()
   return connection:isConnected()
 end)
 local inputs = Inputs:new()
+local power = Power:new(function()
+  return gInitialized == true
+end)
 
 connection = Connection:new({
   src = "c4-shelly-" .. C4:GetDeviceID(),
@@ -160,6 +164,7 @@ connection = Connection:new({
     showSignal(conn.status.wifi)
     outputs:sync(conn.config, conn.status)
     inputs:sync(conn.config, conn.status)
+    power:sync(conn.config, conn.status)
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
@@ -170,6 +175,7 @@ connection = Connection:new({
     end
     outputs:changed(key, status)
     inputs:changed(key, status)
+    power:changed(key, status)
   end,
   onEvent = function(event)
     if event.event == "config_changed" then
@@ -314,6 +320,7 @@ function OnDriverInit()
   values:restoreValues()
   outputs:restore()
   inputs:restore()
+  power:hideLevels()
 end
 
 function OnDriverDestroyed()
@@ -430,6 +437,17 @@ function OPC.Password(propertyValue)
   log:trace("OPC.Password('%s')", not IsEmpty(propertyValue) and "****" or "")
   if gInitialized then
     connectDevice()
+  end
+end
+
+for n = 1, Power.LEVEL_OUTPUTS do
+  local inUse, idle = Power.levelProperties(n)
+  for _, property in ipairs({ inUse, idle }) do
+    local handler = property:gsub(" ", "_")
+    OPC[handler] = function(propertyValue)
+      log:trace("OPC.%s('%s')", handler, propertyValue)
+      power:levelsChanged(n)
+    end
   end
 end
 

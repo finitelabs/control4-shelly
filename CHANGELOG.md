@@ -42,5 +42,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   Pressed and Long Pressed events for each input set to Button.
 - Added the Turn Output On, Turn Output Off, Toggle Output and Turn Output On
   For commands.
+- Added OUTPUT_N_POWER, OUTPUT_N_VOLTAGE, OUTPUT_N_CURRENT, OUTPUT_N_ENERGY and
+  OUTPUT_N_RETURNED_ENERGY variables for each output that meters power.
+- Added the Output N In Use Level and Output N Idle Level properties, In Use and
+  Idle events, and an OUTPUT_N_IN_USE variable for each output that meters
+  power.
 - Added reading the Shelly's settings again when they change, so connections
   follow renamed, added, removed and retyped outputs and inputs.
