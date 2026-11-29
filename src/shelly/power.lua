@@ -3,7 +3,9 @@
 --- - OUTPUT_N_POWER (W), OUTPUT_N_VOLTAGE (V), OUTPUT_N_CURRENT (A) and OUTPUT_N_ENERGY (kWh) variables, plus
 ---   OUTPUT_N_RETURNED_ENERGY (kWh) on a device that reports returned energy. Each is set only when its rounded value
 ---   changes.
---- - In Use and Idle events, fired when the power crosses the output's Output N In Use Level or Output N Idle Level.
+--- - In Use and Idle events, fired when the power crosses the output's Output N In Use Level or Output N Idle Level,
+---   and an OUTPUT_N_IN_USE variable that holds the state, unknown until the output's first reading and absent while
+---   both levels are 0.
 ---
 --- An output that doesn't meter power gets none of these, and an output that stops metering, or goes away, loses them.
 
@@ -74,9 +76,26 @@ local READINGS = {
   },
 }
 
-local SUFFIXES = {}
+local IN_USE = "IN_USE"
+
+local SUFFIXES = { [IN_USE] = true }
 for _, reading in ipairs(READINGS) do
   SUFFIXES[reading.suffix] = true
+end
+
+--- @param number integer
+--- @param suffix string
+--- @return string
+local function variableName(number, suffix)
+  return string.format("OUTPUT_%d_%s", number, suffix)
+end
+
+--- @param name string
+local function deleteIfSet(name)
+  local value = values:getValue(name)
+  if value and not value.deleted then
+    values:delete(name)
+  end
 end
 
 --- @param key string
@@ -153,8 +172,7 @@ function Power:_report(item, status)
     local value = reading.field(status)
     if value then
       -- Rounded first, so a push whose change is below the rounding leaves the variable alone
-      local name = string.format("OUTPUT_%d_%s", item.number, reading.suffix)
-      values:update(name, tonumber(string.format(reading.format, value)), "NUMBER")
+      values:update(variableName(item.number, reading.suffix), tonumber(string.format(reading.format, value)), "NUMBER")
     end
   end
   local watts = tonumber(status.apower)
@@ -175,11 +193,13 @@ function Power:_applyLevels(item, watts)
   local inUse, idle = levels(item.number)
   if not inUse then
     item.inUse = nil
+    deleteIfSet(variableName(item.number, IN_USE))
     return
   end
   local was = item.inUse
   if was == nil then
     item.inUse = watts > inUse
+    values:update(variableName(item.number, IN_USE), item.inUse, "BOOL")
     return
   end
   local now
@@ -192,6 +212,7 @@ function Power:_applyLevels(item, watts)
     return
   end
   item.inUse = now
+  values:update(variableName(item.number, IN_USE), now, "BOOL")
   log:info("%s: %s at %.1f W", item.name, now and "in use" or "idle", watts)
   if self.ready() then
     events:fire(Power.EVENTS_NAMESPACE, item.key .. (now and ":in_use" or ":idle"))

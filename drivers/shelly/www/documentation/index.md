@@ -350,6 +350,12 @@ output N, for an output that meters power.
 The energy output N has used, and on a device that measures it the energy
 returned to the grid, in kWh, as the device counts them.
 
+### OUTPUT_N_IN_USE (boolean)
+
+Whether output N is in use, by its Output N In Use Level and Output N Idle
+Level, for outputs 1 to 4. It changes with the In Use and Idle events, and is
+absent while both levels are 0.
+
 Each power variable changes only when its rounded value does. An output that
 doesn't meter power has none of them, and one that stops metering loses them.
 
