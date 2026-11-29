@@ -171,6 +171,15 @@ Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
 
 Displays the device's hardware address.
 
+#### Output N In Use Level / Output N Idle Level
+
+The power in watts above which output N counts as in use, and below which it
+counts as idle, for its In Use and Idle events. They show only for an output
+that meters power, for outputs 1 to 4. Both at 0, the default, turn the events
+off. One left at 0 takes the other's value, and an Idle level above the In Use
+level is taken as the In Use level. Between the two levels an output stays as it
+was, so a load that hovers near one level doesn't fire the events over and over.
+
 ## Driver Actions
 
 ### Find and Add Shellys
@@ -250,6 +259,13 @@ comes up, Double Pressed and Triple Pressed for two or three quick presses, and
 Long Pressed once it has been held. A double press also fires Pressed and
 Released for each press.
 
+### Output N In Use / Output N Idle
+
+Fire for an output that meters power: In Use when its power rises above Output N
+In Use Level, Idle when it falls below Output N Idle Level. The first reading
+after the driver connects, or after either level changes, only learns whether
+the output is in use, so it fires neither.
+
 Output and input events are named the way their connections are, and keep their
 place in programming through a rename.
 
@@ -258,6 +274,19 @@ place in programming through a rename.
 ### OUTPUT_N_STATE (boolean)
 
 Whether output N is on.
+
+### OUTPUT_N_POWER / OUTPUT_N_VOLTAGE / OUTPUT_N_CURRENT (number)
+
+The power in watts, to 0.1 W, the voltage in volts and the current in amps of
+output N, for an output that meters power.
+
+### OUTPUT_N_ENERGY / OUTPUT_N_RETURNED_ENERGY (number)
+
+The energy output N has used, and on a device that measures it the energy
+returned to the grid, in kWh, as the device counts them.
+
+Each power variable changes only when its rounded value does. An output that
+doesn't meter power has none of them, and one that stops metering loses them.
 
 ### COUNTER_N (number)
 
@@ -330,5 +359,9 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   Pressed and Long Pressed events for each input set to Button.
 - Added the Turn Output On, Turn Output Off, Toggle Output and Turn Output On
   For commands.
+- Added OUTPUT_N_POWER, OUTPUT_N_VOLTAGE, OUTPUT_N_CURRENT, OUTPUT_N_ENERGY and
+  OUTPUT_N_RETURNED_ENERGY variables for each output that meters power.
+- Added the Output N In Use Level and Output N Idle Level properties, and In Use
+  and Idle events for each output that meters power.
 - Added reading the Shelly's settings again when they change, so connections
   follow renamed, added, removed and retyped outputs and inputs.
