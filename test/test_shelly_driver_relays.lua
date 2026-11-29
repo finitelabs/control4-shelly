@@ -64,6 +64,10 @@ local fired = {}
 function C4:FireEventByID(id)
   fired[#fired + 1] = id
 end
+local attribs = {}
+function C4:SetPropertyAttribs(name, attrib)
+  attribs[name] = attrib
+end
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -105,8 +109,9 @@ local s = socket()
 s.established(s)
 s:reply({ id = "shellypro2pm-020000000001", mac = "020000000001", gen = 2, app = "Pro2PM", ver = "1.4.4" })
 s:reply(config)
+-- Output 1 meters power as the mock's switch does; output 2 doesn't, as one whose profile says "pm": false.
 s:reply({
-  ["switch:0"] = { id = 0, output = false },
+  ["switch:0"] = { id = 0, output = false, apower = 0.0, voltage = 120.0, current = 0.0, aenergy = { total = 0.0 } },
   ["switch:1"] = { id = 1, output = true },
   ["input:0"] = { id = 0 },
   ["input:1"] = { id = 1, state = false },
@@ -132,6 +137,23 @@ s.message(
   '{"src":"dev","method":"NotifyEvent","params":{"ts":1,"events":[{"component":"input:0","id":0,"event":"btn_down","ts":1}]}}'
 )
 T.eq("a button event reaches its link", lastTo(link.bindingId), "DO_PUSH")
+
+T.section("power")
+T.eq("a metering output's power on sync", tonumber(Variables["OUTPUT_1_POWER"]), 0)
+T.eq("none for one that doesn't meter", Variables["OUTPUT_2_POWER"], nil)
+T.eq("its levels shown", attribs["Output 1 In Use Level"], 0)
+T.eq("the other's hidden", attribs["Output 2 In Use Level"], 1)
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":42.06}}}')
+T.eq("a pushed power reaches its variable", Variables["OUTPUT_1_POWER"], "42.1")
+local idle = Select(require("lib.events"):getEvents(), "power", "switch:0:idle", "eventId")
+Properties["Output 1 In Use Level"] = "100"
+OnPropertyChanged("Output 1 In Use Level")
+Properties["Output 1 Idle Level"] = "10"
+OnPropertyChanged("Output 1 Idle Level")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":500}}}')
+local firedBefore = #fired
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":5}}}')
+T.truthy("dropping below the Idle level fires Idle", idle and #fired == firedBefore + 1 and fired[#fired] == idle)
 
 T.section("commands")
 local before = #s.sent
