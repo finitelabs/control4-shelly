@@ -10,6 +10,7 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+local Discovery = require("shelly.discovery")
 
 --- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5000
@@ -37,16 +38,6 @@ local function trim(value)
   return (value:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
---- @param value any
---- @return string|nil
-local function macOf(value)
-  value = type(value) == "string" and value:lower():gsub("[:%-]", "") or nil
-  if value and #value == 12 and not value:find("%X") then
-    return value
-  end
-  return nil
-end
-
 --- The Shelly drivers in the project, with the MAC and address each is set up for.
 --- @param file string The Shelly driver's file, as shelly.c4z.
 --- @return ShellyKnown[] known One per driver.
@@ -58,7 +49,7 @@ function Finder.known(file)
       local props = GetDeviceProperties(id)
       known[#known + 1] = {
         id = id,
-        mac = macOf(props["MAC Address"]),
+        mac = Discovery.macOf(props["MAC Address"]),
         ip = trim(props["IP Address"] or ""),
       }
     end

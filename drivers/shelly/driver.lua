@@ -61,16 +61,6 @@ local startFollowing, stopFollowing
 --- Connection Status while another Shelly answers at the driver's address.
 local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
 
---- @param value any
---- @return string|nil mac 12 lowercase hex digits, or nil when value is not a MAC.
-local function macOf(value)
-  value = type(value) == "string" and value:lower():gsub("[:%-]", "") or nil
-  if value and #value == 12 and not value:find("%X") then
-    return value
-  end
-  return nil
-end
-
 --- @return string
 local function ipAddress()
   return ((Properties["IP Address"] or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -91,7 +81,7 @@ end
 --- @param info table|nil Shelly.GetDeviceInfo's result.
 --- @return string|nil other The MAC of a different device than the one remembered, when one answered.
 local function learnMac(info)
-  local mac = macOf(info and info.mac)
+  local mac = Discovery.macOf(info and info.mac)
   if not mac then
     return nil
   end

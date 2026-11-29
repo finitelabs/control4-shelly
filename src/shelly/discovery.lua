@@ -72,9 +72,11 @@ end
 --- @type { udp: table, done: Deferred, names: boolean }|nil
 local gSearch = nil
 
+--- The one MAC form every Shelly file compares: discovery, the driver's remembered MAC and other
+--- drivers' MAC Address properties.
 --- @param value any
 --- @return string|nil mac 12 lowercase hex digits, or nil when value is not a MAC.
-local function macOf(value)
+function Discovery.macOf(value)
   value = type(value) == "string" and value:lower():gsub("[:%-]", "") or nil
   if value and #value == 12 and not value:find("%X") then
     return value
@@ -100,7 +102,7 @@ function Discovery.devices(answers)
       local id = s.name:lower()
       local suffix = id:match("%-(%x+)$")
       if generation == 2 or (id:sub(1, 6) == "shelly" and suffix) then
-        local mac = macOf(suffix)
+        local mac = Discovery.macOf(suffix)
         local key = mac or id
         if not byKey[key] then
           local device = {
@@ -163,7 +165,7 @@ local function named(found)
           if type(info.name) == "string" and not IsEmpty(info.name) then
             device.name = info.name
           end
-          device.mac = macOf(info.mac) or device.mac
+          device.mac = Discovery.macOf(info.mac) or device.mac
           device.app = type(info.app) == "string" and info.app or device.app
           device.ver = type(info.ver) == "string" and info.ver or device.ver
           settle()
