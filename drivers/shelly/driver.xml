@@ -95,7 +95,7 @@
       </property>
       <!-- #endif -->
       <property>
-        <name>Device</name>
+        <name>Device Settings</name>
         <type>LABEL</type>
         <default>Device Settings</default>
       </property>

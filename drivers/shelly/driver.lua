@@ -42,7 +42,7 @@ local connection = Connection:new({
   src = "c4-shelly-" .. C4:GetDeviceID(),
   timerPrefix = "Shelly",
   onStatus = function(text)
-    C4:UpdateProperty("Connection Status", text)
+    UpdateProperty("Connection Status", text)
     if text == Connection.STATUS.ENCRYPTED_ONLY then
       UpdateProperty("Encrypted Connection", "Yes")
     end
@@ -114,7 +114,7 @@ function OnDriverLateInit()
       connectDevice()
     else
       connection:stop()
-      C4:UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
+      UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
     end
   end)
   --#endif
