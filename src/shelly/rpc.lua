@@ -1,0 +1,166 @@
+-- Gen2+ JSON-RPC 2.0 framing over any text transport. Matches replies to calls
+-- by id, answers digest challenges, and hands notifications to a callback.
+-- Once the device has sent a challenge, every request carries an auth object
+-- with the next nc, as the device checks each request on its own.
+
+require("lib.utils")
+
+local log = require("lib.logging")
+local deferred = require("deferred")
+local JSON = require("JSON")
+local Digest = require("shelly.digest")
+
+--- Stands in for a JSON null so a NotifyStatus delta can say a key went away.
+local NULL = setmetatable({}, {
+  __tostring = function()
+    return "null"
+  end,
+})
+
+--- @class RpcError
+--- @field code integer The JSON-RPC error code, 401 for auth and 429 for backoff.
+--- @field message string The device's message.
+
+--- @class RpcClient
+--- @field src string The source id the device addresses its replies to.
+--- @field nextId integer The id of the next request.
+--- @field pending table<integer, table> Calls waiting for a reply, by id.
+--- @field challenge table|nil The device's last digest challenge.
+--- @field nc integer The nonce count used with the current challenge.
+--- @field send fun(text: string) Sends one text frame to the device.
+--- @field password fun(): string Returns the device password, or "" for none.
+--- @field onNotify fun(method: string, params: table)|nil Receives the device's notifications.
+local RpcClient = {}
+RpcClient.__index = RpcClient
+
+RpcClient.NULL = NULL
+
+--- Replace every NULL in a decoded value with nil.
+--- @param value any The decoded value.
+--- @return any value The value without NULL entries.
+local function stripNulls(value)
+  if value == NULL then
+    return nil
+  end
+  if type(value) == "table" then
+    for k, v in pairs(value) do
+      value[k] = stripNulls(v)
+    end
+  end
+  return value
+end
+RpcClient.stripNulls = stripNulls
+
+--- Create a client.
+--- @param opts table { src: string, send: fun(text: string), password: fun(): string, onNotify: fun(method: string, params: table) }
+--- @return RpcClient client A new client.
+function RpcClient:new(opts)
+  local instance = setmetatable({}, self)
+  instance.src = opts.src
+  instance.send = opts.send
+  instance.password = opts.password
+  instance.onNotify = opts.onNotify
+  instance.nextId = 1
+  instance.pending = {}
+  instance.challenge = nil
+  instance.nc = 0
+  return instance
+end
+
+--- Forget the current challenge, so the next request goes without auth.
+function RpcClient:resetAuth()
+  self.challenge = nil
+  self.nc = 0
+end
+
+--- @private
+function RpcClient:_sendFrame(call)
+  local frame = { id = call.id, src = self.src, method = call.method, params = call.params }
+  local password = self.password() or ""
+  if self.challenge and password ~= "" then
+    self.nc = self.nc + 1
+    frame.auth = Digest.answer(self.challenge, password, self.nc, Digest.newCnonce())
+  end
+  log:ultra("RpcClient: send %s (id %s)", call.method, call.id)
+  self.send(JSON:encode(frame))
+end
+
+--- Call a method on the device.
+--- @param method string The method, such as Shelly.GetStatus.
+--- @param params? table The method's params.
+--- @return Deferred result Resolves with the result, rejects with an RpcError.
+function RpcClient:call(method, params)
+  local call = { id = self.nextId, method = method, params = params, d = deferred.new() }
+  self.nextId = self.nextId + 1
+  self.pending[call.id] = call
+  self:_sendFrame(call)
+  return call.d
+end
+
+--- @private
+function RpcClient:_answerChallenge(call, err)
+  local ok, challenge = pcall(JSON.decode, JSON, tostring(err.message))
+  if not ok or type(challenge) ~= "table" or not challenge.nonce or not challenge.realm then
+    return false
+  end
+  -- Calls answered with the same nonce share one nc sequence; the device rejects a repeated nc.
+  if not self.challenge or self.challenge.nonce ~= challenge.nonce then
+    self.nc = 0
+  end
+  self.challenge = challenge
+  if (self.password() or "") == "" then
+    return false
+  end
+  -- A stale nonce is the device's clock, not a wrong password, so it gets its own retry.
+  local key = challenge.stale and "staleRetried" or "retried"
+  if call[key] then
+    return false
+  end
+  call[key] = true
+  self:_sendFrame(call)
+  return true
+end
+
+--- Handle one text message from the device.
+--- @param text string The message.
+function RpcClient:handleMessage(text)
+  local ok, frame = pcall(JSON.decode, JSON, text, nil, { null = NULL })
+  if not ok or type(frame) ~= "table" then
+    log:warn("Ignoring a message from the device that is not JSON")
+    return
+  end
+  if frame.id ~= nil and frame.id ~= NULL then
+    local call = self.pending[frame.id]
+    if not call then
+      log:debug("Ignoring a reply to unknown request %s", frame.id)
+      return
+    end
+    local err = stripNulls(frame.error)
+    if type(err) == "table" then
+      if err.code == 401 and self:_answerChallenge(call, err) then
+        return
+      end
+      self.pending[frame.id] = nil
+      call.d:reject({ code = tointeger(err.code) or 0, message = tostring(err.message or "") })
+      return
+    end
+    self.pending[frame.id] = nil
+    call.d:resolve(stripNulls(frame.result))
+    return
+  end
+  if type(frame.method) == "string" and self.onNotify then
+    self.onNotify(frame.method, type(frame.params) == "table" and frame.params or {})
+  end
+end
+
+--- Reject every call still waiting for a reply.
+--- @param reason string Why, such as "disconnected".
+function RpcClient:failAll(reason)
+  local pending = self.pending
+  self.pending = {}
+  for _, call in pairs(pending) do
+    call.d:reject({ code = -1, message = reason })
+  end
+end
+
+return RpcClient

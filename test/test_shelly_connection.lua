@@ -1,0 +1,336 @@
+-- Tests for src/shelly/connection.lua: the connect sequence, live status,
+-- reconnect backoff, and how password and lockout answers stop the retries.
+-- A fake socket stands in for the WebSocket module and answers the way a
+-- Gen2+ device does.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_connection.lua
+
+local T = require("testlib")
+require("c4_shim")
+require("drivers-common-public.global.timer")
+
+local JSON = require("JSON")
+local Connection = require("shelly.connection")
+
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+
+local function newHarness(opts)
+  opts = opts or {}
+  local h = { sockets = {}, statuses = {}, syncs = {}, changes = {}, events = {}, lost = 0 }
+  h.conn = Connection:new({
+    src = "c4-test",
+    timerPrefix = "Test",
+    onStatus = function(text, connected)
+      h.statuses[#h.statuses + 1] = { text = text, connected = connected }
+    end,
+    onSync = function(_, connected)
+      h.syncs[#h.syncs + 1] = connected
+    end,
+    onChange = function(key, status)
+      h.changes[#h.changes + 1] = { key = key, status = status }
+    end,
+    onEvent = function(event)
+      h.events[#h.events + 1] = event
+    end,
+    onLost = function()
+      h.lost = h.lost + 1
+    end,
+    newSocket = function(url)
+      local s = setmetatable({ url = url, sent = {}, buf = "", deferDelete = opts.deferDelete }, FakeSocket)
+      h.sockets[#h.sockets + 1] = s
+      return s
+    end,
+  })
+  function h.status()
+    return h.statuses[#h.statuses].text
+  end
+  function h.socket()
+    return h.sockets[#h.sockets]
+  end
+  return h
+end
+
+function FakeSocket:SetEstablishedFunction(f)
+  self.established = f
+end
+function FakeSocket:SetProcessMessageFunction(f)
+  self.message = f
+end
+function FakeSocket:SetOfflineFunction(f)
+  self.offline = f
+end
+function FakeSocket:SetClosedByRemoteFunction(f)
+  self.closedByRemote = f
+end
+function FakeSocket:Start()
+  self.started = true
+end
+function FakeSocket:Send(text)
+  self.sent[#self.sent + 1] = JSON:decode(text)
+end
+function FakeSocket:delete(onComplete)
+  self.deleted = true
+  if self.deferDelete then
+    self.finishDelete = onComplete
+  elseif onComplete then
+    onComplete()
+  end
+end
+function FakeSocket:last()
+  return self.sent[#self.sent]
+end
+function FakeSocket:reply(result)
+  self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
+end
+function FakeSocket:fail(code, message)
+  self.message(self, JSON:encode({ id = self:last().id, src = "dev", error = { code = code, message = message } }))
+end
+function FakeSocket:notify(text)
+  self.message(self, text)
+end
+
+local INFO = {
+  id = "shellyplus1pm-02000000c0de",
+  mac = "02000000C0DE",
+  model = "SNSW-001P16EU",
+  gen = 2,
+  app = "Plus1PM",
+  ver = "1.4.4",
+}
+
+--- Run the connect sequence to Connected on the current socket.
+local function sync(h, status)
+  local s = h.socket()
+  s.established(s)
+  s:reply(INFO)
+  s:reply({ sys = { device = { name = "Porch" } } })
+  s:reply(status or { ["switch:0"] = { id = 0, output = false, apower = 0 }, wifi = { rssi = -60 } })
+end
+
+local function challenge(nonce)
+  return JSON:encode({
+    auth_type = "digest",
+    nonce = nonce or "Tk9OQ0U=",
+    realm = "shellyplus1pm-02000000c0de",
+    algorithm = "SHA-256",
+  })
+end
+
+local function timerPending(name)
+  return Timer["Test" .. name] ~= nil
+end
+
+T.section("not configured")
+do
+  local h = newHarness()
+  h.conn:configure("", "")
+  T.eq("status", h.status(), Connection.STATUS.NOT_CONFIGURED)
+  T.eq("no socket", #h.sockets, 0)
+end
+
+T.section("connect sequence")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  T.eq("url", s.url, "ws://192.0.2.10/rpc")
+  T.truthy("started", s.started)
+  T.eq("connecting", h.status(), Connection.STATUS.CONNECTING)
+  s.established(s)
+  T.eq("asks for device info first", s:last().method, "Shelly.GetDeviceInfo")
+  s:reply(INFO)
+  T.eq("then config", s:last().method, "Shelly.GetConfig")
+  s:reply({ sys = {} })
+  T.eq("then status", s:last().method, "Shelly.GetStatus")
+  s:reply({ ["switch:0"] = { output = false }, wifi = { rssi = -60 } })
+  T.eq("connected", h.status(), Connection.STATUS.CONNECTED)
+  T.eq("connected flag", h.statuses[#h.statuses].connected, true)
+  T.eq("onSync says connected", h.syncs[1], true)
+  T.eq("info kept", h.conn.info.app, "Plus1PM")
+  T.eq("status kept by key", h.conn.status["switch:0"].output, false)
+  T.falsy("handshake timer cancelled", timerPending("Handshake"))
+end
+
+T.section("live status")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  sync(h, { ["switch:0"] = { output = false, apower = 0, timer_duration = 60 }, wifi = { rssi = -60 } })
+  local s = h.socket()
+  s:notify(
+    '{"src":"dev","dst":"c4-test","method":"NotifyStatus","params":{"ts":2,"switch:0":{"output":true,"apower":12.5,"timer_duration":null}}}'
+  )
+  local sw = h.conn.status["switch:0"]
+  T.eq("delta applied", sw.output, true)
+  T.eq("delta number", sw.apower, 12.5)
+  T.eq("null removes the key", sw.timer_duration, nil)
+  T.eq("change reported", h.changes[1].key, "switch:0")
+  T.eq("ts is not a component", #h.changes, 1)
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"temperature":{"tC":40.1,"tF":104.2}}}}')
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"temperature":null}}}')
+  T.eq("null removes a nested table", h.conn.status["switch:0"].temperature, nil)
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"errors":["overtemp","overpower"]}}}')
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"errors":["overpower"]}}}')
+  T.eq("an array replaces the old one", table.concat(h.conn.status["switch:0"].errors, ","), "overpower")
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"errors":[]}}}')
+  T.eq("an empty array clears it", #h.conn.status["switch:0"].errors, 0)
+  s:notify('{"src":"dev","method":"NotifyFullStatus","params":{"ts":3,"switch:0":{"output":false}}}')
+  T.eq("full status replaces", h.conn.status["switch:0"].apower, nil)
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"ts":4,"input:0":{"state":true}}}')
+  T.eq("new component added", h.conn.status["input:0"].state, true)
+  s:notify(
+    '{"src":"dev","method":"NotifyEvent","params":{"ts":5,"events":[{"component":"input:0","id":0,"event":"single_push","ts":5}]}}'
+  )
+  T.eq("event delivered", h.events[1].event, "single_push")
+  h.conn:refresh()
+  T.eq("refresh reads status", s:last().method, "Shelly.GetStatus")
+  s:reply({ ["switch:0"] = { output = true } })
+  T.eq("refresh replaces status", h.conn.status["switch:0"].output, true)
+  T.eq("refresh is not a new connection", h.syncs[2], false)
+end
+
+T.section("reconnect")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  sync(h)
+  local first = h.socket()
+  first.offline(first)
+  T.eq("lost reported", h.lost, 1)
+  T.truthy("old socket deleted", first.deleted)
+  T.eq("retry status", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+  T.truthy("reconnect armed", timerPending("Reconnect"))
+  ShimFireTimers()
+  T.eq("new socket", #h.sockets, 2)
+  local second = h.socket()
+  second.offline(second)
+  T.eq("lost only once while down", h.lost, 1)
+  T.eq("backoff doubles", h.status(), string.format(Connection.STATUS.OFFLINE, 10))
+  ShimFireTimers()
+  sync(h)
+  T.eq("onSync on reconnect says connected", h.syncs[#h.syncs], true)
+  h.socket().offline(h.socket())
+  T.eq("backoff resets after a sync", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+  first.message(first, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"output":true}}}')
+  T.eq("an old socket's frames are ignored", h.conn.status["switch:0"].output, false)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  for _ = 1, 8 do
+    h.socket().offline(h.socket())
+    ShimFireTimers()
+  end
+  h.socket().offline(h.socket())
+  T.eq("backoff caps at five minutes", h.status(), string.format(Connection.STATUS.OFFLINE, 300))
+end
+
+do
+  local h = newHarness({ deferDelete = true })
+  h.conn:configure("192.0.2.10", "")
+  local first = h.socket()
+  h.conn:configure("192.0.2.11", "")
+  T.eq("waits for the old socket to close", #h.sockets, 1)
+  first.finishDelete()
+  T.eq("then opens the new one", h.socket().url, "ws://192.0.2.11/rpc")
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.established(s)
+  T.truthy("a call is waiting", next(h.conn.rpc.pending) ~= nil)
+  s.offline(s)
+  T.eq("a lost socket fails the waiting calls", next(h.conn.rpc.pending), nil)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  h.socket().offline(h.socket())
+  ShimFireTimers()
+  h.socket().offline(h.socket())
+  T.eq("backoff grew", h.status(), string.format(Connection.STATUS.OFFLINE, 10))
+  h.conn:configure("192.0.2.11", "")
+  h.socket().offline(h.socket())
+  T.eq("a new address starts the backoff over", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+end
+
+T.section("password")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.established(s)
+  s:reply(INFO)
+  s:fail(401, challenge())
+  T.eq("password required", h.status(), Connection.STATUS.PASSWORD_REQUIRED)
+  T.falsy("no reconnect without a password", timerPending("Reconnect"))
+  ShimFireTimers()
+  T.eq("no new socket", #h.sockets, 1)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "wrong")
+  local s = h.socket()
+  s.established(s)
+  s:reply(INFO)
+  s:fail(401, challenge())
+  T.eq("retried with auth", s:last().auth ~= nil, true)
+  s:fail(401, challenge("Tk9OQ0UtMg=="))
+  T.eq("password incorrect", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+  T.falsy("no reconnect with a wrong password", timerPending("Reconnect"))
+  h.conn:configure("192.0.2.10", "right")
+  T.eq("a new password reconnects", #h.sockets, 2)
+  T.eq("and starts without a stale challenge", h.conn.rpc.challenge, nil)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "pw")
+  local s = h.socket()
+  s.established(s)
+  s:fail(429, "Too many failed attempts")
+  T.eq("locked out", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
+  T.truthy("the socket closes during the lockout", s.deleted)
+  T.truthy("retries after the lockout", timerPending("Reconnect"))
+  ShimFireTimers()
+  T.eq("reconnects after the wait", #h.sockets, 2)
+end
+
+T.section("handshake")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+  ShimFireTimers()
+  T.eq("encrypted only", h.status(), Connection.STATUS.ENCRYPTED_ONLY)
+  T.truthy("flagged", h.conn.encryptedOnly)
+  T.truthy("checks again later", timerPending("Reconnect"))
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.buf = "HTTP/1.1 302 Found\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+  s.closedByRemote(s)
+  T.eq("a redirect then a close is encrypted only", h.status(), Connection.STATUS.ENCRYPTED_ONLY)
+  T.truthy("flagged after a close", h.conn.encryptedOnly)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  ShimFireTimers()
+  T.eq("silence is retried", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+end
+
+T.finish()

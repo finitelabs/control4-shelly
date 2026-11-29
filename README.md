@@ -8,9 +8,9 @@ ______________________________________________________________________
 
 # <span style="color:#4594D1">Overview</span>
 
-This driver connects Control4 to Shelly devices on the local network. This
-release carries only the driver's own settings: it does not yet connect to a
-device.
+This driver connects Control4 to a Shelly device on the local network. It keeps
+a live connection to the device, so changes made from the Shelly app or the
+device itself show up at once.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -20,6 +20,10 @@ device.
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     - [Driver Settings](#driver-settings)
+    - [Device Settings](#device-settings)
+  - [Driver Actions](#driver-actions)
+- [Programming](#programming)
+  - [Events](#events)
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -33,6 +37,13 @@ device.
 > Update the controller to a supported OS before adding the driver.
 
 # <span style="color:#4594D1">Installer Setup</span>
+
+1. Add the Shelly to the Wi-Fi network with the Shelly app.
+1. Give the Shelly a fixed IP address, with a DHCP reservation in the router.
+1. Add the driver to the project and enter the address in **IP Address**.
+1. If the Shelly has a password, enter it in **Password**.
+
+**Connection Status** reads `Connected` once the driver reaches the device.
 
 > [!CAUTION]
 > Deleting the driver from a project also deletes its bindings and programming.
@@ -79,6 +90,74 @@ Sets the logging mode. Default is `Off`.
 > `Log` and `Print and Log` write to the controller's log files. Set it back to
 > `Off` when you are done.
 
+### Device Settings
+
+#### IP Address
+
+The Shelly's IP address on the local network.
+
+#### Password
+
+The device's password, if one is set in the Shelly app or the device's web page.
+Leave it blank for a device without one.
+
+#### Connection Status (read-only)
+
+Displays the state of the connection to the device:
+
+- `Connected`: the driver has a live connection.
+- `Connecting`: the driver is opening the connection.
+- `Set the IP Address`: **IP Address** is blank.
+- `Password Required`: the device has a password and **Password** is blank.
+- `Password Incorrect`: the device refused **Password**. The driver waits for a
+  new password before it tries again.
+- `Too many failed logins, retrying in 60 seconds`: the device is refusing
+  logins for a while after several wrong passwords.
+- `Offline, retrying in N seconds`: the device didn't answer. The wait grows up
+  to 5 minutes between tries.
+- `Encrypted Connection Required (not yet supported)`: the device accepts only
+  encrypted connections. This version of the driver can't connect to it.
+
+#### Model (read-only)
+
+Displays the device's model and generation, as the device reports it.
+
+#### Firmware (read-only)
+
+Displays the device's installed firmware version.
+
+#### Encrypted Connection (read-only)
+
+Displays `Yes` when the device accepts only encrypted connections.
+
+#### Signal Strength (read-only)
+
+Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
+
+#### MAC Address (read-only)
+
+Displays the device's hardware address.
+
+## Driver Actions
+
+### Refresh Device
+
+Reads the device's full status again, or reconnects if the driver is not
+connected.
+
+# <span style="color:#4594D1">Programming</span>
+
+## Events
+
+### Connected
+
+Fires when the driver connects to the Shelly, at start and after every
+reconnect.
+
+### Lost Connection
+
+Fires when the driver loses its connection to the Shelly.
+
 # <span style="color:#4594D1">Support</span>
 
 If you have any questions or issues, you can file an issue on GitHub:
@@ -108,3 +187,12 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 -->
 
 ## Unreleased
+
+### Added
+
+- Added a live connection to a Shelly Gen2, Gen3 or Gen4 device by its IP
+  address, with the device's password when it has one.
+- Added Connection Status, Model, Firmware, Encrypted Connection, Signal
+  Strength and MAC Address properties.
+- Added Connected and Lost Connection events.
+- Added the Refresh Device action.

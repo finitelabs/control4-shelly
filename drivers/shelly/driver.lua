@@ -6,11 +6,74 @@ require("drivers-common-public.global.timer")
 JSON = require("JSON")
 
 local log = require("lib.logging")
+local Connection = require("shelly.connection")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
 local updateSettings = require("lib.update-settings")
 --#endif
+
+--- Static event ids from driver.xml.
+local EVENT = {
+  CONNECTED = 1,
+  LOST_CONNECTION = 2,
+}
+
+--- Show the identity the device reported on connect.
+--- @param conn ShellyConnection The connection that just synced.
+local function showDevice(conn)
+  local info = conn.info or {}
+  local model = IsEmpty(info.app) and tostring(info.model or "")
+    or string.format("%s (Gen%s)", info.app, info.gen or "?")
+  UpdateProperty("Model", model)
+  UpdateProperty("Firmware", tostring(info.ver or ""))
+  UpdateProperty("MAC Address", tostring(info.mac or ""))
+  UpdateProperty("Encrypted Connection", "No")
+end
+
+--- Show the Wi-Fi signal from a wifi status.
+--- @param wifi table|nil The wifi component's status.
+local function showSignal(wifi)
+  local rssi = type(wifi) == "table" and tonumber(wifi.rssi) or nil
+  UpdateProperty("Signal Strength", rssi and string.format("%d dBm", rssi) or "")
+end
+
+local connection = Connection:new({
+  src = "c4-shelly-" .. C4:GetDeviceID(),
+  timerPrefix = "Shelly",
+  onStatus = function(text)
+    UpdateProperty("Connection Status", text)
+    if text == Connection.STATUS.ENCRYPTED_ONLY then
+      UpdateProperty("Encrypted Connection", "Yes")
+    end
+  end,
+  onSync = function(conn, connected)
+    showDevice(conn)
+    showSignal(conn.status.wifi)
+    if connected then
+      C4:FireEventByID(EVENT.CONNECTED)
+    end
+  end,
+  onChange = function(key, status)
+    if key == "wifi" then
+      showSignal(status)
+    end
+  end,
+  onLost = function()
+    C4:FireEventByID(EVENT.LOST_CONNECTION)
+  end,
+})
+
+local function connectDevice()
+  log:trace("connectDevice()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not connecting: no active license")
+    return
+  end
+  --#endif
+  connection:configure(Properties["IP Address"], Properties["Password"])
+end
 
 function OnDriverInit()
   --#ifdef DRIVERCENTRAL
@@ -23,6 +86,11 @@ function OnDriverInit()
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
+end
+
+function OnDriverDestroyed()
+  log:trace("OnDriverDestroyed()")
+  connection:stop()
 end
 
 function OnDriverLateInit()
@@ -42,8 +110,15 @@ function OnDriverLateInit()
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(function(licensed)
     UpdateProperty("Driver Status", licensed and "Online" or drivercentral.UNLICENSED_STATUS)
+    if licensed then
+      connectDevice()
+    else
+      connection:stop()
+      UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
+    end
   end)
   --#endif
+  connectDevice()
 end
 
 function OPC.Driver_Status(propertyValue)
@@ -78,6 +153,32 @@ function OPC.Support_Code(propertyValue)
   supportCode:enter(propertyValue)
 end
 --#endif
+
+function OPC.IP_Address(propertyValue)
+  log:trace("OPC.IP_Address('%s')", propertyValue)
+  if gInitialized then
+    connectDevice()
+  end
+end
+
+OPC.suppressDebug["Password"] = true
+function OPC.Password(propertyValue)
+  log:trace("OPC.Password('%s')", not IsEmpty(propertyValue) and "****" or "")
+  if gInitialized then
+    connectDevice()
+  end
+end
+
+function EC.Refresh_Device()
+  log:trace("EC.Refresh_Device()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not refreshing: no active license")
+    return
+  end
+  --#endif
+  connection:refresh()
+end
 
 function OPC.Log_Mode(propertyValue)
   log:trace("OPC.Log_Mode('%s')", propertyValue)

@@ -1,0 +1,381 @@
+-- One persistent WebSocket to a Gen2+ Shelly's /rpc. Reads the device's
+-- identity, config and full status on every connect, then keeps the status
+-- table current from NotifyStatus and NotifyFullStatus. Status is keyed by
+-- component key (switch:0, input:1), as the device reports it.
+--
+-- A wrong or missing password stops the reconnects until the password changes,
+-- so the device's failed-login backoff is never fed.
+
+require("lib.utils")
+require("drivers-common-public.global.timer")
+
+local log = require("lib.logging")
+local WebSocket = require("drivers-common-public.module.websocket")
+local RpcClient = require("shelly.rpc")
+
+local NULL = RpcClient.NULL
+
+--- Seconds between reconnects, doubling up to the cap.
+local RECONNECT_FIRST = 5
+local RECONNECT_CAP = 300
+
+--- Seconds to wait for the WebSocket upgrade before giving up on an attempt.
+local HANDSHAKE_TIMEOUT = 15
+
+--- Seconds to wait after the device answers 429 to too many failed logins.
+local LOCKOUT_WAIT = 60
+
+--- @enum ConnectionStatus
+local STATUS = {
+  NOT_CONFIGURED = "Set the IP Address",
+  CONNECTING = "Connecting",
+  CONNECTED = "Connected",
+  PASSWORD_REQUIRED = "Password Required",
+  PASSWORD_INCORRECT = "Password Incorrect",
+  LOCKED_OUT = "Too many failed logins, retrying in %d seconds",
+  ENCRYPTED_ONLY = "Encrypted Connection Required (not yet supported)",
+  OFFLINE = "Offline, retrying in %d seconds",
+}
+
+--- @class ShellyConnection
+--- @field host string The device's address.
+--- @field info table|nil Shelly.GetDeviceInfo's result.
+--- @field config table Shelly.GetConfig's result.
+--- @field status table<string, table> Current status by component key.
+--- @field connected boolean Whether the device answered the last full sync.
+--- @field encryptedOnly boolean Whether the device refused plain WebSocket and pointed at HTTPS.
+--- @field opts table The callbacks and settings the connection was created with.
+--- @field timerPrefix string The prefix for this connection's timer names.
+--- @field newSocket fun(url: string): table|nil Opens a WebSocket to a URL.
+--- @field rpc RpcClient The JSON-RPC client on the current socket.
+--- @field passwordText string The device password, or "" for none.
+--- @field socket table|nil The current WebSocket, if one is open.
+--- @field closing boolean Whether an old socket is still closing.
+--- @field connectAfterClose boolean Whether to connect once the old socket has closed.
+--- @field generation integer Counts sockets, so callbacks from an old one are ignored.
+--- @field delay integer Seconds before the next reconnect.
+local Connection = {}
+Connection.__index = Connection
+
+Connection.STATUS = STATUS
+
+--- Whether a decoded value is a JSON array (or empty), which a delta sends whole.
+--- @param value table The decoded value.
+--- @return boolean array True for an array or an empty table.
+local function isArray(value)
+  return #value > 0 or next(value) == nil
+end
+
+--- Merge a NotifyStatus delta into a status table, removing keys sent as null.
+--- Objects merge key by key; arrays replace the old value.
+--- @param target table The table to update.
+--- @param delta table The delta.
+local function merge(target, delta)
+  for k, v in pairs(delta) do
+    if v == NULL then
+      target[k] = nil
+    elseif type(v) == "table" and not isArray(v) and type(target[k]) == "table" then
+      merge(target[k], v)
+    else
+      target[k] = RpcClient.stripNulls(v)
+    end
+  end
+end
+Connection.merge = merge
+
+--- Create a connection.
+--- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
+--- @return ShellyConnection connection A new connection.
+function Connection:new(opts)
+  local instance = setmetatable({}, self)
+  instance.opts = opts
+  instance.timerPrefix = opts.timerPrefix
+  instance.newSocket = opts.newSocket or function(url)
+    return WebSocket:new(url)
+  end
+  instance.host = ""
+  instance.passwordText = ""
+  instance.info = nil
+  instance.config = {}
+  instance.status = {}
+  instance.connected = false
+  instance.encryptedOnly = false
+  instance.socket = nil
+  instance.closing = false
+  instance.connectAfterClose = false
+  instance.generation = 0
+  instance.delay = RECONNECT_FIRST
+  instance.rpc = RpcClient:new({
+    src = opts.src,
+    send = function(text)
+      if instance.socket then
+        instance.socket:Send(text)
+      end
+    end,
+    password = function()
+      return instance.passwordText
+    end,
+    onNotify = function(method, params)
+      instance:_notify(method, params)
+    end,
+  })
+  return instance
+end
+
+--- @private
+function Connection:_setStatus(text, connected)
+  self.opts.onStatus(text, connected)
+end
+
+--- @private
+function Connection:_closeSocket()
+  self.generation = self.generation + 1
+  CancelTimer(self.timerPrefix .. "Handshake")
+  self.rpc:failAll("disconnected")
+  local socket = self.socket
+  self.socket = nil
+  if socket then
+    -- The module keeps a socket under its URL until the close timer runs, so a
+    -- new one for the same device waits for that.
+    self.closing = true
+    socket:delete(function()
+      self.closing = false
+      if self.connectAfterClose then
+        self.connectAfterClose = false
+        self:connect()
+      end
+    end)
+  end
+  if self.connected then
+    self.connected = false
+    if self.opts.onLost then
+      self.opts.onLost()
+    end
+  end
+end
+
+--- Point the connection at a device and reconnect.
+--- @param host string The device's IP address or host name.
+--- @param password string The device password, or "" for none.
+function Connection:configure(host, password)
+  log:trace("Connection:configure(%s, %s)", host, not IsEmpty(password) and "****" or "")
+  self.host = host or ""
+  self.passwordText = password or ""
+  self.rpc:resetAuth()
+  self.encryptedOnly = false
+  self.delay = RECONNECT_FIRST
+  self:connect()
+end
+
+--- Drop the socket and stop reconnecting.
+function Connection:stop()
+  CancelTimer(self.timerPrefix .. "Reconnect")
+  self.connectAfterClose = false
+  self:_closeSocket()
+end
+
+--- Open a fresh socket now.
+function Connection:connect()
+  self:stop()
+  if IsEmpty(self.host) then
+    self:_setStatus(STATUS.NOT_CONFIGURED, false)
+    return
+  end
+  if self.closing then
+    self.connectAfterClose = true
+    self:_setStatus(STATUS.CONNECTING, false)
+    return
+  end
+  local url = "ws://" .. self.host .. "/rpc"
+  local socket = self.newSocket(url)
+  if not socket then
+    log:error("Could not open a WebSocket to %s", url)
+    self:_scheduleReconnect()
+    return
+  end
+  local generation = self.generation
+  local function current()
+    return generation == self.generation
+  end
+  self.socket = socket
+  socket:SetEstablishedFunction(function()
+    if current() then
+      CancelTimer(self.timerPrefix .. "Handshake")
+      self:_sync()
+    end
+  end)
+  socket:SetProcessMessageFunction(function(_, data)
+    if current() then
+      self.rpc:handleMessage(data)
+    end
+  end)
+  local function dropped()
+    if current() then
+      if self:_redirectedToHttps(socket) then
+        return
+      end
+      log:info("Lost the connection to %s", self.host)
+      self:_closeSocket()
+      self:_scheduleReconnect()
+    end
+  end
+  socket:SetOfflineFunction(dropped)
+  socket:SetClosedByRemoteFunction(dropped)
+  self:_setStatus(STATUS.CONNECTING, false)
+  SetTimer(self.timerPrefix .. "Handshake", HANDSHAKE_TIMEOUT * ONE_SECOND, function()
+    if current() then
+      self:_handshakeTimedOut(socket)
+    end
+  end)
+  socket:Start()
+end
+
+--- If the device answered the upgrade with a redirect to HTTPS, report it and
+--- check again after the longest wait. The device may close the socket after
+--- the redirect or leave it open, so both paths ask.
+--- @private
+--- @param socket table The socket the answer arrived on.
+--- @return boolean redirected Whether the answer was a redirect to HTTPS.
+function Connection:_redirectedToHttps(socket)
+  local answer = socket.buf or ""
+  if not (answer:match("^HTTP/1%.%d 30%d") and answer:lower():find("location:%s*https://")) then
+    return false
+  end
+  log:warn("%s accepts only encrypted connections", self.host)
+  self.encryptedOnly = true
+  self:_closeSocket()
+  self:_setStatus(STATUS.ENCRYPTED_ONLY, false)
+  self.delay = RECONNECT_CAP
+  SetTimer(self.timerPrefix .. "Reconnect", RECONNECT_CAP * ONE_SECOND, function()
+    self:connect()
+  end)
+  return true
+end
+
+--- @private
+function Connection:_handshakeTimedOut(socket)
+  if self:_redirectedToHttps(socket) then
+    return
+  end
+  log:info("No WebSocket answer from %s", self.host)
+  self:_closeSocket()
+  self:_scheduleReconnect()
+end
+
+--- @private
+function Connection:_scheduleReconnect()
+  local wait = self.delay
+  self.delay = math.min(self.delay * 2, RECONNECT_CAP)
+  self:_setStatus(string.format(STATUS.OFFLINE, wait), false)
+  SetTimer(self.timerPrefix .. "Reconnect", wait * ONE_SECOND, function()
+    self:connect()
+  end)
+end
+
+--- @private
+function Connection:_failed(err)
+  if err.code == -1 then
+    return
+  end
+  if err.code == 401 then
+    local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.PASSWORD_INCORRECT
+    log:warn("%s: %s", self.host, text)
+    self:stop()
+    self:_setStatus(text, false)
+    return
+  end
+  if err.code == 429 then
+    self:stop()
+    self:_setStatus(string.format(STATUS.LOCKED_OUT, LOCKOUT_WAIT), false)
+    SetTimer(self.timerPrefix .. "Reconnect", LOCKOUT_WAIT * ONE_SECOND, function()
+      self:connect()
+    end)
+    return
+  end
+  log:error("%s answered error %s: %s", self.host, err.code, err.message)
+  self:_closeSocket()
+  self:_scheduleReconnect()
+end
+
+--- @private
+function Connection:_sync()
+  local generation = self.generation
+  local function onFail(err)
+    if generation == self.generation then
+      self:_failed(err)
+    end
+  end
+  self.rpc:call("Shelly.GetDeviceInfo"):next(function(info)
+    if generation ~= self.generation then
+      return
+    end
+    self.info = info or {}
+    return self.rpc:call("Shelly.GetConfig"):next(function(config)
+      if generation ~= self.generation then
+        return
+      end
+      self.config = config or {}
+      return self.rpc:call("Shelly.GetStatus"):next(function(status)
+        if generation ~= self.generation then
+          return
+        end
+        self.status = status or {}
+        self.connected = true
+        self.delay = RECONNECT_FIRST
+        self:_setStatus(STATUS.CONNECTED, true)
+        if self.opts.onSync then
+          self.opts.onSync(self, true)
+        end
+      end, onFail)
+    end, onFail)
+  end, onFail)
+end
+
+--- Read the full status again, as after a reconnect.
+function Connection:refresh()
+  if not (self.socket and self.connected) then
+    self:connect()
+    return
+  end
+  local generation = self.generation
+  self.rpc:call("Shelly.GetStatus"):next(function(status)
+    if generation == self.generation then
+      self.status = status or {}
+      if self.opts.onSync then
+        self.opts.onSync(self, false)
+      end
+    end
+  end, function(err)
+    if generation == self.generation then
+      self:_failed(err)
+    end
+  end)
+end
+
+--- Apply a notification from the device.
+--- @param method string NotifyStatus, NotifyFullStatus or NotifyEvent.
+--- @param params table The notification's params.
+function Connection:_notify(method, params)
+  if method == "NotifyStatus" or method == "NotifyFullStatus" then
+    for key, value in pairs(params) do
+      if key ~= "ts" then
+        if method == "NotifyFullStatus" or value == NULL or type(self.status[key]) ~= "table" then
+          self.status[key] = value ~= NULL and RpcClient.stripNulls(value) or nil
+        else
+          merge(self.status[key], value)
+        end
+        if self.opts.onChange then
+          self.opts.onChange(key, self.status[key])
+        end
+      end
+    end
+  elseif method == "NotifyEvent" then
+    for _, event in ipairs(type(params.events) == "table" and params.events or {}) do
+      if self.opts.onEvent then
+        self.opts.onEvent(RpcClient.stripNulls(event))
+      end
+    end
+  end
+end
+
+return Connection
