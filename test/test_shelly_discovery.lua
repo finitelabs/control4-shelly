@@ -97,6 +97,20 @@ do
   T.eq("ttl 0 lists nothing", #Discovery.devices({ { ip = "192.0.2.10", data = bye } }), 0)
 end
 
+T.section("a TXT entry longer than its record is not read past the record")
+do
+  local Mdns = require("shelly.mdns")
+  local full = PLUS .. "." .. SHELLY
+  local records = {
+    record(full, 16, "\20gen=2"),
+    record(SHELLY, 12, name(full)),
+  }
+  local msg = u16(0) .. u16(0x8400) .. u16(0) .. u16(#records) .. u16(0) .. u16(0) .. table.concat(records)
+  local read = Mdns.records(msg)
+  T.eq("both records read", #read, 2)
+  T.eq("nothing taken from the next record", read[1].txt.gen, nil)
+end
+
 -- A search over a fake socket on a virtual clock.
 local clock = F.virtualClock()
 local sent, queued, closed = {}, {}, false

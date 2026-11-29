@@ -163,6 +163,10 @@ function Reader:txt(pos, len)
   local txt, stop = {}, pos + len
   while pos < stop do
     local n = self:u8(pos)
+    -- An entry that claims to run past the record would read the next one.
+    if not n or pos + n >= stop then
+      break
+    end
     local entry = self.data:sub(pos + 1, pos + n)
     local key, value = entry:match("^([^=]+)=(.*)$")
     if key then
