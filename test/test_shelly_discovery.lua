@@ -131,7 +131,8 @@ local function compressed(port, addresses, entries)
   body = body .. rr(pointer(12), 12, string.char(#PLUS) .. PLUS .. pointer(12))
   local hostAt = 12 + #body + 2 + 10 + 6
   -- The owner points at the instance name, itself a label and a pointer: two jumps.
-  body = body .. rr(pointer(instanceAt), 33, u16(0) .. u16(0) .. u16(port) .. string.char(#PLUS) .. PLUS .. pointer(localAt))
+  body = body
+    .. rr(pointer(instanceAt), 33, u16(0) .. u16(0) .. u16(port) .. string.char(#PLUS) .. PLUS .. pointer(localAt))
   body = body .. rr(pointer(instanceAt), 16, txt(entries))
   local extra = {}
   for _, ip in ipairs(addresses) do
@@ -180,9 +181,17 @@ do
   local reserved = one .. "\65" .. string.rep("a", 65) .. "\0" .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"
   T.eq("a label length with the reserved bits: nothing", #Mdns.records(reserved), 0)
   local long = string.rep("\60" .. string.rep("a", 60), 5) .. "\0"
-  T.eq("a name over 255 bytes: nothing", #Mdns.records(one .. long .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"), 0)
+  T.eq(
+    "a name over 255 bytes: nothing",
+    #Mdns.records(one .. long .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"),
+    0
+  )
   local other = rr(name(SHELLY), 12, name("a-long-instance-name." .. HTTP))
-  T.eq("a PTR to an instance of another service: nothing", #Mdns.services({ { data = one .. other, ip = "192.0.2.70" } }, SHELLY), 0)
+  T.eq(
+    "a PTR to an instance of another service: nothing",
+    #Mdns.services({ { data = one .. other, ip = "192.0.2.70" } }, SHELLY),
+    0
+  )
 
   local service = "\7_shelly\4_tcp\5local\0"
   local ptrs = {}

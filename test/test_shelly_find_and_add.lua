@@ -304,7 +304,11 @@ do
   s.offline(s)
   T.eq("searched", searches, before + 1)
   T.eq("the host name stays", Properties["IP Address"], "porch.local")
-  T.contains("a search that asks no names still lists the name heard before", lists["Device"], "Porch Light (192.0.2.55)")
+  T.contains(
+    "a search that asks no names still lists the name heard before",
+    lists["Device"],
+    "Porch Light (192.0.2.55)"
+  )
 end
 
 T.section("Find and Add Shellys")
@@ -474,7 +478,14 @@ end
 T.section("an add the controller refuses or never answers counts as failed")
 do
   network = {
-    { key = "02000000aaaa", id = "shellyplus1-02000000aaaa", mac = "02000000aaaa", ip = "192.0.2.16", port = 80, gen = 2 },
+    {
+      key = "02000000aaaa",
+      id = "shellyplus1-02000000aaaa",
+      mac = "02000000aaaa",
+      ip = "192.0.2.16",
+      port = 80,
+      gen = 2,
+    },
   }
   ShimSetDevices({ [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 } })
   ShimSetDriverFiles({})
