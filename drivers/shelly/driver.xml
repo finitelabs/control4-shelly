@@ -156,6 +156,10 @@
     </properties>
     <actions>
       <action>
+        <name>Find and Add Shellys</name>
+        <command>Find_and_Add_Shellys</command>
+      </action>
+      <action>
         <name>Refresh Device</name>
         <command>Refresh_Device</command>
       </action>

@@ -74,6 +74,10 @@ end)
 T.eq("Refresh Device does not connect", opened(), 0)
 T.eq("status unchanged after Refresh Device", Properties["Connection Status"], drivercentral.UNLICENSED_STATUS)
 
-T.eq("no search at start", searches, 0)
+T.capture(function()
+  ExecuteCommand("Find_and_Add_Shellys", {})
+end)
+T.eq("no search, at start or from Find and Add Shellys", searches, 0)
+T.eq("nothing added", ShimPendingAdds(), 0)
 
 T.finish()

@@ -1,10 +1,10 @@
--- Tests for drivers/shelly/driver.lua's Device picker and following a device to a new address by
--- its MAC.
+-- Tests for drivers/shelly/driver.lua's Device picker, following a device to a new address by its
+-- MAC, and the Find and Add Shellys action.
 --
 -- Run from the driver root:
 --   make test
 -- or:
---   ./test/run_test.sh test_shelly_device_picker.lua
+--   ./test/run_test.sh test_shelly_find_and_add.lua
 
 local T = require("testlib")
 require("c4_shim")
@@ -205,6 +205,119 @@ do
   T.eq("a device found where it was stays put", Properties["IP Address"], "192.0.2.10")
   T.eq("and isn't reconnected early", #sockets, opened)
 end
+
+T.section("Find and Add Shellys")
+network = { PORCH, GARAGE, KITCHEN, CELLAR }
+local ME, OTHER = tonumber(C4:GetDeviceID()), 500
+ShimSetRoom(7)
+ShimSetDevices({
+  [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 },
+  [OTHER] = { deviceName = "Garage", driverFileName = "example.c4z", roomId = 3 },
+})
+-- Each driver's properties as GET_PROPERTIES_SYNC reads them, kept current by UPDATE_PROPERTY.
+local deviceProps = {
+  [ME] = { ["IP Address"] = "192.0.2.10", ["MAC Address"] = "" },
+  [OTHER] = { ["IP Address"] = "192.0.2.99", ["MAC Address"] = "02:00:00:00:BE:EF" },
+}
+ShimSetUIRequest(function(id, request)
+  if request ~= "GET_PROPERTIES_SYNC" then
+    return ""
+  end
+  local props = deviceProps[tonumber(id)] or {}
+  local out = { "<properties>" }
+  for name, value in pairs(props) do
+    out[#out + 1] = string.format("<property><name>%s</name><value>%s</value></property>", name, value)
+  end
+  out[#out + 1] = "</properties>"
+  return table.concat(out)
+end)
+local sentTo = {}
+local sendToDevice = C4.SendToDevice
+function C4:SendToDevice(id, command, params, ...)
+  sentTo[#sentTo + 1] = { id = tonumber(id), command = command, params = params }
+  if command == "UPDATE_PROPERTY" then
+    -- A driver always reports every property it has; a new one starts with an empty MAC Address.
+    deviceProps[tonumber(id)] = deviceProps[tonumber(id)] or { ["MAC Address"] = "" }
+    deviceProps[tonumber(id)][params.Name] = params.Value
+  end
+  return sendToDevice(self, id, command, params, ...)
+end
+ShimSetDriverFiles({ "example.c4z" })
+
+local _, _, output = T.capture(function()
+  ExecuteCommand("Find_and_Add_Shellys", {})
+end)
+T.eq("one add at a time", ShimPendingAdds(), 1)
+T.contains("says what it found", output, "Found 4 Shelly device(s); adding 1")
+local _, _, busy = T.capture(function()
+  ExecuteCommand("Find_and_Add_Shellys", {})
+end)
+T.contains("a second press while adding waits", busy, "already being added")
+T.capture(function()
+  ShimAnswerAdds()
+end)
+local added = {}
+for id, d in pairs(C4:GetDevices({ C4iNames = "example.c4z" })) do
+  if id ~= ME and id ~= OTHER then
+    added[#added + 1] = { id = id, name = d.deviceName, room = d.roomId }
+  end
+end
+T.eq("only the missing Gen2 or later device is added", #added, 1)
+T.eq("named from the device", added[1] and added[1].name, "Kitchen, Island")
+T.eq("in this driver's room", added[1] and added[1].room, 7)
+local pointed
+for _, s in ipairs(sentTo) do
+  if s.id == (added[1] and added[1].id) and s.command == "UPDATE_PROPERTY" then
+    pointed = s.params
+  end
+end
+T.eq("given the device's IP Address", pointed, { Name = "IP Address", Value = "192.0.2.12" })
+
+T.section("the name when the device has none")
+local Finder = require("shelly.finder")
+T.eq("model and the end of the MAC", Finder.nameFor(GARAGE), "Shelly Pro2 00BEEF")
+T.eq("without a model", Finder.nameFor({ id = "shellyx-02000000abcd", mac = "02000000abcd", gen = 2 }), "Shelly 00ABCD")
+
+T.section("several missing devices are spaced")
+network = {
+  GARAGE,
+  KITCHEN,
+  {
+    key = "020000001234",
+    id = "shellyplusi4-020000001234",
+    mac = "020000001234",
+    ip = "192.0.2.13",
+    port = 80,
+    gen = 2,
+    app = "PlusI4",
+  },
+}
+ShimSetDevices({ [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 } })
+T.capture(function()
+  ExecuteCommand("Find_and_Add_Shellys", {})
+end)
+T.eq("first add asked", ShimPendingAdds(), 1)
+T.capture(function()
+  ShimAnswerAdds()
+end)
+clock.run(4999)
+T.eq("the next waits for the spacing", ShimPendingAdds(), 0)
+clock.run(1)
+T.eq("then it is asked", ShimPendingAdds(), 1)
+local _, _, done = T.capture(function()
+  ShimAnswerAdds()
+  clock.run(5000)
+  ShimAnswerAdds()
+end)
+T.contains("reports the count", done, "Added 3 Shelly driver(s), 0 failed")
+T.eq("no errors along the way", clock.errors, {})
+
+T.section("nothing missing")
+local _, _, none = T.capture(function()
+  ExecuteCommand("Find_and_Add_Shellys", {})
+end)
+T.contains("says so", none, "already has a driver")
+T.eq("adds nothing", ShimPendingAdds(), 0)
 
 T.section("destroyed")
 OnDriverDestroyed()

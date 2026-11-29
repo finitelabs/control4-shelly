@@ -9,6 +9,7 @@ local log = require("lib.logging")
 local persist = require("lib.persist")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
+local Finder = require("shelly.finder")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -57,6 +58,11 @@ end
 --- @return string
 local function ipAddress()
   return ((Properties["IP Address"] or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+--- @return string file This driver's file, which Find and Add adds more of.
+local function driverFile()
+  return C4.GetDriverFileName and C4:GetDriverFileName() or "shelly.c4z"
 end
 
 --- Remember the MAC of the device that answered, when the driver has none yet.
@@ -353,6 +359,36 @@ function OPC.Password(propertyValue)
   if gInitialized then
     connectDevice()
   end
+end
+
+--- Look for Shellys and add a driver, in this driver's room, for each Gen2 or later one the
+--- project doesn't have yet.
+function EC.Find_and_Add_Shellys()
+  log:trace("EC.Find_and_Add_Shellys()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not adding: no active license")
+    return
+  end
+  --#endif
+  if Finder.running then
+    log:print("Shellys are already being added")
+    return
+  end
+  search():next(function(found)
+    local file = driverFile()
+    local missing = Finder.missing(found, Finder.known(file))
+    if #missing == 0 then
+      log:print("Found %d Shelly device(s); each one this driver connects to already has a driver", #found)
+      return
+    end
+    log:print("Found %d Shelly device(s); adding %d", #found, #missing)
+    return Finder.add(file, tointeger(C4:RoomGetId()) or 0, missing):next(function(result)
+      log:print("Added %d Shelly driver(s), %d failed", result.added, result.failed)
+    end, function(err)
+      log:warn("Could not add Shellys: %s", tostring(err))
+    end)
+  end)
 end
 
 function EC.Refresh_Device()

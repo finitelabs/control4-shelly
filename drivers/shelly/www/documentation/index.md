@@ -61,6 +61,11 @@ device itself show up at once.
 
 **Connection Status** reads `Connected` once the driver reaches the device.
 
+To add the rest of the house's Shellys at once, run **Find and Add Shellys** on
+that driver. It adds a driver for each Shelly not yet in the project, named from
+the device, in the same room, and points each one at its device. Enter
+**Password** on each new driver whose Shelly has one.
+
 The driver follows its Shelly by its MAC address, so a new IP address from the
 router is picked up on its own.
 
@@ -163,7 +168,8 @@ Log Level.
 
 Lists the Shellys found on the network as `Name (address)`, with the name set on
 the device, or its id when it has none. Picking one sets **IP Address** and
-makes it this driver's device. The list is filled when the driver starts.
+makes it this driver's device. The list is filled when the driver starts and
+each time **Find and Add Shellys** runs.
 
 Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
 driver doesn't connect to them, so picking one changes nothing.
@@ -220,6 +226,17 @@ Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
 Displays the device's hardware address.
 
 ## Driver Actions
+
+### Find and Add Shellys
+
+Searches the network and adds a driver, in this driver's room, for each Gen2,
+Gen3 or Gen4 Shelly the project doesn't have yet. A Shelly counts as in the
+project when a Shelly driver shows its MAC address or has its IP address. Each
+new driver is named from the device, or from its model and the end of its MAC
+address, and gets the device's IP address. The drivers are added one at a time,
+a few seconds apart; the Lua tab shows how many were added.
+
+Nothing is ever added unless this action is run.
 
 ### Refresh Device
 
