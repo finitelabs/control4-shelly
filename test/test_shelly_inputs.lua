@@ -82,6 +82,9 @@ T.eq("then OPENED", commandsTo(c2.bindingId), "CLOSED/NOTIFY,OPENED/NOTIFY")
 sent = {}
 OBC[c3.bindingId](c3.bindingId, "CONTACT_SENSOR", 1)
 T.eq("a new binding gets the state", commandsTo(c3.bindingId), "STATE_CLOSED/NOTIFY")
+sent = {}
+OBC[c3.bindingId](c3.bindingId, "CONTACT_SENSOR", 0)
+T.eq("an unbind gets nothing", commandsTo(c3.bindingId), "")
 T.eq("no contact for a button input", contact("input:0"), nil)
 
 T.section("buttons")

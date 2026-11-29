@@ -353,4 +353,42 @@ do
   T.falsy("no reconnect left over from the drop", timerPending("Reconnect"))
 end
 
+T.section("settings read again")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  sync(h)
+  local s = h.socket()
+  local syncs = #h.syncs
+  h.conn:reloadConfig()
+  T.eq("asks for the settings", s:last().method, "Shelly.GetConfig")
+  s:reply({ ["switch:0"] = { id = 0, name = "Porch Light" } })
+  T.eq("applies them", h.conn.config["switch:0"].name, "Porch Light")
+  T.eq("and tells the driver, as no new connect", h.syncs[#h.syncs], false)
+  T.eq("once", #h.syncs, syncs + 1)
+
+  local sent = #s.sent
+  h.conn:reloadConfig()
+  local old = s
+  old.offline(old)
+  syncs = #h.syncs
+  old:reply({ ["switch:0"] = { id = 0, name = "Stale" } })
+  T.eq("an answer from a dropped connection is ignored", h.conn.config["switch:0"].name, "Porch Light")
+  T.eq("and tells the driver nothing", #h.syncs, syncs)
+  T.truthy("the read was sent before the drop", #old.sent == sent + 1)
+
+  local before = #h.socket().sent
+  local waiting = 0
+  for _ in pairs(h.conn.rpc.pending) do
+    waiting = waiting + 1
+  end
+  h.conn:reloadConfig()
+  T.eq("nothing is asked while not connected", #h.socket().sent, before)
+  local after = 0
+  for _ in pairs(h.conn.rpc.pending) do
+    after = after + 1
+  end
+  T.eq("and no call is left waiting", after, waiting)
+end
+
 T.finish()

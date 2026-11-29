@@ -141,6 +141,11 @@ calls[#calls].d:reject({ code = -103, message = "busy" })
 T.eq("the refusal reaches the caller", refused and refused.code, -103)
 
 calls = {}
+RFP[b0.bindingId](b0.bindingId, "OPEN", {})
+T.truthy("OPEN turns it off", calls[1] and calls[1].method == "Switch.Set" and calls[1].params.on == false)
+calls[1].d:resolve({ was_on = false })
+
+calls = {}
 RFP[b0.bindingId](b0.bindingId, "TOGGLE", {})
 T.eq("TOGGLE sends Switch.Toggle", calls[1].method, "Switch.Toggle")
 T.eq("showing the flip", lastSent().command, "CLOSED")
@@ -242,6 +247,9 @@ guarded.items["switch:1"].shown = nil
 OBC[b1.bindingId](b1.bindingId, "RELAY", 1)
 T.eq("nothing while the state is unknown", #sent, 0)
 guarded.items["switch:1"].shown = shownOn1
+sent = {}
+OBC[b1.bindingId](b1.bindingId, "RELAY", 0)
+T.eq("an unbind gets nothing", #sent, 0)
 
 T.section("restore")
 local again = Outputs:new(call)

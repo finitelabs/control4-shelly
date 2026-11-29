@@ -183,4 +183,20 @@ T.eq("nothing is shown on the relay", #proxied, proxyBefore)
 T.eq("the relay keeps its state", lastTo(relay0.bindingId), shown)
 T.eq("and no event fires", #fired, firedBefore)
 
+T.section("restart")
+do
+  local onEventId = Select(require("lib.events"):getEvents(), "relay", "switch:0:on", "eventId")
+  RFP[relay0.bindingId] = nil
+  ShimResetEvents()
+  ShimRestartDirector()
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  T.eq("a saved relay takes commands before the device is reached", type(RFP[relay0.bindingId]), "function")
+  ShimLateInit()
+  T.truthy("its saved events are declared again", onEventId and ShimEvents()[onEventId])
+end
+
 T.finish()
