@@ -44,6 +44,16 @@ local STATUS = {
 --- @field status table<string, table> Current status by component key.
 --- @field connected boolean Whether the device answered the last full sync.
 --- @field encryptedOnly boolean Whether the device refused plain WebSocket and pointed at HTTPS.
+--- @field opts table The callbacks and settings the connection was created with.
+--- @field timerPrefix string The prefix for this connection's timer names.
+--- @field newSocket fun(url: string): table|nil Opens a WebSocket to a URL.
+--- @field rpc RpcClient The JSON-RPC client on the current socket.
+--- @field passwordText string The device password, or "" for none.
+--- @field socket table|nil The current WebSocket, if one is open.
+--- @field closing boolean Whether an old socket is still closing.
+--- @field connectAfterClose boolean Whether to connect once the old socket has closed.
+--- @field generation integer Counts sockets, so callbacks from an old one are ignored.
+--- @field delay integer Seconds before the next reconnect.
 local Connection = {}
 Connection.__index = Connection
 
@@ -342,7 +352,9 @@ function Connection:refresh()
   end)
 end
 
---- @private
+--- Apply a notification from the device.
+--- @param method string NotifyStatus, NotifyFullStatus or NotifyEvent.
+--- @param params table The notification's params.
 function Connection:_notify(method, params)
   if method == "NotifyStatus" or method == "NotifyFullStatus" then
     for key, value in pairs(params) do

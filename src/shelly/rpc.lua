@@ -27,6 +27,9 @@ local NULL = setmetatable({}, {
 --- @field pending table<integer, table> Calls waiting for a reply, by id.
 --- @field challenge table|nil The device's last digest challenge.
 --- @field nc integer The nonce count used with the current challenge.
+--- @field send fun(text: string) Sends one text frame to the device.
+--- @field password fun(): string Returns the device password, or "" for none.
+--- @field onNotify fun(method: string, params: table)|nil Receives the device's notifications.
 local RpcClient = {}
 RpcClient.__index = RpcClient
 

@@ -13,7 +13,7 @@ local RPC_A2 = "dummy_method:dummy_uri"
 --- @param text string The text to hash.
 --- @return string hex The lower-case hex digest.
 function Digest.sha256(text)
-  return string.lower(C4:Hash("SHA256", text, { return_encoding = "HEX" }))
+  return string.lower(C4:Hash("SHA256", text, { return_encoding = "HEX" }) or "")
 end
 
 --- A random client nonce.
