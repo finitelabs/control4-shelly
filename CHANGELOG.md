@@ -36,6 +36,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added a relay connection, On and Off events and an OUTPUT_N_STATE variable for
   each output.
 - Added a contact sensor connection for each input set to Switch.
+- Added a COUNTER_N variable for each input set to Count, and an INPUT_N_PERCENT
+  variable for each input set to Analog.
 - Added a button link connection and Pressed, Released, Double Pressed, Triple
   Pressed and Long Pressed events for each input set to Button.
 - Added the Turn Output On, Turn Output Off, Toggle Output and Turn Output On

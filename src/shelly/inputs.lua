@@ -3,7 +3,8 @@
 --- - switch: a CONTACT_SENSOR connection, Closed while the input is on.
 --- - button: a BUTTON_LINK connection that taps and holds as a keypad button does (DO_PUSH then DO_CLICK, or
 ---   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events.
---- - anything else (analog, count): nothing here.
+--- - count: a COUNTER_N variable with the device's total count.
+--- - analog: an INPUT_N_PERCENT variable with the device's reading in percent.
 ---
 --- Connections and events are keyed by component, so they stay put when the device's name for an input changes. An
 --- input whose type changes loses the old type's connection and gets the new one's.
@@ -11,6 +12,7 @@
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -28,9 +30,15 @@ require("lib.utils")
 --- @field down boolean Whether a press began that has not ended.
 --- @field held boolean Whether the press under way became a long press.
 
+--- @class ShellyReading
+--- @field key string Its component key, input:N.
+--- @field variable string Its variable: COUNTER_N for a count input, INPUT_N_PERCENT for an analog one.
+--- @field field fun(status: table): number|nil Its value in the component's status.
+
 --- @class ShellyInputs
 --- @field contacts table<string, ShellyContact> The switch inputs, by component key.
 --- @field buttons table<string, ShellyButton> The button inputs, by component key.
+--- @field readings table<string, ShellyReading> The count and analog inputs, by component key.
 local Inputs = {}
 Inputs.__index = Inputs
 
@@ -58,6 +66,7 @@ function Inputs:new()
   local instance = setmetatable({}, self)
   instance.contacts = {}
   instance.buttons = {}
+  instance.readings = {}
   return instance
 end
 
@@ -134,6 +143,40 @@ function Inputs:restore()
   end
 end
 
+--- Each reading input type: its variable's name and where its value is in the status.
+local READINGS = {
+  count = {
+    variable = "COUNTER_%d",
+    field = function(status)
+      return tonumber(Select(status, "counts", "total"))
+    end,
+  },
+  analog = {
+    variable = "INPUT_%d_PERCENT",
+    field = function(status)
+      return tonumber(status.percent)
+    end,
+  },
+}
+
+--- @param item ShellyReading
+--- @param status table|nil
+function Inputs:_reportReading(item, status)
+  local value = type(status) == "table" and item.field(status) or nil
+  if value then
+    values:update(item.variable, value, "NUMBER" --[[@as VariableType]])
+  end
+end
+
+--- @param key string
+function Inputs:_removeReading(key)
+  local item = self.readings[key]
+  if item then
+    values:delete(item.variable)
+    self.readings[key] = nil
+  end
+end
+
 --- @param key string
 function Inputs:_removeContact(key)
   log:info("%s is no longer a switch input; removing its contact connection", key)
@@ -168,6 +211,22 @@ function Inputs:sync(config, status)
         buttons[key] = true
         self:_addButton(key, name, own or (name .. " Button"))
       end
+      local kind = READINGS[cfg.type]
+      local variable = kind and string.format(kind.variable, id + 1) or nil
+      local was = self.readings[key]
+      if was and was.variable ~= variable then
+        self:_removeReading(key)
+      end
+      if kind and variable then
+        local item = { key = key, variable = variable, field = kind.field }
+        self.readings[key] = item
+        self:_reportReading(item, status and status[key])
+      end
+    end
+  end
+  for key, _ in pairs(self.readings) do
+    if not Select(config, key) or not READINGS[Select(config, key, "type")] then
+      self:_removeReading(key)
     end
   end
   for key, _ in pairs(bindings:getDynamicBindings(Inputs.CONTACT_NAMESPACE)) do
@@ -194,13 +253,17 @@ function Inputs:sync(config, status)
   end
 end
 
---- Show a component's new status, when it is one of the switch inputs.
+--- Show a component's new status, when it is one of the switch, count or analog inputs.
 --- @param key string
 --- @param status table|nil
 function Inputs:changed(key, status)
   local item = self.contacts[key]
   if item and type(status) == "table" then
     self:_reportContact(item, status.state)
+  end
+  local reading = self.readings[key]
+  if reading then
+    self:_reportReading(reading, status)
   end
 end
 

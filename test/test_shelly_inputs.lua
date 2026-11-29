@@ -1,5 +1,5 @@
 -- Tests for src/shelly/inputs.lua: a CONTACT_SENSOR per switch input, a BUTTON_LINK and
--- press events per button input, nothing for other types, all kept by component key.
+-- press events per button input, a variable per count or analog input, all kept by component key.
 --
 -- Run from the driver root:
 --   make test
@@ -173,12 +173,34 @@ inputs:sync({
   ["input:0"] = { id = 0, type = "switch" },
   ["input:2"] = { id = 2, type = "count" },
   ["input:3"] = { id = 3, type = "analog" },
-}, {})
+}, {
+  ["input:2"] = { id = 2, counts = { total = 42, xtotal = 4.2 } },
+  ["input:3"] = { id = 3, percent = 37.5 },
+})
 T.eq("a count input gets no link", button("input:2"), nil)
 T.eq("or contact", contact("input:2"), nil)
 T.eq("an analog input gets no contact", contact("input:3"), nil)
 T.eq("a missing input loses its link", button("input:1"), nil)
 T.truthy("the switch input stays", contact("input:0"))
+T.eq("a count input's total goes to COUNTER_N, from 1", Variables["COUNTER_3"], "42")
+T.eq("an analog input's percent goes to INPUT_N_PERCENT", Variables["INPUT_4_PERCENT"], "37.5")
+T.eq("no variable for a switch input", Variables["COUNTER_1"], nil)
+inputs:changed("input:2", { id = 2, counts = { total = 43 } })
+T.eq("a new count updates it", Variables["COUNTER_3"], "43")
+inputs:changed("input:3", { id = 3, percent = 50 })
+T.eq("a new reading updates it", Variables["INPUT_4_PERCENT"], "50")
+inputs:changed("input:3", { id = 3 })
+T.eq("a delta without the reading leaves it", Variables["INPUT_4_PERCENT"], "50")
+inputs:sync({
+  ["input:0"] = { id = 0, type = "switch" },
+  ["input:2"] = { id = 2, type = "switch" },
+  ["input:3"] = { id = 3, type = "count" },
+}, { ["input:3"] = { id = 3, counts = { total = 5 } } })
+T.eq("a count input turned switch loses its variable", Variables["COUNTER_3"], nil)
+T.eq("an analog input turned count loses its percent", Variables["INPUT_4_PERCENT"], nil)
+T.eq("and gets a counter", Variables["COUNTER_4"], "5")
+inputs:sync({ ["input:0"] = { id = 0, type = "switch" }, ["input:2"] = { id = 2, type = "switch" } }, {})
+T.eq("a missing input loses its variable", Variables["COUNTER_4"], nil)
 
 T.section("restore")
 local again = Inputs:new()

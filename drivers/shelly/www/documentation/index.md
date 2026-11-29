@@ -283,7 +283,8 @@ keypad button's link, or to anything that takes one, and a press acts as a press
 of that button: a tap as a tap, a long press as a hold until release.
 
 Changing an input's type in the Shelly app swaps its connection for the new
-type's. Inputs of other types (count, analog) get no connection.
+type's. Count and analog inputs get no connection; their readings go to
+variables instead.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -318,6 +319,14 @@ place in programming through a rename.
 ### OUTPUT_N_STATE (boolean)
 
 Whether output N is on.
+
+### COUNTER_N (number)
+
+The total count of input N, for an input set to Count in the Shelly app.
+
+### INPUT_N_PERCENT (number)
+
+The reading of input N in percent, for an input set to Analog in the Shelly app.
 
 ## Commands
 
