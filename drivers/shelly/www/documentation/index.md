@@ -267,6 +267,8 @@ A relay connection for each output. A relay driver bound to it can turn the
 output on or off, toggle it, or pulse it; the pulse uses the device's own timer,
 so the output turns back off even if the controller restarts meanwhile. The
 connection shows a change at once and puts it back if the Shelly refuses it.
+While the Shelly is offline a command is not sent, and the connection keeps
+showing the output's last known state.
 
 An output whose input is set to Detached in the Shelly app is still a relay
 here.
@@ -301,8 +303,10 @@ Fires when the driver loses its connection to the Shelly.
 
 ### Output N On / Output N Off
 
-Fire when an output turns on or off, from any source. The state the driver reads
-when it connects is not a change, so it fires neither.
+Fire when the Shelly reports that an output turned on or off, from any source.
+A command the Shelly refuses, or one sent while it is offline, fires neither.
+The state the driver reads when it connects is not a change, so it fires
+neither.
 
 ### Input N Pressed / Released / Double Pressed / Triple Pressed / Long Pressed
 
