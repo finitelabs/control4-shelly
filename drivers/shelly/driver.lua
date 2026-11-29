@@ -436,7 +436,7 @@ function EC.Find_and_Add_Shellys()
     end
     log:print("Found %d Shelly device(s); adding %d", #found, #missing)
     return Finder.add(file, tointeger(C4:RoomGetId()) or 0, missing):next(function(result)
-      log:print("Added %d Shelly driver(s), %d failed", result.added, result.failed)
+      log:print("Added %d Shelly driver(s), %d failed, %d skipped", result.added, result.failed, result.skipped)
     end, function(err)
       log:warn("Could not add Shellys: %s", tostring(err))
     end)

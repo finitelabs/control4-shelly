@@ -23,6 +23,7 @@ local ADD_TIMEOUT_MS = 30000
 --- @class ShellyAddResult
 --- @field added integer Drivers added.
 --- @field failed integer Adds the controller refused or never answered.
+--- @field skipped integer Devices another driver was set up for while the adds ran.
 --- @field names string[] The names the added drivers got, in order.
 
 local Finder = {}
@@ -139,7 +140,8 @@ local function add(file, room, device)
   return d
 end
 
---- Adds a driver for each device given, one at a time.
+--- Adds a driver for each device given, one at a time. The project is read again before each
+--- add, so a device another Shelly driver's Find and Add got to first is skipped.
 --- @param file string The Shelly driver's file, as shelly.c4z.
 --- @param room integer The room the new drivers go in.
 --- @param devices ShellyFound[] The devices to add, as Finder.missing gives them.
@@ -150,7 +152,7 @@ function Finder.add(file, room, devices)
   end
   Finder.running = true
   --- @type ShellyAddResult
-  local result = { added = 0, failed = 0, names = {} }
+  local result = { added = 0, failed = 0, skipped = 0, names = {} }
   local done = deferred.new()
   local i = 0
   local function nextOne()
@@ -159,6 +161,12 @@ function Finder.add(file, room, devices)
     if not device then
       Finder.running = false
       done:resolve(result)
+      return
+    end
+    if #Finder.missing({ device }, Finder.known(file)) == 0 then
+      log:info("The Shelly at %s has a driver now; skipping it", device.ip)
+      result.skipped = result.skipped + 1
+      nextOne()
       return
     end
     add(file, room, device)

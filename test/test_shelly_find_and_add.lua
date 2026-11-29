@@ -372,7 +372,7 @@ local _, _, done = T.capture(function()
   clock.run(5000)
   ShimAnswerAdds()
 end)
-T.contains("reports the count", done, "Added 3 Shelly driver(s), 0 failed")
+T.contains("reports the count", done, "Added 3 Shelly driver(s), 0 failed, 0 skipped")
 T.eq("no errors along the way", clock.errors, {})
 
 T.section("nothing missing")
@@ -381,6 +381,48 @@ local _, _, none = T.capture(function()
 end)
 T.contains("says so", none, "already has a driver")
 T.eq("adds nothing", ShimPendingAdds(), 0)
+
+T.section("a device another driver adds meanwhile is skipped")
+do
+  local BASEMENT = {
+    key = "020000005678",
+    id = "shellyplus2pm-020000005678",
+    mac = "020000005678",
+    ip = "192.0.2.14",
+    port = 80,
+    gen = 2,
+    app = "Plus2PM",
+  }
+  local ATTIC = {
+    key = "02000000abcd",
+    id = "shellyplus1-02000000abcd",
+    mac = "02000000abcd",
+    ip = "192.0.2.15",
+    port = 80,
+    gen = 2,
+    app = "Plus1",
+  }
+  network = { BASEMENT, ATTIC }
+  ShimSetDevices({ [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 } })
+  T.capture(function()
+    ExecuteCommand("Find_and_Add_Shellys", {})
+  end)
+  T.eq("the first is asked", ShimPendingAdds(), 1)
+  T.capture(function()
+    ShimAnswerAdds()
+  end)
+  -- Another Shelly driver's Find and Add adds the attic's driver during the spacing.
+  ShimSetDevices({
+    [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 },
+    [600] = { deviceName = "Attic", driverFileName = "example.c4z", roomId = 4 },
+  })
+  deviceProps[600] = { ["IP Address"] = "192.0.2.15", ["MAC Address"] = "" }
+  local _, _, out = T.capture(function()
+    clock.run(5000)
+  end)
+  T.eq("the attic isn't added twice", ShimPendingAdds(), 0)
+  T.contains("reports the skip", out, "Added 1 Shelly driver(s), 0 failed, 1 skipped")
+end
 
 T.section("destroyed")
 OnDriverDestroyed()
