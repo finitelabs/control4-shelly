@@ -113,7 +113,8 @@ setLevels(1, 100, 10)
 power:levelsChanged(1)
 fired = {}
 power:changed("switch:0", metered(0, { apower = 500 }))
-T.eq("the first reading after a level change only sets the state", #fired, 0)
+T.truthy("a level change decides from the last reading, so the next crossing fires", firedOnly("switch:0:in_use"))
+fired = {}
 power:changed("switch:0", metered(0, { apower = 50 }))
 T.eq("between the levels stays in use", #fired, 0)
 power:changed("switch:0", metered(0, { apower = 5 }))
@@ -138,8 +139,8 @@ power:changed("switch:1", metered(1, { apower = 25 }))
 T.truthy("In Use left at 0 takes Idle's", firedOnly("switch:1:in_use"))
 setLevels(2, 30, 50)
 power:levelsChanged(2)
-fired = {}
 power:changed("switch:1", metered(1, { apower = 60 }))
+fired = {}
 power:changed("switch:1", metered(1, { apower = 40 }))
 T.eq("below an Idle level above In Use is still in use", #fired, 0)
 power:changed("switch:1", metered(1, { apower = 29 }))
@@ -150,6 +151,16 @@ fired = {}
 power:changed("switch:1", metered(1, { apower = 0 }))
 power:changed("switch:1", metered(1, { apower = 3000 }))
 T.eq("both at 0 fires nothing", #fired, 0)
+
+T.section("a level change with the power steady")
+local steady = Power:new()
+steady:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 0 }) })
+setLevels(1, 100, 10)
+fired = {}
+steady:levelsChanged(1)
+T.eq("sets the state without an event", #fired, 0)
+steady:changed("switch:0", metered(0, { apower = 2000 }))
+T.truthy("so the first push above In Use fires it", firedOnly("switch:0:in_use"))
 
 T.section("before the driver is ready")
 local starting = Power:new(function()

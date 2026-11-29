@@ -327,8 +327,9 @@ Released for each press.
 
 Fire for an output that meters power: In Use when its power rises above Output N
 In Use Level, Idle when it falls below Output N Idle Level. The first reading
-after the driver connects, or after either level changes, only learns whether
-the output is in use, so it fires neither.
+after the driver connects only learns whether the output is in use, so it fires
+neither. Changing either level decides again from the last reading, also
+without firing either.
 
 Output and input events are named the way their connections are, and keep their
 place in programming through a rename.

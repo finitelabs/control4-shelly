@@ -19,8 +19,8 @@ require("lib.utils")
 --- @field key string Its component key, switch:N.
 --- @field number integer Its output number, N+1.
 --- @field name string Its events' name: the device's, or Output N+1.
---- @field inUse boolean|nil Whether the output is in use, as last decided; nil until a reading after a sync or a level
---- change.
+--- @field inUse boolean|nil Whether the output is in use, as last decided; nil until a reading after a sync.
+--- @field watts number|nil Its last power reading, to decide again from when a level changes.
 
 --- @class ShellyPower
 --- @field meters table<string, ShellyMeter> The metering outputs, by component key.
@@ -157,7 +157,11 @@ function Power:_report(item, status)
       values:update(name, tonumber(string.format(reading.format, value)), "NUMBER")
     end
   end
-  self:_applyLevels(item, tonumber(status.apower))
+  local watts = tonumber(status.apower)
+  if watts then
+    item.watts = watts
+  end
+  self:_applyLevels(item, watts)
 end
 
 --- Decide whether the output is in use from a power reading, firing In Use or Idle when that changes. The first reading
@@ -267,12 +271,14 @@ function Power:changed(key, status)
   end
 end
 
---- Start an output's In Use state again from its next reading, after one of its levels changed.
+--- Decide an output's In Use state again from its last reading, after one of its levels changed, without firing an
+--- event. The device pushes power only when it changes, so the next reading may be a long way off.
 --- @param n integer
 function Power:levelsChanged(n)
   for _, item in pairs(self.meters) do
     if item.number == n then
       item.inUse = nil
+      self:_applyLevels(item, item.watts)
     end
   end
 end
