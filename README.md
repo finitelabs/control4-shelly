@@ -22,8 +22,11 @@ device itself show up at once.
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
   - [Driver Actions](#driver-actions)
+  - [Connections](#connections)
 - [Programming](#programming)
   - [Events](#events)
+  - [Variables](#variables)
+  - [Commands](#commands)
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -186,6 +189,41 @@ Nothing is ever added unless this action is run.
 Reads the device's full status again, or reconnects if the driver is not
 connected.
 
+## Connections
+
+The driver adds a connection for each output and input the Shelly has, once it
+first reaches the device, and keeps them in step with the device: renaming an
+output or input in the Shelly app renames its connection, and one the device no
+longer has is removed. Bindings stay in place through a rename. Each is named
+from the device's name for it, or by its number, from 1, when it has none.
+
+### Output N (relay)
+
+A relay connection for each output. A relay driver bound to it can turn the
+output on or off, toggle it, or pulse it; the pulse uses the device's own timer,
+so the output turns back off even if the controller restarts meanwhile. The
+connection shows a change at once and puts it back if the Shelly refuses it.
+While the Shelly is offline a command is not sent, and the connection keeps
+showing the output's last known state.
+
+An output whose input is set to Detached in the Shelly app is still a relay
+here.
+
+### Input N (contact sensor)
+
+A contact sensor connection for each input set to Switch in the Shelly app,
+Closed while the input is on.
+
+### Input N Button (button link)
+
+A button link for each input set to Button in the Shelly app. Bind it to a
+keypad button's link, or to anything that takes one, and a press acts as a press
+of that button: a tap as a tap, a long press as a hold until release.
+
+Changing an input's type in the Shelly app swaps its connection for the new
+type's. Count and analog inputs get no connection; their readings go to
+variables instead.
+
 # <span style="color:#4594D1">Programming</span>
 
 ## Events
@@ -198,6 +236,47 @@ reconnect.
 ### Lost Connection
 
 Fires when the driver loses its connection to the Shelly.
+
+### Output N On / Output N Off
+
+Fire when the Shelly reports that an output turned on or off, from any source. A
+command the Shelly refuses, or one sent while it is offline, fires neither. The
+state the driver reads when it connects is not a change, so it fires neither.
+
+### Input N Pressed / Released / Double Pressed / Triple Pressed / Long Pressed
+
+Fire for an input set to Button: Pressed when it goes down, Released when it
+comes up, Double Pressed and Triple Pressed for two or three quick presses, and
+Long Pressed once it has been held. A double press also fires Pressed and
+Released for each press.
+
+Output and input events are named the way their connections are, and keep their
+place in programming through a rename.
+
+## Variables
+
+### OUTPUT_N_STATE (boolean)
+
+Whether output N is on.
+
+### COUNTER_N (number)
+
+The total count of input N, for an input set to Count in the Shelly app.
+
+### INPUT_N_PERCENT (number)
+
+The reading of input N in percent, for an input set to Analog in the Shelly app.
+
+## Commands
+
+### Turn Output On / Turn Output Off / Toggle Output
+
+Switch an output, by its number from 1.
+
+### Turn Output On For
+
+Turns an output on, then off again after the seconds given. The Shelly keeps the
+timer.
 
 # <span style="color:#4594D1">Support</span>
 
@@ -242,3 +321,14 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Find and Add Shellys action, which adds a driver for each Shelly not
   yet in the project, in the same room.
 - Added following the Shelly by its MAC address when its IP address changes.
+- Added a relay connection, On and Off events and an OUTPUT_N_STATE variable for
+  each output.
+- Added a contact sensor connection for each input set to Switch.
+- Added a COUNTER_N variable for each input set to Count, and an INPUT_N_PERCENT
+  variable for each input set to Analog.
+- Added a button link connection and Pressed, Released, Double Pressed, Triple
+  Pressed and Long Pressed events for each input set to Button.
+- Added the Turn Output On, Turn Output Off, Toggle Output and Turn Output On
+  For commands.
+- Added reading the Shelly's settings again when they change, so connections
+  follow renamed, added, removed and retyped outputs and inputs.

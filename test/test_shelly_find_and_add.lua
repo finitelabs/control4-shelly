@@ -376,7 +376,7 @@ for id, d in pairs(C4:GetDevices({ C4iNames = "example.c4z" })) do
   end
 end
 T.eq("only the missing Gen2 or later device is added", #added, 1)
-T.eq("its timeout is cancelled", Timer["Shelly.Add.02000000f00d"], nil)
+T.eq("its timeout is canceled", Timer["Shelly.Add.02000000f00d"], nil)
 T.eq("named from the device", added[1] and added[1].name, "Kitchen, Island")
 T.eq("in this driver's room", added[1] and added[1].room, 7)
 local pointed

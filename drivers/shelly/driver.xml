@@ -164,6 +164,67 @@
         <command>Refresh_Device</command>
       </action>
     </actions>
+    <commands>
+      <command>
+        <name>Turn Output On</name>
+        <description>Turn NAME output PARAM1 on</description>
+        <params>
+          <param>
+            <name>Output</name>
+            <type>RANGED_INTEGER</type>
+            <minimum>1</minimum>
+            <maximum>4</maximum>
+            <default>1</default>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Turn Output Off</name>
+        <description>Turn NAME output PARAM1 off</description>
+        <params>
+          <param>
+            <name>Output</name>
+            <type>RANGED_INTEGER</type>
+            <minimum>1</minimum>
+            <maximum>4</maximum>
+            <default>1</default>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Toggle Output</name>
+        <description>Toggle NAME output PARAM1</description>
+        <params>
+          <param>
+            <name>Output</name>
+            <type>RANGED_INTEGER</type>
+            <minimum>1</minimum>
+            <maximum>4</maximum>
+            <default>1</default>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Turn Output On For</name>
+        <description>Turn NAME output PARAM1 on for PARAM2 seconds</description>
+        <params>
+          <param>
+            <name>Output</name>
+            <type>RANGED_INTEGER</type>
+            <minimum>1</minimum>
+            <maximum>4</maximum>
+            <default>1</default>
+          </param>
+          <param>
+            <name>Seconds</name>
+            <type>RANGED_INTEGER</type>
+            <minimum>1</minimum>
+            <maximum>86400</maximum>
+            <default>60</default>
+          </param>
+        </params>
+      </command>
+    </commands>
   </config>
   <capabilities/>
   <proxies/>
