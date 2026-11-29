@@ -215,6 +215,27 @@ power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 5 }), ["switch:1"
 T.eq("learns the state again without an event", #fired, 0)
 T.eq("and sets it", Variables["OUTPUT_1_IN_USE"], "0")
 
+T.section("between the levels")
+setLevels(1, 100, 10)
+local washer = Power:new()
+washer:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 0 }) })
+washer:changed("switch:0", metered(0, { apower = 500 }))
+washer:changed("switch:0", metered(0, { apower = 50 }))
+fired = {}
+washer:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 50 }) })
+T.eq("a sync keeps the output in use", Variables["OUTPUT_1_IN_USE"], "1")
+washer:changed("switch:0", metered(0, { apower = 2 }))
+T.truthy("so the drop below Idle still fires Idle", firedOnly("switch:0:idle"))
+washer:changed("switch:0", metered(0, { apower = 500 }))
+washer:changed("switch:0", metered(0, { apower = 50 }))
+setLevels(1, 100, 20)
+fired = {}
+washer:levelsChanged(1)
+T.eq("raising Idle keeps it in use", Variables["OUTPUT_1_IN_USE"], "1")
+washer:changed("switch:0", metered(0, { apower = 2 }))
+T.truthy("and the drop still fires Idle", firedOnly("switch:0:idle"))
+setLevels(1, 100, 10)
+
 T.section("an output past the levels")
 setLevels(1, 100, 10)
 setLevels(5, 100, 10)

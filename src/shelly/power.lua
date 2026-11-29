@@ -21,7 +21,7 @@ require("lib.utils")
 --- @field key string Its component key, switch:N.
 --- @field number integer Its output number, N+1.
 --- @field name string Its events' name: the device's, or Output N+1.
---- @field inUse boolean|nil Whether the output is in use, as last decided; nil until a reading after a sync.
+--- @field inUse boolean|nil Whether the output is in use, as last decided; nil until its first reading with a level set.
 --- @field watts number|nil Its last power reading, to decide again from when a level changes.
 
 --- @class ShellyPower
@@ -167,11 +167,11 @@ end
 
 --- @param item ShellyMeter
 --- @param status table
-function Power:_report(item, status)
+--- @param quiet boolean|nil
+function Power:_report(item, status, quiet)
   for _, reading in ipairs(READINGS) do
     local value = reading.field(status)
     if value then
-      -- Rounded first, so a push whose change is below the rounding leaves the variable alone
       values:update(variableName(item.number, reading.suffix), tonumber(string.format(reading.format, value)), "NUMBER")
     end
   end
@@ -179,14 +179,15 @@ function Power:_report(item, status)
   if watts then
     item.watts = watts
   end
-  self:_applyLevels(item, watts)
+  self:_applyLevels(item, watts, quiet)
 end
 
---- Decide whether the output is in use from a power reading, firing In Use or Idle when that changes. The first reading
---- after a sync or a level change only sets the state.
+--- Decide whether the output is in use from a power reading, firing In Use or Idle when that changes. The first decision,
+--- and a quiet one, only set the state; either way a reading between the levels keeps the state it had.
 --- @param item ShellyMeter
 --- @param watts number|nil
-function Power:_applyLevels(item, watts)
+--- @param quiet boolean|nil
+function Power:_applyLevels(item, watts, quiet)
   if not watts or item.number > Power.LEVEL_OUTPUTS then
     return
   end
@@ -214,7 +215,7 @@ function Power:_applyLevels(item, watts)
   item.inUse = now
   values:update(variableName(item.number, IN_USE), now, "BOOL")
   log:info("%s: %s at %.1f W", item.name, now and "in use" or "idle", watts)
-  if self.ready() then
+  if not quiet and self.ready() then
     events:fire(Power.EVENTS_NAMESPACE, item.key .. (now and ":in_use" or ":idle"))
   end
 end
@@ -235,8 +236,8 @@ function Power:_add(key, number, name)
   return item
 end
 
---- Match the metering outputs to the device's components, then show each one's readings. Every output's In Use state
---- starts again from its next reading.
+--- Match the metering outputs to the device's components, then show each one's readings. Each output's In Use state is
+--- decided again from them without an event, since the device may have changed while the driver wasn't listening.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Power:sync(config, status)
@@ -246,9 +247,7 @@ function Power:sync(config, status)
     if id and meters(componentStatus) then
       local cfg = Select(config, key) or {}
       local own = type(cfg.name) == "string" and cfg.name:match("%S") and cfg.name or nil
-      local item = self:_add(key, id + 1, own or ("Output " .. (id + 1)))
-      item.inUse = nil
-      live[key] = item
+      live[key] = self:_add(key, id + 1, own or ("Output " .. (id + 1)))
     end
   end
   for key, item in pairs(self.meters) do
@@ -284,7 +283,7 @@ function Power:sync(config, status)
         deleteIfSet(variableName(item.number, reading.suffix))
       end
     end
-    self:_report(item, status[key])
+    self:_report(item, status[key], true)
   end
 end
 
@@ -304,8 +303,7 @@ end
 function Power:levelsChanged(n)
   for _, item in pairs(self.meters) do
     if item.number == n then
-      item.inUse = nil
-      self:_applyLevels(item, item.watts)
+      self:_applyLevels(item, item.watts, true)
     end
   end
 end
