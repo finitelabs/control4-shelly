@@ -29,6 +29,8 @@ require("lib.utils")
 --- @field bindingId integer|nil Its BUTTON_LINK connection.
 --- @field down boolean Whether a press began that has not ended.
 --- @field held boolean Whether the press under way became a long press.
+--- @field downAt number|nil When the press under way began, in milliseconds.
+--- @field lateLong boolean Whether the last press was released as a hold before the device's long_push came.
 
 --- @class ShellyReading
 --- @field key string Its component key, input:N.
@@ -45,6 +47,9 @@ Inputs.__index = Inputs
 Inputs.CONTACT_NAMESPACE = "contact"
 Inputs.BUTTON_NAMESPACE = "button"
 Inputs.EVENTS_NAMESPACE = "button"
+
+--- A press held at least this long is a hold, should the device's long_push come after its btn_up.
+Inputs.LONG_PRESS_MS = 1000
 
 --- Each button event: its key suffix, name suffix and what its description says.
 local BUTTON_EVENTS = {
@@ -119,7 +124,7 @@ function Inputs:_addButton(key, name, linkName)
     log:warn("%s: could not add its button link", linkName)
     return nil
   end
-  local item = self.buttons[key] or { key = key, down = false, held = false }
+  local item = self.buttons[key] or { key = key, down = false, held = false, lateLong = false }
   item.name = name
   item.bindingId = binding.bindingId
   self.buttons[key] = item
@@ -290,18 +295,31 @@ function Inputs:event(event)
   if what == "btn_down" then
     item.down = true
     item.held = false
+    item.lateLong = false
+    item.downAt = C4:GetTime()
     send(item, "DO_PUSH")
     fire("pressed")
   elseif what == "btn_up" then
     if item.down then
-      send(item, item.held and "DO_RELEASE" or "DO_CLICK")
+      -- A hold by its length too, whichever of btn_up and long_push the device sends first.
+      local long = item.held or (item.downAt ~= nil and C4:GetTime() - item.downAt >= Inputs.LONG_PRESS_MS)
+      send(item, long and "DO_RELEASE" or "DO_CLICK")
+      if long and not item.held then
+        item.lateLong = true
+        fire("long")
+      end
     end
     item.down = false
     item.held = false
+    item.downAt = nil
     fire("released")
   elseif what == "long_push" then
-    item.held = item.down
-    fire("long")
+    if item.lateLong then
+      item.lateLong = false
+    else
+      item.held = item.down
+      fire("long")
+    end
   elseif what == "double_push" then
     fire("double")
   elseif what == "triple_push" then

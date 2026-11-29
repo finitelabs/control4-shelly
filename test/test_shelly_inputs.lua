@@ -125,6 +125,51 @@ sent = {}
 inputs:event({ component = "input:0", id = 0, event = "btn_up" })
 T.eq("a release with no press sends nothing", commandsTo(b0.bindingId), "")
 
+T.section("hold, long_push after btn_up")
+local now = 1000000
+ShimSetClock(function()
+  return now
+end)
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+now = now + Inputs.LONG_PRESS_MS
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+inputs:event({ component = "input:0", id = 0, event = "long_push" })
+T.eq("a press held long enough is a hold", commandsTo(b0.bindingId), "DO_PUSH/COMMAND,DO_RELEASE/COMMAND")
+T.eq(
+  "firing Pressed, Long Pressed and Released, once each",
+  table.concat(fired, ","),
+  table.concat({
+    eventOf("input:0:pressed").eventId,
+    eventOf("input:0:long").eventId,
+    eventOf("input:0:released").eventId,
+  }, ",")
+)
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+now = now + Inputs.LONG_PRESS_MS - 1
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("a shorter press is a tap", commandsTo(b0.bindingId), "DO_PUSH/COMMAND,DO_CLICK/COMMAND")
+T.eq("with no Long Pressed", #fired, 2)
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+now = now + 50
+inputs:event({ component = "input:0", id = 0, event = "long_push" })
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq(
+  "long_push before btn_up still holds, however short",
+  commandsTo(b0.bindingId),
+  "DO_PUSH/COMMAND,DO_RELEASE/COMMAND"
+)
+T.eq("Long Pressed once", #fired, 3)
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "long_push" })
+T.eq("a long_push with no press sends nothing", commandsTo(b0.bindingId), "")
+T.eq("but fires Long Pressed", fired[1], eventOf("input:0:long").eventId)
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("and the release after it is no hold", commandsTo(b0.bindingId), "")
+ShimSetClock(nil)
+
 T.section("multi")
 fired = {}
 inputs:event({ component = "input:1", id = 1, event = "double_push" })
