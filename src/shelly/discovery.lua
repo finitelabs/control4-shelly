@@ -1,0 +1,264 @@
+--- Finding the Shellys on the network by mDNS, and reading each Gen2 or later device's own name.
+---
+--- One UDP socket on a free port asks for _shelly._tcp and _http._tcp, twice in case a packet is
+--- lost, and reads what comes back for two seconds without blocking. Each Gen2 or later device
+--- found is then asked for Shelly.GetDeviceInfo over HTTP, which needs no password, for the name
+--- set on it. A search asked for while one runs gets that one's answer.
+
+local deferred = require("deferred")
+
+local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
+local diagnostics = require("lib.diagnostics")
+--#endif
+local Http = require("lib.http")
+local Mdns = require("shelly.mdns")
+
+require("lib.utils")
+require("drivers-common-public.global.timer")
+
+--- Gen2 and later answer this service; every generation answers HTTP.
+local SHELLY_SERVICE, HTTP_SERVICE = "_shelly._tcp.local", "_http._tcp.local"
+
+--- How long answers are read, how often the socket is read, and when the questions are asked again.
+local WINDOW_MS, READ_MS, REPEAT_MS = 2 * ONE_SECOND, ONE_SECOND / 5, ONE_SECOND
+
+--- Answers kept from one search. Each device answers each question, and an mDNS reflector sends
+--- the answers of every device behind it, so only the total is capped.
+local MAX_ANSWERS = 512
+
+--- Seconds each device has to answer Shelly.GetDeviceInfo.
+local INFO_TIMEOUT = 3
+
+local TIMER = "ShellyDiscovery"
+
+--- @class ShellyFound
+--- @field key string The MAC, or the lowercase device id when the id carries no MAC; one per device.
+--- @field id string The device id, as shellyplus1pm-02000000c0de: the mDNS instance name.
+--- @field mac string|nil 12 lowercase hex digits.
+--- @field ip string The address it answered from.
+--- @field port integer Its web port.
+--- @field gen integer Its generation: 1 for Gen1.
+--- @field app string|nil The model's app name, as Plus1PM.
+--- @field ver string|nil Its firmware version.
+--- @field name string|nil The name set on the device, when it has one.
+
+local Discovery = {}
+
+--- Opens the UDP socket a search asks from; a test puts its own in place.
+--- @return table|nil udp A LuaSocket UDP object, or nil when UDP is not available.
+function Discovery.openUdp()
+  local ok, socket = pcall(require, "socket")
+  return ok and type(socket) == "table" and socket.udp and socket.udp() or nil
+end
+
+--- Reads a device's Shelly.GetDeviceInfo; a test puts its own in place.
+--- @param device ShellyFound The device to ask.
+--- @return Deferred<table, any> info The result, rejected when the device did not answer.
+function Discovery.getInfo(device)
+  local url = string.format("http://%s:%d/rpc/Shelly.GetDeviceInfo", device.ip, device.port)
+  return Http:new():get(url, nil, { timeout = INFO_TIMEOUT }):next(function(response)
+    local body = response.body
+    if type(body) == "string" then
+      body = JSON:decode(body)
+    end
+    return type(body) == "table" and body or {}
+  end)
+end
+
+--- The search under way: its socket and the deferred its callers wait on.
+--- @type { udp: table, done: Deferred }|nil
+local gSearch = nil
+
+--- @param value any
+--- @return string|nil mac 12 lowercase hex digits, or nil when value is not a MAC.
+local function macOf(value)
+  value = type(value) == "string" and value:lower():gsub("[:%-]", "") or nil
+  if value and #value == 12 and not value:find("%X") then
+    return value
+  end
+  return nil
+end
+
+--- @param value string|nil
+--- @return string|nil
+local function nonEmpty(value)
+  return not IsEmpty(value) and value or nil
+end
+
+--- The Shellys in a set of mDNS answers, one per device. A device found under _shelly._tcp is
+--- Gen2 or later; one found only under _http._tcp is a Shelly when its id says so, and Gen1 unless
+--- its TXT record gives a generation.
+--- @param answers { data: string, ip: string }[] Each message and the address it came from.
+--- @return ShellyFound[] found One per device, in the order heard.
+function Discovery.devices(answers)
+  local found, byKey = {}, {}
+  local function take(service, generation)
+    for _, s in ipairs(Mdns.services(answers, service)) do
+      local id = s.name:lower()
+      local suffix = id:match("%-(%x+)$")
+      if generation == 2 or (id:sub(1, 6) == "shelly" and suffix) then
+        local mac = macOf(suffix)
+        local key = mac or id
+        if not byKey[key] then
+          local device = {
+            key = key,
+            id = s.name,
+            mac = mac,
+            ip = s.ip,
+            port = s.port,
+            gen = tointeger(s.txt.gen) or generation,
+            app = nonEmpty(s.txt.app),
+            ver = nonEmpty(s.txt.ver),
+          }
+          byKey[key] = device
+          found[#found + 1] = device
+        end
+      end
+    end
+  end
+  take(SHELLY_SERVICE, 2)
+  take(HTTP_SERVICE, 1)
+  return found
+end
+
+--- @param device ShellyFound
+--- @return string
+local function sortName(device)
+  return (device.name or device.id):lower()
+end
+
+--- @param found ShellyFound[]
+--- @return ShellyFound[]
+local function sorted(found)
+  table.sort(found, function(a, b)
+    if sortName(a) ~= sortName(b) then
+      return sortName(a) < sortName(b)
+    end
+    return a.ip < b.ip
+  end)
+  return found
+end
+
+--- Fill in each Gen2 or later device's name, MAC and model from its own answer. A device that
+--- does not answer keeps what mDNS gave.
+--- @param found ShellyFound[]
+--- @return Deferred<ShellyFound[], nil> named Resolves once every device answered or failed.
+local function named(found)
+  local done, waiting = deferred.new(), 1
+  local function settle()
+    waiting = waiting - 1
+    if waiting == 0 then
+      done:resolve(found)
+    end
+  end
+  for _, device in ipairs(found) do
+    if device.gen >= 2 then
+      waiting = waiting + 1
+      local ok, asked = pcall(Discovery.getInfo, device)
+      if ok and asked then
+        asked:next(function(info)
+          if type(info.name) == "string" and not IsEmpty(info.name) then
+            device.name = info.name
+          end
+          device.mac = macOf(info.mac) or device.mac
+          device.app = type(info.app) == "string" and info.app or device.app
+          device.ver = type(info.ver) == "string" and info.ver or device.ver
+          settle()
+        end, function(err)
+          log:debug("No device info from %s: %s", device.ip, tostring(err))
+          settle()
+        end)
+      else
+        settle()
+      end
+    end
+  end
+  settle()
+  return done
+end
+
+--- @param search { udp: table }
+local function close(search)
+  pcall(search.udp.close, search.udp)
+  CancelTimer(TIMER)
+  if gSearch == search then
+    gSearch = nil
+  end
+end
+
+--- @param udp table
+--- @return boolean sent
+--- @return any err
+local function ask(udp)
+  local sent, err = udp:sendto(Mdns.query(SHELLY_SERVICE), Mdns.ADDRESS, Mdns.PORT)
+  if sent then
+    sent, err = udp:sendto(Mdns.query(HTTP_SERVICE), Mdns.ADDRESS, Mdns.PORT)
+  end
+  return sent ~= nil, err
+end
+
+--- Look for Shellys.
+--- @return Deferred<ShellyFound[], string> found The devices that answered, by name then address.
+function Discovery.search()
+  if gSearch then
+    return gSearch.done
+  end
+  local done = deferred.new()
+  local udp = Discovery.openUdp()
+  if not udp then
+    return done:reject("UDP is not available")
+  end
+  udp:settimeout(0)
+  udp:setsockname("*", 0)
+  local sent, err = ask(udp)
+  if not sent then
+    pcall(udp.close, udp)
+    return done:reject(tostring(err))
+  end
+  local search = { udp = udp, done = done }
+  gSearch = search
+  local answers, elapsed = {}, 0
+  SetTimer(TIMER, READ_MS, function()
+    while true do
+      local data, ip, port = udp:receivefrom()
+      if not data then
+        break
+      end
+      if tonumber(port) == Mdns.PORT and #answers < MAX_ANSWERS then
+        answers[#answers + 1] = { data = data, ip = ip }
+      end
+    end
+    elapsed = elapsed + READ_MS
+    if elapsed == REPEAT_MS then
+      ask(udp)
+    end
+    if elapsed < WINDOW_MS then
+      return
+    end
+    close(search)
+    local ok, found = pcall(Discovery.devices, answers)
+    if not ok then
+      -- The reader never raises on what it reads, so this is a driver bug.
+      --#ifdef DRIVERCENTRAL
+      diagnostics:captureError(tostring(found), nil, "Shelly.Discovery")
+      --#endif
+      done:reject(tostring(found))
+      return
+    end
+    log:debug("Found %d Shelly device(s) in %d answer(s)", #found, #answers)
+    named(found):next(function(list)
+      done:resolve(sorted(list))
+    end)
+  end, true)
+  return done
+end
+
+--- End a search under way; its callers get no answer.
+function Discovery.stop()
+  if gSearch then
+    close(gSearch)
+  end
+end
+
+return Discovery
