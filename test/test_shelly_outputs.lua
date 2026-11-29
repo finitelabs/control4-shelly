@@ -209,6 +209,29 @@ T.eq("and nothing shown", g1.shown, nil)
 guarded:changed("switch:1", { id = 1, output = false })
 T.eq("the first report after that fires no event", #fired, firedBefore)
 
+T.section("get state")
+sent = {}
+RFP[g0.bindingId](g0.bindingId, "GET_STATE", {})
+T.eq("GET_STATE answers with the shown state", lastSent() and lastSent().command, "STATE_OPENED")
+T.eq("as a notify to the connection", lastSent().id, g0.bindingId)
+guarded.items["switch:1"].shown = nil
+sent = {}
+RFP[guarded.items["switch:1"].bindingId](guarded.items["switch:1"].bindingId, "GET_STATE", {})
+T.eq("no answer while the state is unknown", #sent, 0)
+guarded.items["switch:1"].shown = false
+sent = {}
+RFP[guarded.items["switch:1"].bindingId](guarded.items["switch:1"].bindingId, "GET_STATE", {})
+T.eq("answered once its state is known", lastSent() and lastSent().command, "STATE_OPENED")
+
+calls = {}
+RFP[b1.bindingId](b1.bindingId, "TRIGGER", { TIME = "1500" })
+T.eq("TRIGGER turns on", calls[1].params.on, true)
+T.eq("and back after TIME, in seconds", calls[1].params.toggle_after, 1.5)
+T.eq("on the second output", calls[1].params.id, 1)
+calls = {}
+outputs:set(item, true, 0)
+T.eq("no toggle_after for no seconds", calls[1].params.toggle_after, nil)
+
 T.section("bind")
 sent = {}
 local shownOn1 = guarded.items["switch:1"].shown
