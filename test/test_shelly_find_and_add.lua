@@ -62,9 +62,10 @@ end
 
 -- What the network answers: set per section.
 local network = {}
-local searches = 0
-Discovery.search = function()
+local searches, lastOpts = 0, nil
+Discovery.search = function(opts)
   searches = searches + 1
+  lastOpts = opts
   local copy = {}
   for i, d in ipairs(network) do
     copy[i] = d
@@ -253,6 +254,20 @@ do
   T.eq("and isn't reconnected early", #sockets, opened)
 end
 
+T.section("searches while lost skip names and grow further apart")
+do
+  T.eq("following asks no names", lastOpts and lastOpts.names, false)
+  local before = searches
+  clock.run(30000)
+  T.eq("the next after 30 s", searches, before + 1)
+  clock.run(59999)
+  T.eq("then a minute's wait", searches, before + 1)
+  clock.run(1)
+  T.eq("searched again", searches, before + 2)
+  clock.run(120000)
+  T.eq("then two minutes", searches, before + 3)
+end
+
 T.section("Find and Add Shellys")
 network = { PORCH, GARAGE, KITCHEN, CELLAR }
 local ME, OTHER = tonumber(C4:GetDeviceID()), 500
@@ -296,6 +311,7 @@ local _, _, output = T.capture(function()
 end)
 T.eq("one add at a time", ShimPendingAdds(), 1)
 T.contains("says what it found", output, "Found 4 Shelly device(s); adding 1")
+T.eq("Find and Add asks the names", lastOpts and lastOpts.names, true)
 local _, _, busy = T.capture(function()
   ExecuteCommand("Find_and_Add_Shellys", {})
 end)

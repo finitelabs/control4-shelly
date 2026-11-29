@@ -3,7 +3,8 @@
 --- One UDP socket on a free port asks for _shelly._tcp and _http._tcp, twice in case a packet is
 --- lost, and reads what comes back for two seconds without blocking. Each Gen2 or later device
 --- found is then asked for Shelly.GetDeviceInfo over HTTP, which needs no password, for the name
---- set on it. A search asked for while one runs gets that one's answer.
+--- set on it, unless the caller needs only addresses and MACs. A search asked for while one runs
+--- gets that one's answer.
 
 local deferred = require("deferred")
 
@@ -66,8 +67,9 @@ function Discovery.getInfo(device)
   end)
 end
 
---- The search under way: its socket and the deferred its callers wait on.
---- @type { udp: table, done: Deferred }|nil
+--- The search under way: its socket, the deferred its callers wait on, and whether any caller
+--- wants the devices' names.
+--- @type { udp: table, done: Deferred, names: boolean }|nil
 local gSearch = nil
 
 --- @param value any
@@ -199,9 +201,12 @@ local function ask(udp)
 end
 
 --- Look for Shellys.
+--- @param opts { names: boolean }|nil names false skips asking each device for its name.
 --- @return Deferred<ShellyFound[], string> found The devices that answered, by name then address.
-function Discovery.search()
+function Discovery.search(opts)
+  local names = not (opts and opts.names == false)
   if gSearch then
+    gSearch.names = gSearch.names or names
     return gSearch.done
   end
   local done = deferred.new()
@@ -216,7 +221,7 @@ function Discovery.search()
     pcall(udp.close, udp)
     return done:reject(tostring(err))
   end
-  local search = { udp = udp, done = done }
+  local search = { udp = udp, done = done, names = names }
   gSearch = search
   local answers, elapsed = {}, 0
   SetTimer(TIMER, READ_MS, function()
@@ -247,6 +252,10 @@ function Discovery.search()
       return
     end
     log:debug("Found %d Shelly device(s) in %d answer(s)", #found, #answers)
+    if not search.names then
+      done:resolve(sorted(found))
+      return
+    end
     named(found):next(function(list)
       done:resolve(sorted(list))
     end)

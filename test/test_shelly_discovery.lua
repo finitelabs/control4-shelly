@@ -160,6 +160,37 @@ T.eq("the name came from the device", result[1].id, PLUS)
 T.eq("then by id", result[2].id, GEN1)
 T.eq("and the last", result[3].id, OLD_GEN1)
 
+T.section("a search for addresses and MACs only asks no names")
+asked = {}
+for _, a in ipairs(answers) do
+  queued[#queued + 1] = a
+end
+local macsOnly
+Discovery.search({ names = false }):next(function(list)
+  macsOnly = list
+end)
+clock.run(2000)
+T.eq("no device asked", asked, {})
+T.eq("finds them all", macsOnly and #macsOnly, 3)
+T.eq("the Gen2 device's MAC from its id", macsOnly and macsOnly[3].mac, "02000000c0de")
+
+T.section("a shared search asks names once any caller wants them")
+asked = {}
+for _, a in ipairs(answers) do
+  queued[#queued + 1] = a
+end
+local first, second
+Discovery.search({ names = false }):next(function(list)
+  first = list
+end)
+Discovery.search():next(function(list)
+  second = list
+end)
+clock.run(2000)
+T.eq("names asked", asked, { "192.0.2.10" })
+T.eq("both callers get the names", first and first[1].name, "Porch Light")
+T.eq("the same answer", second, first)
+
 T.section("no UDP")
 Discovery.openUdp = function()
   return nil

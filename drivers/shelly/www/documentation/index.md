@@ -182,8 +182,9 @@ The Shelly's IP address on the local network, set by **Device** or typed in. A
 typed address is for whichever Shelly answers there: the driver takes that
 device's MAC address when it connects.
 
-When the device stops answering, the driver looks for it on the network every 30
-seconds and moves **IP Address** to the address it answers at now.
+When the device stops answering, the driver looks for it on the network, first
+after 30 seconds and then twice as long each time up to every 10 minutes, and
+moves **IP Address** to the address it answers at now.
 
 #### Password
 

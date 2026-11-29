@@ -29,8 +29,10 @@ local MAC_PERSIST_KEY = "ShellyMac"
 local DEVICE = "Device"
 local SELECT_OPTION = "(Select)"
 
---- While the device cannot be reached, how often to look for it at another address.
-local FOLLOW_MS = 30 * ONE_SECOND
+--- While the device cannot be reached, how often to look for it at another address: first after
+--- FOLLOW_FIRST_MS, then twice as long each time, up to FOLLOW_MAX_MS.
+local FOLLOW_FIRST_MS = 30 * ONE_SECOND
+local FOLLOW_MAX_MS = 10 * ONE_MINUTE
 local FOLLOW_TIMER = "ShellyFollow"
 
 --- The devices the last search found, by the item Device shows for each.
@@ -42,6 +44,13 @@ local gLost = false
 
 --- Whether the follow timer runs.
 local gFollowing = false
+
+--- How long until the next follow search.
+local gFollowDelay = FOLLOW_FIRST_MS
+
+--- The name each device gave when last asked, by key, for searches that don't ask.
+--- @type table<string, string>
+local gNames = {}
 
 --- Whether a different Shelly than the driver's answered at its address, so the driver stopped
 --- talking to it.
@@ -176,7 +185,7 @@ end
 --- @param device ShellyFound
 --- @return string
 local function deviceItem(device)
-  local item = string.format("%s (%s)", device.name or device.id, device.ip)
+  local item = string.format("%s (%s)", device.name or gNames[device.key] or device.id, device.ip)
   if device.gen < 2 then
     item = item .. " Gen1 not yet supported"
   end
@@ -190,6 +199,9 @@ local function showFound(found)
   gFound = {}
   local items = { SELECT_OPTION }
   for _, device in ipairs(found) do
+    if device.name then
+      gNames[device.key] = device.name
+    end
     local item = deviceItem(device)
     if not gFound[item] then
       gFound[item] = device
@@ -224,9 +236,10 @@ local function follow(found)
 end
 
 --- Look for Shellys, show them in Device, and follow the driver's device.
+--- @param names boolean|nil false skips asking each device its name, as following needs only MACs.
 --- @return Deferred<ShellyFound[], nil> found What the search found, empty when it failed.
-local function search()
-  return Discovery.search():next(function(found)
+local function search(names)
+  return Discovery.search({ names = names ~= false }):next(function(found)
     showFound(found)
     follow(found)
     return found
@@ -241,19 +254,24 @@ function stopFollowing()
   CancelTimer(FOLLOW_TIMER)
 end
 
---- Look for the driver's device now and every FOLLOW_MS while it cannot be reached.
+--- Search for the driver's device, and schedule the next search further out.
+local function followTick()
+  search(false)
+  SetTimer(FOLLOW_TIMER, gFollowDelay, followTick)
+  gFollowDelay = math.min(gFollowDelay * 2, FOLLOW_MAX_MS)
+end
+
+--- Look for the driver's device now, and again with a growing wait while it cannot be reached.
 function startFollowing()
   if gFollowing or IsEmpty(persist:get(MAC_PERSIST_KEY)) then
     return
   end
   gFollowing = true
-  search()
-  SetTimer(FOLLOW_TIMER, FOLLOW_MS, function()
-    search()
-  end, true)
+  gFollowDelay = FOLLOW_FIRST_MS
+  followTick()
 end
 
---- Connect, and list the Shellys on the network in Device.
+--- Connect, and list the Shellys on the network in Device when the driver has no address yet.
 local function start()
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
@@ -261,7 +279,9 @@ local function start()
   end
   --#endif
   connectDevice()
-  search()
+  if ipAddress() == "" then
+    search()
+  end
 end
 
 function OnDriverInit()
