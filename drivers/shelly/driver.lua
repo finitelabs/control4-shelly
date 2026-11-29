@@ -43,7 +43,14 @@ local gLost = false
 --- Whether the follow timer runs.
 local gFollowing = false
 
+--- Whether a different Shelly than the driver's answered at its address, so the driver stopped
+--- talking to it.
+local gWrongDevice = false
+
 local startFollowing, stopFollowing
+
+--- Connection Status while another Shelly answers at the driver's address.
+local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
 
 --- @param value any
 --- @return string|nil mac 12 lowercase hex digits, or nil when value is not a MAC.
@@ -65,19 +72,27 @@ local function driverFile()
   return C4.GetDriverFileName and C4:GetDriverFileName() or "shelly.c4z"
 end
 
+--- @param mac string 12 hex digits.
+--- @return string mac As 02:00:00:00:C0:DE.
+local function macDisplay(mac)
+  return (mac:upper():gsub("(%x%x)", "%1:"):sub(1, -2))
+end
+
 --- Remember the MAC of the device that answered, when the driver has none yet.
 --- @param info table|nil Shelly.GetDeviceInfo's result.
+--- @return string|nil other The MAC of a different device than the one remembered, when one answered.
 local function learnMac(info)
   local mac = macOf(info and info.mac)
   if not mac then
-    return
+    return nil
   end
   local remembered = persist:get(MAC_PERSIST_KEY)
   if IsEmpty(remembered) then
     persist:set(MAC_PERSIST_KEY, mac)
   elseif remembered ~= mac then
-    log:warn("A different Shelly (%s) answers at %s than the one set up (%s)", mac, ipAddress(), remembered)
+    return mac
   end
+  return nil
 end
 
 --- Show the identity the device reported on connect.
@@ -116,7 +131,17 @@ local connection = Connection:new({
     end
   end,
   onSync = function(conn, connected)
-    learnMac(conn.info)
+    local other = learnMac(conn.info)
+    if other then
+      -- The driver's device may have moved, and this one taken its address.
+      log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
+      gWrongDevice = true
+      conn:stop()
+      UpdateProperty("Connection Status", string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
+      gLost = true
+      startFollowing()
+      return
+    end
     showDevice(conn)
     showSignal(conn.status.wifi)
     if connected then
@@ -129,7 +154,9 @@ local connection = Connection:new({
     end
   end,
   onLost = function()
-    C4:FireEventByID(EVENT.LOST_CONNECTION)
+    if not gWrongDevice then
+      C4:FireEventByID(EVENT.LOST_CONNECTION)
+    end
   end,
 })
 
@@ -141,6 +168,7 @@ local function connectDevice()
     return
   end
   --#endif
+  gWrongDevice = false
   connection:configure(Properties["IP Address"], Properties["Password"])
 end
 
@@ -184,6 +212,9 @@ local function follow(found)
       if device.ip ~= ip then
         log:info("The Shelly answers at %s now; following it", device.ip)
         UpdateProperty("IP Address", device.ip)
+        connectDevice()
+      elseif gWrongDevice then
+        log:info("The Shelly answers at %s again", ip)
         connectDevice()
       end
       return

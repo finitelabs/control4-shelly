@@ -55,6 +55,7 @@ device itself show up at once.
 # <span style="color:#4594D1">Installer Setup</span>
 
 1. Add each Shelly to the Wi-Fi network with the Shelly app.
+1. Give each Shelly a fixed IP address, with a DHCP reservation in the router.
 1. Add the driver to the project and pick the Shelly in **Device**. For a Shelly
    the search can't see, enter its address in **IP Address** instead.
 1. If the Shelly has a password, enter it in **Password**.
@@ -67,7 +68,8 @@ the device, in the same room, and points each one at its device. Enter
 **Password** on each new driver whose Shelly has one.
 
 The driver follows its Shelly by its MAC address, so a new IP address from the
-router is picked up on its own.
+router is picked up on its own. A reservation still keeps another device from
+taking the Shelly's address.
 
 > [!CAUTION]
 > Deleting the driver from a project also deletes its bindings and programming.
@@ -204,6 +206,9 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Encrypted Connection Required (not yet supported)`: the device accepts only
   encrypted connections. This version of the driver can't connect to it.
+- `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
+  Shelly took the address. The driver stops talking to it and looks for its own
+  device on the network.
 
 #### Model (read-only)
 

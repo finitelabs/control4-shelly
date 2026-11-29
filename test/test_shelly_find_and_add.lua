@@ -186,6 +186,33 @@ do
   T.eq("no searching once it answers", searches, before)
 end
 
+T.section("when another Shelly takes its address, it follows the driver's device")
+do
+  network = {}
+  local s = socket()
+  s.offline(s)
+  clock.run(5000)
+  local s3 = socket()
+  T.eq("reconnects to the same address", s3.url, "ws://192.0.2.41/rpc")
+  s3.established(s3)
+  s3:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  s3:reply({ sys = {} })
+  s3:reply({})
+  T.contains("names the other Shelly", Properties["Connection Status"], "02:00:00:00:C0:DE")
+  T.truthy("stops talking to it", s3.deleted)
+  T.eq("keeps the driver's MAC", persist:get("ShellyMac"), "02000000beef")
+  network = { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.97", port = 80, gen = 2 } }
+  clock.run(30000)
+  T.eq("followed the driver's device", Properties["IP Address"], "192.0.2.97")
+  local s4 = socket()
+  T.eq("and connects there", s4.url, "ws://192.0.2.97/rpc")
+  s4.established(s4)
+  s4:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
+  s4:reply({ sys = {} })
+  s4:reply({})
+  T.eq("connected", Properties["Connection Status"], "Connected")
+end
+
 T.section("a typed address is for whichever Shelly answers there")
 T.capture(function()
   Properties["IP Address"] = "192.0.2.10"
