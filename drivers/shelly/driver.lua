@@ -66,6 +66,12 @@ local connection = Connection:new({
 
 local function connectDevice()
   log:trace("connectDevice()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not connecting: no active license")
+    return
+  end
+  --#endif
   connection:configure(Properties["IP Address"], Properties["Password"])
 end
 
@@ -101,7 +107,6 @@ function OnDriverLateInit()
   end
   gInitialized = true
   UpdateProperty("Driver Status", "Online")
-  connectDevice()
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(function(licensed)
     UpdateProperty("Driver Status", licensed and "Online" or drivercentral.UNLICENSED_STATUS)
@@ -113,6 +118,7 @@ function OnDriverLateInit()
     end
   end)
   --#endif
+  connectDevice()
 end
 
 function OPC.Driver_Status(propertyValue)
@@ -165,6 +171,12 @@ end
 
 function EC.Refresh_Device()
   log:trace("EC.Refresh_Device()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not refreshing: no active license")
+    return
+  end
+  --#endif
   connection:refresh()
 end
 
