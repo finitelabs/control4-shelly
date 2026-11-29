@@ -9,6 +9,53 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local JSON = require("JSON")
+
+-- A fake WebSocket in place of the module, so the test can answer as the device.
+local sockets = {}
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+function FakeSocket:SetEstablishedFunction(f)
+  self.established = f
+end
+function FakeSocket:SetProcessMessageFunction(f)
+  self.message = f
+end
+function FakeSocket:SetOfflineFunction(f)
+  self.offline = f
+end
+function FakeSocket:SetClosedByRemoteFunction(f)
+  self.closedByRemote = f
+end
+function FakeSocket:Start() end
+function FakeSocket:Send(text)
+  self.sent[#self.sent + 1] = JSON:decode(text)
+end
+function FakeSocket:delete(onComplete)
+  self.deleted = true
+  if onComplete then
+    onComplete()
+  end
+end
+function FakeSocket:reply(result)
+  local last = self.sent[#self.sent]
+  self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
+end
+package.loaded["drivers-common-public.module.websocket"] = {
+  new = function(_, url)
+    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+    sockets[#sockets + 1] = s
+    return s
+  end,
+}
+local function socket()
+  return sockets[#sockets]
+end
+
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -41,12 +88,26 @@ end)
 T.section("start")
 T.truthy("loads and starts", ok, err)
 T.eq("connecting at start", lastValue("Connection Status"), "Connecting")
-local addresses = ShimNetworkBindings()
-local found = false
-for _, host in pairs(addresses) do
-  found = found or host == "192.0.2.10"
+T.eq("opened a connection to the IP Address", socket() and socket().url, "ws://192.0.2.10/rpc")
+
+T.section("connected")
+do
+  local s = socket()
+  s.established(s)
+  s:reply({ id = "shellyplus1pm-02000000c0de", mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  s:reply({ sys = {} })
+  s:reply({ ["switch:0"] = { output = false }, wifi = { rssi = -60 } })
+  T.eq("connected", lastValue("Connection Status"), "Connected")
+  T.eq("Connected event fired", fired[#fired], 1)
+  T.eq("signal shown", lastValue("Signal Strength"), "-60 dBm")
+  s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"wifi":{"rssi":-71}}}')
+  T.eq("signal follows a wifi delta", lastValue("Signal Strength"), "-71 dBm")
+  local before = #s.sent
+  ExecuteCommand("Refresh_Device", {})
+  T.eq("Refresh Device reads status", #s.sent == before + 1 and s.sent[#s.sent].method, "Shelly.GetStatus")
+  s.offline(s)
+  T.eq("Lost Connection event fired", fired[#fired], 2)
 end
-T.truthy("opened a connection to the IP Address", found)
 
 T.section("password")
 local secret = "s3cret-pw"
@@ -65,5 +126,15 @@ T.capture(function()
   OnPropertyChanged("IP Address")
 end)
 T.eq("asks for the IP Address", lastValue("Connection Status"), "Set the IP Address")
+
+T.section("destroyed")
+T.capture(function()
+  Properties["IP Address"] = "192.0.2.10"
+  OnPropertyChanged("IP Address")
+end)
+local live = socket()
+OnDriverDestroyed()
+T.truthy("removing the driver closes the socket", live.deleted)
+T.falsy("and stops the reconnects", Timer["ShellyReconnect"] ~= nil)
 
 T.finish()

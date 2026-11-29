@@ -240,6 +240,28 @@ do
   T.eq("then opens the new one", h.socket().url, "ws://192.0.2.11/rpc")
 end
 
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.established(s)
+  T.truthy("a call is waiting", next(h.conn.rpc.pending) ~= nil)
+  s.offline(s)
+  T.eq("a lost socket fails the waiting calls", next(h.conn.rpc.pending), nil)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  h.socket().offline(h.socket())
+  ShimFireTimers()
+  h.socket().offline(h.socket())
+  T.eq("backoff grew", h.status(), string.format(Connection.STATUS.OFFLINE, 10))
+  h.conn:configure("192.0.2.11", "")
+  h.socket().offline(h.socket())
+  T.eq("a new address starts the backoff over", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+end
+
 T.section("password")
 do
   local h = newHarness()
@@ -277,6 +299,7 @@ do
   s.established(s)
   s:fail(429, "Too many failed attempts")
   T.eq("locked out", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
+  T.truthy("the socket closes during the lockout", s.deleted)
   T.truthy("retries after the lockout", timerPending("Reconnect"))
   ShimFireTimers()
   T.eq("reconnects after the wait", #h.sockets, 2)
