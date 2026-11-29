@@ -122,6 +122,8 @@ local connection
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
+end, function()
+  return connection:isConnected()
 end)
 local inputs = Inputs:new()
 

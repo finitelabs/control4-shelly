@@ -1,10 +1,12 @@
 --- The Shelly's switch outputs: a RELAY connection, an OUTPUT_N_STATE variable and On and Off events for each
 --- switch component (switch:0 is Output 1).
 ---
---- A command shows its new state at once and sends it; the device's own status report confirms it, and a refused
---- command puts the state back. The connection, variable and events are keyed by component, so they stay put when
---- the device's name for an output changes, and go when the device no longer has the output.
+--- A command shows its new state on the connection at once and sends it; the variable and the events follow only the
+--- device's own status reports, and a refused command puts the connection back. A command while the device is not
+--- connected is not sent. The connection, variable and events are keyed by component, so they stay put when the
+--- device's name for an output changes, and go when the device no longer has the output.
 
+local deferred = require("deferred")
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
@@ -20,16 +22,22 @@ require("lib.utils")
 --- @field id integer Its Shelly id, N.
 --- @field name string Its name: the device's, or Output N+1.
 --- @field bindingId integer|nil Its RELAY connection.
---- @field state boolean|nil Its state as last shown, nil until the device or a command gives one.
+--- @field state boolean|nil Its state as the device last reported it, nil until it does.
+--- @field shown boolean|nil The state its connection shows, which leads `state` while a command is pending.
+--- @field pending { expected: boolean|nil, at: number }|nil The latest command not yet confirmed or refused.
 
 --- @class ShellyOutputs
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
+--- @field connected fun(): boolean Whether the device is connected.
 --- @field items table<string, ShellyOutput> The outputs, by component key.
 local Outputs = {}
 Outputs.__index = Outputs
 
 Outputs.BINDINGS_NAMESPACE = "relay"
 Outputs.EVENTS_NAMESPACE = "relay"
+
+--- How long a command's expected state outlasts reports that still show the state from before it.
+Outputs.PENDING_S = 5
 
 --- @param key string
 --- @return integer|nil id
@@ -44,46 +52,84 @@ local function variableOf(id)
 end
 
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
+--- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @return ShellyOutputs outputs
-function Outputs:new(call)
+function Outputs:new(call, connected)
   local instance = setmetatable({}, self)
   instance.call = call
+  instance.connected = connected or function()
+    return true
+  end
   instance.items = {}
   return instance
 end
 
---- Show a state on the output's connection and variable. The first state since the driver loaded is no change, so
---- it fires no event and tells the connection as STATE_*.
+--- Show a state on the output's connection. The first one since the driver loaded goes as STATE_*.
 --- @param item ShellyOutput
---- @param on boolean|nil
-function Outputs:report(item, on)
-  if type(on) ~= "boolean" or on == item.state then
+--- @param on boolean
+function Outputs:_show(item, on)
+  if on == item.shown then
     return
   end
-  local first = item.state == nil
-  item.state = on
-  values:update(variableOf(item.id), on, "BOOL")
+  local first = item.shown == nil
+  item.shown = on
   if item.bindingId then
     SendToProxy(item.bindingId, (first and "STATE_" or "") .. (on and "CLOSED" or "OPENED"), {}, "NOTIFY")
   end
-  if not first then
-    log:info("%s: %s", item.name, on and "on" or "off")
-    events:fire(Outputs.EVENTS_NAMESPACE, item.key .. (on and ":on" or ":off"))
-  end
 end
 
---- Send a command for an output, showing `expected` until the device answers; a refusal puts the state back.
+--- Take a state the device reported: the variable and events follow it, and the connection too, unless a pending
+--- command expects otherwise and has not yet outlasted the reports from before it. The first state since the driver
+--- loaded is no change, so it fires no event.
+--- @param item ShellyOutput
+--- @param on boolean|nil
+function Outputs:report(item, on)
+  if type(on) ~= "boolean" then
+    return
+  end
+  if on ~= item.state then
+    local first = item.state == nil
+    item.state = on
+    values:update(variableOf(item.id), on, "BOOL")
+    if not first then
+      log:info("%s: %s", item.name, on and "on" or "off")
+      events:fire(Outputs.EVENTS_NAMESPACE, item.key .. (on and ":on" or ":off"))
+    end
+  end
+  local pending = item.pending
+  if pending and pending.expected ~= nil and on ~= pending.expected and os.time() - pending.at < Outputs.PENDING_S then
+    return
+  end
+  item.pending = nil
+  self:_show(item, on)
+end
+
+--- Send a command for an output, showing `expected` on its connection until the device answers; a refusal puts the
+--- connection back to the device's last reported state. Nothing is sent while the device is not connected.
 --- @param item ShellyOutput
 --- @param method string Switch.Set or Switch.Toggle.
 --- @param params table
 --- @param expected boolean|nil The state the command gives, when known.
 --- @return Deferred
 function Outputs:_send(item, method, params, expected)
-  local was = item.state
-  self:report(item, expected)
+  if not self.connected() then
+    log:warn("%s: not switching, the Shelly is not connected", item.name)
+    return deferred.new():reject({ code = -1, message = "not connected" })
+  end
+  local pending = { expected = expected, at = os.time() }
+  item.pending = pending
+  if expected ~= nil and item.state ~= nil then
+    self:_show(item, expected)
+  end
   return self.call(method, params):next(nil, function(err)
     log:warn("%s: the Shelly refused %s: %s", item.name, method, tostring(err and err.message))
-    self:report(item, was)
+    if item.pending == pending then
+      item.pending = nil
+      if item.state ~= nil then
+        self:_show(item, item.state)
+      end
+    end
+    error(err)
   end)
 end
 
@@ -153,8 +199,8 @@ function Outputs:_add(key, name)
     end
   end
   OBC[binding.bindingId] = function(idBinding, _, bound)
-    if toboolean(bound) and item.state ~= nil then
-      SendToProxy(idBinding, item.state and "STATE_CLOSED" or "STATE_OPENED", {}, "NOTIFY")
+    if toboolean(bound) and item.shown ~= nil then
+      SendToProxy(idBinding, item.shown and "STATE_CLOSED" or "STATE_OPENED", {}, "NOTIFY")
     end
   end
   return item

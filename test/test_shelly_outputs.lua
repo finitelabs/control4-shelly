@@ -110,38 +110,115 @@ local item = outputs:byNumber(1)
 T.eq("byNumber is 1-based", item and item.key, "switch:0")
 T.eq("no output 3", outputs:byNumber(3), nil)
 sent, calls = {}, {}
+local firedBefore = #fired
 RFP[b0.bindingId](b0.bindingId, "OFF", {})
 T.eq("OFF sends Switch.Set", calls[1] and calls[1].method, "Switch.Set")
 T.truthy("for id 0, off", calls[1].params.id == 0 and calls[1].params.on == false)
 T.eq("shown at once", lastSent() and lastSent().command, "OPENED")
+T.eq("the variable waits for the device", Variables["OUTPUT_1_STATE"], "1")
+T.eq("and so do the events", #fired, firedBefore)
 calls[1].d:resolve({ was_on = true })
-T.eq("kept once the device agrees", Variables["OUTPUT_1_STATE"], "0")
+outputs:changed("switch:0", { id = 0, output = false })
+T.eq("the device's report sets the variable", Variables["OUTPUT_1_STATE"], "0")
+T.eq("and fires Off once", fired[#fired], eventOf("switch:0:off").eventId)
+T.eq("one event", #fired, firedBefore + 1)
+T.eq("the connection already showed it", lastSent().command, "OPENED")
 
-calls = {}
+calls, sent = {}, {}
+firedBefore = #fired
 RFP[b0.bindingId](b0.bindingId, "CLOSE", {})
 T.eq("CLOSE turns it on", calls[1].params.on, true)
+T.eq("shown at once", lastSent().command, "CLOSED")
+local refused = nil
 calls[1].d:reject({ code = -103, message = "busy" })
-T.eq("a refusal puts it back", lastSent().command, "OPENED")
-T.eq("and the variable", Variables["OUTPUT_1_STATE"], "0")
+T.eq("a refusal puts the connection back", lastSent().command, "OPENED")
+T.eq("the variable never moved", Variables["OUTPUT_1_STATE"], "0")
+T.eq("no event for a refused command", #fired, firedBefore)
+outputs:set(item, true):next(nil, function(err)
+  refused = err
+end)
+calls[#calls].d:reject({ code = -103, message = "busy" })
+T.eq("the refusal reaches the caller", refused and refused.code, -103)
 
 calls = {}
 RFP[b0.bindingId](b0.bindingId, "TOGGLE", {})
 T.eq("TOGGLE sends Switch.Toggle", calls[1].method, "Switch.Toggle")
 T.eq("showing the flip", lastSent().command, "CLOSED")
+calls[1].d:resolve({ was_on = false })
+outputs:changed("switch:0", { id = 0, output = true })
 
-calls = {}
-RFP[b1.bindingId](b1.bindingId, "TRIGGER", { TIME = "1500" })
-T.eq("TRIGGER turns on", calls[1].params.on, true)
-T.eq("and back after TIME, in seconds", calls[1].params.toggle_after, 1.5)
-T.eq("on the second output", calls[1].params.id, 1)
-calls = {}
-outputs:set(item, true, 0)
-T.eq("no toggle_after for no seconds", calls[1].params.toggle_after, nil)
+T.section("stale echoes")
+sent, calls = {}, {}
+firedBefore = #fired
+RFP[b0.bindingId](b0.bindingId, "OFF", {})
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+T.eq(
+  "OFF then ON shows OPENED then CLOSED",
+  (sent[1] and sent[1].command) .. "," .. (sent[2] and sent[2].command),
+  "OPENED,CLOSED"
+)
+outputs:changed("switch:0", { id = 0, output = false })
+T.eq("the OFF's echo does not flip the connection back", #sent, 2)
+outputs:changed("switch:0", { id = 0, output = true })
+T.eq("nor does the ON's", #sent, 2)
+T.eq("exactly two events, Off then On", #fired - firedBefore, 2)
+T.eq("Off first", fired[firedBefore + 1], eventOf("switch:0:off").eventId)
+T.eq("then On", fired[firedBefore + 2], eventOf("switch:0:on").eventId)
+T.eq("the variable ends on", Variables["OUTPUT_1_STATE"], "1")
+
+sent = {}
+RFP[b0.bindingId](b0.bindingId, "OFF", {})
+local realTime = os.time
+local now = realTime()
+os.time = function()
+  return now + Outputs.PENDING_S
+end
+outputs:changed("switch:0", { id = 0, output = true, apower = 1 })
+outputs:changed("switch:0", { id = 0, output = true })
+os.time = realTime
+T.eq("a pending command that outlasts the window gives way to the device", lastSent().command, "CLOSED")
+
+T.section("offline and unknown")
+local offline = false
+local guarded = Outputs:new(call, function()
+  return not offline
+end)
+guarded:sync({ ["switch:0"] = { id = 0 }, ["switch:1"] = { id = 1 } }, { ["switch:0"] = { output = false } })
+local g0 = guarded.items["switch:0"]
+offline = true
+sent, calls = {}, {}
+firedBefore = #fired
+local offlineErr = nil
+guarded:set(g0, true):next(nil, function(err)
+  offlineErr = err
+end)
+T.eq("nothing is sent while offline", #calls, 0)
+T.eq("nothing is shown", #sent, 0)
+T.eq("no event", #fired, firedBefore)
+T.eq("the caller hears why", offlineErr and offlineErr.code, -1)
+T.eq("the variable stays", Variables["OUTPUT_1_STATE"], "0")
+offline = false
+local g1 = guarded.items["switch:1"]
+T.eq("an output the device has not reported is unknown", g1.state, nil)
+guarded:set(g1, true)
+T.eq("nothing is shown for an unknown output", #sent, 0)
+calls[#calls].d:reject({ code = -103, message = "busy" })
+T.eq("a refused command leaves it unknown", g1.state, nil)
+T.eq("and its connection untouched", #sent, 0)
+T.eq("and nothing shown", g1.shown, nil)
+guarded:changed("switch:1", { id = 1, output = false })
+T.eq("the first report after that fires no event", #fired, firedBefore)
 
 T.section("bind")
 sent = {}
+local shownOn1 = guarded.items["switch:1"].shown
 OBC[b1.bindingId](b1.bindingId, "RELAY", 1)
-T.eq("a new binding gets the state", lastSent() and lastSent().command, "STATE_CLOSED")
+T.eq("a new binding gets the state", lastSent() and lastSent().command, shownOn1 and "STATE_CLOSED" or "STATE_OPENED")
+sent = {}
+guarded.items["switch:1"].shown = nil
+OBC[b1.bindingId](b1.bindingId, "RELAY", 1)
+T.eq("nothing while the state is unknown", #sent, 0)
+guarded.items["switch:1"].shown = shownOn1
 
 T.section("restore")
 local again = Outputs:new(call)

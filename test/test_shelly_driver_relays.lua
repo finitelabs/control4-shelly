@@ -175,8 +175,12 @@ T.section("offline")
 s.offline(s)
 before = #s.sent
 local shown = lastTo(relay0.bindingId)
+local firedBefore = #fired
+local proxyBefore = #proxied
 RFP[relay0.bindingId](relay0.bindingId, "TOGGLE", {})
 T.eq("nothing is sent while offline", #s.sent, before)
-T.eq("and the state is put back", lastTo(relay0.bindingId), shown)
+T.eq("nothing is shown on the relay", #proxied, proxyBefore)
+T.eq("the relay keeps its state", lastTo(relay0.bindingId), shown)
+T.eq("and no event fires", #fired, firedBefore)
 
 T.finish()

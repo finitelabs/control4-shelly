@@ -354,12 +354,17 @@ function Connection:refresh()
   end)
 end
 
+--- @return boolean connected Whether the connection is open and synced.
+function Connection:isConnected()
+  return self.socket ~= nil and self.connected == true
+end
+
 --- Call a method on the device over the open connection.
 --- @param method string The method, such as Switch.Set.
 --- @param params? table The method's params.
 --- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while the device isn't connected.
 function Connection:call(method, params)
-  if not (self.socket and self.connected) then
+  if not self:isConnected() then
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
   return self.rpc:call(method, params)
