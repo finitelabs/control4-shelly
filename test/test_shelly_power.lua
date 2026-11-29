@@ -27,6 +27,14 @@ end
 local constants = require("constants")
 local events = require("lib.events")
 local Power = require("shelly.power")
+local values = require("lib.values")
+
+local deletes = {}
+local valuesDelete = values.delete
+function values:delete(name)
+  deletes[#deletes + 1] = name
+  return valuesDelete(self, name)
+end
 
 -- Shapes as the mock gives them: a switch's metering fields, and none for one whose profile says "pm": false.
 local function metered(id, over)
@@ -53,6 +61,7 @@ local function config2pm(names)
   return {
     ["switch:0"] = { id = 0, name = names[1] },
     ["switch:1"] = { id = 1, name = names[2] },
+    ["switch:4"] = { id = 4 },
     ["input:0"] = { id = 0, type = "switch" },
     sys = {},
   }
@@ -108,6 +117,8 @@ T.section("events")
 T.eq("In Use named by number", Select(eventOf("switch:0:in_use"), "name"), "Output 1 In Use")
 T.eq("Idle named by number", Select(eventOf("switch:0:idle"), "name"), "Output 1 Idle")
 T.eq("or by the device's name", Select(eventOf("switch:1:in_use"), "name"), "Kettle In Use")
+Power:new():sync(config2pm({ "  " }), { ["switch:0"] = metered(0), ["switch:1"] = metered(1) })
+T.eq("a blank name is no name", Select(eventOf("switch:0:in_use"), "name"), "Output 1 In Use")
 
 setLevels(1, 100, 10)
 power:levelsChanged(1)
@@ -117,6 +128,8 @@ T.truthy("a level change decides from the last reading, so the next crossing fir
 fired = {}
 power:changed("switch:0", metered(0, { apower = 50 }))
 T.eq("between the levels stays in use", #fired, 0)
+power:changed("switch:0", metered(0, { apower = 10 }))
+T.eq("at Idle is not below it", #fired, 0)
 power:changed("switch:0", metered(0, { apower = 5 }))
 T.truthy("below Idle fires Idle", firedOnly("switch:0:idle"))
 fired = {}
@@ -139,6 +152,16 @@ T.eq("gone once both levels go to 0", Variables["OUTPUT_1_IN_USE"], nil)
 setLevels(1, 100, 10)
 power:levelsChanged(1)
 T.eq("back from the last reading once a level is set", Variables["OUTPUT_1_IN_USE"], "0")
+power:changed("switch:0", metered(0, { apower = 100 }))
+setLevels(1, 0, 0)
+power:levelsChanged(1)
+setLevels(1, 100, 10)
+power:levelsChanged(1)
+T.eq("a reading at In Use is not in use", Variables["OUTPUT_1_IN_USE"], "0")
+power:changed("switch:0", metered(0, { apower = 500 }))
+fired = {}
+power:levelsChanged(3)
+T.eq("a level change for an output without power does nothing", #fired + (Variables["OUTPUT_3_IN_USE"] and 1 or 0), 0)
 
 T.section("one level set")
 setLevels(2, 0, 20)
@@ -166,6 +189,7 @@ T.eq("both at 0 fires nothing", #fired, 0)
 
 T.section("a level change with the power steady")
 local steady = Power:new()
+setLevels(1, 0, 0)
 steady:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 0 }) })
 setLevels(1, 100, 10)
 fired = {}
@@ -183,12 +207,35 @@ fired = {}
 starting:changed("switch:0", metered(0, { apower = 500 }))
 T.eq("a crossing fires nothing", #fired, 0)
 
+T.section("a sync while in use")
+setLevels(1, 100, 10)
+power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 500 }), ["switch:1"] = metered(1) })
+fired = {}
+power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 5 }), ["switch:1"] = metered(1) })
+T.eq("learns the state again without an event", #fired, 0)
+T.eq("and sets it", Variables["OUTPUT_1_IN_USE"], "0")
+
+T.section("an output past the levels")
+setLevels(1, 100, 10)
+setLevels(5, 100, 10)
+local five = Power:new()
+five:sync(config2pm(), { ["switch:0"] = metered(0), ["switch:4"] = metered(4, { apower = 500 }) })
+T.eq("has its power", tonumber(Variables["OUTPUT_5_POWER"]), 500)
+T.eq("but no events", eventOf("switch:4:in_use"), nil)
+T.eq("no levels", attribs["Output 5 In Use Level"], nil)
+T.eq("and no In Use state", Variables["OUTPUT_5_IN_USE"], nil)
+five:sync(config2pm(), { ["switch:0"] = metered(0) })
+setLevels(5, 0, 0)
+
 T.section("an output that stops metering")
 power:sync(config2pm(), { ["switch:0"] = metered(0), ["switch:1"] = unmetered(1) })
 T.eq("loses its power", Variables["OUTPUT_2_POWER"], nil)
 T.eq("and its energy", Variables["OUTPUT_2_ENERGY"], nil)
 T.eq("and its events", eventOf("switch:1:in_use"), nil)
 T.eq("and its levels", attribs["Output 2 In Use Level"], constants.HIDE_PROPERTY)
+deletes = {}
+power:sync(config2pm(), { ["switch:0"] = metered(0), ["switch:1"] = unmetered(1) })
+T.eq("and a sync after deletes nothing again", #deletes, 0)
 T.truthy("the other keeps its", Variables["OUTPUT_1_POWER"] and eventOf("switch:0:in_use"))
 power:changed("switch:1", metered(1, { apower = 9 }))
 T.eq("a later status with power is not taken until a sync", Variables["OUTPUT_2_POWER"], nil)

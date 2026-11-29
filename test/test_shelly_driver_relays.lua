@@ -97,6 +97,7 @@ local ok, err = T.capture(function()
   ShimLateInit()
 end)
 T.truthy("loads and starts", ok, err)
+T.eq("power levels hidden from the start", attribs["Output 1 In Use Level"], 1)
 
 local config = {
   ["switch:0"] = { id = 0, in_mode = "follow" },
@@ -150,8 +151,11 @@ Properties["Output 1 In Use Level"] = "100"
 OnPropertyChanged("Output 1 In Use Level")
 Properties["Output 1 Idle Level"] = "10"
 OnPropertyChanged("Output 1 Idle Level")
-s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":500}}}')
+local inUse = Select(require("lib.events"):getEvents(), "power", "switch:0:in_use", "eventId")
 local firedBefore = #fired
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":500}}}')
+T.truthy("a level change decides from the last reading, so rising above it fires In Use", inUse and #fired == firedBefore + 1 and fired[#fired] == inUse)
+firedBefore = #fired
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":5}}}')
 T.truthy("dropping below the Idle level fires Idle", idle and #fired == firedBefore + 1 and fired[#fired] == idle)
 
