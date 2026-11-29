@@ -72,8 +72,6 @@ end
 --- @type { udp: table, done: Deferred, names: boolean }|nil
 local gSearch = nil
 
---- The one MAC form every Shelly file compares: discovery, the driver's remembered MAC and other
---- drivers' MAC Address properties.
 --- @param value any
 --- @return string|nil mac 12 lowercase hex digits, or nil when value is not a MAC.
 function Discovery.macOf(value)
