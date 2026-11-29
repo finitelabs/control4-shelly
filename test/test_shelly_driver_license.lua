@@ -10,6 +10,14 @@ local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
 
+-- Counts searches, which never reach the network.
+local Discovery = require("shelly.discovery")
+local searches = 0
+Discovery.search = function()
+  searches = searches + 1
+  return require("deferred").new():resolve({})
+end
+
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
 F.seedProperties(xml)
@@ -65,5 +73,11 @@ T.capture(function()
 end)
 T.eq("Refresh Device does not connect", opened(), 0)
 T.eq("status unchanged after Refresh Device", Properties["Connection Status"], drivercentral.UNLICENSED_STATUS)
+
+T.capture(function()
+  ExecuteCommand("Find_and_Add_Shellys", {})
+end)
+T.eq("no search, at start or from Find and Add Shellys", searches, 0)
+T.eq("nothing added", ShimPendingAdds(), 0)
 
 T.finish()

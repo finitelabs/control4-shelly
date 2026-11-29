@@ -100,10 +100,15 @@
         <default>Device Settings</default>
       </property>
       <property>
+        <name>Device</name>
+        <type>DYNAMIC_LIST</type>
+        <description>Pick a Shelly found on the network to set IP Address. The driver then follows it by its MAC address when its IP address changes.</description>
+      </property>
+      <property>
         <name>IP Address</name>
         <type>STRING</type>
         <default/>
-        <description>The Shelly's IP address on the local network.</description>
+        <description>Set by Device, or type the address of a Shelly the search can't see.</description>
       </property>
       <property>
         <name>Password</name>
@@ -150,6 +155,10 @@
       </property>
     </properties>
     <actions>
+      <action>
+        <name>Find and Add Shellys</name>
+        <command>Find_and_Add_Shellys</command>
+      </action>
       <action>
         <name>Refresh Device</name>
         <command>Refresh_Device</command>

@@ -333,4 +333,24 @@ do
   T.eq("silence is retried", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
 end
 
+T.section("a connect from the Offline status")
+do
+  local h = newHarness()
+  local moved = false
+  local onStatus = h.conn.opts.onStatus
+  h.conn.opts.onStatus = function(text, connected)
+    onStatus(text, connected)
+    -- As the driver does when it finds the device at a new address.
+    if text:find("^Offline") and not moved then
+      moved = true
+      h.conn:configure("192.0.2.41", "")
+    end
+  end
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.offline(s)
+  T.eq("connects to the new address", h.socket().url, "ws://192.0.2.41/rpc")
+  T.falsy("no reconnect left over from the drop", timerPending("Reconnect"))
+end
+
 T.finish()

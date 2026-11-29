@@ -1,0 +1,351 @@
+-- Tests for src/shelly/discovery.lua and src/shelly/mdns.lua: which mDNS answers are Shellys,
+-- their generation, model and MAC, the name each Gen2 or later device gives over HTTP, and a
+-- search's questions, timing and order.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_discovery.lua
+
+local T = require("testlib")
+require("c4_shim")
+local F = require("c4_fixtures")
+local deferred = require("deferred")
+local Discovery = require("shelly.discovery")
+
+local function u16(n)
+  return string.char(math.floor(n / 256) % 256, n % 256)
+end
+
+local function u32(n)
+  return u16(math.floor(n / 65536)) .. u16(n % 65536)
+end
+
+local function name(dotted)
+  local out = {}
+  for label in dotted:gmatch("[^.]+") do
+    out[#out + 1] = string.char(#label) .. label
+  end
+  return table.concat(out) .. "\0"
+end
+
+local function record(owner, rtype, data, ttl)
+  return name(owner) .. u16(rtype) .. u16(1) .. u32(ttl or 120) .. u16(#data) .. data
+end
+
+local function txt(entries)
+  local out = {}
+  for _, e in ipairs(entries) do
+    out[#out + 1] = string.char(#e) .. e
+  end
+  return table.concat(out)
+end
+
+local function ipv4(ip)
+  local a, b, c, d = ip:match("(%d+)%.(%d+)%.(%d+)%.(%d+)")
+  return string.char(tonumber(a), tonumber(b), tonumber(c), tonumber(d))
+end
+
+-- One device's answer to one question, as a Shelly sends it: PTR, SRV, TXT and A.
+local function answer(service, instance, host, ip, entries)
+  local full = instance .. "." .. service
+  local records = {
+    record(service, 12, name(full)),
+    record(full, 33, u16(0) .. u16(0) .. u16(80) .. name(host .. ".local")),
+    record(full, 16, txt(entries)),
+    record(host .. ".local", 1, ipv4(ip)),
+  }
+  return u16(0) .. u16(0x8400) .. u16(0) .. u16(#records) .. u16(0) .. u16(0) .. table.concat(records)
+end
+
+local SHELLY, HTTP = "_shelly._tcp.local", "_http._tcp.local"
+local PLUS = "shellyplus1pm-02000000c0de"
+local GEN1 = "shelly1-02000000beef"
+local OLD_GEN1 = "shelly1-0a1b2c"
+
+local answers = {
+  { ip = "192.0.2.10", data = answer(SHELLY, PLUS, PLUS, "192.0.2.10", { "gen=2", "app=Plus1PM", "ver=1.4.4" }) },
+  { ip = "192.0.2.10", data = answer(HTTP, PLUS, PLUS, "192.0.2.10", { "gen=2", "app=Plus1PM", "ver=1.4.4" }) },
+  { ip = "192.0.2.20", data = answer(HTTP, GEN1, GEN1, "192.0.2.20", {}) },
+  { ip = "192.0.2.21", data = answer(HTTP, OLD_GEN1, OLD_GEN1, "192.0.2.21", {}) },
+  { ip = "192.0.2.30", data = answer(HTTP, "Office Printer", "printer", "192.0.2.30", {}) },
+}
+
+T.section("which answers are Shellys")
+local found = Discovery.devices(answers)
+T.eq("three Shellys, the printer left out", #found, 3)
+T.eq("the Gen2 device first, once though it answered both questions", found[1].id, PLUS)
+T.eq("its generation from TXT", found[1].gen, 2)
+T.eq("its model from TXT", found[1].app, "Plus1PM")
+T.eq("its firmware from TXT", found[1].ver, "1.4.4")
+T.eq("its MAC from its id", found[1].mac, "02000000c0de")
+T.eq("keyed by MAC", found[1].key, "02000000c0de")
+T.eq("a Shelly only under HTTP is Gen1", found[2].gen, 1)
+T.eq("Gen1 MAC from its id", found[2].mac, "02000000beef")
+T.eq("an id too short for a MAC has none", found[3].mac, nil)
+T.eq("and is keyed by its id", found[3].key, OLD_GEN1)
+
+T.section("a Gen2 device seen only under HTTP keeps its generation")
+found = Discovery.devices({ answers[2] })
+T.eq("found", #found, 1)
+T.eq("Gen2 from TXT", found[1].gen, 2)
+
+T.section("a withdrawn answer is not a device")
+do
+  local full = PLUS .. "." .. SHELLY
+  local bye = u16(0) .. u16(0x8400) .. u16(0) .. u16(1) .. u16(0) .. u16(0) .. record(SHELLY, 12, name(full), 0)
+  T.eq("ttl 0 lists nothing", #Discovery.devices({ { ip = "192.0.2.10", data = bye } }), 0)
+end
+
+T.section("a TXT entry longer than its record is not read past the record")
+do
+  local Mdns = require("shelly.mdns")
+  local full = PLUS .. "." .. SHELLY
+  local records = {
+    record(full, 16, "\20gen=2"),
+    record(SHELLY, 12, name(full)),
+  }
+  local msg = u16(0) .. u16(0x8400) .. u16(0) .. u16(#records) .. u16(0) .. u16(0) .. table.concat(records)
+  local read = Mdns.records(msg)
+  T.eq("both records read", #read, 2)
+  T.eq("nothing taken from the next record", read[1].txt.gen, nil)
+end
+
+local Mdns = require("shelly.mdns")
+
+local function pointer(offset)
+  return string.char(192 + math.floor(offset / 256), offset % 256)
+end
+
+local function rr(owner, rtype, data)
+  return owner .. u16(rtype) .. u16(1) .. u32(120) .. u16(#data) .. data
+end
+
+-- A Gen2 device's answer as it compresses it: the question, then PTR, SRV and TXT in the answer
+-- section and each A record in the additional one, every name after the question's a pointer.
+-- An address given as { raw = bytes } is sent as those bytes.
+local function compressed(port, addresses, entries)
+  local localAt = 12 + 8 + 5 -- "\5local" in the question's name
+  local body = name("_SHELLY._tcp.local") .. u16(12) .. u16(1)
+  local instanceAt = 12 + #body + 2 + 10
+  body = body .. rr(pointer(12), 12, string.char(#PLUS) .. PLUS .. pointer(12))
+  local hostAt = 12 + #body + 2 + 10 + 6
+  -- The owner points at the instance name, itself a label and a pointer: two jumps.
+  body = body
+    .. rr(pointer(instanceAt), 33, u16(0) .. u16(0) .. u16(port) .. string.char(#PLUS) .. PLUS .. pointer(localAt))
+  body = body .. rr(pointer(instanceAt), 16, txt(entries))
+  local extra = {}
+  for _, ip in ipairs(addresses) do
+    extra[#extra + 1] = rr(pointer(hostAt), 1, type(ip) == "table" and ip.raw or ipv4(ip))
+  end
+  return u16(0) .. u16(0x8400) .. u16(1) .. u16(3) .. u16(0) .. u16(#extra) .. body .. table.concat(extra)
+end
+
+T.section("a compressed answer")
+do
+  local msg = compressed(8080, { "192.0.2.60", "192.0.2.51" }, { "Gen=3", "app=Pro4PM" })
+  local s = Mdns.services({ { data = msg, ip = "192.0.2.70" } }, SHELLY)
+  T.eq("one instance", #s, 1)
+  T.eq("its name, through the pointers", s[1] and s[1].name, PLUS)
+  T.eq("its port from SRV", s[1] and s[1].port, 8080)
+  T.eq("its host", s[1] and s[1].host, PLUS)
+  T.eq("TXT keys read in lowercase", s[1] and s[1].txt.gen, "3")
+  T.eq("the address from the additional section's A record", s[1] and s[1].ip, "192.0.2.60")
+  s = Mdns.services({ { data = msg, ip = "192.0.2.51" } }, SHELLY)
+  T.eq("of two addresses, the one that answered", s[1] and s[1].ip, "192.0.2.51")
+  s = Mdns.services({ { data = compressed(0, {}, {}), ip = "192.0.2.70" } }, SHELLY)
+  T.eq("SRV port 0: 80", s[1] and s[1].port, 80)
+  T.eq("no A record: the sender's address", s[1] and s[1].ip, "192.0.2.70")
+  s = Mdns.services({ { data = compressed(80, { { raw = "\192\0\2\61\0" } }, {}), ip = "192.0.2.70" } }, SHELLY)
+  T.eq("an A record not 4 bytes long is not an address", s[1] and s[1].ip, "192.0.2.70")
+end
+
+T.section("malformed answers give nothing and never raise")
+do
+  local msg = compressed(80, { "192.0.2.60" }, { "gen=2" })
+  local raised = 0
+  for n = 0, #msg - 1 do
+    if not pcall(Mdns.services, { { data = msg:sub(1, n), ip = "192.0.2.70" } }, SHELLY) then
+      raised = raised + 1
+    end
+  end
+  T.eq("every cut-short answer read without an error", raised, 0)
+  T.eq("cut inside the last record: the others read", #Mdns.records(msg:sub(1, #msg - 2)), 3)
+  local loop = msg:sub(1, 12) .. "\192\12" .. msg:sub(15)
+  T.eq("a pointer loop: nothing", #Mdns.services({ { data = loop, ip = "192.0.2.70" } }, SHELLY), 0)
+  local query = msg:sub(1, 2) .. "\0\0" .. msg:sub(5)
+  T.eq("a query carrying answers is not an answer", #Mdns.services({ { data = query, ip = "192.0.2.70" } }, SHELLY), 0)
+  T.eq("another service is not this one", #Mdns.services({ { data = msg, ip = "192.0.2.70" } }, HTTP), 0)
+
+  local one = u16(0) .. u16(0x8400) .. u16(0) .. u16(1) .. u16(0) .. u16(0)
+  local reserved = one .. "\65" .. string.rep("a", 65) .. "\0" .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"
+  T.eq("a label length with the reserved bits: nothing", #Mdns.records(reserved), 0)
+  local long = string.rep("\60" .. string.rep("a", 60), 5) .. "\0"
+  T.eq(
+    "a name over 255 bytes: nothing",
+    #Mdns.records(one .. long .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"),
+    0
+  )
+  local other = rr(name(SHELLY), 12, name("a-long-instance-name." .. HTTP))
+  T.eq(
+    "a PTR to an instance of another service: nothing",
+    #Mdns.services({ { data = one .. other, ip = "192.0.2.70" } }, SHELLY),
+    0
+  )
+
+  local service = "\7_shelly\4_tcp\5local\0"
+  local ptrs = {}
+  for i = 1, 40 do
+    local target = string.char(#tostring(i) + 1) .. "s" .. i .. service
+    ptrs[i] = service .. "\0\12\0\1\0\0\0\10" .. string.char(0, #target) .. target
+  end
+  T.eq("40 records: 32 read", #Mdns.records("\0\0\132\0\0\0\0\40\0\0\0\0" .. table.concat(ptrs)), 32)
+  local function asking(n)
+    local q = "\0\12\0\1"
+    local m = "\0\0\132\0\0" .. string.char(n) .. "\0\1\0\0\0\0" .. service .. q
+    for _ = 2, n do
+      m = m .. "\192\12" .. q
+    end
+    return m .. "\192\12\0\12\0\1\0\0\0\10\0\4\1s\192\12"
+  end
+  T.eq("32 questions, then the answer read", #Mdns.records(asking(32)), 1)
+  T.eq("33 questions: nothing read", #Mdns.records(asking(33)), 0)
+end
+
+-- A search over a fake socket on a virtual clock.
+local clock = F.virtualClock()
+local sent, queued, closed = {}, {}, false
+local fakeUdp = {
+  settimeout = function() end,
+  setsockname = function() end,
+  sendto = function(_, data, ip, port)
+    sent[#sent + 1] = { data = data, ip = ip, port = port }
+    return #data
+  end,
+  receivefrom = function()
+    local a = table.remove(queued, 1)
+    if a then
+      return a.data, a.ip, a.port or 5353
+    end
+    return nil, "timeout"
+  end,
+  close = function()
+    closed = true
+  end,
+}
+Discovery.openUdp = function()
+  return fakeUdp
+end
+local asked = {}
+Discovery.getInfo = function(device)
+  asked[#asked + 1] = device.ip
+  if device.ip == "192.0.2.10" then
+    return deferred.new():resolve({ name = "Porch Light", mac = "02000000C0DE", app = "Plus1PM", gen = 2 })
+  end
+  return deferred.new():reject("no answer")
+end
+
+T.section("a search")
+for _, a in ipairs(answers) do
+  queued[#queued + 1] = a
+end
+local result
+Discovery.search():next(function(list)
+  result = list
+end)
+T.eq("asks both services at once", #sent, 2)
+T.eq("to the mDNS group", sent[1].ip .. ":" .. sent[1].port, "224.0.0.251:5353")
+T.contains("for _shelly._tcp", sent[1].data, "\7_shelly\4_tcp\5local")
+T.contains("then _http._tcp", sent[2].data, "\5_http\4_tcp\5local")
+local again
+Discovery.search():next(function(list)
+  again = list
+end)
+T.eq("a second search shares the first", #sent, 2)
+clock.run(1000)
+T.eq("asks again after a second", #sent, 4)
+T.eq("no answer before the window ends", result, nil)
+clock.run(1000)
+T.truthy("socket closed", closed)
+T.truthy("answered", result)
+T.eq("only Gen2 or later devices are asked their name", asked, { "192.0.2.10" })
+T.eq("the shared search gets the same answer", again, result)
+T.eq("sorted by name: Porch Light first", result[1].name, "Porch Light")
+T.eq("the name came from the device", result[1].id, PLUS)
+T.eq("then by id", result[2].id, GEN1)
+T.eq("and the last", result[3].id, OLD_GEN1)
+
+T.section("a search for addresses and MACs only asks no names")
+asked = {}
+for _, a in ipairs(answers) do
+  queued[#queued + 1] = a
+end
+local macsOnly
+Discovery.search({ names = false }):next(function(list)
+  macsOnly = list
+end)
+clock.run(2000)
+T.eq("no device asked", asked, {})
+T.eq("finds them all", macsOnly and #macsOnly, 3)
+T.eq("the Gen2 device's MAC from its id", macsOnly and macsOnly[3].mac, "02000000c0de")
+
+T.section("a shared search asks names once any caller wants them")
+asked = {}
+for _, a in ipairs(answers) do
+  queued[#queued + 1] = a
+end
+local first, second
+Discovery.search({ names = false }):next(function(list)
+  first = list
+end)
+Discovery.search():next(function(list)
+  second = list
+end)
+clock.run(2000)
+T.eq("names asked", asked, { "192.0.2.10" })
+T.eq("both callers get the names", first and first[1].name, "Porch Light")
+T.eq("the same answer", second, first)
+
+T.section("only answers from the mDNS port count")
+asked = {}
+queued[1] = { ip = "192.0.2.80", port = 40000, data = answers[1].data }
+local fromPort
+Discovery.search({ names = false }):next(function(list)
+  fromPort = list
+end)
+clock.run(2000)
+T.eq("an answer from another port is ignored", fromPort and #fromPort, 0)
+
+T.section("a question that can't be sent")
+local downClosed = false
+Discovery.openUdp = function()
+  return {
+    settimeout = function() end,
+    setsockname = function() end,
+    sendto = function()
+      return nil, "network is down"
+    end,
+    close = function()
+      downClosed = true
+    end,
+  }
+end
+local downErr
+Discovery.search():next(nil, function(e)
+  downErr = e
+end)
+T.eq("rejects with the reason", downErr, "network is down")
+T.truthy("and closes the socket", downClosed)
+
+T.section("no UDP")
+Discovery.openUdp = function()
+  return nil
+end
+local failed
+Discovery.search():next(nil, function(err)
+  failed = err
+end)
+T.eq("rejects", failed, "UDP is not available")
+
+clock.restore()
+T.finish()

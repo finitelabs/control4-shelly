@@ -38,12 +38,22 @@ device itself show up at once.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-1. Add the Shelly to the Wi-Fi network with the Shelly app.
-1. Give the Shelly a fixed IP address, with a DHCP reservation in the router.
-1. Add the driver to the project and enter the address in **IP Address**.
+1. Add each Shelly to the Wi-Fi network with the Shelly app.
+1. Give each Shelly a fixed IP address, with a DHCP reservation in the router.
+1. Add the driver to the project and pick the Shelly in **Device**. For a Shelly
+   the search can't see, enter its address in **IP Address** instead.
 1. If the Shelly has a password, enter it in **Password**.
 
 **Connection Status** reads `Connected` once the driver reaches the device.
+
+To add the rest of the house's Shellys at once, run **Find and Add Shellys** on
+that driver. It adds a driver for each Shelly not yet in the project, named from
+the device, in the same room, and points each one at its device. Enter
+**Password** on each new driver whose Shelly has one.
+
+The driver follows its Shelly by its MAC address, so a new IP address from the
+router is picked up on its own. A reservation still keeps another device from
+taking the Shelly's address.
 
 > [!CAUTION]
 > Deleting the driver from a project also deletes its bindings and programming.
@@ -92,9 +102,26 @@ Sets the logging mode. Default is `Off`.
 
 ### Device Settings
 
+#### Device
+
+Lists the Shellys found on the network as `Name (address)`, with the name set on
+the device, or its id when it has none. Picking one sets **IP Address** and
+makes it this driver's device. The list is filled when the driver starts with
+**IP Address** blank, each time **Find and Add Shellys** runs, and each time the
+driver looks for its device while the device is offline.
+
+Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
+driver doesn't connect to them, so picking one changes nothing.
+
 #### IP Address
 
-The Shelly's IP address on the local network.
+The Shelly's IP address on the local network, set by **Device** or typed in. A
+typed address is for whichever Shelly answers there: the driver takes that
+device's MAC address when it connects.
+
+When the device stops answering, the driver looks for it on the network, first
+after 30 seconds and then twice as long each time up to every 10 minutes, and
+moves **IP Address** to the address it answers at now.
 
 #### Password
 
@@ -117,6 +144,9 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Encrypted Connection Required (not yet supported)`: the device accepts only
   encrypted connections. This version of the driver can't connect to it.
+- `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
+  Shelly took the address. The driver stops talking to it and looks for its own
+  device on the network.
 
 #### Model (read-only)
 
@@ -139,6 +169,17 @@ Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
 Displays the device's hardware address.
 
 ## Driver Actions
+
+### Find and Add Shellys
+
+Searches the network and adds a driver, in this driver's room, for each Gen2,
+Gen3 or Gen4 Shelly the project doesn't have yet. A Shelly counts as in the
+project when a Shelly driver shows its MAC address or has its IP address. Each
+new driver is named from the device, or from its model and the end of its MAC
+address, and gets the device's IP address. The drivers are added one at a time,
+a few seconds apart; the Lua tab shows how many were added.
+
+Nothing is ever added unless this action is run.
 
 ### Refresh Device
 
@@ -196,3 +237,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   Strength and MAC Address properties.
 - Added Connected and Lost Connection events.
 - Added the Refresh Device action.
+- Added the Device property, which lists the Shellys found on the network and
+  sets IP Address to the one picked.
+- Added the Find and Add Shellys action, which adds a driver for each Shelly not
+  yet in the project, in the same room.
+- Added following the Shelly by its MAC address when its IP address changes.

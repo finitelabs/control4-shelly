@@ -6,7 +6,10 @@ require("drivers-common-public.global.timer")
 JSON = require("JSON")
 
 local log = require("lib.logging")
+local persist = require("lib.persist")
 local Connection = require("shelly.connection")
+local Discovery = require("shelly.discovery")
+local Finder = require("shelly.finder")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -18,6 +21,78 @@ local EVENT = {
   CONNECTED = 1,
   LOST_CONNECTION = 2,
 }
+
+--- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
+local MAC_PERSIST_KEY = "ShellyMac"
+
+--- The picker of found devices, and its idle item, so the same device can be picked again.
+local DEVICE = "Device"
+local SELECT_OPTION = "(Select)"
+
+--- While the device cannot be reached, how often to look for it at another address: first after
+--- FOLLOW_FIRST_MS, then twice as long each time, up to FOLLOW_MAX_MS.
+local FOLLOW_FIRST_MS = 30 * ONE_SECOND
+local FOLLOW_MAX_MS = 10 * ONE_MINUTE
+local FOLLOW_TIMER = "ShellyFollow"
+
+--- The devices the last search found, by the item Device shows for each.
+--- @type table<string, ShellyFound>
+local gFound = {}
+
+--- Whether the device stopped answering at its address, so the driver looks for it elsewhere.
+local gLost = false
+
+--- Whether the follow timer runs.
+local gFollowing = false
+
+--- How long until the next follow search.
+local gFollowDelay = FOLLOW_FIRST_MS
+
+--- The name each device gave when last asked, by key, for searches that don't ask.
+--- @type table<string, string>
+local gNames = {}
+
+--- Whether a different Shelly than the driver's answered at its address, so the driver stopped
+--- talking to it.
+local gWrongDevice = false
+
+local startFollowing, stopFollowing
+
+--- Connection Status while another Shelly answers at the driver's address.
+local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
+
+--- @return string
+local function ipAddress()
+  return ((Properties["IP Address"] or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+--- @return string file This driver's file, which Find and Add adds more of.
+local function driverFile()
+  return C4.GetDriverFileName and C4:GetDriverFileName() or "shelly.c4z"
+end
+
+--- @param mac string 12 hex digits.
+--- @return string mac As 02:00:00:00:C0:DE.
+local function macDisplay(mac)
+  return (mac:upper():gsub("(%x%x)", "%1:"):sub(1, -2))
+end
+
+--- Remember the MAC of the device that answered, when the driver has none yet.
+--- @param info table|nil Shelly.GetDeviceInfo's result.
+--- @return string|nil other The MAC of a different device than the one remembered, when one answered.
+local function learnMac(info)
+  local mac = Discovery.macOf(info and info.mac)
+  if not mac then
+    return nil
+  end
+  local remembered = persist:get(MAC_PERSIST_KEY)
+  if IsEmpty(remembered) then
+    persist:set(MAC_PERSIST_KEY, mac)
+  elseif remembered ~= mac then
+    return mac
+  end
+  return nil
+end
 
 --- Show the identity the device reported on connect.
 --- @param conn ShellyConnection The connection that just synced.
@@ -41,13 +116,32 @@ end
 local connection = Connection:new({
   src = "c4-shelly-" .. C4:GetDeviceID(),
   timerPrefix = "Shelly",
-  onStatus = function(text)
+  onStatus = function(text, connected)
     UpdateProperty("Connection Status", text)
     if text == Connection.STATUS.ENCRYPTED_ONLY then
       UpdateProperty("Encrypted Connection", "Yes")
     end
+    if text:find("^Offline") then
+      gLost = true
+      startFollowing()
+    elseif text ~= Connection.STATUS.CONNECTING then
+      -- Connected, or refused for a password or encryption: the device answers where it is.
+      gLost = false
+      stopFollowing()
+    end
   end,
   onSync = function(conn, connected)
+    local other = learnMac(conn.info)
+    if other then
+      -- The driver's device may have moved, and this one taken its address.
+      log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
+      gWrongDevice = true
+      conn:stop()
+      UpdateProperty("Connection Status", string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
+      gLost = true
+      startFollowing()
+      return
+    end
     showDevice(conn)
     showSignal(conn.status.wifi)
     if connected then
@@ -60,7 +154,9 @@ local connection = Connection:new({
     end
   end,
   onLost = function()
-    C4:FireEventByID(EVENT.LOST_CONNECTION)
+    if not gWrongDevice then
+      C4:FireEventByID(EVENT.LOST_CONNECTION)
+    end
   end,
 })
 
@@ -72,7 +168,110 @@ local function connectDevice()
     return
   end
   --#endif
+  gWrongDevice = false
   connection:configure(Properties["IP Address"], Properties["Password"])
+end
+
+--- @param device ShellyFound
+--- @return string
+local function deviceItem(device)
+  local item = string.format("%s (%s)", device.name or gNames[device.key] or device.id, device.ip)
+  if device.gen < 2 then
+    item = item .. " Gen1 not yet supported"
+  end
+  -- Composer splits the list at commas.
+  return (item:gsub(",", " "))
+end
+
+--- Show what a search found in Device.
+--- @param found ShellyFound[]
+local function showFound(found)
+  gFound = {}
+  local items = { SELECT_OPTION }
+  for _, device in ipairs(found) do
+    if device.name then
+      gNames[device.key] = device.name
+    end
+    local item = deviceItem(device)
+    if not gFound[item] then
+      gFound[item] = device
+      items[#items + 1] = item
+    end
+  end
+  UpdatePropertyList(DEVICE, table.concat(items, ","))
+  UpdateProperty(DEVICE, SELECT_OPTION)
+end
+
+--- Point IP Address at where the driver's device answers now, once it was lost where it was. A
+--- host name in IP Address is the installer's, and is kept.
+--- @param found ShellyFound[]
+local function follow(found)
+  local mac, ip = persist:get(MAC_PERSIST_KEY), ipAddress()
+  if not gLost or IsEmpty(mac) or not ip:match("^%d+%.%d+%.%d+%.%d+$") then
+    return
+  end
+  for _, device in ipairs(found) do
+    if device.mac == mac then
+      if device.ip ~= ip then
+        log:info("The Shelly answers at %s now; following it", device.ip)
+        UpdateProperty("IP Address", device.ip)
+        connectDevice()
+      elseif gWrongDevice then
+        log:info("The Shelly answers at %s again", ip)
+        connectDevice()
+      end
+      return
+    end
+  end
+end
+
+--- Look for Shellys, show them in Device, and follow the driver's device.
+--- @param names boolean|nil false skips asking each device its name, as following needs only MACs.
+--- @return Deferred<ShellyFound[], nil> found What the search found, empty when it failed.
+local function search(names)
+  return Discovery.search({ names = names ~= false }):next(function(found)
+    showFound(found)
+    follow(found)
+    return found
+  end, function(err)
+    log:warn("Could not look for Shellys: %s", tostring(err))
+    return {}
+  end)
+end
+
+function stopFollowing()
+  gFollowing = false
+  CancelTimer(FOLLOW_TIMER)
+end
+
+--- Search for the driver's device, and schedule the next search further out.
+local function followTick()
+  search(false)
+  SetTimer(FOLLOW_TIMER, gFollowDelay, followTick)
+  gFollowDelay = math.min(gFollowDelay * 2, FOLLOW_MAX_MS)
+end
+
+--- Look for the driver's device now, and again with a growing wait while it cannot be reached.
+function startFollowing()
+  if gFollowing or IsEmpty(persist:get(MAC_PERSIST_KEY)) then
+    return
+  end
+  gFollowing = true
+  gFollowDelay = FOLLOW_FIRST_MS
+  followTick()
+end
+
+--- Connect, and list the Shellys on the network in Device when the driver has no address yet.
+local function start()
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    return
+  end
+  --#endif
+  connectDevice()
+  if ipAddress() == "" then
+    search()
+  end
 end
 
 function OnDriverInit()
@@ -90,6 +289,8 @@ end
 
 function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
+  stopFollowing()
+  Discovery.stop()
   connection:stop()
 end
 
@@ -111,14 +312,15 @@ function OnDriverLateInit()
   drivercentral:startGate(function(licensed)
     UpdateProperty("Driver Status", licensed and "Online" or drivercentral.UNLICENSED_STATUS)
     if licensed then
-      connectDevice()
+      start()
     else
+      stopFollowing()
       connection:stop()
       UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
     end
   end)
   --#endif
-  connectDevice()
+  start()
 end
 
 function OPC.Driver_Status(propertyValue)
@@ -154,11 +356,43 @@ function OPC.Support_Code(propertyValue)
 end
 --#endif
 
+--- An address the installer types is for whichever Shelly answers there, so the MAC is learned
+--- again on connect.
 function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address('%s')", propertyValue)
   if gInitialized then
+    persist:delete(MAC_PERSIST_KEY)
+    gLost = false
+    stopFollowing()
     connectDevice()
   end
+end
+
+--- Picking a found device sets IP Address to its address and makes it the driver's device.
+function OPC.Device(propertyValue)
+  log:trace("OPC.Device('%s')", propertyValue)
+  if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
+    return
+  end
+  local device = gFound[propertyValue]
+  UpdateProperty(DEVICE, SELECT_OPTION)
+  if not device then
+    return
+  end
+  if device.gen < 2 then
+    log:warn("%s is a Gen1 Shelly, which this driver doesn't connect to yet", propertyValue)
+    return
+  end
+  log:info("Using the Shelly %s", propertyValue)
+  if device.mac then
+    persist:set(MAC_PERSIST_KEY, device.mac)
+  else
+    persist:delete(MAC_PERSIST_KEY)
+  end
+  gLost = false
+  stopFollowing()
+  UpdateProperty("IP Address", device.ip)
+  connectDevice()
 end
 
 OPC.suppressDebug["Password"] = true
@@ -167,6 +401,36 @@ function OPC.Password(propertyValue)
   if gInitialized then
     connectDevice()
   end
+end
+
+--- Look for Shellys and add a driver, in this driver's room, for each Gen2 or later one the
+--- project doesn't have yet.
+function EC.Find_and_Add_Shellys()
+  log:trace("EC.Find_and_Add_Shellys()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not adding: no active license")
+    return
+  end
+  --#endif
+  if Finder.running then
+    log:print("Shellys are already being added")
+    return
+  end
+  search():next(function(found)
+    local file = driverFile()
+    local missing = Finder.missing(found, Finder.known(file))
+    if #missing == 0 then
+      log:print("Found %d Shelly device(s); each one this driver connects to already has a driver", #found)
+      return
+    end
+    log:print("Found %d Shelly device(s); adding %d", #found, #missing)
+    return Finder.add(file, tointeger(C4:RoomGetId()) or 0, missing):next(function(result)
+      log:print("Added %d Shelly driver(s), %d failed, %d skipped", result.added, result.failed, result.skipped)
+    end, function(err)
+      log:warn("Could not add Shellys: %s", tostring(err))
+    end)
+  end)
 end
 
 function EC.Refresh_Device()

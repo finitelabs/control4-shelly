@@ -11,6 +11,13 @@ require("c4_shim")
 local F = require("c4_fixtures")
 local JSON = require("JSON")
 
+-- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
+local udpOpened = 0
+require("shelly.discovery").openUdp = function()
+  udpOpened = udpOpened + 1
+  return nil
+end
+
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
 local FakeSocket = {}
@@ -89,6 +96,7 @@ T.section("start")
 T.truthy("loads and starts", ok, err)
 T.eq("connecting at start", lastValue("Connection Status"), "Connecting")
 T.eq("opened a connection to the IP Address", socket() and socket().url, "ws://192.0.2.10/rpc")
+T.eq("no search at start when IP Address is set", udpOpened, 0)
 
 T.section("connected")
 do
