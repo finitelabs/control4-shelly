@@ -111,6 +111,98 @@ do
   T.eq("nothing taken from the next record", read[1].txt.gen, nil)
 end
 
+local Mdns = require("shelly.mdns")
+
+local function pointer(offset)
+  return string.char(192 + math.floor(offset / 256), offset % 256)
+end
+
+local function rr(owner, rtype, data)
+  return owner .. u16(rtype) .. u16(1) .. u32(120) .. u16(#data) .. data
+end
+
+-- A Gen2 device's answer as it compresses it: the question, then PTR, SRV and TXT in the answer
+-- section and each A record in the additional one, every name after the question's a pointer.
+-- An address given as { raw = bytes } is sent as those bytes.
+local function compressed(port, addresses, entries)
+  local localAt = 12 + 8 + 5 -- "\5local" in the question's name
+  local body = name("_SHELLY._tcp.local") .. u16(12) .. u16(1)
+  local instanceAt = 12 + #body + 2 + 10
+  body = body .. rr(pointer(12), 12, string.char(#PLUS) .. PLUS .. pointer(12))
+  local hostAt = 12 + #body + 2 + 10 + 6
+  -- The owner points at the instance name, itself a label and a pointer: two jumps.
+  body = body .. rr(pointer(instanceAt), 33, u16(0) .. u16(0) .. u16(port) .. string.char(#PLUS) .. PLUS .. pointer(localAt))
+  body = body .. rr(pointer(instanceAt), 16, txt(entries))
+  local extra = {}
+  for _, ip in ipairs(addresses) do
+    extra[#extra + 1] = rr(pointer(hostAt), 1, type(ip) == "table" and ip.raw or ipv4(ip))
+  end
+  return u16(0) .. u16(0x8400) .. u16(1) .. u16(3) .. u16(0) .. u16(#extra) .. body .. table.concat(extra)
+end
+
+T.section("a compressed answer")
+do
+  local msg = compressed(8080, { "192.0.2.60", "192.0.2.51" }, { "Gen=3", "app=Pro4PM" })
+  local s = Mdns.services({ { data = msg, ip = "192.0.2.70" } }, SHELLY)
+  T.eq("one instance", #s, 1)
+  T.eq("its name, through the pointers", s[1] and s[1].name, PLUS)
+  T.eq("its port from SRV", s[1] and s[1].port, 8080)
+  T.eq("its host", s[1] and s[1].host, PLUS)
+  T.eq("TXT keys read in lowercase", s[1] and s[1].txt.gen, "3")
+  T.eq("the address from the additional section's A record", s[1] and s[1].ip, "192.0.2.60")
+  s = Mdns.services({ { data = msg, ip = "192.0.2.51" } }, SHELLY)
+  T.eq("of two addresses, the one that answered", s[1] and s[1].ip, "192.0.2.51")
+  s = Mdns.services({ { data = compressed(0, {}, {}), ip = "192.0.2.70" } }, SHELLY)
+  T.eq("SRV port 0: 80", s[1] and s[1].port, 80)
+  T.eq("no A record: the sender's address", s[1] and s[1].ip, "192.0.2.70")
+  s = Mdns.services({ { data = compressed(80, { { raw = "\192\0\2\61\0" } }, {}), ip = "192.0.2.70" } }, SHELLY)
+  T.eq("an A record not 4 bytes long is not an address", s[1] and s[1].ip, "192.0.2.70")
+end
+
+T.section("malformed answers give nothing and never raise")
+do
+  local msg = compressed(80, { "192.0.2.60" }, { "gen=2" })
+  local raised = 0
+  for n = 0, #msg - 1 do
+    if not pcall(Mdns.services, { { data = msg:sub(1, n), ip = "192.0.2.70" } }, SHELLY) then
+      raised = raised + 1
+    end
+  end
+  T.eq("every cut-short answer read without an error", raised, 0)
+  T.eq("cut inside the last record: the others read", #Mdns.records(msg:sub(1, #msg - 2)), 3)
+  local loop = msg:sub(1, 12) .. "\192\12" .. msg:sub(15)
+  T.eq("a pointer loop: nothing", #Mdns.services({ { data = loop, ip = "192.0.2.70" } }, SHELLY), 0)
+  local query = msg:sub(1, 2) .. "\0\0" .. msg:sub(5)
+  T.eq("a query carrying answers is not an answer", #Mdns.services({ { data = query, ip = "192.0.2.70" } }, SHELLY), 0)
+  T.eq("another service is not this one", #Mdns.services({ { data = msg, ip = "192.0.2.70" } }, HTTP), 0)
+
+  local one = u16(0) .. u16(0x8400) .. u16(0) .. u16(1) .. u16(0) .. u16(0)
+  local reserved = one .. "\65" .. string.rep("a", 65) .. "\0" .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"
+  T.eq("a label length with the reserved bits: nothing", #Mdns.records(reserved), 0)
+  local long = string.rep("\60" .. string.rep("a", 60), 5) .. "\0"
+  T.eq("a name over 255 bytes: nothing", #Mdns.records(one .. long .. u16(12) .. u16(1) .. u32(120) .. u16(1) .. "\0"), 0)
+  local other = rr(name(SHELLY), 12, name("x." .. HTTP))
+  T.eq("a PTR to an instance of another service: nothing", #Mdns.services({ { data = one .. other, ip = "192.0.2.70" } }, SHELLY), 0)
+
+  local service = "\7_shelly\4_tcp\5local\0"
+  local ptrs = {}
+  for i = 1, 40 do
+    local target = string.char(#tostring(i) + 1) .. "s" .. i .. service
+    ptrs[i] = service .. "\0\12\0\1\0\0\0\10" .. string.char(0, #target) .. target
+  end
+  T.eq("40 records: 32 read", #Mdns.records("\0\0\132\0\0\0\0\40\0\0\0\0" .. table.concat(ptrs)), 32)
+  local function asking(n)
+    local q = "\0\12\0\1"
+    local m = "\0\0\132\0\0" .. string.char(n) .. "\0\1\0\0\0\0" .. service .. q
+    for _ = 2, n do
+      m = m .. "\192\12" .. q
+    end
+    return m .. "\192\12\0\12\0\1\0\0\0\10\0\4\1s\192\12"
+  end
+  T.eq("32 questions, then the answer read", #Mdns.records(asking(32)), 1)
+  T.eq("33 questions: nothing read", #Mdns.records(asking(33)), 0)
+end
+
 -- A search over a fake socket on a virtual clock.
 local clock = F.virtualClock()
 local sent, queued, closed = {}, {}, false
@@ -124,7 +216,7 @@ local fakeUdp = {
   receivefrom = function()
     local a = table.remove(queued, 1)
     if a then
-      return a.data, a.ip, 5353
+      return a.data, a.ip, a.port or 5353
     end
     return nil, "timeout"
   end,
@@ -204,6 +296,37 @@ clock.run(2000)
 T.eq("names asked", asked, { "192.0.2.10" })
 T.eq("both callers get the names", first and first[1].name, "Porch Light")
 T.eq("the same answer", second, first)
+
+T.section("only answers from the mDNS port count")
+asked = {}
+queued[1] = { ip = "192.0.2.80", port = 40000, data = answers[1].data }
+local fromPort
+Discovery.search({ names = false }):next(function(list)
+  fromPort = list
+end)
+clock.run(2000)
+T.eq("an answer from another port is ignored", fromPort and #fromPort, 0)
+
+T.section("a question that can't be sent")
+local downClosed = false
+Discovery.openUdp = function()
+  return {
+    settimeout = function() end,
+    setsockname = function() end,
+    sendto = function()
+      return nil, "network is down"
+    end,
+    close = function()
+      downClosed = true
+    end,
+  }
+end
+local downErr
+Discovery.search():next(nil, function(e)
+  downErr = e
+end)
+T.eq("rejects with the reason", downErr, "network is down")
+T.truthy("and closes the socket", downClosed)
 
 T.section("no UDP")
 Discovery.openUdp = function()

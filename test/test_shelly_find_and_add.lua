@@ -234,6 +234,16 @@ do
   T.eq("no more searching", searches, before)
 end
 
+T.section("a search while the device is not lost moves nothing")
+do
+  network = { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.77", port = 80, gen = 2 } }
+  T.capture(function()
+    ExecuteCommand("Find_and_Add_Shellys", {})
+    ShimAnswerAdds()
+  end)
+  T.eq("IP Address kept", Properties["IP Address"], "192.0.2.97")
+end
+
 T.section("a typed address is for whichever Shelly answers there")
 T.capture(function()
   Properties["IP Address"] = "192.0.2.10"
@@ -266,6 +276,24 @@ do
   T.eq("searched again", searches, before + 2)
   clock.run(120000)
   T.eq("then two minutes", searches, before + 3)
+end
+
+T.section("a host name in IP Address is the installer's, and is kept")
+do
+  T.capture(function()
+    Properties["IP Address"] = "porch.local"
+    OnPropertyChanged("IP Address")
+  end)
+  local s = socket()
+  s.established(s)
+  s:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  s:reply({ sys = {} })
+  s:reply({})
+  network = { { key = PORCH.key, id = PORCH.id, mac = PORCH.mac, ip = "192.0.2.55", port = 80, gen = 2 } }
+  local before = searches
+  s.offline(s)
+  T.eq("searched", searches, before + 1)
+  T.eq("the host name stays", Properties["IP Address"], "porch.local")
 end
 
 T.section("Find and Add Shellys")
@@ -312,10 +340,17 @@ end)
 T.eq("one add at a time", ShimPendingAdds(), 1)
 T.contains("says what it found", output, "Found 4 Shelly device(s); adding 1")
 T.eq("Find and Add asks the names", lastOpts and lastOpts.names, true)
+local searchesBefore = searches
 local _, _, busy = T.capture(function()
   ExecuteCommand("Find_and_Add_Shellys", {})
 end)
 T.contains("a second press while adding waits", busy, "already being added")
+T.eq("without searching again", searches, searchesBefore)
+local addRejected
+require("shelly.finder").add("example.c4z", 7, {}):next(nil, function(e)
+  addRejected = e
+end)
+T.contains("Finder refuses a second add itself", addRejected, "already being added")
 T.capture(function()
   ShimAnswerAdds()
 end)
@@ -326,6 +361,7 @@ for id, d in pairs(C4:GetDevices({ C4iNames = "example.c4z" })) do
   end
 end
 T.eq("only the missing Gen2 or later device is added", #added, 1)
+T.eq("its timeout is cancelled", Timer["Shelly.Add.02000000f00d"], nil)
 T.eq("named from the device", added[1] and added[1].name, "Kitchen, Island")
 T.eq("in this driver's room", added[1] and added[1].room, 7)
 local pointed
@@ -424,9 +460,39 @@ do
   T.contains("reports the skip", out, "Added 1 Shelly driver(s), 0 failed, 1 skipped")
 end
 
+T.section("an add the controller refuses or never answers counts as failed")
+do
+  network = {
+    { key = "02000000aaaa", id = "shellyplus1-02000000aaaa", mac = "02000000aaaa", ip = "192.0.2.16", port = 80, gen = 2 },
+  }
+  ShimSetDevices({ [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 } })
+  ShimSetDriverFiles({})
+  local _, _, refused = T.capture(function()
+    ExecuteCommand("Find_and_Add_Shellys", {})
+    ShimAnswerAdds()
+  end)
+  T.contains("a refused add", refused, "Added 0 Shelly driver(s), 1 failed")
+  ShimSetDriverFiles({ "example.c4z" })
+  T.capture(function()
+    ExecuteCommand("Find_and_Add_Shellys", {})
+  end)
+  local _, _, late = T.capture(function()
+    clock.run(30000)
+  end)
+  T.contains("no answer in 30 s", late, "Added 0 Shelly driver(s), 1 failed")
+  T.capture(function()
+    ShimAnswerAdds()
+  end)
+end
+
 T.section("destroyed")
+local searchStopped = false
+Discovery.stop = function()
+  searchStopped = true
+end
 OnDriverDestroyed()
 T.falsy("no follow timer left", Timer["ShellyFollow"] ~= nil)
+T.truthy("a search under way is ended", searchStopped)
 
 clock.restore()
 T.finish()
