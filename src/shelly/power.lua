@@ -278,6 +278,12 @@ function Power:sync(config, status)
     showLevels(n, numbers[n] == true)
   end
   for key, item in pairs(live) do
+    -- A saved reading the output no longer gives, such as returned energy after a firmware change, goes too
+    for _, reading in ipairs(READINGS) do
+      if not reading.field(status[key]) then
+        deleteIfSet(variableName(item.number, reading.suffix))
+      end
+    end
     self:_report(item, status[key])
   end
 end

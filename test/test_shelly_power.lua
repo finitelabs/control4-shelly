@@ -207,4 +207,11 @@ T.eq("output 2's In Use state set", Variables["OUTPUT_2_IN_USE"], "1")
 Power:new():sync(config2pm(), { ["switch:0"] = metered(0), ["switch:1"] = unmetered(1) })
 T.eq("and dropped with its other variables", Variables["OUTPUT_2_IN_USE"], nil)
 
+T.section("a reading the device stops giving")
+Power:new():sync(config2pm(), { ["switch:0"] = metered(0, { ret_aenergy = { total = 1000 } }) })
+T.eq("is set while given", tonumber(Variables["OUTPUT_1_RETURNED_ENERGY"]), 1)
+Power:new():sync(config2pm(), { ["switch:0"] = metered(0) })
+T.eq("goes on a sync without it, even after a restart", Variables["OUTPUT_1_RETURNED_ENERGY"], nil)
+T.truthy("while the output's others stay", Variables["OUTPUT_1_POWER"] and Variables["OUTPUT_1_ENERGY"])
+
 T.finish()
