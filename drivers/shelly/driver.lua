@@ -7,9 +7,14 @@ JSON = require("JSON")
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
+local bindings = require("lib.bindings")
+local events = require("lib.events")
+local values = require("lib.values")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
+local Inputs = require("shelly.inputs")
+local Outputs = require("shelly.outputs")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -113,7 +118,14 @@ local function showSignal(wifi)
   UpdateProperty("Signal Strength", rssi and string.format("%d dBm", rssi) or "")
 end
 
-local connection = Connection:new({
+local connection
+
+local outputs = Outputs:new(function(method, params)
+  return connection:call(method, params)
+end)
+local inputs = Inputs:new()
+
+connection = Connection:new({
   src = "c4-shelly-" .. C4:GetDeviceID(),
   timerPrefix = "Shelly",
   onStatus = function(text, connected)
@@ -144,6 +156,8 @@ local connection = Connection:new({
     end
     showDevice(conn)
     showSignal(conn.status.wifi)
+    outputs:sync(conn.config, conn.status)
+    inputs:sync(conn.config, conn.status)
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
@@ -151,6 +165,15 @@ local connection = Connection:new({
   onChange = function(key, status)
     if key == "wifi" then
       showSignal(status)
+    end
+    outputs:changed(key, status)
+    inputs:changed(key, status)
+  end,
+  onEvent = function(event)
+    if event.event == "config_changed" then
+      connection:reloadConfig()
+    else
+      inputs:event(event)
     end
   end,
   onLost = function()
@@ -285,6 +308,10 @@ function OnDriverInit()
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
+  bindings:restoreBindings()
+  values:restoreValues()
+  outputs:restore()
+  inputs:restore()
 end
 
 function OnDriverDestroyed()
@@ -296,6 +323,7 @@ end
 
 function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
+  events:restoreEvents()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
@@ -442,6 +470,55 @@ function EC.Refresh_Device()
   end
   --#endif
   connection:refresh()
+end
+
+--- The output a programming command names, when the driver may act on it.
+--- @param params table|nil
+--- @return ShellyOutput|nil
+local function commandOutput(params)
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not switching: no active license")
+    return nil
+  end
+  --#endif
+  local item = outputs:byNumber(params and params.Output)
+  if not item then
+    log:warn("This Shelly has no output %s", tostring(params and params.Output))
+  end
+  return item
+end
+
+function EC.Turn_Output_On(params)
+  log:trace("EC.Turn_Output_On(%s)", params)
+  local item = commandOutput(params)
+  if item then
+    outputs:set(item, true)
+  end
+end
+
+function EC.Turn_Output_Off(params)
+  log:trace("EC.Turn_Output_Off(%s)", params)
+  local item = commandOutput(params)
+  if item then
+    outputs:set(item, false)
+  end
+end
+
+function EC.Toggle_Output(params)
+  log:trace("EC.Toggle_Output(%s)", params)
+  local item = commandOutput(params)
+  if item then
+    outputs:toggle(item)
+  end
+end
+
+function EC.Turn_Output_On_For(params)
+  log:trace("EC.Turn_Output_On_For(%s)", params)
+  local item = commandOutput(params)
+  if item then
+    outputs:set(item, true, tonumber(params.Seconds))
+  end
 end
 
 function OPC.Log_Mode(propertyValue)

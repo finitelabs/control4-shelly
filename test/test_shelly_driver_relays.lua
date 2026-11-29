@@ -1,0 +1,182 @@
+-- Tests for drivers/shelly/driver.lua's outputs and inputs wiring: connections built on
+-- sync, notifications and events routed to them, the output commands, and a settings
+-- change read again.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_driver_relays.lua
+
+local T = require("testlib")
+require("c4_shim")
+local F = require("c4_fixtures")
+local JSON = require("JSON")
+
+-- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
+local udpOpened = 0
+require("shelly.discovery").openUdp = function()
+  udpOpened = udpOpened + 1
+  return nil
+end
+
+-- A fake WebSocket in place of the module, so the test can answer as the device.
+local sockets = {}
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+function FakeSocket:SetEstablishedFunction(f)
+  self.established = f
+end
+function FakeSocket:SetProcessMessageFunction(f)
+  self.message = f
+end
+function FakeSocket:SetOfflineFunction(f)
+  self.offline = f
+end
+function FakeSocket:SetClosedByRemoteFunction(f)
+  self.closedByRemote = f
+end
+function FakeSocket:Start() end
+function FakeSocket:Send(text)
+  self.sent[#self.sent + 1] = JSON:decode(text)
+end
+function FakeSocket:delete(onComplete)
+  self.deleted = true
+  if onComplete then
+    onComplete()
+  end
+end
+function FakeSocket:reply(result)
+  local last = self.sent[#self.sent]
+  self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
+end
+package.loaded["drivers-common-public.module.websocket"] = {
+  new = function(_, url)
+    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+    sockets[#sockets + 1] = s
+    return s
+  end,
+}
+local function socket()
+  return sockets[#sockets]
+end
+
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+
+local root = F.repoRoot()
+local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
+F.seedProperties(xml)
+F.answerConfig(xml)
+Properties["IP Address"] = "192.0.2.10"
+Properties["Log Level"] = "6 - Ultra"
+Properties["Log Mode"] = "Print"
+
+local proxied = {}
+function C4:SendToProxy(idBinding, command, params, message)
+  proxied[#proxied + 1] = { id = idBinding, command = command, params = params, message = message }
+end
+local function lastTo(id)
+  for i = #proxied, 1, -1 do
+    if proxied[i].id == id then
+      return proxied[i].command
+    end
+  end
+end
+
+local bindings = require("lib.bindings")
+
+local ok, err = T.capture(function()
+  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+  OnDriverInit()
+  ShimLateInit()
+end)
+T.truthy("loads and starts", ok, err)
+
+local config = {
+  ["switch:0"] = { id = 0, in_mode = "follow" },
+  ["switch:1"] = { id = 1, in_mode = "follow" },
+  ["input:0"] = { id = 0, type = "button" },
+  ["input:1"] = { id = 1, type = "switch" },
+  sys = {},
+}
+local s = socket()
+s.established(s)
+s:reply({ id = "shellypro2pm-020000000001", mac = "020000000001", gen = 2, app = "Pro2PM", ver = "1.4.4" })
+s:reply(config)
+s:reply({
+  ["switch:0"] = { id = 0, output = false },
+  ["switch:1"] = { id = 1, output = true },
+  ["input:0"] = { id = 0 },
+  ["input:1"] = { id = 1, state = false },
+})
+
+T.section("connections")
+local relay0 = bindings:getDynamicBinding("relay", "switch:0")
+local relay1 = bindings:getDynamicBinding("relay", "switch:1")
+local link = bindings:getDynamicBinding("button", "input:0")
+local contact = bindings:getDynamicBinding("contact", "input:1")
+T.truthy("a relay per output", relay0 and relay1)
+T.truthy("a button link and a contact", link and contact)
+T.eq("states shown on sync", lastTo(relay1.bindingId), "STATE_CLOSED")
+T.eq("variable set on sync", Variables["OUTPUT_2_STATE"], "1")
+
+T.section("notifications")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"output":true}}}')
+T.eq("an output's status reaches its relay", lastTo(relay0.bindingId), "CLOSED")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"input:1":{"id":1,"state":true}}}')
+T.eq("an input's status reaches its contact", lastTo(contact.bindingId), "CLOSED")
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyEvent","params":{"ts":1,"events":[{"component":"input:0","id":0,"event":"btn_down","ts":1}]}}'
+)
+T.eq("a button event reaches its link", lastTo(link.bindingId), "DO_PUSH")
+
+T.section("commands")
+local before = #s.sent
+ExecuteCommand("Turn_Output_On_For", { Output = "2", Seconds = "30" })
+local last = s.sent[#s.sent]
+T.eq("Turn Output On For sends Switch.Set", #s.sent == before + 1 and last.method, "Switch.Set")
+T.truthy(
+  "for output 2, on, back in 30 s",
+  last.params.id == 1 and last.params.on == true and last.params.toggle_after == 30
+)
+ExecuteCommand("Turn_Output_Off", { Output = "1" })
+last = s.sent[#s.sent]
+T.truthy(
+  "Turn Output Off sends off for output 1",
+  last.method == "Switch.Set" and last.params.id == 0 and last.params.on == false
+)
+T.eq("shown at once", lastTo(relay0.bindingId), "OPENED")
+ExecuteCommand("Toggle_Output", { Output = "1" })
+T.eq("Toggle Output sends Switch.Toggle", s.sent[#s.sent].method, "Switch.Toggle")
+before = #s.sent
+ExecuteCommand("Turn_Output_On", { Output = "4" })
+T.eq("an output it lacks sends nothing", #s.sent, before)
+RFP[relay0.bindingId](relay0.bindingId, "ON", {})
+T.eq("a relay command goes to the device", s.sent[#s.sent].method, "Switch.Set")
+
+T.section("config changed")
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyEvent","params":{"ts":2,"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":2,"cfg_rev":7}]}}'
+)
+T.eq("a settings change reads the settings again", s.sent[#s.sent].method, "Shelly.GetConfig")
+config["switch:1"] = nil
+config["input:0"].type = "switch"
+s:reply(config)
+T.eq("an output the device dropped loses its relay", bindings:getDynamicBinding("relay", "switch:1"), nil)
+T.eq("a button turned switch loses its link", bindings:getDynamicBinding("button", "input:0"), nil)
+T.truthy("and gets a contact", bindings:getDynamicBinding("contact", "input:0"))
+T.eq("the kept relay keeps its id", bindings:getDynamicBinding("relay", "switch:0").bindingId, relay0.bindingId)
+
+T.section("offline")
+s.offline(s)
+before = #s.sent
+local shown = lastTo(relay0.bindingId)
+RFP[relay0.bindingId](relay0.bindingId, "TOGGLE", {})
+T.eq("nothing is sent while offline", #s.sent, before)
+T.eq("and the state is put back", lastTo(relay0.bindingId), shown)
+
+T.finish()
