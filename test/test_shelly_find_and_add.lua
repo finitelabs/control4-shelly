@@ -41,6 +41,10 @@ function FakeSocket:delete(onComplete)
     onComplete()
   end
 end
+function FakeSocket:replyError(code)
+  local last = self.sent[#self.sent]
+  self.message(self, JSON:encode({ id = last.id, src = "dev", error = { code = code, message = "" } }))
+end
 function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
@@ -211,6 +215,22 @@ do
   s4:reply({ sys = {} })
   s4:reply({})
   T.eq("connected", Properties["Connection Status"], "Connected")
+end
+
+T.section("a device that answers with a password error is no longer looked for")
+do
+  network = {}
+  local s = socket()
+  s.offline(s)
+  clock.run(5000)
+  local s5 = socket()
+  s5.established(s5)
+  s5:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
+  s5:replyError(401)
+  T.eq("asks for the password", Properties["Connection Status"], "Password Required")
+  local before = searches
+  clock.run(600000)
+  T.eq("no more searching", searches, before)
 end
 
 T.section("a typed address is for whichever Shelly answers there")

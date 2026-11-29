@@ -122,12 +122,13 @@ local connection = Connection:new({
     if text == Connection.STATUS.ENCRYPTED_ONLY then
       UpdateProperty("Encrypted Connection", "Yes")
     end
-    if connected then
-      gLost = false
-      stopFollowing()
-    elseif text:find("^Offline") then
+    if text:find("^Offline") then
       gLost = true
       startFollowing()
+    elseif text ~= Connection.STATUS.CONNECTING then
+      -- Connected, or refused for a password or encryption: the device answers where it is.
+      gLost = false
+      stopFollowing()
     end
   end,
   onSync = function(conn, connected)
