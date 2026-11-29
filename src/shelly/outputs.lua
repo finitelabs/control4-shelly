@@ -194,7 +194,7 @@ function Outputs:_add(key, name)
     elseif command == "TOGGLE" then
       self:toggle(item)
     elseif command == "TRIGGER" then
-      local ms = tonumber(params and params.TIME) or 0
+      local ms = tonumber_locale(params and params.TIME) or 0
       self:set(item, true, ms > 0 and ms / 1000 or nil)
     elseif command == "GET_STATE" then
       if item.shown ~= nil then

@@ -234,6 +234,9 @@ T.eq("TRIGGER turns on", calls[1].params.on, true)
 T.eq("and back after TIME, in seconds", calls[1].params.toggle_after, 1.5)
 T.eq("on the second output", calls[1].params.id, 1)
 calls = {}
+RFP[b1.bindingId](b1.bindingId, "TRIGGER", { TIME = "1500,0" })
+T.eq("TIME in the controller's locale", calls[1] and calls[1].params.toggle_after, 1.5)
+calls = {}
 outputs:set(item, true, 0)
 T.eq("no toggle_after for no seconds", calls[1].params.toggle_after, nil)
 
