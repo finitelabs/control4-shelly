@@ -136,6 +136,17 @@ do
 end
 
 do
+  local client, sent = newClient("pw")
+  client:call("Shelly.GetStatus")
+  client:call("Shelly.GetConfig")
+  client:handleMessage(challengeFrame(1))
+  client:handleMessage(challengeFrame(2))
+  T.eq("both calls resent", #sent, 4)
+  T.eq("first resend nc", sent[3].auth.nc, "00000001")
+  T.eq("a second 401 with the same nonce keeps counting", sent[4].auth.nc, "00000002")
+end
+
+do
   local client = newClient("pw")
   local out = outcome(client:call("Shelly.GetStatus"))
   client:handleMessage(JSON:encode({ id = 1, error = { code = 429, message = "Too many failed attempts" } }))

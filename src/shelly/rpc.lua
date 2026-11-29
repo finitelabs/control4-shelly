@@ -100,8 +100,11 @@ function RpcClient:_answerChallenge(call, err)
   if not ok or type(challenge) ~= "table" or not challenge.nonce or not challenge.realm then
     return false
   end
+  -- Calls answered with the same nonce share one nc sequence; the device rejects a repeated nc.
+  if not self.challenge or self.challenge.nonce ~= challenge.nonce then
+    self.nc = 0
+  end
   self.challenge = challenge
-  self.nc = 0
   if (self.password() or "") == "" then
     return false
   end
