@@ -152,7 +152,7 @@ do
   T.eq("onSync says connected", h.syncs[1], true)
   T.eq("info kept", h.conn.info.app, "Plus1PM")
   T.eq("status kept by key", h.conn.status["switch:0"].output, false)
-  T.falsy("handshake timer cancelled", timerPending("Handshake"))
+  T.falsy("handshake timer canceled", timerPending("Handshake"))
 end
 
 T.section("live status")
