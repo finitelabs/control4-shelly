@@ -1,0 +1,182 @@
+-- Tests for src/shelly/power.lua: power, voltage, current and energy variables and In Use and Idle events for each
+-- output that meters power, kept by component key, and none for an output that doesn't.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_power.lua
+
+local T = require("testlib")
+require("c4_shim")
+
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+local attribs = {}
+function C4:SetPropertyAttribs(name, attrib)
+  attribs[name] = attrib
+end
+local sets = {}
+local setVariable = C4.SetVariable
+function C4:SetVariable(identifier, value)
+  sets[#sets + 1] = value
+  return setVariable(self, identifier, value)
+end
+
+local constants = require("constants")
+local events = require("lib.events")
+local Power = require("shelly.power")
+
+-- Shapes as the mock gives them: a switch's metering fields, and none for one whose profile says "pm": false.
+local function metered(id, over)
+  local status = {
+    id = id,
+    source = "init",
+    output = false,
+    apower = 0.0,
+    voltage = 120.0,
+    current = 0.0,
+    aenergy = { total = 0.0, by_minute = { 0, 0, 0 }, minute_ts = 0 },
+    temperature = { tC = 35.0, tF = 95.0 },
+  }
+  for k, v in pairs(over or {}) do
+    status[k] = v
+  end
+  return status
+end
+local function unmetered(id)
+  return { id = id, source = "init", output = false }
+end
+local function config2pm(names)
+  names = names or {}
+  return {
+    ["switch:0"] = { id = 0, name = names[1] },
+    ["switch:1"] = { id = 1, name = names[2] },
+    ["input:0"] = { id = 0, type = "switch" },
+    sys = {},
+  }
+end
+
+local function eventOf(key)
+  return Select(events:getEvents(), "power", key)
+end
+local function firedOnly(key)
+  local id = Select(eventOf(key), "eventId")
+  return #fired == 1 and fired[1] == id
+end
+local function setLevels(n, inUse, idle)
+  Properties["Output " .. n .. " In Use Level"] = tostring(inUse)
+  Properties["Output " .. n .. " Idle Level"] = tostring(idle)
+end
+
+local power = Power:new()
+
+T.section("hidden until an output meters")
+power:hideLevels()
+T.eq("In Use Level hidden", attribs["Output 1 In Use Level"], constants.HIDE_PROPERTY)
+T.eq("Idle Level hidden", attribs["Output 4 Idle Level"], constants.HIDE_PROPERTY)
+
+T.section("variables")
+power:sync(config2pm({ nil, "Kettle" }), {
+  ["switch:0"] = metered(0, { apower = 12.34, current = 0.1049, aenergy = { total = 1234.5678 } }),
+  ["switch:1"] = metered(1),
+  ["input:0"] = { id = 0, state = false },
+})
+T.eq("power in W to 0.1", Variables["OUTPUT_1_POWER"], "12.3")
+T.eq("voltage in V", tonumber(Variables["OUTPUT_1_VOLTAGE"]), 120)
+T.eq("current in A to 0.001", Variables["OUTPUT_1_CURRENT"], "0.105")
+T.eq("energy in kWh to 0.001", Variables["OUTPUT_1_ENERGY"], "1.235")
+T.eq("numbered from 1", tonumber(Variables["OUTPUT_2_POWER"]), 0)
+T.eq("no returned energy where the device has none", Variables["OUTPUT_1_RETURNED_ENERGY"], nil)
+T.eq("no variables for an input", Variables["INPUT_1_POWER"], nil)
+T.eq("levels shown for a metering output", attribs["Output 2 In Use Level"], constants.SHOW_PROPERTY)
+T.eq("not for one the device lacks", attribs["Output 3 In Use Level"], constants.HIDE_PROPERTY)
+
+sets = {}
+power:changed("switch:0", metered(0, { apower = 12.31, current = 0.1049, aenergy = { total = 1234.5678 } }))
+T.eq("a change below the rounding sets nothing", #sets, 0)
+power:changed("switch:0", metered(0, { apower = 15.0, current = 0.1049, aenergy = { total = 1234.5678 } }))
+T.eq("a change in power sets only power", #sets, 1)
+T.eq("to the new power", tonumber(Variables["OUTPUT_1_POWER"]), 15)
+power:changed("switch:0", metered(0, { ret_aenergy = { total = 2500 } }))
+T.eq("returned energy in kWh once the device gives it", tonumber(Variables["OUTPUT_1_RETURNED_ENERGY"]), 2.5)
+power:changed("input:0", { id = 0, state = true, apower = 5 })
+T.eq("a status for another component is not an output's", Variables["INPUT_1_POWER"], nil)
+
+T.section("events")
+T.eq("In Use named by number", Select(eventOf("switch:0:in_use"), "name"), "Output 1 In Use")
+T.eq("Idle named by number", Select(eventOf("switch:0:idle"), "name"), "Output 1 Idle")
+T.eq("or by the device's name", Select(eventOf("switch:1:in_use"), "name"), "Kettle In Use")
+
+setLevels(1, 100, 10)
+power:levelsChanged(1)
+fired = {}
+power:changed("switch:0", metered(0, { apower = 500 }))
+T.eq("the first reading after a level change only sets the state", #fired, 0)
+power:changed("switch:0", metered(0, { apower = 50 }))
+T.eq("between the levels stays in use", #fired, 0)
+power:changed("switch:0", metered(0, { apower = 5 }))
+T.truthy("below Idle fires Idle", firedOnly("switch:0:idle"))
+fired = {}
+power:changed("switch:0", metered(0, { apower = 100 }))
+T.eq("at In Use is not above it", #fired, 0)
+power:changed("switch:0", metered(0, { apower = 101 }))
+T.truthy("above In Use fires In Use", firedOnly("switch:0:in_use"))
+fired = {}
+power:changed("switch:0", metered(0, { apower = 200 }))
+T.eq("staying in use fires nothing", #fired, 0)
+
+T.section("one level set")
+setLevels(2, 0, 20)
+power:levelsChanged(2)
+fired = {}
+power:changed("switch:1", metered(1, { apower = 0 }))
+power:changed("switch:1", metered(1, { apower = 10 }))
+T.eq("In Use left at 0 is not 0", #fired, 0)
+power:changed("switch:1", metered(1, { apower = 25 }))
+T.truthy("In Use left at 0 takes Idle's", firedOnly("switch:1:in_use"))
+setLevels(2, 30, 50)
+power:levelsChanged(2)
+fired = {}
+power:changed("switch:1", metered(1, { apower = 60 }))
+power:changed("switch:1", metered(1, { apower = 40 }))
+T.eq("below an Idle level above In Use is still in use", #fired, 0)
+power:changed("switch:1", metered(1, { apower = 29 }))
+T.truthy("Idle above In Use is In Use", firedOnly("switch:1:idle"))
+setLevels(2, 0, 0)
+power:levelsChanged(2)
+fired = {}
+power:changed("switch:1", metered(1, { apower = 0 }))
+power:changed("switch:1", metered(1, { apower = 3000 }))
+T.eq("both at 0 fires nothing", #fired, 0)
+
+T.section("before the driver is ready")
+local starting = Power:new(function()
+  return false
+end)
+starting:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 0 }) })
+fired = {}
+starting:changed("switch:0", metered(0, { apower = 500 }))
+T.eq("a crossing fires nothing", #fired, 0)
+
+T.section("an output that stops metering")
+power:sync(config2pm(), { ["switch:0"] = metered(0), ["switch:1"] = unmetered(1) })
+T.eq("loses its power", Variables["OUTPUT_2_POWER"], nil)
+T.eq("and its energy", Variables["OUTPUT_2_ENERGY"], nil)
+T.eq("and its events", eventOf("switch:1:in_use"), nil)
+T.eq("and its levels", attribs["Output 2 In Use Level"], constants.HIDE_PROPERTY)
+T.truthy("the other keeps its", Variables["OUTPUT_1_POWER"] and eventOf("switch:0:in_use"))
+power:changed("switch:1", metered(1, { apower = 9 }))
+T.eq("a later status with power is not taken until a sync", Variables["OUTPUT_2_POWER"], nil)
+
+T.section("across a restart")
+require("lib.values"):update("OUTPUT_2_STATE", true, "BOOL")
+Power:new():sync(config2pm(), { ["switch:0"] = metered(0), ["switch:1"] = metered(1) })
+T.truthy("output 2 meters again", Variables["OUTPUT_2_POWER"] and eventOf("switch:1:idle"))
+Power:new():sync(config2pm(), { ["switch:0"] = metered(0), ["switch:1"] = unmetered(1) })
+T.eq("a fresh instance still drops a saved variable", Variables["OUTPUT_2_POWER"], nil)
+T.eq("and a saved event", eventOf("switch:1:idle"), nil)
+T.truthy("but not the output's state", Variables["OUTPUT_2_STATE"] ~= nil)
+
+T.finish()
