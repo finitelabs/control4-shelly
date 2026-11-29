@@ -255,4 +255,10 @@ local again = Inputs:new()
 again:restore()
 T.truthy("saved contacts come back before the device is reached", again.contacts["input:0"])
 
+T.section("a reading variable across a restart")
+Inputs:new():sync({ ["input:1"] = { id = 1, type = "count" } }, { ["input:1"] = { id = 1, counts = { total = 7 } } })
+T.eq("a count input's counter is set", Variables["COUNTER_2"], "7")
+Inputs:new():sync({ ["input:1"] = { id = 1, type = "switch" } }, {})
+T.eq("after a restart, a count input turned switch still loses its counter", Variables["COUNTER_2"], nil)
+
 T.finish()

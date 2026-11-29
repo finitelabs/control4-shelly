@@ -234,6 +234,17 @@ function Inputs:sync(config, status)
       self:_removeReading(key)
     end
   end
+  -- Saved variables outlive a restart, while self.readings starts empty, so drop any reading variable no input now gives
+  local live = {}
+  for _, item in pairs(self.readings) do
+    live[item.variable] = true
+  end
+  for name, value in pairs(values:getValues()) do
+    local reading = name:match("^COUNTER_%d+$") or name:match("^INPUT_%d+_PERCENT$")
+    if reading and not live[name] and not Select(value, "deleted") then
+      values:delete(name)
+    end
+  end
   for key, _ in pairs(bindings:getDynamicBindings(Inputs.CONTACT_NAMESPACE)) do
     if not contacts[key] then
       self:_removeContact(key)
