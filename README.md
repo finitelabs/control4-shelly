@@ -39,6 +39,7 @@ device itself show up at once.
 # <span style="color:#4594D1">Installer Setup</span>
 
 1. Add each Shelly to the Wi-Fi network with the Shelly app.
+1. Give each Shelly a fixed IP address, with a DHCP reservation in the router.
 1. Add the driver to the project and pick the Shelly in **Device**. For a Shelly
    the search can't see, enter its address in **IP Address** instead.
 1. If the Shelly has a password, enter it in **Password**.
@@ -51,7 +52,8 @@ the device, in the same room, and points each one at its device. Enter
 **Password** on each new driver whose Shelly has one.
 
 The driver follows its Shelly by its MAC address, so a new IP address from the
-router is picked up on its own.
+router is picked up on its own. A reservation still keeps another device from
+taking the Shelly's address.
 
 > [!CAUTION]
 > Deleting the driver from a project also deletes its bindings and programming.
@@ -104,8 +106,9 @@ Sets the logging mode. Default is `Off`.
 
 Lists the Shellys found on the network as `Name (address)`, with the name set on
 the device, or its id when it has none. Picking one sets **IP Address** and
-makes it this driver's device. The list is filled when the driver starts and
-each time **Find and Add Shellys** runs.
+makes it this driver's device. The list is filled when the driver starts with
+**IP Address** blank, each time **Find and Add Shellys** runs, and each time the
+driver looks for its device while the device is offline.
 
 Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
 driver doesn't connect to them, so picking one changes nothing.
@@ -116,8 +119,9 @@ The Shelly's IP address on the local network, set by **Device** or typed in. A
 typed address is for whichever Shelly answers there: the driver takes that
 device's MAC address when it connects.
 
-When the device stops answering, the driver looks for it on the network every 30
-seconds and moves **IP Address** to the address it answers at now.
+When the device stops answering, the driver looks for it on the network, first
+after 30 seconds and then twice as long each time up to every 10 minutes, and
+moves **IP Address** to the address it answers at now.
 
 #### Password
 
@@ -140,6 +144,9 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Encrypted Connection Required (not yet supported)`: the device accepts only
   encrypted connections. This version of the driver can't connect to it.
+- `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
+  Shelly took the address. The driver stops talking to it and looks for its own
+  device on the network.
 
 #### Model (read-only)
 
