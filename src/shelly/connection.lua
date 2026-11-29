@@ -9,6 +9,7 @@
 require("lib.utils")
 require("drivers-common-public.global.timer")
 
+local deferred = require("deferred")
 local log = require("lib.logging")
 local WebSocket = require("drivers-common-public.module.websocket")
 local RpcClient = require("shelly.rpc")
@@ -349,6 +350,37 @@ function Connection:refresh()
   end, function(err)
     if generation == self.generation then
       self:_failed(err)
+    end
+  end)
+end
+
+--- Call a method on the device over the open connection.
+--- @param method string The method, such as Switch.Set.
+--- @param params? table The method's params.
+--- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while the device isn't connected.
+function Connection:call(method, params)
+  if not (self.socket and self.connected) then
+    return deferred.new():reject({ code = -1, message = "not connected" })
+  end
+  return self.rpc:call(method, params)
+end
+
+--- Read the device's settings again, as after it reports a change to them.
+function Connection:reloadConfig()
+  if not (self.socket and self.connected) then
+    return
+  end
+  local generation = self.generation
+  self.rpc:call("Shelly.GetConfig"):next(function(config)
+    if generation == self.generation then
+      self.config = config or {}
+      if self.opts.onSync then
+        self.opts.onSync(self, false)
+      end
+    end
+  end, function(err)
+    if generation == self.generation then
+      log:warn("Could not read the Shelly's settings again: %s", tostring(err and err.message))
     end
   end)
 end
