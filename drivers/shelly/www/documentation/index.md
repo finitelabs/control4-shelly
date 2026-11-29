@@ -170,8 +170,9 @@ Log Level.
 
 Lists the Shellys found on the network as `Name (address)`, with the name set on
 the device, or its id when it has none. Picking one sets **IP Address** and
-makes it this driver's device. The list is filled when the driver starts and
-each time **Find and Add Shellys** runs.
+makes it this driver's device. The list is filled when the driver starts with
+**IP Address** blank, each time **Find and Add Shellys** runs, and each time the
+driver looks for its device while the device is offline.
 
 Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
 driver doesn't connect to them, so picking one changes nothing.
