@@ -1,0 +1,188 @@
+-- Tests for src/shelly/inputs.lua: a CONTACT_SENSOR per switch input, a BUTTON_LINK and
+-- press events per button input, nothing for other types, all kept by component key.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_inputs.lua
+
+local T = require("testlib")
+require("c4_shim")
+
+local sent = {}
+function C4:SendToProxy(idBinding, command, params, message)
+  sent[#sent + 1] = { id = idBinding, command = command, message = message }
+end
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+
+local bindings = require("lib.bindings")
+local events = require("lib.events")
+local Inputs = require("shelly.inputs")
+
+-- Shapes as the mock's i4-gen3 profile gives them: two buttons, two switches.
+local function configI4(over)
+  local config = {
+    ["input:0"] = { id = 0, type = "button" },
+    ["input:1"] = { id = 1, type = "button", name = "Hall" },
+    ["input:2"] = { id = 2, type = "switch" },
+    ["input:3"] = { id = 3, type = "switch", name = "Gate" },
+    sys = {},
+  }
+  for k, v in pairs(over or {}) do
+    config[k] = v
+  end
+  return config
+end
+local statusI4 = {
+  ["input:0"] = { id = 0 },
+  ["input:1"] = { id = 1 },
+  ["input:2"] = { id = 2, state = false },
+  ["input:3"] = { id = 3, state = true },
+}
+
+local function contact(key)
+  return bindings:getDynamicBinding("contact", key)
+end
+local function button(key)
+  return bindings:getDynamicBinding("button", key)
+end
+local function eventOf(key)
+  return Select(events:getEvents(), "button", key)
+end
+local function commandsTo(id)
+  local out = {}
+  for _, s in ipairs(sent) do
+    if s.id == id then
+      out[#out + 1] = s.command .. "/" .. s.message
+    end
+  end
+  return table.concat(out, ",")
+end
+
+local inputs = Inputs:new()
+inputs:sync(configI4(), statusI4)
+
+T.section("contacts")
+local c2, c3 = contact("input:2"), contact("input:3")
+local shim = ShimDynamicBindings()
+T.truthy("a contact for each switch input", c2 and c3)
+T.eq("a CONTACT_SENSOR", shim[c2.bindingId].class, "CONTACT_SENSOR")
+T.eq("as a PROXY provider", shim[c2.bindingId].type .. "/" .. tostring(shim[c2.bindingId].provider), "PROXY/true")
+T.eq("named by number from 1", shim[c2.bindingId].name, "Input 3")
+T.eq("or the device's name", shim[c3.bindingId].name, "Gate")
+T.eq("first state as STATE_*", commandsTo(c3.bindingId), "STATE_CLOSED/NOTIFY")
+sent = {}
+inputs:changed("input:2", { id = 2, state = true })
+T.eq("a change is CLOSED", commandsTo(c2.bindingId), "CLOSED/NOTIFY")
+inputs:changed("input:2", { id = 2, state = false })
+T.eq("then OPENED", commandsTo(c2.bindingId), "CLOSED/NOTIFY,OPENED/NOTIFY")
+sent = {}
+OBC[c3.bindingId](c3.bindingId, "CONTACT_SENSOR", 1)
+T.eq("a new binding gets the state", commandsTo(c3.bindingId), "STATE_CLOSED/NOTIFY")
+T.eq("no contact for a button input", contact("input:0"), nil)
+
+T.section("buttons")
+local b0, b1 = button("input:0"), button("input:1")
+T.truthy("a link for each button input", b0 and b1)
+T.eq("a BUTTON_LINK", shim[b0.bindingId].class, "BUTTON_LINK")
+T.eq("as a CONTROL consumer", shim[b0.bindingId].type .. "/" .. tostring(shim[b0.bindingId].provider), "CONTROL/false")
+T.eq("named Input N Button", shim[b0.bindingId].name, "Input 1 Button")
+T.eq("or the device's name", shim[b1.bindingId].name, "Hall")
+T.eq("Pressed event", eventOf("input:0:pressed").name, "Input 1 Pressed")
+T.eq("Released event", eventOf("input:0:released").name, "Input 1 Released")
+T.eq("Double Pressed event", eventOf("input:1:double").name, "Hall Double Pressed")
+T.eq("Triple Pressed event", eventOf("input:1:triple").description, "When Hall is pressed three times")
+T.eq("Long Pressed event", eventOf("input:0:long").description, "When Input 1 is held")
+T.eq("no events for a contact", eventOf("input:2:pressed"), nil)
+
+T.section("tap")
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+inputs:event({ component = "input:0", id = 0, event = "single_push" })
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("a tap is DO_PUSH then DO_CLICK", commandsTo(b0.bindingId), "DO_PUSH/COMMAND,DO_CLICK/COMMAND")
+T.eq(
+  "firing Pressed then Released",
+  table.concat(fired, ","),
+  eventOf("input:0:pressed").eventId .. "," .. eventOf("input:0:released").eventId
+)
+
+T.section("hold")
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+inputs:event({ component = "input:0", id = 0, event = "long_push" })
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("a hold is DO_PUSH then DO_RELEASE", commandsTo(b0.bindingId), "DO_PUSH/COMMAND,DO_RELEASE/COMMAND")
+T.eq("firing Long Pressed", fired[2], eventOf("input:0:long").eventId)
+sent = {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("the next tap is a click again", commandsTo(b0.bindingId), "DO_PUSH/COMMAND,DO_CLICK/COMMAND")
+sent = {}
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("a release with no press sends nothing", commandsTo(b0.bindingId), "")
+
+T.section("multi")
+fired = {}
+inputs:event({ component = "input:1", id = 1, event = "double_push" })
+inputs:event({ component = "input:1", id = 1, event = "triple_push" })
+T.eq(
+  "double and triple fire their events",
+  table.concat(fired, ","),
+  eventOf("input:1:double").eventId .. "," .. eventOf("input:1:triple").eventId
+)
+fired = {}
+inputs:event({ component = "input:2", id = 2, event = "btn_down" })
+inputs:event({ component = "switch:0", id = 0, event = "btn_down" })
+T.eq("events of other components fire nothing", #fired, 0)
+
+T.section("rename")
+local pressedId = eventOf("input:0:pressed").eventId
+inputs:sync(configI4({ ["input:0"] = { id = 0, type = "button", name = "Door" } }), statusI4)
+T.eq("same link id", button("input:0").bindingId, b0.bindingId)
+T.eq("renamed", ShimDynamicBindings()[b0.bindingId].name, "Door")
+T.eq("event renamed under the same id", eventOf("input:0:pressed").eventId, pressedId)
+T.eq("to the new name", eventOf("input:0:pressed").name, "Door Pressed")
+
+T.section("type change")
+inputs:sync(
+  configI4({ ["input:0"] = { id = 0, type = "switch" }, ["input:2"] = { id = 2, type = "button" } }),
+  statusI4
+)
+T.eq("a button turned switch loses its link", button("input:0"), nil)
+T.eq("from the controller too", ShimDynamicBindings()[b0.bindingId], nil)
+T.eq("and its events", eventOf("input:0:pressed"), nil)
+T.truthy("and gets a contact", contact("input:0"))
+T.eq("a switch turned button loses its contact", contact("input:2"), nil)
+T.truthy("and gets a link", button("input:2"))
+T.eq(
+  "the tap goes to the new link",
+  (function()
+    sent = {}
+    inputs:event({ component = "input:2", id = 2, event = "btn_down" })
+    return commandsTo(button("input:2").bindingId)
+  end)(),
+  "DO_PUSH/COMMAND"
+)
+
+T.section("other types")
+inputs:sync({
+  ["input:0"] = { id = 0, type = "switch" },
+  ["input:2"] = { id = 2, type = "count" },
+  ["input:3"] = { id = 3, type = "analog" },
+}, {})
+T.eq("a count input gets no link", button("input:2"), nil)
+T.eq("or contact", contact("input:2"), nil)
+T.eq("an analog input gets no contact", contact("input:3"), nil)
+T.eq("a missing input loses its link", button("input:1"), nil)
+T.truthy("the switch input stays", contact("input:0"))
+
+T.section("restore")
+local again = Inputs:new()
+again:restore()
+T.truthy("saved contacts come back before the device is reached", again.contacts["input:0"])
+
+T.finish()
