@@ -11,6 +11,11 @@ require("c4_shim")
 local F = require("c4_fixtures")
 local JSON = require("JSON")
 
+-- No UDP, so the start-up search for Shellys never reaches the network.
+require("shelly.discovery").openUdp = function()
+  return nil
+end
+
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
 local FakeSocket = {}

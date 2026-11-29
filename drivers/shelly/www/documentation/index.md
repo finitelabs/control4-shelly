@@ -54,12 +54,15 @@ device itself show up at once.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-1. Add the Shelly to the Wi-Fi network with the Shelly app.
-1. Give the Shelly a fixed IP address, with a DHCP reservation in the router.
-1. Add the driver to the project and enter the address in **IP Address**.
+1. Add each Shelly to the Wi-Fi network with the Shelly app.
+1. Add the driver to the project and pick the Shelly in **Device**. For a Shelly
+   the search can't see, enter its address in **IP Address** instead.
 1. If the Shelly has a password, enter it in **Password**.
 
 **Connection Status** reads `Connected` once the driver reaches the device.
+
+The driver follows its Shelly by its MAC address, so a new IP address from the
+router is picked up on its own.
 
 > [!CAUTION]
 > Deleting the driver from a project also deletes its bindings and programming.
@@ -156,9 +159,23 @@ Log Level.
 
 ### Device Settings
 
+#### Device
+
+Lists the Shellys found on the network as `Name (address)`, with the name set on
+the device, or its id when it has none. Picking one sets **IP Address** and
+makes it this driver's device. The list is filled when the driver starts.
+
+Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
+driver doesn't connect to them, so picking one changes nothing.
+
 #### IP Address
 
-The Shelly's IP address on the local network.
+The Shelly's IP address on the local network, set by **Device** or typed in. A
+typed address is for whichever Shelly answers there: the driver takes that
+device's MAC address when it connects.
+
+When the device stops answering, the driver looks for it on the network every 30
+seconds and moves **IP Address** to the address it answers at now.
 
 #### Password
 
