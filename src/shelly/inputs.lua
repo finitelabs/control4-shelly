@@ -169,7 +169,7 @@ local READINGS = {
 function Inputs:_reportReading(item, status)
   local value = type(status) == "table" and item.field(status) or nil
   if value then
-    values:update(item.variable, value, "NUMBER" --[[@as VariableType]])
+    values:update(item.variable, value, "NUMBER")
   end
 end
 

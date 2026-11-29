@@ -372,7 +372,7 @@ end
 
 --- Read the device's settings again, as after it reports a change to them.
 function Connection:reloadConfig()
-  if not (self.socket and self.connected) then
+  if not self:isConnected() then
     return
   end
   local generation = self.generation
@@ -383,10 +383,12 @@ function Connection:reloadConfig()
         self.opts.onSync(self, false)
       end
     end
+    return nil
   end, function(err)
     if generation == self.generation then
       log:warn("Could not read the Shelly's settings again: %s", tostring(err and err.message))
     end
+    return nil
   end)
 end
 
