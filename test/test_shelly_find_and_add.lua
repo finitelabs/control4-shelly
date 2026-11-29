@@ -206,6 +206,16 @@ do
   T.contains("names the other Shelly", Properties["Connection Status"], "02:00:00:00:C0:DE")
   T.truthy("stops talking to it", s3.deleted)
   T.eq("keeps the driver's MAC", persist:get("ShellyMac"), "02000000beef")
+  -- The other Shelly leaves, and the driver's answers at its old address again.
+  network = { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.41", port = 80, gen = 2 } }
+  local opened = #sockets
+  clock.run(30000)
+  T.eq("found at the same address, it reconnects", #sockets, opened + 1)
+  local again = socket()
+  again.established(again)
+  again:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  again:reply({ sys = {} })
+  again:reply({})
   network = { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.97", port = 80, gen = 2 } }
   clock.run(30000)
   T.eq("followed the driver's device", Properties["IP Address"], "192.0.2.97")
@@ -294,6 +304,7 @@ do
   s.offline(s)
   T.eq("searched", searches, before + 1)
   T.eq("the host name stays", Properties["IP Address"], "porch.local")
+  T.contains("a search that asks no names still lists the name heard before", lists["Device"], "Porch Light (192.0.2.55)")
 end
 
 T.section("Find and Add Shellys")
