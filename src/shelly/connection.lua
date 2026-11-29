@@ -201,6 +201,9 @@ function Connection:connect()
   end)
   local function dropped()
     if current() then
+      if self:_redirectedToHttps(socket) then
+        return
+      end
       log:info("Lost the connection to %s", self.host)
       self:_closeSocket()
       self:_scheduleReconnect()
@@ -217,18 +220,31 @@ function Connection:connect()
   socket:Start()
 end
 
+--- If the device answered the upgrade with a redirect to HTTPS, report it and
+--- check again after the longest wait. The device may close the socket after
+--- the redirect or leave it open, so both paths ask.
+--- @private
+--- @param socket table The socket the answer arrived on.
+--- @return boolean redirected Whether the answer was a redirect to HTTPS.
+function Connection:_redirectedToHttps(socket)
+  local answer = socket.buf or ""
+  if not (answer:match("^HTTP/1%.%d 30%d") and answer:lower():find("location:%s*https://")) then
+    return false
+  end
+  log:warn("%s accepts only encrypted connections", self.host)
+  self.encryptedOnly = true
+  self:_closeSocket()
+  self:_setStatus(STATUS.ENCRYPTED_ONLY, false)
+  self.delay = RECONNECT_CAP
+  SetTimer(self.timerPrefix .. "Reconnect", RECONNECT_CAP * ONE_SECOND, function()
+    self:connect()
+  end)
+  return true
+end
+
 --- @private
 function Connection:_handshakeTimedOut(socket)
-  local answer = socket.buf or ""
-  if answer:match("^HTTP/1%.%d 30%d") and answer:lower():find("location:%s*https://") then
-    log:warn("%s accepts only encrypted connections", self.host)
-    self.encryptedOnly = true
-    self:_closeSocket()
-    self:_setStatus(STATUS.ENCRYPTED_ONLY, false)
-    self.delay = RECONNECT_CAP
-    SetTimer(self.timerPrefix .. "Reconnect", RECONNECT_CAP * ONE_SECOND, function()
-      self:connect()
-    end)
+  if self:_redirectedToHttps(socket) then
     return
   end
   log:info("No WebSocket answer from %s", self.host)

@@ -296,6 +296,16 @@ end
 do
   local h = newHarness()
   h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.buf = "HTTP/1.1 302 Found\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+  s.closedByRemote(s)
+  T.eq("a redirect then a close is encrypted only", h.status(), Connection.STATUS.ENCRYPTED_ONLY)
+  T.truthy("flagged after a close", h.conn.encryptedOnly)
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
   ShimFireTimers()
   T.eq("silence is retried", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
 end
