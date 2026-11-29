@@ -263,8 +263,9 @@ Released for each press.
 
 Fire for an output that meters power: In Use when its power rises above Output N
 In Use Level, Idle when it falls below Output N Idle Level. The first reading
-after the driver connects, or after either level changes, only learns whether
-the output is in use, so it fires neither.
+after the driver connects only learns whether the output is in use, so it fires
+neither. Changing either level decides again from the last reading, also without
+firing either.
 
 Output and input events are named the way their connections are, and keep their
 place in programming through a rename.
@@ -284,6 +285,12 @@ output N, for an output that meters power.
 
 The energy output N has used, and on a device that measures it the energy
 returned to the grid, in kWh, as the device counts them.
+
+### OUTPUT_N_IN_USE (boolean)
+
+Whether output N is in use, by its Output N In Use Level and Output N Idle
+Level, for outputs 1 to 4. It changes with the In Use and Idle events, and is
+absent while both levels are 0.
 
 Each power variable changes only when its rounded value does. An output that
 doesn't meter power has none of them, and one that stops metering loses them.
@@ -361,7 +368,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   For commands.
 - Added OUTPUT_N_POWER, OUTPUT_N_VOLTAGE, OUTPUT_N_CURRENT, OUTPUT_N_ENERGY and
   OUTPUT_N_RETURNED_ENERGY variables for each output that meters power.
-- Added the Output N In Use Level and Output N Idle Level properties, and In Use
-  and Idle events for each output that meters power.
+- Added the Output N In Use Level and Output N Idle Level properties, In Use and
+  Idle events, and an OUTPUT_N_IN_USE variable for each output that meters
+  power.
 - Added reading the Shelly's settings again when they change, so connections
   follow renamed, added, removed and retyped outputs and inputs.
