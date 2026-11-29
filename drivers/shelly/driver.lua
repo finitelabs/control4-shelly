@@ -440,7 +440,6 @@ function OPC.Password(propertyValue)
   end
 end
 
--- A level change decides the output's In Use state again from its last reading, and fires no event by itself.
 for n = 1, Power.LEVEL_OUTPUTS do
   local inUse, idle = Power.levelProperties(n)
   for _, property in ipairs({ inUse, idle }) do
