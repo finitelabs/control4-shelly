@@ -303,10 +303,9 @@ Fires when the driver loses its connection to the Shelly.
 
 ### Output N On / Output N Off
 
-Fire when the Shelly reports that an output turned on or off, from any source.
-A command the Shelly refuses, or one sent while it is offline, fires neither.
-The state the driver reads when it connects is not a change, so it fires
-neither.
+Fire when the Shelly reports that an output turned on or off, from any source. A
+command the Shelly refuses, or one sent while it is offline, fires neither. The
+state the driver reads when it connects is not a change, so it fires neither.
 
 ### Input N Pressed / Released / Double Pressed / Triple Pressed / Long Pressed
 
