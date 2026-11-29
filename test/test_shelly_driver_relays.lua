@@ -154,7 +154,10 @@ OnPropertyChanged("Output 1 Idle Level")
 local inUse = Select(require("lib.events"):getEvents(), "power", "switch:0:in_use", "eventId")
 local firedBefore = #fired
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":500}}}')
-T.truthy("a level change decides from the last reading, so rising above it fires In Use", inUse and #fired == firedBefore + 1 and fired[#fired] == inUse)
+T.truthy(
+  "a level change decides from the last reading, so rising above it fires In Use",
+  inUse and #fired == firedBefore + 1 and fired[#fired] == inUse
+)
 firedBefore = #fired
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"apower":5}}}')
 T.truthy("dropping below the Idle level fires Idle", idle and #fired == firedBefore + 1 and fired[#fired] == idle)
