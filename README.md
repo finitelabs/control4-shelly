@@ -234,8 +234,9 @@ The driver runs this on its own when it first learns the Shelly's covers, and
 again when they change, such as after switching a 2PM to its cover mode or
 turning slat control on in the Shelly app, or when a cover is calibrated. Only
 one setup runs at a time: lights and shades that change together are set up one
-after the other. Run it by hand after unbinding or deleting a Shelly Shade. A
-Shelly Shade whose cover is gone stays in the project, unbound.
+after the other, and a setup asked for while another runs follows it. Run it by
+hand after unbinding or deleting a Shelly Shade. A Shelly Shade whose cover is
+gone stays in the project, unbound.
 
 ### Calibrate
 
