@@ -47,6 +47,9 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Output N In Use Level and Output N Idle Level properties, In Use and
   Idle events, and an OUTPUT_N_IN_USE variable for each output that meters
   power.
+- Added variables for energy meters: per-phase and total power, apparent power,
+  voltage, current, power factor, frequency and energy, used and returned, on a
+  three-phase meter, and the same per channel on a single-circuit meter.
 - Added reading the Shelly's settings again when they change, so connections
   follow renamed, added, removed and retyped outputs and inputs.
 - Added the Shelly Shade driver, a Control4 blind for each Shelly cover and for

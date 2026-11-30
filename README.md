@@ -504,6 +504,58 @@ The Wi-Fi signal in dBm.
 Each sensor variable changes only when its rounded value does, and one the
 device no longer reports is removed.
 
+### METER_PHASE_P_POWER / METER_PHASE_P_APPARENT_POWER (number)
+
+On a three-phase meter, such as a Pro 3EM or a 3EM set to three-phase, the
+active power in watts and the apparent power in VA of phase P (A, B or C), to
+0.1.
+
+### METER_PHASE_P_VOLTAGE / METER_PHASE_P_CURRENT (number)
+
+The voltage in volts, to 0.1 V, and the current in amps, to 0.001 A, of phase P.
+
+### METER_PHASE_P_POWER_FACTOR / METER_PHASE_P_FREQUENCY (number)
+
+The power factor of phase P, to 0.01, and its frequency in Hz, to 0.1 Hz.
+
+### METER_PHASE_P_ENERGY / METER_PHASE_P_RETURNED_ENERGY (number)
+
+The energy phase P has used, and the energy it has returned to the grid, in kWh,
+as the meter counts them.
+
+### METER_TOTAL_POWER / METER_TOTAL_APPARENT_POWER / METER_TOTAL_CURRENT (number)
+
+The three phases' power, apparent power and current together.
+
+### METER_NEUTRAL_CURRENT (number)
+
+The current on the neutral in amps, for a meter that measures it.
+
+### METER_TOTAL_ENERGY / METER_TOTAL_RETURNED_ENERGY (number)
+
+The energy all three phases have used and returned, in kWh.
+
+A second three-phase meter's variables start METER_2\_ instead of METER\_.
+
+### CHANNEL_N_POWER / CHANNEL_N_APPARENT_POWER / CHANNEL_N_VOLTAGE / CHANNEL_N_CURRENT (number)
+
+On a single-circuit meter, such as a Pro EM, an EM Mini or a 3EM set to
+monophase, the active power in watts, the apparent power in VA, the voltage in
+volts and the current in amps of channel N, rounded as for a phase.
+
+### CHANNEL_N_POWER_FACTOR / CHANNEL_N_FREQUENCY (number)
+
+The power factor and frequency of channel N.
+
+### CHANNEL_N_ENERGY / CHANNEL_N_RETURNED_ENERGY (number)
+
+The energy channel N has used and returned, in kWh.
+
+Each meter variable changes only when its rounded value does. One the meter
+stops giving, as it does for a reading it can't take, is removed, and so are a
+meter's variables when the device no longer has it, as after a change between
+three-phase and monophase.
+
 ## Commands
 
 ### Turn Output On / Turn Output Off / Toggle Output
@@ -572,6 +624,9 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Output N In Use Level and Output N Idle Level properties, In Use and
   Idle events, and an OUTPUT_N_IN_USE variable for each output that meters
   power.
+- Added variables for energy meters: per-phase and total power, apparent power,
+  voltage, current, power factor, frequency and energy, used and returned, on a
+  three-phase meter, and the same per channel on a single-circuit meter.
 - Added reading the Shelly's settings again when they change, so connections
   follow renamed, added, removed and retyped outputs and inputs.
 - Added the Shelly Shade driver, a Control4 blind for each Shelly cover and for
