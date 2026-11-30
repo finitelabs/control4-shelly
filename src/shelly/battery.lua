@@ -22,6 +22,7 @@ local PORT_PROPERTY = "Webhook Port"
 --- @field owner integer The driver's device id, which names its webhooks.
 --- @field battery boolean Whether the device runs on batteries.
 --- @field pending boolean Whether the webhooks wait to be set at the next wake.
+--- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
 --- @field listener ShellyListener
 --- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string }
@@ -39,6 +40,7 @@ function Battery:new(opts)
     owner = opts.owner,
     battery = false,
     pending = false,
+    requests = 0,
     busy = false,
   }, self)
   instance.listener = Listener:new({
@@ -84,6 +86,12 @@ function Battery:_apply(battery)
   end
 end
 
+--- @private
+function Battery:_request()
+  self.pending = true
+  self.requests = self.requests + 1
+end
+
 --- Pick up what the driver knew before a restart.
 function Battery:restore()
   self:_apply(persist:get(BATTERY_KEY, false) == true)
@@ -100,7 +108,7 @@ function Battery:synced(conn, connected)
     self:_apply(battery)
   end
   if battery and connected then
-    self.pending = true
+    self:_request()
   end
   self:setUp()
 end
@@ -109,7 +117,7 @@ end
 --- @param event table The NotifyEvent event.
 function Battery:event(event)
   if self.battery and event.event == "config_changed" then
-    self.pending = true
+    self:_request()
   end
 end
 
@@ -119,11 +127,17 @@ function Battery:setUp()
     return
   end
   self.busy = true
+  local asked = self.requests
   local conn = self.connection
   local function done(ok)
     self.busy = false
-    if ok then
+    if not ok then
+      return
+    end
+    if self.requests == asked then
       self.pending = false
+    else
+      self:setUp()
     end
   end
   conn
@@ -216,7 +230,7 @@ function Battery:setPort(value)
   persist:set(PORT_KEY, port)
   if self.battery then
     self.listener:start(port)
-    self.pending = true
+    self:_request()
     self:setUp()
   end
 end

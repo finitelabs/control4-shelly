@@ -234,6 +234,31 @@ for _, hook in ipairs(hooks) do
   end
 end
 
+T.section("a port change while the webhooks are being set")
+do
+  s.message(
+    s,
+    '{"src":"dev","method":"NotifyEvent","params":{"events":[{"component":"sys","event":"config_changed","cfg_rev":8}]}}'
+  )
+  s:reply(CONFIG)
+  T.eq("lists the webhooks", s:last().method, "Webhook.List")
+  s:reply({ hooks = { hooks[2], hooks[3] }, rev = 1 })
+  T.eq("creates the missing one", s:last().method, "Webhook.Create")
+  OPC.Webhook_Port("41600")
+  T.eq("waits for the run under way", s:last().method, "Webhook.Create")
+  s:reply({ id = hooks[1].id, rev = 2 })
+  calls = answerHooks(s, hooks)
+  T.eq("then sets them again for the new port", methods(calls), "Webhook.List,Webhook.Update,Webhook.Update")
+  T.truthy("at the new port", calls[2].params.urls[1]:find(":41600/shelly", 1, true))
+  for _, call in ipairs(calls) do
+    for _, hook in ipairs(hooks) do
+      if call.params and call.params.id == hook.id then
+        hook.urls = call.params.urls
+      end
+    end
+  end
+end
+
 T.section("a profile change")
 s.message(
   s,
