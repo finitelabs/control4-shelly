@@ -118,6 +118,12 @@
         <password>true</password>
       </property>
       <property>
+        <name>Webhook Port</name>
+        <type>STRING</type>
+        <default/>
+        <description>For a battery Shelly: the port on the controller its webhooks call. The driver picks one; change it if another service uses that port.</description>
+      </property>
+      <property>
         <name>Connection Status</name>
         <type>STRING</type>
         <default/>
