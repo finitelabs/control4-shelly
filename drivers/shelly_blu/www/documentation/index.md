@@ -1,0 +1,265 @@
+<!-- Copyright 2026 Finite Labs, LLC. All rights reserved. -->
+
+<style>
+@media print {
+   .noprint {
+      visibility: hidden;
+      display: none;
+   }
+   * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+</style>
+
+# <span style="color:#4594D1">Shelly BLU</span>
+
+<img alt="Shelly BLU" src="./images/header.png" width="240"/>
+
+______________________________________________________________________
+
+# <span style="color:#4594D1">Overview</span>
+
+One Shelly BLU device, such as a BLU Button, BLU Door/Window, BLU Motion or BLU
+H&T, reported by the Shellys that host it. It has the device's button links,
+contact sensor, temperature and humidity connections, its events and its
+variables. A device added to several Shellys, so each hears it from where it
+sits, has one Shelly BLU: every one of those Shellys reports to it, and a press
+that several of them hear is acted on once.
+
+# <span style="color:#4594D1">Index</span>
+
+<div style="font-size: small">
+
+- [System Requirements](#system-requirements)
+- [Installer Setup](#installer-setup)
+  - [Driver Properties](#driver-properties)
+    <!-- #ifdef DRIVERCENTRAL -->
+    - [Cloud Settings](#cloud-settings)
+    <!-- #endif -->
+    - [Driver Settings](#driver-settings)
+    - [Device Settings](#device-settings)
+  - [Connections](#connections)
+- [Programming](#programming)
+  - [Events](#events)
+  - [Variables](#variables)
+- [Support](#support)
+- [Changelog](#changelog)
+
+</div>
+
+# <span style="color:#4594D1">System Requirements</span>
+
+- Control4 OS 3.3+
+- The **Shelly** driver, connected to a Shelly that hosts the BLU device: a Gen2
+  Pro, Gen3 or Gen4 Shelly on its standard firmware
+
+# <span style="color:#4594D1">Installer Setup</span>
+
+Install this driver on the controller with the **Shelly** driver. Add the BLU
+device to a Shelly with the Shelly driver's **Add BLU Devices** action, or in
+the Shelly app; the Shelly driver then adds a Shelly BLU for the device and
+binds it, unless the project has one for the device already. The **Set Up BLU
+Devices** action on the Shelly driver does the same on demand. To set one up by
+hand, add this driver and bind its **Shelly** connection to the device's
+connection on the Shelly driver.
+
+The Shelly BLU knows its device by its Bluetooth address, which the Shelly
+driver it is bound to gives it. Unbound, it keeps its address, and every Shelly
+that hosts the device goes on reporting to it.
+
+**Driver Status** reads `Online` while a Shelly that hosts the device can be
+reached, and `Offline: no Shelly has the device` once none can, as after the
+device is removed from every Shelly or those Shellys' drivers are removed. A
+second Shelly BLU for a device that has one already says so in **Driver
+Status**, and acts on nothing: remove it.
+
+## Driver Properties
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+### Cloud Settings
+
+#### Cloud Status (read-only)
+
+Displays the DriverCentral cloud license status. To refresh it, select the
+"DriverCentral Cloud" driver in the "System Design" tab and perform the "Check
+Drivers" action.
+
+<img alt="Check Drivers" src="./images/check-drivers.png" width="300"/>
+
+#### Automatic Updates \[ Off | **_On_** \]
+
+Enables or disables automatic driver updates via DriverCentral. Changing it on
+any item of this driver changes it on all of them.
+
+<!-- #endif -->
+
+### Driver Settings
+
+#### Driver Status (read-only)
+
+Displays the current status of the driver.
+
+#### Driver Version (read-only)
+
+Displays the current version of the driver. To read it from Composer's Lua tab:
+
+```lua
+print(Properties["Driver Version"])
+```
+
+The Lua tab prints the build date it was stamped with:
+
+```
+20261014
+```
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+#### Log Level \[ 0 - Fatal | 1 - Error | 2 - Warning | **_3 - Info_** | 4 - Debug \]
+
+Sets the logging level. Default is `3 - Info`. While a Support Code has
+Composer's Lua tab open, it also offers `5 - Trace` and `6 - Ultra`.
+
+> [!TIP]
+> To capture a log for a support request:
+>
+> 1. Set **Log Level** to `4 - Debug`.
+> 1. Set **Log Mode** to `Print`.
+> 1. Send the output from Composer's Lua tab as described under
+>    [Support](#support).
+
+<!-- #else -->
+
+#### Log Level \[ 0 - Fatal | 1 - Error | 2 - Warning | **_3 - Info_** | 4 - Debug | 5 - Trace | 6 - Ultra \]
+
+Sets the logging level. Default is `3 - Info`.
+
+> [!TIP]
+> To capture a log for a support request:
+>
+> 1. Set **Log Level** to `5 - Trace`.
+> 1. Set **Log Mode** to `Print`.
+> 1. Send the output from Composer's Lua tab as described under
+>    [Support](#support).
+
+<!-- #endif -->
+
+#### Log Mode \[ **_Off_** | Print | Log | Print and Log \]
+
+Sets the logging mode. Default is `Off`.
+
+> [!WARNING]
+> `Log` and `Print and Log` write to the controller's log files. Set it back to
+> `Off` when you are done.
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+#### Support Code
+
+Leave it blank unless Finite Labs support gives you a code: for an hour, it
+opens Composer's Lua tab to this driver and adds `5 - Trace` and `6 - Ultra` to
+Log Level.
+
+<!-- #endif -->
+
+### Device Settings
+
+#### Bluetooth Address (read-only)
+
+The BLU device's address, given by the Shelly driver this one is bound to.
+
+#### Last Host (read-only)
+
+The Shelly that heard the device last, by its driver's name.
+
+#### Signal (read-only)
+
+The signal the last Shelly heard the device at, in dBm.
+
+## Connections
+
+### Shelly
+
+Binds to a BLU device's connection on the Shelly driver, which gives this driver
+the device's address. Each Shelly BLU binds to one.
+
+### Button / Button N (button link)
+
+A button link for each button the device reports, numbered from 1 when it has
+more than one. A press sends a tap on the link, and a long press a press and
+release, since a BLU button reports a press only once it ends.
+
+### Motion / Window (contact sensor)
+
+A contact sensor for a BLU motion sensor, Opened while it sees motion, and for a
+BLU door or window sensor, Opened while open.
+
+### Temperature / Humidity (temperature and humidity values)
+
+A temperature or humidity connection for each such reading the device gives.
+
+# <span style="color:#4594D1">Programming</span>
+
+## Events
+
+### Pressed / Double Pressed / Triple Pressed / Long Pressed / Long Double Pressed / Long Triple Pressed
+
+Fire for each kind of press a button reports, once per press however many
+Shellys heard it. A device with more than one button names each event after its
+button, as in Button 2 Pressed.
+
+### Rotated Left / Rotated Right
+
+Fire when a button with a wheel is turned. Each appears once it is first turned.
+
+### Opened / Closed, Motion Detected / Motion Cleared
+
+Fire when a door or window sensor, or a motion sensor, changes.
+
+### Battery Low
+
+Fires when the device's battery falls to 20% or below, and again only after it
+has been back above 25%.
+
+## Variables
+
+### BATTERY / SIGNAL (number)
+
+The device's battery in percent, and the signal the last Shelly heard it at, in
+dBm.
+
+### TEMPERATURE_C / TEMPERATURE_F / HUMIDITY (number)
+
+The device's temperature and relative humidity. A second reading of a kind adds
+`_2`, as in TEMPERATURE_2_C.
+
+### ILLUMINANCE / ROTATION (number)
+
+The device's light level in lux, and its tilt in degrees.
+
+### ADDRESS (string)
+
+The device's Bluetooth address. The Shelly drivers find this Shelly BLU by it.
+
+# <span style="color:#4594D1">Support</span>
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+If you have any questions or issues, you can contact us at
+[%%SUPPORT_EMAIL%%](mailto:__SUPPORT_EMAIL__) or call/text us at
+[%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
+
+<!-- #else -->
+
+If you have any questions or issues, you can file an issue on GitHub:
+
+https://github.com/finitelabs/control4-shelly/issues/new
+
+> Include the driver version and the controller's OS version in the issue.
+
+<!-- #endif -->
+
+<!-- #embed-changelog -->

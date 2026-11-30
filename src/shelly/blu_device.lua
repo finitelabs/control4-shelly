@@ -1,0 +1,652 @@
+--- One BLU (Bluetooth) device as a Shelly BLU shows it, from what each Shelly that hosts it reports
+--- (shelly.blu_protocol):
+---
+--- - BATTERY in percent and a Battery Low event; SIGNAL, the dBm the last Shelly to hear it heard it at.
+--- - A BUTTON_LINK connection for each button, with Pressed, Double Pressed, Triple Pressed, Long Pressed, Long
+---   Double Pressed and Long Triple Pressed events, and Rotated Left and Rotated Right once it reports a turn.
+--- - Each reading, by its BTHome object id:
+---   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, and Motion Detected and Motion Cleared.
+---   - window (45): a CONTACT_SENSOR connection, Opened while open, and Opened and Closed events.
+---   - temperature (2, 69): a TEMPERATURE_VALUE connection and TEMPERATURE_C and TEMPERATURE_F.
+---   - humidity (3, 46): a HUMIDITY_VALUE connection and HUMIDITY.
+---   - illuminance (5): ILLUMINANCE in lux.
+---   - rotation (63): ROTATION in degrees.
+---   A second reading of a kind is numbered from 2. Other readings aren't shown.
+---
+--- A press sends DO_PUSH then DO_CLICK on its connection, and a long press DO_PUSH then DO_RELEASE, as a keypad
+--- button's tap and hold. Several Shellys can hear one press, so each press is acted on once: a report naming a packet
+--- already acted on is dropped, and so is the same press from another Shelly within PRESS_WINDOW_MS, for a Shelly that
+--- names no packet. Readings take the latest report from any Shelly.
+
+local log = require("lib.logging")
+local persist = require("lib.persist")
+local bindings = require("lib.bindings")
+local events = require("lib.events")
+local values = require("lib.values")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class BluDeviceSensor
+--- @field key string obj:idx.
+--- @field kind string
+--- @field suffix string Its variables' and connection's number, "" for the first of its kind.
+--- @field name string Its connection's and events' name.
+--- @field bindingId integer|nil
+--- @field value number|nil A measurement's last reading, as sent to its connection.
+--- @field detected boolean|nil A contact's state, as last shown; nil until a Shelly says.
+--- @field boundAt number|nil
+
+--- @class BluDeviceButton
+--- @field idx integer
+--- @field name string
+--- @field bindingId integer|nil
+
+--- @class BluHost
+--- @field name string
+--- @field rssi number|nil
+
+--- @class ShellyBluDevice
+--- @field addr string|nil Its Bluetooth address, lowercase.
+--- @field hosts table<integer, BluHost> The Shellys that have the device, by driver id.
+--- @field lastHost integer|nil The Shelly driver that last heard it.
+--- @field buttons table<integer, BluDeviceButton> By idx.
+--- @field sensors table<string, BluDeviceSensor> By obj:idx.
+--- @field battery number|nil
+--- @field batteryLow boolean|nil
+--- @field recent table[] The presses acted on lately, newest last.
+local BluDevice = {}
+BluDevice.__index = BluDevice
+
+BluDevice.BUTTON_NAMESPACE = "button"
+BluDevice.CONTACT_NAMESPACE = "contact"
+BluDevice.MEASUREMENT_NAMESPACE = "measurement"
+BluDevice.EVENTS_NAMESPACE = "blu"
+
+BluDevice.BATTERY_LOW_PERCENT = 20
+BluDevice.BATTERY_RECOVERED_PERCENT = 25
+
+--- How long after a press the same press from another Shelly counts as the same one, and how long a packet id is
+--- remembered.
+BluDevice.PRESS_WINDOW_MS = 1500
+local PACKET_MEMORY_MS = 30 * ONE_SECOND
+
+local STATE_KEY = "ShellyBluDevice"
+
+-- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
+local ASKED_WITH_BIND_MS = 1000
+
+local PRESSES = {
+  single_push = { key = "pressed", name = "Pressed", says = "is pressed", link = "DO_CLICK" },
+  double_push = { key = "double", name = "Double Pressed", says = "is pressed twice" },
+  triple_push = { key = "triple", name = "Triple Pressed", says = "is pressed three times" },
+  long_push = { key = "long", name = "Long Pressed", says = "is held", link = "DO_RELEASE" },
+  long_double_push = { key = "longdouble", name = "Long Double Pressed", says = "is pressed, then held" },
+  long_triple_push = { key = "longtriple", name = "Long Triple Pressed", says = "is pressed twice, then held" },
+}
+local PRESS_ORDER = { "single_push", "double_push", "triple_push", "long_push", "long_double_push", "long_triple_push" }
+local TURNS = {
+  rotate_left = { key = "left", name = "Rotated Left", says = "is turned left" },
+  rotate_right = { key = "right", name = "Rotated Right", says = "is turned right" },
+}
+
+local OBJECTS = {
+  [33] = "motion",
+  [45] = "window",
+  [2] = "temperature",
+  [69] = "temperature",
+  [3] = "humidity",
+  [46] = "humidity",
+  [5] = "illuminance",
+  [63] = "rotation",
+}
+
+local KINDS = {
+  motion = {
+    label = "Motion",
+    contact = true,
+    on = { key = "detected", name = "Motion Detected", says = "sees motion" },
+    off = { key = "cleared", name = "Motion Cleared", says = "sees no more motion" },
+  },
+  window = {
+    label = "Window",
+    contact = true,
+    on = { key = "opened", name = "Opened", says = "is opened" },
+    off = { key = "closed", name = "Closed", says = "is closed" },
+  },
+  temperature = {
+    label = "Temperature",
+    class = "TEMPERATURE_VALUE",
+    scale = "CELSIUS",
+    variables = function(prefix)
+      return { prefix .. "_C", prefix .. "_F" }
+    end,
+    show = function(prefix, celsius)
+      values:update(prefix .. "_C", round(celsius, 1), "NUMBER")
+      values:update(prefix .. "_F", round(c2f(celsius), 1), "NUMBER")
+    end,
+  },
+  humidity = {
+    label = "Humidity",
+    class = "HUMIDITY_VALUE",
+    scale = "PERCENT",
+    variables = function(prefix)
+      return { prefix }
+    end,
+    show = function(prefix, percent)
+      values:update(prefix, round(percent, 1), "NUMBER")
+    end,
+  },
+  illuminance = {
+    label = "Illuminance",
+    variables = function(prefix)
+      return { prefix }
+    end,
+    show = function(prefix, lux)
+      values:update(prefix, round(lux, 0), "NUMBER")
+    end,
+  },
+  rotation = {
+    label = "Rotation",
+    variables = function(prefix)
+      return { prefix }
+    end,
+    show = function(prefix, degrees)
+      values:update(prefix, round(degrees, 1), "NUMBER")
+    end,
+  },
+}
+
+--- The variables a device can have, so a restart can drop one it no longer has.
+local function ownVariable(name)
+  return name == "BATTERY"
+    or name:match("^TEMPERATURE_%d*_?[CF]$")
+    or name:match("^HUMIDITY")
+    or name:match("^ILLUMINANCE")
+    or name:match("^ROTATION")
+end
+
+--- @param onStatus fun(online: boolean) Told when the first Shelly has the device, and when the last lets it go.
+--- @param onHost fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it.
+--- @return ShellyBluDevice
+function BluDevice:new(onStatus, onHost)
+  local instance = setmetatable({}, self)
+  instance.onStatus = onStatus
+  instance.onHost = onHost
+  instance.hosts = {}
+  instance.buttons = {}
+  instance.sensors = {}
+  instance.recent = {}
+  return instance
+end
+
+--- @return boolean
+function BluDevice:online()
+  return next(self.hosts) ~= nil
+end
+
+-- Buttons ------------------------------------------------------------------------------------------------------------
+
+--- @param button BluDeviceButton
+local function addButtonLink(button)
+  local binding = bindings:getOrAddDynamicBinding(
+    BluDevice.BUTTON_NAMESPACE,
+    tostring(button.idx),
+    "CONTROL",
+    false,
+    button.name,
+    "BUTTON_LINK"
+  )
+  if not binding then
+    log:warn("%s: could not add its button link", button.name)
+    return
+  end
+  button.bindingId = binding.bindingId
+  for _, what in ipairs(PRESS_ORDER) do
+    local e = PRESSES[what]
+    events:getOrAddEvent(
+      BluDevice.EVENTS_NAMESPACE,
+      "button:" .. button.idx .. ":" .. e.key,
+      button.name .. " " .. e.name,
+      "When " .. button.name .. " " .. e.says
+    )
+  end
+  for _, e in pairs(TURNS) do
+    local key = "button:" .. button.idx .. ":" .. e.key
+    if Select(events:getEvents(), BluDevice.EVENTS_NAMESPACE, key) then
+      events:getOrAddEvent(
+        BluDevice.EVENTS_NAMESPACE,
+        key,
+        button.name .. " " .. e.name,
+        "When " .. button.name .. " " .. e.says
+      )
+    end
+  end
+end
+
+--- Name the buttons: one alone is Button, more are numbered by idx.
+function BluDevice:_nameButtons()
+  local all = {}
+  for _, button in pairs(self.buttons) do
+    all[#all + 1] = button
+  end
+  table.sort(all, function(a, b)
+    return a.idx < b.idx
+  end)
+  for n, button in ipairs(all) do
+    local name = "Button" .. (#all > 1 and (" " .. n) or "")
+    if name ~= button.name or not button.bindingId then
+      button.name = name
+      addButtonLink(button)
+    end
+  end
+end
+
+--- @param idx integer
+--- @return BluDeviceButton
+function BluDevice:_button(idx)
+  local button = self.buttons[idx]
+  if not button then
+    button = { idx = idx, name = "" }
+    self.buttons[idx] = button
+    log:info("The device has a button (%d); adding its button link", idx)
+    self:_nameButtons()
+  end
+  return button
+end
+
+-- Readings ------------------------------------------------------------------------------------------------------------
+
+--- @param item BluDeviceSensor
+--- @param idBinding integer
+local function tellValue(item, idBinding)
+  if item.value ~= nil then
+    SendToProxy(idBinding, "VALUE_CHANGED", SensorValueParams(item.value, KINDS[item.kind].scale), "NOTIFY")
+  end
+end
+
+--- @param item BluDeviceSensor
+--- @param state boolean
+--- @param first boolean
+local function tellContact(item, state, first)
+  if item.bindingId then
+    SendToProxy(item.bindingId, (first and "STATE_" or "") .. (state and "OPENED" or "CLOSED"), {}, "NOTIFY")
+  end
+end
+
+--- @param item BluDeviceSensor
+local function connect(item)
+  local spec = KINDS[item.kind]
+  if spec.contact then
+    local binding =
+      bindings:getOrAddDynamicBinding(BluDevice.CONTACT_NAMESPACE, item.key, "PROXY", true, item.name, "CONTACT_SENSOR")
+    if not binding then
+      log:warn("%s: could not add its contact connection", item.name)
+      return
+    end
+    item.bindingId = binding.bindingId
+    OBC[binding.bindingId] = function(_, _, bound)
+      if toboolean(bound) and item.detected ~= nil then
+        tellContact(item, item.detected, true)
+      end
+    end
+    for _, e in ipairs({ spec.on, spec.off }) do
+      local label = item.suffix == "" and "" or (item.name .. " ")
+      events:getOrAddEvent(
+        BluDevice.EVENTS_NAMESPACE,
+        "sensor:" .. item.key .. ":" .. e.key,
+        label .. e.name,
+        "When the device " .. (item.suffix == "" and "" or ("(" .. item.name .. ") ")) .. e.says
+      )
+    end
+  elseif spec.class then
+    local binding =
+      bindings:getOrAddDynamicBinding(BluDevice.MEASUREMENT_NAMESPACE, item.key, "CONTROL", true, item.name, spec.class)
+    if not binding then
+      log:warn("%s: could not add its %s connection", item.name, spec.class)
+      return
+    end
+    item.bindingId = binding.bindingId
+    RFP[binding.bindingId] = function(idBinding, strCommand)
+      if strCommand ~= "GET_SENSOR_VALUE" and strCommand ~= "GET_VALUE" then
+        return
+      end
+      if item.boundAt ~= nil and C4:GetTime() - item.boundAt < ASKED_WITH_BIND_MS then
+        return
+      end
+      tellValue(item, idBinding)
+    end
+    OBC[binding.bindingId] = function(idBinding, _, bound)
+      if toboolean(bound) then
+        item.boundAt = C4:GetTime()
+        tellValue(item, idBinding)
+      end
+    end
+  end
+end
+
+--- @param item BluDeviceSensor
+--- @return string prefix
+local function prefixOf(item)
+  return KINDS[item.kind].label:upper() .. (item.suffix == "" and "" or ("_" .. item.suffix))
+end
+
+--- @param item BluDeviceSensor
+--- @param value any
+function BluDevice:_reading(item, value)
+  local spec = KINDS[item.kind]
+  if spec.contact then
+    if type(value) == "number" then
+      value = value ~= 0
+    end
+    if type(value) ~= "boolean" or value == item.detected then
+      return
+    end
+    local first = item.detected == nil
+    item.detected = value
+    tellContact(item, value, first)
+    if not first then
+      log:info("%s: %s", item.name, value and spec.on.says or spec.off.says)
+      events:fire(BluDevice.EVENTS_NAMESPACE, "sensor:" .. item.key .. ":" .. (value and spec.on.key or spec.off.key))
+    end
+    return
+  end
+  value = tofinite(tonumber(value))
+  if value == nil then
+    return
+  end
+  spec.show(prefixOf(item), value)
+  if spec.class then
+    local rounded = round(value, 1)
+    if rounded ~= item.value then
+      item.value = rounded
+      if item.bindingId then
+        tellValue(item, item.bindingId)
+      end
+    end
+  end
+end
+
+--- Match the readings a Shelly reports to this device's, adding a connection for each new one. Ordered by object id
+--- then idx, so a second of a kind is always the same one.
+--- @param readings BluReading[]
+function BluDevice:_readings(readings)
+  local list = {}
+  for _, reading in ipairs(type(readings) == "table" and readings or {}) do
+    local obj, idx = tointeger(Select(reading, "obj")), tointeger(Select(reading, "idx"))
+    if obj and idx and OBJECTS[obj] then
+      list[#list + 1] = { key = obj .. ":" .. idx, obj = obj, idx = idx, kind = OBJECTS[obj], value = reading.value }
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.obj < b.obj or (a.obj == b.obj and a.idx < b.idx)
+  end)
+  local counts = {}
+  for _, reading in ipairs(list) do
+    counts[reading.kind] = (counts[reading.kind] or 0) + 1
+    local item = self.sensors[reading.key]
+    if not item then
+      local n = counts[reading.kind]
+      local label = KINDS[reading.kind].label
+      item = {
+        key = reading.key,
+        kind = reading.kind,
+        suffix = n > 1 and tostring(n) or "",
+        name = label .. (n > 1 and (" " .. n) or ""),
+      }
+      self.sensors[reading.key] = item
+      log:info("The device reports %s; adding it", item.name)
+      connect(item)
+    end
+    self:_reading(item, reading.value)
+  end
+end
+
+--- @param percent any
+function BluDevice:_battery(percent)
+  percent = tofinite(tonumber(percent))
+  if not percent then
+    return
+  end
+  percent = round(percent, 0)
+  values:update("BATTERY", percent, "NUMBER")
+  events:getOrAddEvent(
+    BluDevice.EVENTS_NAMESPACE,
+    "batterylow",
+    "Battery Low",
+    "When the device's battery falls to low"
+  )
+  self.battery = percent
+  if self.batteryLow == nil then
+    self.batteryLow = percent <= BluDevice.BATTERY_LOW_PERCENT
+  elseif not self.batteryLow and percent <= BluDevice.BATTERY_LOW_PERCENT then
+    self.batteryLow = true
+    log:info("Battery low (%d%%)", percent)
+    events:fire(BluDevice.EVENTS_NAMESPACE, "batterylow")
+  elseif self.batteryLow and percent > BluDevice.BATTERY_RECOVERED_PERCENT then
+    self.batteryLow = false
+  end
+end
+
+-- Hosts ---------------------------------------------------------------------------------------------------------------
+
+--- Note that a Shelly has the device and heard it, and show it as the last to hear it.
+--- @param body table
+--- @return integer|nil host
+function BluDevice:_heard(body)
+  local host = tointeger(body.host)
+  if not host then
+    return nil
+  end
+  local was = self:online()
+  local rssi = tofinite(tonumber(body.rssi))
+  local entry = self.hosts[host] or {}
+  entry.name = type(body.hostName) == "string" and body.hostName or entry.name or tostring(host)
+  entry.rssi = rssi or entry.rssi
+  self.hosts[host] = entry
+  if not was then
+    self.onStatus(true)
+  end
+  if rssi then
+    values:update("SIGNAL", round(rssi, 0), "NUMBER")
+  end
+  if self.lastHost ~= host or rssi then
+    self.lastHost = host
+    self.onHost(entry.name, entry.rssi)
+  end
+  return host
+end
+
+--- What a Shelly last heard of the device.
+--- @param body BluState
+function BluDevice:state(body)
+  if not self:_heard(body) then
+    return
+  end
+  for _, idx in ipairs(type(body.buttons) == "table" and body.buttons or {}) do
+    if tointeger(idx) then
+      self:_button(tointeger(idx))
+    end
+  end
+  self:_battery(body.battery)
+  self:_readings(body.readings)
+  self:_save()
+end
+
+--- Whether a press or turn was acted on already, as another Shelly reported it.
+--- @param host integer
+--- @param event string
+--- @param idx integer
+--- @param packet integer|nil
+--- @return boolean
+function BluDevice:_seen(host, event, idx, packet)
+  local now = C4:GetTime()
+  local keep = {}
+  local seen = false
+  for _, press in ipairs(self.recent) do
+    local age = now - press.at
+    if age < PACKET_MEMORY_MS then
+      keep[#keep + 1] = press
+      if press.event == event and press.idx == idx then
+        if packet ~= nil and press.packet == packet then
+          seen = true
+        elseif press.host ~= host and age < BluDevice.PRESS_WINDOW_MS then
+          seen = true
+        end
+      end
+    end
+  end
+  self.recent = keep
+  if not seen then
+    keep[#keep + 1] = { host = host, event = event, idx = idx, packet = packet, at = now }
+  end
+  return seen
+end
+
+--- @param button BluDeviceButton
+--- @param command string
+local function send(button, command)
+  if button.bindingId then
+    -- As COMMAND: Advanced Lighting scenes and the blind proxy drop one sent as NOTIFY.
+    SendToProxy(button.bindingId, command, {}, "COMMAND")
+  end
+end
+
+--- A press or turn a Shelly reported: acted on once, however many Shellys heard it.
+--- @param body BluEvent
+function BluDevice:event(body)
+  local press, turn = PRESSES[body.event], TURNS[body.event]
+  local host = self:_heard(body)
+  if not host or (not press and not turn) then
+    return
+  end
+  local idx = tointeger(body.idx) or 0
+  if self:_seen(host, body.event, idx, tointeger(body.packet)) then
+    log:debug("%s on button %d, heard by another Shelly too; already acted on", body.event, idx)
+    return
+  end
+  local new = self.buttons[idx] == nil
+  local button = self:_button(idx)
+  if press then
+    if press.link then
+      send(button, "DO_PUSH")
+      send(button, press.link)
+    end
+    events:fire(BluDevice.EVENTS_NAMESPACE, "button:" .. idx .. ":" .. press.key)
+  else
+    local key = "button:" .. idx .. ":" .. turn.key
+    events:getOrAddEvent(
+      BluDevice.EVENTS_NAMESPACE,
+      key,
+      button.name .. " " .. turn.name,
+      "When " .. button.name .. " " .. turn.says
+    )
+    events:fire(BluDevice.EVENTS_NAMESPACE, key)
+  end
+  if new then
+    self:_save()
+  end
+end
+
+--- A Shelly no longer has the device, or can't be reached. With none left, the device shows offline.
+--- @param body table
+function BluDevice:gone(body)
+  local host = tointeger(body.host)
+  if not host or not self.hosts[host] then
+    return
+  end
+  self.hosts[host] = nil
+  if self.lastHost == host then
+    self.lastHost = nil
+  end
+  if not self:online() then
+    log:info("No Shelly has the device now")
+    self.onStatus(false)
+  end
+end
+
+-- State ---------------------------------------------------------------------------------------------------------------
+
+--- Keep the device's address, buttons, readings and battery, so a restart picks them up.
+function BluDevice:_save()
+  local state = { addr = self.addr, buttons = {}, sensors = {}, battery = self.battery, low = self.batteryLow }
+  for idx in pairs(self.buttons) do
+    state.buttons[#state.buttons + 1] = idx
+  end
+  table.sort(state.buttons)
+  for key, item in pairs(self.sensors) do
+    state.sensors[key] = { kind = item.kind, suffix = item.suffix, value = item.value, detected = item.detected }
+  end
+  persist:set(STATE_KEY, state)
+end
+
+--- Take the address this device is, from the Shelly driver bound to it.
+--- @param addr string
+--- @return boolean changed
+function BluDevice:assign(addr)
+  addr = type(addr) == "string" and addr ~= "" and addr:lower() or nil
+  if not addr or addr == self.addr then
+    return false
+  end
+  if self.addr then
+    log:warn("Now the BLU device %s, not %s; dropping what %s had", addr, self.addr, self.addr)
+    for key in pairs(self.sensors) do
+      bindings:deleteBinding(
+        KINDS[self.sensors[key].kind].contact and BluDevice.CONTACT_NAMESPACE or BluDevice.MEASUREMENT_NAMESPACE,
+        key
+      )
+    end
+    bindings:deleteAllBindings(BluDevice.BUTTON_NAMESPACE)
+    for key in pairs(Select(events:getEvents(), BluDevice.EVENTS_NAMESPACE) or {}) do
+      events:deleteEvent(BluDevice.EVENTS_NAMESPACE, key)
+    end
+    for name, value in pairs(values:getValues()) do
+      if ownVariable(name) and not Select(value, "deleted") then
+        values:delete(name)
+      end
+    end
+    self.buttons, self.sensors, self.battery, self.batteryLow, self.recent = {}, {}, nil, nil, {}
+    for host in pairs(self.hosts) do
+      self:gone({ host = host })
+    end
+  end
+  self.addr = addr
+  self:_save()
+  return true
+end
+
+--- Bring back the address, connections and states from before a restart.
+function BluDevice:restore()
+  local state = persist:get(STATE_KEY, {})
+  state = type(state) == "table" and state or {}
+  self.addr = type(state.addr) == "string" and state.addr or nil
+  self.battery = tonumber(state.battery)
+  if type(state.low) == "boolean" then
+    self.batteryLow = state.low
+  end
+  for _, idx in ipairs(type(state.buttons) == "table" and state.buttons or {}) do
+    idx = tointeger(idx)
+    local binding = idx and bindings:getDynamicBinding(BluDevice.BUTTON_NAMESPACE, tostring(idx))
+    if binding then
+      self.buttons[idx] = { idx = idx, name = binding.displayName, bindingId = binding.bindingId }
+    end
+  end
+  for key, entry in pairs(type(state.sensors) == "table" and state.sensors or {}) do
+    if type(entry) == "table" and KINDS[entry.kind] then
+      local item = {
+        key = key,
+        kind = entry.kind,
+        suffix = tostring(entry.suffix or ""),
+        value = tonumber(entry.value),
+      }
+      item.name = KINDS[entry.kind].label .. (item.suffix == "" and "" or (" " .. item.suffix))
+      if type(entry.detected) == "boolean" then
+        item.detected = entry.detected
+      end
+      self.sensors[key] = item
+      connect(item)
+    end
+  end
+end
+
+return BluDevice
