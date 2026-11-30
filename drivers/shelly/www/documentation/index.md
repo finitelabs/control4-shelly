@@ -42,6 +42,7 @@ reports to the driver when it wakes instead; see
   - [Driver Actions](#driver-actions)
   - [Connections](#connections)
   - [Battery Shellys](#battery-shellys)
+  - [BLU Devices](#blu-devices)
 - [Programming](#programming)
   - [Events](#events)
   - [Variables](#variables)
@@ -211,6 +212,18 @@ see **Encrypted Connection**.
 The device's password, if one is set in the Shelly app or the device's web page.
 Leave it blank for a device without one.
 
+#### BLU Device
+
+Shows only on a Shelly that can host BLU devices. After **Add BLU Devices**,
+lists the BLU devices the Shelly found and doesn't have yet. Pick one to add it
+to the Shelly; see [BLU Devices](#blu-devices).
+
+#### BLU Key
+
+Shows with **BLU Device**. For a BLU device that encrypts its reports, its key
+from the Shelly app, typed before picking the device in **BLU Device**. The
+driver clears it once the device is added and never writes it to the log.
+
 #### Webhook Port
 
 Shows only for a battery Shelly. The port on the controller that the device's
@@ -293,6 +306,13 @@ a few seconds apart; the Lua tab shows how many were added.
 
 Nothing is ever added unless this action is run.
 
+### Add BLU Devices
+
+Has the Shelly look for BLU devices nearby for 30 seconds. Press each device's
+button during that time so it sends a report. The Lua tab then says how many it
+found, and **BLU Device** lists them. A Shelly that can't host BLU devices says
+so instead.
+
 ### Refresh Device
 
 Reads the device's full status again, or reconnects if the driver is not
@@ -327,6 +347,17 @@ one setup runs at a time: lights and shades that change together are set up one
 after the other, and a setup asked for while another runs follows it. Run it by
 hand after unbinding or deleting a Shelly Shade. A Shelly Shade whose cover is
 gone stays in the project, unbound.
+
+### Set Up BLU Devices
+
+Gives each of the Shelly's BLU devices a Shelly BLU driver, unless the project
+has one for the device already, as when another Shelly hosts it too: that one is
+kept, and is bound to this driver's BLU connection if no Shelly driver is bound
+to it. A new Shelly BLU is added in this room, named after the device.
+
+The driver runs this on its own when it first learns the Shelly's BLU devices,
+and again when they change, such as after **Add BLU Devices**. Run it by hand
+after deleting a Shelly BLU.
 
 ### Calibrate
 
@@ -404,6 +435,14 @@ slats.
 
 The Shelly Shade is a Control4 blind, and its own documentation covers it.
 
+### BLU device (Shelly BLU)
+
+A connection for each BLU device the Shelly hosts, named as the Shelly app names
+the device, or BLU 1, BLU 2 and so on when it has none, which a Shelly BLU
+driver binds to (see [Set Up BLU Devices](#set-up-blu-devices)). It gives the
+Shelly BLU the device's address. A device on several Shellys is bound on one of
+them; the others report to the same Shelly BLU without a binding.
+
 ### Temperature / Humidity (temperature and humidity values)
 
 A temperature connection for each temperature sensor and a humidity connection
@@ -429,6 +468,33 @@ and Closed while it is dry. A second flood sensor is Flood 2.
 
 A contact sensor connection for each presence zone, numbered from 1, Opened
 while someone is in the zone and Closed while it is empty.
+
+## BLU Devices
+
+A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can host Shelly BLU
+devices: buttons, door and window sensors, motion sensors and H&T sensors. A
+Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly in Zigbee mode
+can't.
+
+To add one, run **Add BLU Devices**, press the device's button, then pick it in
+**BLU Device**. For a device that encrypts its reports, type its key in **BLU
+Key** first. Devices added in the Shelly app show up the same way.
+
+Each BLU device gets a **Shelly BLU** driver of its own, which has its button
+links, sensor connections, events and variables; the Shelly BLU documentation
+covers them. The driver adds it on its own (see
+[Set Up BLU Devices](#set-up-blu-devices)) and binds it to the device's
+[BLU connection](#blu-device-shelly-blu). A device added to more than one
+Shelly, so each can hear it from where it sits, still has one Shelly BLU: every
+Shelly that hosts the device reports to it, and a press that several of them
+hear is acted on once. Removing a device from a Shelly, or the Shelly's driver,
+leaves its Shelly BLU in the project; it shows offline once no Shelly has the
+device.
+
+A BLU button can also be linked straight to the Shelly's outputs in the Shelly
+app. The Shelly acts on those links itself, and the driver leaves them alone:
+the Lua tab says how many there are, since they can work against programming on
+the same outputs.
 
 ## Battery Shellys
 

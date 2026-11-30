@@ -57,3 +57,13 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added encrypted connections to Shellys that accept only those, as units that
   ship with firmware 2.0 or later do. The driver finds this out on its own and
   remembers it.
+- Added BLU devices through a Gen2 Pro, Gen3 or Gen4 Shelly: the Add BLU Devices
+  action and the BLU Device and BLU Key properties to add one, and the Set Up
+  BLU Devices action.
+- Added the Shelly BLU driver, one per BLU device, which the Shelly driver adds
+  and binds on its own: a button link and press events for each button, contact
+  sensor connections for door, window and motion sensors, temperature and
+  humidity connections, Battery Low, and variables for battery, signal, light
+  level and rotation. Every Shelly that hosts the device reports to its one
+  Shelly BLU, a press heard by several is acted on once, and Last Host shows
+  which Shelly heard it last.
