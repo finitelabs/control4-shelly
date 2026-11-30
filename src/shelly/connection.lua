@@ -8,6 +8,11 @@
 --
 -- A battery device sleeps between reports, so for one the connection shows
 -- Sleeping instead of retrying, and connects again only when told it woke.
+--
+-- A unit that shipped with firmware 2.x accepts only encrypted connections and
+-- answers a plain WebSocket upgrade with a redirect to HTTPS. The connection
+-- then opens wss on the port the redirect names, without checking the device's
+-- certificate, which Shelly signs with its own CA for each unit.
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -37,7 +42,6 @@ local STATUS = {
   PASSWORD_REQUIRED = "Password Required",
   PASSWORD_INCORRECT = "Password Incorrect",
   LOCKED_OUT = "Too many failed logins, retrying in %d seconds",
-  ENCRYPTED_ONLY = "Encrypted Connection Required (not yet supported)",
   OFFLINE = "Offline, retrying in %d seconds",
   SLEEPING = "Sleeping",
 }
@@ -48,7 +52,7 @@ local STATUS = {
 --- @field config table Shelly.GetConfig's result.
 --- @field status table<string, table> Current status by component key.
 --- @field connected boolean Whether the device answered the last full sync.
---- @field encryptedOnly boolean Whether the device refused plain WebSocket and pointed at HTTPS.
+--- @field tlsPort integer|nil The port the device takes encrypted connections on, once it pointed there.
 --- @field opts table The callbacks and settings the connection was created with.
 --- @field timerPrefix string The prefix for this connection's timer names.
 --- @field newSocket fun(url: string): table|nil Opens a WebSocket to a URL.
@@ -90,22 +94,24 @@ end
 Connection.merge = merge
 
 --- Create a connection.
---- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
+--- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), onTlsPort?: fun(port: integer), newSocket?: fun(url: string): WebSocket }
 --- @return ShellyConnection connection A new connection.
 function Connection:new(opts)
   local instance = setmetatable({}, self)
   instance.opts = opts
   instance.timerPrefix = opts.timerPrefix
-  instance.newSocket = opts.newSocket or function(url)
-    return WebSocket:new(url)
-  end
+  instance.newSocket = opts.newSocket
+    or function(url)
+      -- Shelly signs each unit's certificate with its own CA, which the controller doesn't trust.
+      return WebSocket:new(url, nil, url:match("^wss://") and { VERIFY_MODE = "none" } or nil)
+    end
   instance.host = ""
   instance.passwordText = ""
   instance.info = nil
   instance.config = {}
   instance.status = {}
   instance.connected = false
-  instance.encryptedOnly = false
+  instance.tlsPort = nil
   instance.socket = nil
   instance.closing = false
   instance.connectAfterClose = false
@@ -164,12 +170,13 @@ end
 --- Point the connection at a device and reconnect.
 --- @param host string The device's IP address or host name.
 --- @param password string The device password, or "" for none.
-function Connection:configure(host, password)
+--- @param tlsPort? integer The port the device took encrypted connections on before, or nil to try plain first.
+function Connection:configure(host, password, tlsPort)
   log:trace("Connection:configure(%s, %s)", host, not IsEmpty(password) and "****" or "")
   self.host = host or ""
   self.passwordText = password or ""
   self.rpc:resetAuth()
-  self.encryptedOnly = false
+  self.tlsPort = tonumber(tlsPort)
   self.delay = RECONNECT_FIRST
   self:connect()
 end
@@ -194,6 +201,10 @@ function Connection:connect()
     return
   end
   local url = "ws://" .. self.host .. "/rpc"
+  if self.tlsPort then
+    local host = self.host:gsub(":%d+$", "")
+    url = "wss://" .. host .. (self.tlsPort == 443 and "" or (":" .. self.tlsPort)) .. "/rpc"
+  end
   local socket = self.newSocket(url)
   if not socket then
     log:error("Could not open a WebSocket to %s", url)
@@ -237,25 +248,27 @@ function Connection:connect()
   socket:Start()
 end
 
---- If the device answered the upgrade with a redirect to HTTPS, report it and
---- check again after the longest wait. The device may close the socket after
---- the redirect or leave it open, so both paths ask.
+--- If the device answered a plain upgrade with a redirect to HTTPS, connect
+--- again over wss on the port the redirect names. The device may close the
+--- socket after the redirect or leave it open, so both paths ask.
 --- @private
 --- @param socket table The socket the answer arrived on.
 --- @return boolean redirected Whether the answer was a redirect to HTTPS.
 function Connection:_redirectedToHttps(socket)
   local answer = socket.buf or ""
-  if not (answer:match("^HTTP/1%.%d 30%d") and answer:lower():find("location:%s*https://")) then
+  local authority = answer:match("^HTTP/1%.%d 30%d") and answer:lower():match("\nlocation:%s*https://([^/\r\n]*)")
+  if self.tlsPort or not authority then
     return false
   end
-  log:warn("%s accepts only encrypted connections", self.host)
-  self.encryptedOnly = true
-  self:_closeSocket()
-  self:_setStatus(STATUS.ENCRYPTED_ONLY, false)
-  self.delay = RECONNECT_CAP
-  SetTimer(self.timerPrefix .. "Reconnect", RECONNECT_CAP * ONE_SECOND, function()
-    self:connect()
-  end)
+  -- Only the port is taken, so a redirect can't send the connection to another host.
+  local port = tonumber(authority:match(":(%d+)$")) or 443
+  log:info("%s accepts only encrypted connections; connecting on port %d", self.host, port)
+  self.tlsPort = port
+  if self.opts.onTlsPort then
+    self.opts.onTlsPort(port)
+  end
+  self.delay = RECONNECT_FIRST
+  self:connect()
   return true
 end
 

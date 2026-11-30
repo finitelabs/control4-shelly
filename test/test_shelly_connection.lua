@@ -305,26 +305,63 @@ do
   T.eq("reconnects after the wait", #h.sockets, 2)
 end
 
-T.section("handshake")
+T.section("a unit that accepts only encrypted connections")
 do
   local h = newHarness()
+  local told = {}
+  h.conn.opts.onTlsPort = function(port)
+    told[#told + 1] = port
+  end
   h.conn:configure("192.0.2.10", "")
+  T.eq("plain first", h.socket().url, "ws://192.0.2.10/rpc")
   h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
   ShimFireTimers()
-  T.eq("encrypted only", h.status(), Connection.STATUS.ENCRYPTED_ONLY)
-  T.truthy("flagged", h.conn.encryptedOnly)
-  T.truthy("checks again later", timerPending("Reconnect"))
+  T.eq("a redirect to HTTPS connects again at once", #h.sockets, 2)
+  T.eq("over wss on 443", h.socket().url, "wss://192.0.2.10/rpc")
+  T.eq("which the driver is told, to keep", told[1], 443)
+  T.truthy("the plain socket is closed", h.sockets[1].deleted)
+  sync(h)
+  T.eq("and it connects there", h.status(), Connection.STATUS.CONNECTED)
+  h.socket().offline(h.socket())
+  ShimFireTimers()
+  T.eq("a reconnect stays on wss", h.socket().url, "wss://192.0.2.10/rpc")
 end
 
 do
   local h = newHarness()
-  h.conn:configure("192.0.2.10", "")
+  h.conn:configure("192.0.2.10:18101", "")
   local s = h.socket()
-  s.buf = "HTTP/1.1 302 Found\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+  s.buf = "HTTP/1.1 302 Found\r\nLocation: https://203.0.113.9:18443/rpc\r\n\r\n"
   s.closedByRemote(s)
-  T.eq("a redirect then a close is encrypted only", h.status(), Connection.STATUS.ENCRYPTED_ONLY)
-  T.truthy("flagged after a close", h.conn.encryptedOnly)
+  T.eq("a redirect then a close is followed too", #h.sockets, 2)
+  T.eq("to the port it names, at the driver's own host", h.socket().url, "wss://192.0.2.10:18443/rpc")
+  T.eq("kept", h.conn.tlsPort, 18443)
 end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "", 443)
+  T.eq("a port known from before connects over wss straight away", h.socket().url, "wss://192.0.2.10/rpc")
+  h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+  ShimFireTimers()
+  T.eq("a redirect on wss isn't followed again", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+  h.conn:configure("192.0.2.10", "")
+  T.eq("configured without one, plain again", h.socket().url, "ws://192.0.2.10/rpc")
+end
+
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "wrong", 443)
+  local s = h.socket()
+  s.established(s)
+  s:reply(INFO)
+  s:fail(401, challenge())
+  T.eq("over wss, the password is answered the same way", s:last().auth ~= nil, true)
+  s:fail(401, challenge("Tk9OQ0UtMg=="))
+  T.eq("and a wrong one shows", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+end
+
+T.section("handshake")
 
 do
   local h = newHarness()
