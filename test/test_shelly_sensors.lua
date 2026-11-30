@@ -296,9 +296,10 @@ local early = Sensors:new()
 early:restore()
 early:changed("temperature:100", { id = 100, tC = 31 })
 T.eq("an add-on's reading doesn't land in the device's own variable", Variables["TEMPERATURE_C"], "18")
-T.eq("nor its own, which the sync numbers", Variables["TEMPERATURE_2_C"], "30")
+T.eq("but in its own, by the number kept from before", Variables["TEMPERATURE_2_C"], "31")
 early:changed("presencezone:201", { id = 201, value = true, num_objects = 2 })
 T.eq("a second zone doesn't land in the first's", Variables["ZONE_1_OBJECTS"], nil)
+T.eq("but in its own", Variables["ZONE_2_OBJECTS"], "2")
 early:sync(
   { ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } },
   {

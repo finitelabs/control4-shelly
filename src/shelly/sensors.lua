@@ -17,9 +17,12 @@
 --- the device's own name for its component when it has one; variables keep their numbered names.
 ---
 --- Events fire on a change of state the driver sees, from a report or from a reconnect's sync, the same as the contact
---- proxies' own Opened and Closed. Only the first state after the driver loads is no change, so it fires nothing.
+--- proxies' own Opened and Closed. Each sensor's number and last state are kept across a restart, so a report that
+--- arrives before the device is reached, such as a sleeping device's webhook, shows and fires as it would have before.
+--- Only a sensor's first state, with none kept, is no change, so it fires nothing.
 
 local log = require("lib.logging")
+local persist = require("lib.persist")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local values = require("lib.values")
@@ -62,6 +65,9 @@ Sensors.BATTERY_LOW_PERCENT = 20
 Sensors.BATTERY_RECOVERED_PERCENT = 25
 
 local BATTERY_KEY = "devicepower:0"
+
+--- Persist key for each sensor's number and last state.
+local STATE_KEY = "ShellySensors"
 local BATTERY_LOW_EVENT = "battery:low"
 
 -- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
@@ -271,20 +277,64 @@ function Sensors:_addContact(key, name, number)
   return item
 end
 
---- Keep the sensors' connections from before, until the device is reached. They aren't numbered until a sync, since
---- their numbers depend on the device's other components, so nothing is shown for them before it.
+--- Keep each sensor's number and last state, so a restart picks them up.
+function Sensors:_save()
+  local state =
+    { measurements = {}, contacts = {}, readings = {}, battery = self.battery, batteryLow = self.batteryLow }
+  for key, item in pairs(self.measurements) do
+    if item.number then
+      state.measurements[key] = { number = item.number, value = item.value }
+    end
+  end
+  for key, item in pairs(self.contacts) do
+    if item.number then
+      state.contacts[key] = { number = item.number, detected = item.detected }
+    end
+  end
+  for key, number in pairs(self.readings) do
+    state.readings[key] = number
+  end
+  persist:set(STATE_KEY, state)
+end
+
+--- Keep the sensors' connections from before, with the numbers and states they had, until the device is reached. One
+--- with no number kept isn't numbered until a sync, since its number depends on the device's other components, so
+--- nothing is shown for it before then.
 function Sensors:restore()
+  local state = persist:get(STATE_KEY, {})
+  state = type(state) == "table" and state or {}
+  local function saved(group, key)
+    local entry = Select(state, group, key)
+    return type(entry) == "table" and entry or {}
+  end
   for key, binding in pairs(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE)) do
     local kind = split(key)
     if MEASURED[kind] and not self.measurements[key] and binding.displayName then
-      self:_addMeasurement(key, binding.displayName, nil)
+      local entry = saved("measurements", key)
+      local item = self:_addMeasurement(key, binding.displayName, tointeger(entry.number))
+      if item then
+        item.value = tonumber(entry.value)
+      end
     end
   end
   for key, binding in pairs(bindings:getDynamicBindings(Sensors.CONTACT_NAMESPACE)) do
     local kind = split(key)
     if CONTACTS[kind] and not self.contacts[key] and binding.displayName then
-      self:_addContact(key, binding.displayName, nil)
+      local entry = saved("contacts", key)
+      local item = self:_addContact(key, binding.displayName, tointeger(entry.number))
+      if item and type(entry.detected) == "boolean" then
+        item.detected = entry.detected
+      end
     end
+  end
+  for key, number in pairs(type(state.readings) == "table" and state.readings or {}) do
+    if split(key) == "illuminance" and tointeger(number) then
+      self.readings[key] = tointeger(number)
+    end
+  end
+  self.battery = tonumber(state.battery)
+  if type(state.batteryLow) == "boolean" then
+    self.batteryLow = state.batteryLow
   end
 end
 
@@ -515,6 +565,7 @@ function Sensors:sync(config, status)
       end
     end
   end
+  self:_save()
 end
 
 --- Show a component's new status, when it is a sensor's; a change of state fires its event.
@@ -526,18 +577,30 @@ function Sensors:changed(key, status)
   end
   local measurement = self.measurements[key]
   if measurement and measurement.number then
+    local before = measurement.value
     self:_reportMeasurement(measurement, status)
+    if measurement.value ~= before then
+      self:_save()
+    end
   end
   local contact = self.contacts[key]
   if contact and contact.number then
+    local before = contact.detected
     self:_reportContact(contact, status)
+    if contact.detected ~= before then
+      self:_save()
+    end
   end
   local number = self.readings[key]
   if number then
     reportIlluminance(number, status)
   end
   if key == BATTERY_KEY then
+    local battery, low = self.battery, self.batteryLow
     self:_reportBattery(status)
+    if self.battery ~= battery or self.batteryLow ~= low then
+      self:_save()
+    end
   elseif key == "wifi" then
     reportSignal(status)
   end

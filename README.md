@@ -435,8 +435,10 @@ battery has been back above 25%, so one that wavers around 20% fires once.
 
 The sensor events fire for each change the driver sees, including one found when
 it reconnects, the same as the contact connections' own Opened and Closed. The
-first state the driver hears after it starts is not a change, so it fires
-nothing.
+driver keeps each sensor's last state across a restart, so a change reported
+before it reaches the device again, such as a battery Shelly's alarm, fires as
+usual. Only the first state of a sensor the driver has never heard is not a
+change, so it fires nothing.
 
 Output, input and sensor events are named the way their connections are, and
 keep their place in programming through a rename.

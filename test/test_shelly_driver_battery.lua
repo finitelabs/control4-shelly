@@ -332,6 +332,7 @@ do
   T.truthy("loads again", restarted, restartErr)
   T.eq("listens before the device is reached", servers[before + 1], 41000)
   T.eq("still answers a webhook", webhook("c=temperature:0&e=change&tC=17"), "200")
+  T.eq("whose reading reaches its variable before the device is reached", Variables["TEMPERATURE_C"], "17")
 end
 
 T.section("a port another service holds")
