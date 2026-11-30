@@ -1,0 +1,54 @@
+--- What the Shelly driver and a Shelly Light say to each other over the light's connection (class SHELLY_LIGHT). The
+--- Shelly driver owns the device and speaks Shelly's RPC; the Shelly Light owns the Control4 light and speaks this.
+---
+--- Shelly driver to Shelly Light, each table serialized:
+---   STATE   { light = ShellyLightInfo, state = ShellyLightState } The light's facts and where it is now: at each
+---           sync, after each change the device reports, and in answer to REFRESH.
+---   OFFLINE {} The device can't be reached, or no longer has this light.
+--- Shelly Light to Shelly driver:
+---   SET     { body = ShellyLightSet } Put the light somewhere.
+---   REFRESH {} Send STATE now, when the device is reached.
+
+--- @class ShellyLightInfo
+--- @field kind ShellyLightKind
+--- @field color boolean It shows full color.
+--- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
+--- @field maxK integer|nil Its coolest white in Kelvin.
+
+--- @class ShellyLightState
+--- @field on boolean
+--- @field brightness number 0 to 100.
+--- @field rgb integer[]|nil Red, green and blue, each 0 to 255, while it shows a color.
+--- @field ct integer|nil Kelvin, while it shows a white.
+--- @field power number|nil Watts, on a light that meters.
+--- @field energy number|nil kWh used since the device counted from, on a light that meters.
+
+--- @class ShellyLightSet
+--- @field on boolean
+--- @field brightness number|nil 1 to 100; absent to leave it.
+--- @field rgb integer[]|nil A color to show.
+--- @field ct integer|nil A white to show, in Kelvin.
+--- @field seconds number|nil How long the change takes; absent for the device's own time.
+
+--- @alias ShellyLightKind
+--- | "light" # One dimmed channel: light:N.
+--- | "rgb" # A color light: rgb:N.
+--- | "rgbw" # A color light with a white channel: rgbw:N.
+--- | "cct" # A tunable white light: cct:N.
+--- | "rgbcct" # A color light and a tunable white light on one strip: rgb:N and cct:N, as one light.
+
+local LightProtocol = {}
+
+LightProtocol.CLASS = "SHELLY_LIGHT"
+LightProtocol.STATE = "STATE"
+LightProtocol.OFFLINE = "OFFLINE"
+LightProtocol.SET = "SET"
+LightProtocol.REFRESH = "REFRESH"
+
+--- The Shelly Light's driver file, which the Shelly driver adds for each light.
+LightProtocol.FILE = "shelly_light.c4z"
+
+--- The Shelly Light's connection to its Shelly driver.
+LightProtocol.CONSUMER_BINDING = 5002
+
+return LightProtocol
