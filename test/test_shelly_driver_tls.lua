@@ -242,4 +242,20 @@ do
   T.eq("and after a restart connects plain: the port was forgotten", socket().url, "ws://192.0.2.70/rpc")
 end
 
+T.section("Encrypted Connection once not connected")
+UpdateProperty("IP Address", "192.0.2.80")
+OnPropertyChanged("IP Address")
+socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.80/rpc\r\n\r\n"
+socket().closedByRemote(socket())
+sync(socket(), "02000000A080")
+T.eq("shows Yes while connected", Properties["Encrypted Connection"], "Yes")
+socket().offline(socket())
+T.eq("and No once the connection drops", Properties["Encrypted Connection"], "No")
+ShimFireTimers()
+sync(socket(), "02000000A080")
+T.eq("Yes again on reconnect", Properties["Encrypted Connection"], "Yes")
+UpdateProperty("IP Address", "192.0.2.81")
+OnPropertyChanged("IP Address")
+T.eq("and No as soon as another address is typed", Properties["Encrypted Connection"], "No")
+
 T.finish()

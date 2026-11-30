@@ -242,6 +242,7 @@ connection = Connection:new({
     end
   end,
   onLost = function()
+    UpdateProperty("Encrypted Connection", "No")
     lights:lost()
     shades:lost()
     if not gWrongDevice and not battery.battery then
