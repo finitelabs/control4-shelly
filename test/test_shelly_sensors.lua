@@ -286,14 +286,12 @@ T.eq("and its event", eventOf("battery:low"), nil)
 T.eq("signal stays", Variables["SIGNAL"], "-50")
 
 T.section("a report before the first sync after a restart")
-Sensors:new():sync(
-  { ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } },
-  {
+Sensors:new()
+  :sync({ ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } }, {
     ["temperature:0"] = { id = 0, tC = 18 },
     ["temperature:100"] = { id = 100, tC = 30 },
     ["presencezone:201"] = { id = 201, value = false, num_objects = 0 },
-  }
-)
+  })
 local early = Sensors:new()
 early:restore()
 early:changed("temperature:100", { id = 100, tC = 31 })
