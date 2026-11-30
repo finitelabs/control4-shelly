@@ -289,6 +289,29 @@ s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_con
 tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
 T.truthy("and comes back once it is calibrated", tilt)
 
+T.section("a tilt that goes and comes back while a setup runs")
+-- Let the setups the calibration change started run out first.
+repeat
+  local count = #setups
+  companions.running = false
+  pending:resolve(result)
+until #setups == count
+local before = #setups
+ExecuteCommand("Set_Up_Lights", {})
+T.eq("a light setup starts", #setups, before + 1)
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
+T.truthy("the tilt is back", bindings:getDynamicBinding("shade", "cover:0:tilt"))
+T.eq("nothing else starts meanwhile", #setups, before + 1)
+companions.running = false
+pending:resolve(result)
+T.eq("once the light setup ends, the shades are set up again", #setups, before + 2)
+T.eq("with the Shelly Shade driver", setups[before + 2].needs[1].file, "shelly_shade.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, before + 2)
+tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+
 T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)

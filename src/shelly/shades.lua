@@ -347,8 +347,10 @@ end
 --- Match the shades to the device's covers, then tell each Shelly Shade where its cover is.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
+--- @return boolean removed Whether a shade connection went, taking its Composer binding with it.
 function Shades:sync(config, status)
   local present = {}
+  local removed = false
   for _, found in ipairs(Shades.found(config, status)) do
     local item = self:_add(found.key, found.id, found.aspect, found.name)
     if item then
@@ -366,12 +368,14 @@ function Shades:sync(config, status)
       log:info("The Shelly no longer has %s; removing its shade connection", key)
       bindings:deleteBinding(Shades.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
+      removed = true
     end
   end
   index(self)
   for _, item in pairs(self.items) do
     self:tell(item, "snapshot")
   end
+  return removed
 end
 
 --- Tell a cover's Shelly Shades about its new status.

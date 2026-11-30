@@ -129,6 +129,7 @@ end
 
 local connection
 local setUpDue
+local shadesRemoved
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -187,7 +188,9 @@ connection = Connection:new({
     power:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
     lights:sync(conn.config, conn.status)
-    shades:sync(conn.config, conn.status)
+    if shades:sync(conn.config, conn.status) then
+      shadesRemoved()
+    end
     setUpDue(true)
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
@@ -203,7 +206,9 @@ connection = Connection:new({
     sensors:changed(key, status)
     lights:changed(key, status)
     if shades:changed(key, status) then
-      shades:sync(connection.config, connection.status)
+      if shades:sync(connection.config, connection.status) then
+        shadesRemoved()
+      end
       setUpDue(false)
     end
   end,
@@ -586,6 +591,12 @@ function setUpDue(synced)
       return
     end
   end
+end
+
+--- A shade connection went with its binding, so the shades need a setup even if the same one comes back first.
+function shadesRemoved()
+  persist:delete(SHADES_SET_UP_KEY)
+  GROUPS[2].tried = nil
 end
 
 --- Set up a group's companions on asking.
