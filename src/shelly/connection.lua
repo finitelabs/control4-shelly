@@ -12,7 +12,9 @@
 -- A unit that shipped with firmware 2.x accepts only encrypted connections and
 -- answers a plain WebSocket upgrade with a redirect to HTTPS. The connection
 -- then opens wss on the port the redirect names, without checking the device's
--- certificate, which Shelly signs with its own CA for each unit.
+-- certificate, which Shelly signs with its own CA for each unit. After a few
+-- failed wss attempts in a row it tries plain once, so a unit updated or
+-- replaced by one that takes plain connections is found again.
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -28,6 +30,10 @@ local NULL = RpcClient.NULL
 --- Seconds between reconnects, doubling up to the cap.
 local RECONNECT_FIRST = 5
 local RECONNECT_CAP = 300
+
+--- Failed wss attempts in a row before one plain try, for a unit updated or replaced by one that takes plain
+--- connections. With the backoff above that is about 35 seconds, longer than a Shelly takes to reboot.
+local WSS_TRIES_BEFORE_PLAIN = 3
 
 --- Seconds to wait for the WebSocket upgrade before giving up on an attempt.
 local HANDSHAKE_TIMEOUT = 15
@@ -113,6 +119,10 @@ function Connection:new(opts)
   instance.status = {}
   instance.connected = false
   instance.tlsPort = nil
+  instance.secure = false
+  instance.synced = false
+  instance.wssFailures = 0
+  instance.plainTry = false
   instance.socket = nil
   instance.closing = false
   instance.connectAfterClose = false
@@ -178,6 +188,8 @@ function Connection:configure(host, password, tlsPort)
   self.passwordText = password or ""
   self.rpc:resetAuth()
   self.tlsPort = tonumber(tlsPort)
+  self.wssFailures = 0
+  self.plainTry = false
   self.delay = RECONNECT_FIRST
   self:connect()
 end
@@ -202,7 +214,9 @@ function Connection:connect()
     return
   end
   local url = "ws://" .. self.host .. "/rpc"
-  if self.tlsPort then
+  self.secure = self.tlsPort ~= nil and not self.plainTry
+  self.synced = false
+  if self.secure then
     local host = self.host:gsub(":%d+$", "")
     url = "wss://" .. host .. (self.tlsPort == 443 and "" or (":" .. self.tlsPort)) .. "/rpc"
   end
@@ -260,11 +274,13 @@ function Connection:_redirectedToHttps(socket)
   local location = answer:match("^HTTP/1%.%d 30%d") and answer:match("\n[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:%s*([^\r\n]*)")
   -- Only the port is taken, so a redirect can't send the connection to another host.
   local _, port = Https.parse(location)
-  if self.tlsPort or not port then
+  if (self.tlsPort and not self.plainTry) or not port then
     return false
   end
   log:info("%s accepts only encrypted connections; connecting on port %d", self.host, port)
   self.tlsPort = port
+  self.plainTry = false
+  self.wssFailures = 0
   self.delay = RECONNECT_FIRST
   self:connect()
   return true
@@ -287,6 +303,18 @@ function Connection:_scheduleReconnect()
     self.delay = RECONNECT_FIRST
     self:_setStatus(STATUS.SLEEPING, false)
     return
+  end
+  if self.synced then
+    self.wssFailures = 0
+  elseif self.plainTry then
+    self.plainTry = false
+  elseif self.secure then
+    self.wssFailures = self.wssFailures + 1
+    if self.wssFailures >= WSS_TRIES_BEFORE_PLAIN then
+      log:info("No encrypted connection to %s after %d tries; trying plain once", self.host, self.wssFailures)
+      self.wssFailures = 0
+      self.plainTry = true
+    end
   end
   local wait = self.delay
   self.delay = math.min(self.delay * 2, RECONNECT_CAP)
@@ -346,6 +374,13 @@ function Connection:_sync()
         end
         self.status = status or {}
         self.connected = true
+        self.synced = true
+        self.wssFailures = 0
+        if not self.secure then
+          -- A plain answer means the unit takes plain connections now.
+          self.tlsPort = nil
+        end
+        self.plainTry = false
         self.delay = RECONNECT_FIRST
         self:_setStatus(STATUS.CONNECTED, true)
         if self.opts.onSync then

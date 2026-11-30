@@ -194,6 +194,11 @@ encrypted connections. The driver finds this out on its first connection and
 connects over the encrypted one from then on, with nothing to set. It doesn't
 check the device's certificate, which Shelly signs itself for each device.
 
+If the device stops answering over the encrypted connection three times in a
+row, the driver tries an unencrypted one once, so a device replaced at the same
+address, or one that takes unencrypted connections again, is found without
+retyping **IP Address**.
+
 #### Signal Strength (read-only)
 
 Displays the device's Wi-Fi signal in dBm, updated as the device reports it.

@@ -218,4 +218,28 @@ socket().closedByRemote(socket())
 T.eq("is followed once lost", Properties["IP Address"], "192.0.2.51")
 T.eq("and tried plain, as the search saw it", socket().url, "ws://192.0.2.51/rpc")
 
+T.section("a device known to take encrypted connections that takes plain ones now, at the same address")
+UpdateProperty("IP Address", "192.0.2.70")
+OnPropertyChanged("IP Address")
+socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.70/rpc\r\n\r\n"
+socket().closedByRemote(socket())
+sync(socket(), "02000000A070")
+network = {}
+socket().closedByRemote(socket())
+for _ = 1, 3 do
+  ShimFireTimers()
+  T.eq("is tried over wss", socket().url, "wss://192.0.2.70/rpc")
+  socket().offline(socket())
+end
+ShimFireTimers()
+T.eq("then plain once", socket().url, "ws://192.0.2.70/rpc")
+sync(socket(), "02000000A070")
+T.eq("which connects", Properties["Connection Status"], "Connected")
+T.eq("unencrypted", Properties["Encrypted Connection"], "No")
+do
+  local restarted, restartErr = restart()
+  T.truthy("loads again", restarted, restartErr)
+  T.eq("and after a restart connects plain: the port was forgotten", socket().url, "ws://192.0.2.70/rpc")
+end
+
 T.finish()
