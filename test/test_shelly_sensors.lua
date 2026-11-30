@@ -234,6 +234,17 @@ lowStatus["devicepower:0"].battery.percent = 18
 battery:sync(htConfig, lowStatus)
 T.truthy("falling to low while disconnected fires Battery Low at the reconnect", firedOnly("battery:low"))
 fired = {}
+battery:changed("devicepower:0", { id = 0, battery = { percent = 60 } })
+fired = {}
+for _, percent in ipairs({ 21, 20, 21, 20, 25, 19 }) do
+  battery:changed("devicepower:0", { id = 0, battery = { percent = percent } })
+end
+T.truthy("wavering around 20 fires Battery Low once", firedOnly("battery:low"))
+fired = {}
+battery:changed("devicepower:0", { id = 0, battery = { percent = 26 } })
+battery:changed("devicepower:0", { id = 0, battery = { percent = 20 } })
+T.truthy("and again once it has been back above 25", firedOnly("battery:low"))
+fired = {}
 battery:changed("wifi", { rssi = -70 })
 T.eq("signal follows", Variables["SIGNAL"], "-70")
 

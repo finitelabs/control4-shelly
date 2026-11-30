@@ -45,6 +45,7 @@ require("lib.utils")
 --- @field contacts table<string, ShellySensorContact> The flood sensors and presence zones, by component key.
 --- @field readings table<string, integer> The illuminance sensors and presence zones' numbers, by component key.
 --- @field battery number|nil The battery's last percent.
+--- @field batteryLow boolean|nil Whether the battery counts as low; nil until its first reading.
 local Sensors = {}
 Sensors.__index = Sensors
 
@@ -54,6 +55,8 @@ Sensors.EVENTS_NAMESPACE = "sensor"
 
 --- A battery at or below this percent is low.
 Sensors.BATTERY_LOW_PERCENT = 20
+--- A low battery stops being low only above this percent, so one that wavers around the low level fires once.
+Sensors.BATTERY_RECOVERED_PERCENT = 25
 
 local BATTERY_KEY = "devicepower:0"
 local BATTERY_LOW_EVENT = "battery:low"
@@ -187,6 +190,7 @@ function Sensors:new()
   instance.contacts = {}
   instance.readings = {}
   instance.battery = nil
+  instance.batteryLow = nil
   return instance
 end
 
@@ -360,12 +364,15 @@ function Sensors:_reportBattery(status)
   end
   percent = round(percent, 0)
   values:update("BATTERY", percent, "NUMBER")
-  local was = self.battery
   self.battery = percent
-  local low = Sensors.BATTERY_LOW_PERCENT
-  if was ~= nil and was > low and percent <= low then
+  if self.batteryLow == nil then
+    self.batteryLow = percent <= Sensors.BATTERY_LOW_PERCENT
+  elseif not self.batteryLow and percent <= Sensors.BATTERY_LOW_PERCENT then
+    self.batteryLow = true
     log:info("Battery low: %d%%", percent)
     events:fire(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT)
+  elseif self.batteryLow and percent > Sensors.BATTERY_RECOVERED_PERCENT then
+    self.batteryLow = false
   end
 end
 
@@ -454,6 +461,7 @@ function Sensors:sync(config, status)
     self:_reportBattery(status[BATTERY_KEY])
   else
     self.battery = nil
+    self.batteryLow = nil
   end
   if tonumber(Select(status, "wifi", "rssi")) then
     liveVariables.SIGNAL = true
