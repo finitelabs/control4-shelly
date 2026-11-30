@@ -87,6 +87,27 @@ OBC[c3.bindingId](c3.bindingId, "CONTACT_SENSOR", 0)
 T.eq("an unbind gets nothing", commandsTo(c3.bindingId), "")
 T.eq("no contact for a button input", contact("input:0"), nil)
 
+T.section("contacts at a reconnect")
+local reconnecting = Inputs:new()
+reconnecting:sync(configI4(), statusI4)
+local r2 = contact("input:2")
+sent = {}
+reconnecting:sync(configI4(), {
+  ["input:0"] = { id = 0 },
+  ["input:1"] = { id = 1 },
+  ["input:2"] = { id = 2, state = true },
+  ["input:3"] = { id = 3, state = true },
+})
+T.eq(
+  "a change found at a reconnect is a plain CLOSED, so the proxy fires Closed",
+  commandsTo(r2.bindingId),
+  "CLOSED/NOTIFY"
+)
+T.eq("and no change sends nothing", commandsTo(contact("input:3").bindingId), "")
+sent = {}
+Inputs:new():sync(configI4(), statusI4)
+T.eq("the first state after a restart is STATE_*, so nothing fires", commandsTo(r2.bindingId), "STATE_OPENED/NOTIFY")
+
 T.section("buttons")
 local b0, b1 = button("input:0"), button("input:1")
 T.truthy("a link for each button input", b0 and b1)
