@@ -12,8 +12,9 @@ local log = require("lib.logging")
 --#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
 --#endif
-local Http = require("lib.http")
+local http = require("lib.http")
 local Mdns = require("shelly.mdns")
+local Https = require("shelly.https")
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -39,6 +40,7 @@ local TIMER = "ShellyDiscovery"
 --- @field mac string|nil 12 lowercase hex digits.
 --- @field ip string The address it answered from.
 --- @field port integer Its web port.
+--- @field tlsPort integer|nil The port it takes encrypted connections on, for a unit that accepts only those.
 --- @field gen integer Its generation: 1 for Gen1.
 --- @field app string|nil The model's app name, as Plus1PM.
 --- @field ver string|nil Its firmware version.
@@ -53,12 +55,26 @@ function Discovery.openUdp()
   return ok and type(socket) == "table" and socket.udp and socket.udp() or nil
 end
 
---- Reads a device's Shelly.GetDeviceInfo; a test puts its own in place.
+--- Reads a device's Shelly.GetDeviceInfo; a test puts its own in place. A unit that accepts only encrypted
+--- connections redirects to HTTPS, which is followed without checking its certificate, signed by Shelly's own CA;
+--- the port it lands on is kept as the device's tlsPort. A redirect to another host gives nothing.
 --- @param device ShellyFound The device to ask.
 --- @return Deferred<table, any> info The result, rejected when the device did not answer.
 function Discovery.getInfo(device)
-  local url = string.format("http://%s:%d/rpc/Shelly.GetDeviceInfo", device.ip, device.port)
-  return Http:new():get(url, nil, { timeout = INFO_TIMEOUT }):next(function(response)
+  local scheme = device.port == 443 and "https" or "http"
+  local url = string.format("%s://%s:%d/rpc/Shelly.GetDeviceInfo", scheme, device.ip, device.port)
+  local options = { timeout = INFO_TIMEOUT, maxRedirects = 1, ssl_verify_peer = false, ssl_verify_host = false }
+  return http:get(url, nil, options):next(function(response)
+    local landed = tostring(response.url or url)
+    -- A redirect to another host would answer for a different device.
+    local host = landed:lower():match("^https?://%[?([^%]/:?#]+)")
+    if host ~= device.ip:lower() then
+      return deferred.new():reject("redirected to another host")
+    end
+    local _, port = Https.parse(landed)
+    if port then
+      device.tlsPort = port
+    end
     local body = response.body
     if type(body) == "string" then
       body = JSON:decode(body)

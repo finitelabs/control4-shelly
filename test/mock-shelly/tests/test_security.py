@@ -1,8 +1,9 @@
+import json
 import ssl
 
 import aiohttp
 
-from conftest import load_profile, wait_up
+from conftest import Rpc, digest_auth, load_profile, wait_up
 from mock_shelly.device import INVALID_ARGUMENT
 from mock_shelly.server import Instance, throwaway_ca
 
@@ -70,5 +71,43 @@ async def test_tls_listener_serves_rpc_and_websocket():
             await ws.close()
             ca = await (await s.get(f"http://127.0.0.1:{inst.port}/_mock/ca.pem")).text()
             assert "BEGIN CERTIFICATE" in ca
+    finally:
+        await inst.stop()
+
+
+async def test_a_plain_websocket_upgrade_is_redirected(mock):
+    inst, client = await mock(enhanced_security=True)
+    resp = await client.get(
+        "/rpc",
+        headers={
+            "Upgrade": "websocket",
+            "Connection": "Upgrade",
+            "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        },
+        allow_redirects=False,
+    )
+    assert resp.status == 301
+    assert resp.headers["Location"].startswith("https://")
+    assert resp.headers["Location"].endswith("/rpc")
+
+
+async def test_digest_auth_over_wss():
+    inst = Instance(load_profile("2pm-gen4"), "127.0.0.1", 0, tls_port=0, reboot_ms=20)
+    inst.device.turn_on_enhanced_security()
+    inst.device.set_password("pw")
+    await inst.start()
+    try:
+        ctx = ssl.create_default_context()
+        throwaway_ca().configure_trust(ctx)
+        async with aiohttp.ClientSession() as s:
+            ws = await s.ws_connect(f"wss://127.0.0.1:{inst.tls_port}/rpc", ssl=ctx)
+            r = Rpc(ws)
+            refused = await r.call("Shelly.GetStatus")
+            assert refused["error"]["code"] == 401
+            ch = json.loads(refused["error"]["message"])
+            ok = await r.call("Shelly.GetStatus", auth=digest_auth(ch, "pw", "00000001"))
+            assert "switch:0" in ok["result"]
+            await ws.close()
     finally:
         await inst.stop()
