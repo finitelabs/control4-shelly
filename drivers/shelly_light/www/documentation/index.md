@@ -68,9 +68,12 @@ Navigator and keeps its last level.
 
 The light offers what its channel has: brightness on every light, the color
 wheel on a color light, and color temperature on a tunable white light. A light
-on a device in its color plus tunable white mode has both. Presets, Dim-To-Warm,
-ramp rates, scenes and button colors are set on the light in Composer's Lighting
-tab as for any Control4 light; the Shelly runs each fade itself.
+on a device in its color plus tunable white mode has both. On a color channel
+with white, the light drives the color channels only: picking a color turns the
+white channel off, and a light lit by its white channel alone shows as white.
+Presets, Dim-To-Warm, ramp rates, scenes and button colors are set on the light
+in Composer's Lighting tab as for any Control4 light; the Shelly runs each fade
+itself.
 
 ## Driver Properties
 

@@ -325,6 +325,10 @@ in its color plus tunable white mode, the color and white channels are one
 light: picking a color lights the color channels, picking a white lights the
 white channels.
 
+On a color channel with white, Control4 drives the color channels only: picking
+a color turns the white channel off. A light lit by its white channel alone,
+from the Shelly app, shows as white in Control4.
+
 The Shelly Light is a Control4 light with brightness, color and color
 temperature as the light has them, ramps, presets, Dim-To-Warm, scenes and
 button links, and its own documentation covers it.
