@@ -76,6 +76,10 @@ local MEASURED = {
       local fahrenheit = tonumber(status.tF) or c2f(celsius)
       values:update("TEMPERATURE" .. suffix .. "_F", round(fahrenheit, 1), "NUMBER")
     end,
+    variables = function(number)
+      local suffix = number == 1 and "" or ("_" .. number)
+      return { "TEMPERATURE" .. suffix .. "_C", "TEMPERATURE" .. suffix .. "_F" }
+    end,
   },
   humidity = {
     class = "HUMIDITY_VALUE",
@@ -86,6 +90,9 @@ local MEASURED = {
     end,
     show = function(number, _, percent)
       values:update("HUMIDITY" .. (number == 1 and "" or ("_" .. number)), round(percent, 1), "NUMBER")
+    end,
+    variables = function(number)
+      return { "HUMIDITY" .. (number == 1 and "" or ("_" .. number)) }
     end,
   },
 }
@@ -280,7 +287,23 @@ end
 function Sensors:_reportMeasurement(item, status)
   local kind = MEASURED[(split(item.key))]
   local value = type(status) == "table" and kind.field(status) or nil
-  if value == nil or tofinite(value) == nil then
+  local failing = type(status) == "table" and type(status.errors) == "table" and next(status.errors) ~= nil
+  if value ~= nil and not failing and tofinite(value) == nil then
+    return
+  end
+  if failing or value == nil then
+    -- A sensor that can't read, such as an unplugged add-on, has no reading: a bound consumer would take an old one
+    -- for current
+    if item.value ~= nil then
+      log:info("%s has no reading", item.name)
+    end
+    item.value = nil
+    for _, name in ipairs(kind.variables(item.number)) do
+      local saved = values:getValue(name)
+      if saved and not saved.deleted then
+        values:delete(name)
+      end
+    end
     return
   end
   kind.show(item.number, status, value)
