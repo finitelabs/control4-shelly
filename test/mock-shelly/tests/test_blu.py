@@ -1,0 +1,126 @@
+"""BLU devices through a Shelly host: discovery, adding and deleting, known objects, and a
+Shelly that can't host them."""
+
+from mock_shelly.device import INVALID_ARGUMENT, NO_HANDLER
+
+
+async def events_of(r, count):
+    out = []
+    while len(out) < count:
+        note = await r.note()
+        if note["method"] == "NotifyEvent":
+            out.extend(note["params"]["events"])
+    return out
+
+
+async def test_discovery_reports_devices_not_yet_added(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    reply = await r.call("BTHome.StartDeviceDiscovery", {"duration": 30})
+    assert reply["result"] is None
+    found = await events_of(r, 3)
+    assert [e["event"] for e in found] == [
+        "device_discovered",
+        "device_discovered",
+        "discovery_done",
+    ]
+    assert all(e["component"] == "bthome" for e in found)
+    assert [e["device"]["addr"] for e in found[:2]] == ["02:00:00:00:b0:03", "02:00:00:00:b0:04"]
+    assert found[0]["device"]["local_name"] == "SBMO-003Z"
+    assert found[1]["device"]["encrypted"] is True
+    assert found[2]["device_count"] == 2
+
+
+async def test_add_device_creates_a_component_and_says_config_changed(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    reply = await r.call(
+        "BTHome.AddDevice",
+        {"config": {"addr": "02:00:00:00:B0:04", "name": "Cellar", "key": "00" * 16}},
+    )
+    assert reply["result"] == {"added": "bthomedevice:202"}
+    (changed,) = await events_of(r, 1)
+    assert changed["component"] == "sys" and changed["event"] == "config_changed"
+    cfg = (await r.call("Shelly.GetConfig"))["result"]["bthomedevice:202"]
+    assert (
+        cfg["addr"] == "02:00:00:00:b0:04" and cfg["name"] == "Cellar" and cfg["key"] == "00" * 16
+    )
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["rssi"] == -74
+
+
+async def test_add_device_refuses_one_it_has(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    reply = await r.call("BTHome.AddDevice", {"config": {"addr": "02:00:00:00:b0:01"}})
+    assert reply["error"]["code"] == INVALID_ARGUMENT
+    reply = await r.call("BTHome.AddDevice", {"config": {}})
+    assert reply["error"]["code"] == INVALID_ARGUMENT
+
+
+async def test_delete_device_takes_its_sensors(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    reply = await r.call("BTHome.DeleteDevice", {"id": 201})
+    assert "error" not in reply
+    keys = set((await r.call("Shelly.GetConfig"))["result"])
+    assert "bthomedevice:201" not in keys
+    assert "bthomesensor:201" not in keys and "bthomesensor:202" not in keys
+    assert "bthomedevice:200" in keys and "bthomesensor:200" in keys
+
+
+async def test_known_objects_list_sensors_and_what_has_none(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    reply = await r.call("BTHomeDevice.GetKnownObjects", {"id": 200})
+    assert reply["result"] == {
+        "id": 200,
+        "objects": [
+            {"obj_id": 1, "idx": 0, "component": "bthomesensor:200"},
+            {"obj_id": 58, "idx": 0, "component": None},
+        ],
+    }
+
+
+async def test_a_press_is_an_event_of_the_device(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    await r.call("Shelly.GetDeviceInfo")
+    await client.post(
+        "/_mock/event", json={"key": "bthomedevice:200", "event": "single_push", "data": {"idx": 0}}
+    )
+    (press,) = await events_of(r, 1)
+    assert press["component"] == "bthomedevice:200" and press["id"] == 200
+    assert press["event"] == "single_push" and press["idx"] == 0
+
+
+async def test_each_packet_is_named_in_the_status_before_its_press(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 200}))["result"]
+    assert status["packet_id"] == 0
+    await client.post(
+        "/_mock/blu", json={"key": "bthomedevice:200", "event": "single_push", "idx": 0}
+    )
+    notes = []
+    while len(notes) < 2:
+        note = await r.note()
+        if note["method"] in ("NotifyStatus", "NotifyEvent"):
+            notes.append(note)
+    assert notes[0]["method"] == "NotifyStatus"
+    assert notes[0]["params"]["bthomedevice:200"] == {"packet_id": 1}
+    (press,) = notes[1]["params"]["events"]
+    assert press["event"] == "single_push" and "packet_id" not in press
+    await client.post("/_mock/blu", json={"key": "bthomedevice:200", "status": {"rssi": -50}})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 200}))["result"]
+    assert status["packet_id"] == 2 and status["rssi"] == -50
+
+
+async def test_a_shelly_that_cant_host_has_no_handler(mock, rpc):
+    inst, client = await mock("plus-uni")
+    r = await rpc(client)
+    for method in ("BTHome.StartDeviceDiscovery", "BTHome.AddDevice"):
+        reply = await r.call(method, {"config": {"addr": "02:00:00:00:b0:04"}})
+        assert reply["error"]["code"] == NO_HANDLER
+    methods = (await r.call("Shelly.ListMethods"))["result"]["methods"]
+    assert not any(m.startswith("BTHome") for m in methods)

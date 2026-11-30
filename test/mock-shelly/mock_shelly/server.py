@@ -27,6 +27,7 @@ log = logging.getLogger("mock_shelly")
 ACTIONS = {
     "status": "{key, status} merges a status change (Gen1: {status})",
     "event": "{key, event, data?} emits a NotifyEvent and fires matching webhooks",
+    "blu": "{key, event?, idx?, status?} a BLU device's next packet: its packet_id, then any press",
     "full_status": "{} sends NotifyFullStatus to subscribed clients",
     "sleep": "{} puts a battery device to sleep: it drops and refuses connections",
     "wake": "{status?, events?, awake_ms?} wakes it, reports, then sleeps again",
@@ -478,6 +479,10 @@ class Instance:
                     d.set_status(body["key"], body["status"])
             elif action == "event" and not self.gen1:
                 d.emit_event(body["key"], body["event"], body.get("data"))
+            elif action == "blu" and not self.gen1:
+                d.blu_report(
+                    body["key"], body.get("event"), body.get("idx", 0), **(body.get("status") or {})
+                )
             elif action == "full_status" and not self.gen1:
                 d.full_status()
             elif action == "sleep":
