@@ -124,6 +124,16 @@ local function showDevice(conn)
   UpdateProperty("Encrypted Connection", conn.tlsPort and "Yes" or "No")
 end
 
+--- Remember the port the driver's device takes encrypted connections on, or that it takes plain ones.
+--- @param port integer|nil
+local function keepTlsPort(port)
+  if port then
+    persist:set(TLS_PORT_PERSIST_KEY, port)
+  else
+    persist:delete(TLS_PORT_PERSIST_KEY)
+  end
+end
+
 --- Show the Wi-Fi signal from a wifi status.
 --- @param wifi table|nil The wifi component's status.
 local function showSignal(wifi)
@@ -187,6 +197,8 @@ connection = Connection:new({
       startFollowing()
       return
     end
+    -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
+    keepTlsPort(conn.tlsPort)
     showDevice(conn)
     showSignal(conn.status.wifi)
     outputs:sync(conn.config, conn.status)
@@ -228,9 +240,6 @@ connection = Connection:new({
     else
       inputs:event(event)
     end
-  end,
-  onTlsPort = function(port)
-    persist:set(TLS_PORT_PERSIST_KEY, port)
   end,
   onLost = function()
     lights:lost()
@@ -311,6 +320,10 @@ local function follow(found)
   end
   for _, device in ipairs(found) do
     if device.mac == mac then
+      if device.ip ~= ip or gWrongDevice then
+        -- How it answers where it is now, as the search saw it; a plain try that's redirected finds it otherwise.
+        keepTlsPort(device.tlsPort or (device.port == 443 and 443 or nil))
+      end
       if device.ip ~= ip then
         log:info("The Shelly answers at %s now; following it", device.ip)
         UpdateProperty("IP Address", device.ip)
@@ -500,11 +513,7 @@ function OPC.Device(propertyValue)
   else
     persist:delete(MAC_PERSIST_KEY)
   end
-  if device.tlsPort then
-    persist:set(TLS_PORT_PERSIST_KEY, device.tlsPort)
-  else
-    persist:delete(TLS_PORT_PERSIST_KEY)
-  end
+  keepTlsPort(device.tlsPort)
   gLost = false
   stopFollowing()
   UpdateProperty("IP Address", device.ip)

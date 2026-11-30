@@ -308,17 +308,13 @@ end
 T.section("a unit that accepts only encrypted connections")
 do
   local h = newHarness()
-  local told = {}
-  h.conn.opts.onTlsPort = function(port)
-    told[#told + 1] = port
-  end
   h.conn:configure("192.0.2.10", "")
   T.eq("plain first", h.socket().url, "ws://192.0.2.10/rpc")
   h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
   ShimFireTimers()
   T.eq("a redirect to HTTPS connects again at once", #h.sockets, 2)
   T.eq("over wss on 443", h.socket().url, "wss://192.0.2.10/rpc")
-  T.eq("which the driver is told, to keep", told[1], 443)
+  T.eq("and kept on the connection", h.conn.tlsPort, 443)
   T.truthy("the plain socket is closed", h.sockets[1].deleted)
   sync(h)
   T.eq("and it connects there", h.status(), Connection.STATUS.CONNECTED)

@@ -95,7 +95,7 @@ end
 Connection.merge = merge
 
 --- Create a connection.
---- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), onTlsPort?: fun(port: integer), newSocket?: fun(url: string): WebSocket }
+--- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
 --- @return ShellyConnection connection A new connection.
 function Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -265,9 +265,6 @@ function Connection:_redirectedToHttps(socket)
   end
   log:info("%s accepts only encrypted connections; connecting on port %d", self.host, port)
   self.tlsPort = port
-  if self.opts.onTlsPort then
-    self.opts.onTlsPort(port)
-  end
   self.delay = RECONNECT_FIRST
   self:connect()
   return true

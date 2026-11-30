@@ -169,4 +169,53 @@ do
   T.eq("and after a restart connects over wss straight away", socket().url, "wss://192.0.2.31/rpc")
 end
 
+T.section("a redirect from another device, then following the driver's")
+UpdateProperty("IP Address", "192.0.2.40")
+OnPropertyChanged("IP Address")
+T.eq("a typed address is tried plain", socket().url, "ws://192.0.2.40/rpc")
+sync(socket(), "02000000A040")
+T.eq("connects plain", Properties["Encrypted Connection"], "No")
+-- The device moves, and a unit that takes only encrypted connections gets its address.
+network = {}
+socket().closedByRemote(socket())
+ShimFireTimers()
+T.eq("the reconnect is tried plain", socket().url, "ws://192.0.2.40/rpc")
+socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.40/rpc\r\n\r\n"
+socket().closedByRemote(socket())
+T.eq("the other unit's redirect is followed", socket().url, "wss://192.0.2.40/rpc")
+network = { { key = "02000000a040", mac = "02000000a040", ip = "192.0.2.41", port = 80, gen = 2 } }
+sync(socket(), "02000000B040")
+T.eq("which is found to be another device, so the driver's is followed", Properties["IP Address"], "192.0.2.41")
+T.eq("and connected plain, as it takes", socket().url, "ws://192.0.2.41/rpc")
+
+T.section("another device's redirect, with the driver's device not found")
+UpdateProperty("IP Address", "192.0.2.60")
+OnPropertyChanged("IP Address")
+sync(socket(), "02000000A060")
+network = {}
+socket().closedByRemote(socket())
+ShimFireTimers()
+socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.60/rpc\r\n\r\n"
+socket().closedByRemote(socket())
+sync(socket(), "02000000B060")
+T.eq("the driver keeps its address", Properties["IP Address"], "192.0.2.60")
+do
+  local restarted, restartErr = restart()
+  T.truthy("loads again", restarted, restartErr)
+  T.eq("and after a restart still tries plain: the other unit's port wasn't kept", socket().url, "ws://192.0.2.60/rpc")
+end
+
+T.section("following a device known to take encrypted connections to one that takes plain")
+UpdateProperty("IP Address", "192.0.2.50")
+OnPropertyChanged("IP Address")
+socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.50/rpc\r\n\r\n"
+socket().closedByRemote(socket())
+sync(socket(), "02000000A050")
+T.eq("encrypted", Properties["Encrypted Connection"], "Yes")
+-- Updated to plain firmware, the device comes back at another address.
+network = { { key = "02000000a050", mac = "02000000a050", ip = "192.0.2.51", port = 80, gen = 2 } }
+socket().closedByRemote(socket())
+T.eq("is followed once lost", Properties["IP Address"], "192.0.2.51")
+T.eq("and tried plain, as the search saw it", socket().url, "ws://192.0.2.51/rpc")
+
 T.finish()
