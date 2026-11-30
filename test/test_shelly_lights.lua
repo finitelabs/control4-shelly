@@ -156,7 +156,9 @@ T.eq("a white on the strip goes to its white part", sent[1].method, "CCT.Set")
 T.eq("clamped to its range", sent[1].params.ct, 6000)
 T.eq("the color part is already off, so only one call", #sent, 1)
 lights:changed("cct:0", lightStatus(0, { output = true, ct = 6000, brightness = 70 }))
+lights:changed("rgb:0", lightStatus(0, { output = false, rgb = { 255, 0, 0 }, brightness = 10 }))
 sent = setOn(strip, { on = true, rgb = { 0, 255, 0 } })
+T.eq("a color alone keeps the level the white showed", sent[1].params.brightness, 70)
 T.eq("a color goes to the color part", sent[1].method, "RGB.Set")
 T.eq(
   "and turns the white part off",

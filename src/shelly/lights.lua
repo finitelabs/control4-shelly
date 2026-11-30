@@ -308,13 +308,18 @@ function Lights:calls(item, set)
     item.white = false
   end
   local white = item.white ~= false
+  local lit, other, otherKind = white and whiteKey or colorKey, white and colorKey or whiteKey, white and "rgb" or "cct"
+  -- Switching parts without a level keeps the level the light showed, not the one the dark part last had.
+  local level
+  if on and not set.brightness and Select(item.status, lit, "output") ~= true then
+    level = tonumber(Select(item.status, other, "brightness"))
+  end
   if white then
-    add("cct", { ct = ct })
+    add("cct", { ct = ct, brightness = level })
   else
-    add("rgb", { rgb = rgb })
+    add("rgb", { rgb = rgb, brightness = level })
   end
   -- Only one part is lit at a time.
-  local other, otherKind = white and colorKey or whiteKey, white and "rgb" or "cct"
   if Select(item.status, other, "output") == true then
     local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
     out[#out + 1] = { method = SET_METHOD[otherKind], params = params }
