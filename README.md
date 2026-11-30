@@ -10,7 +10,9 @@ ______________________________________________________________________
 
 This driver connects Control4 to a Shelly device on the local network. It keeps
 a live connection to the device, so changes made from the Shelly app or the
-device itself show up at once.
+device itself show up at once. A battery Shelly, which sleeps between reports,
+reports to the driver when it wakes instead; see
+[Battery Shellys](#battery-shellys).
 
 # <span style="color:#4594D1">Index</span>
 
@@ -23,6 +25,7 @@ device itself show up at once.
     - [Device Settings](#device-settings)
   - [Driver Actions](#driver-actions)
   - [Connections](#connections)
+  - [Battery Shellys](#battery-shellys)
 - [Programming](#programming)
   - [Events](#events)
   - [Variables](#variables)
@@ -141,6 +144,13 @@ moves **IP Address** to the address it answers at now.
 The device's password, if one is set in the Shelly app or the device's web page.
 Leave it blank for a device without one.
 
+#### Webhook Port
+
+Shows only for a battery Shelly. The port on the controller that the device's
+webhooks call. The driver picks one for each Shelly driver; change it if another
+service on the controller uses that port. The driver points its webhooks at the
+new port the next time the device wakes.
+
 #### Connection Status (read-only)
 
 Displays the state of the connection to the device:
@@ -155,6 +165,8 @@ Displays the state of the connection to the device:
   logins for a while after several wrong passwords.
 - `Offline, retrying in N seconds`: the device didn't answer. The wait grows up
   to 5 minutes between tries.
+- `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
+  waits for it to report; see [Battery Shellys](#battery-shellys).
 - `Encrypted Connection Required (not yet supported)`: the device accepts only
   encrypted connections. This version of the driver can't connect to it.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
@@ -340,6 +352,30 @@ and Closed while it is dry. A second flood sensor is Flood 2.
 A contact sensor connection for each presence zone, numbered from 1, Opened
 while someone is in the zone and Closed while it is empty.
 
+## Battery Shellys
+
+A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between reports
+and can't keep a connection open. The driver tells one apart the first time it
+connects, then:
+
+- shows `Sleeping` in **Connection Status** while the device sleeps, without
+  retrying, and keeps showing its last readings;
+- listens on **Webhook Port** for the device's reports;
+- while the device is awake, sets one webhook on it for each reading and alarm
+  it reports, each pointing at the controller. Their names start with `c4-` and
+  the driver's device ID. The driver adds, changes or removes only those, never
+  a webhook set in the Shelly app, and stays within the device's 10 webhooks;
+- when a webhook arrives from the device's address, updates the readings, fires
+  the events, and connects to read the device's full status while it is still
+  awake.
+
+To add a battery Shelly, wake it first: press its button, then pick it in
+**Device** or type its **IP Address** while it is awake. Press the button again
+after changing **Webhook Port** or the device's profile, or wait for its next
+report, so the driver can set its webhooks. Give the device a fixed address in
+the router: the driver accepts reports only from the device's address, and can't
+follow a sleeping device to a new one.
+
 # <span style="color:#4594D1">Programming</span>
 
 ## Events
@@ -347,11 +383,12 @@ while someone is in the zone and Closed while it is empty.
 ### Connected
 
 Fires when the driver connects to the Shelly, at start and after every
-reconnect.
+reconnect, including each time a battery Shelly wakes.
 
 ### Lost Connection
 
-Fires when the driver loses its connection to the Shelly.
+Fires when the driver loses its connection to the Shelly. A battery Shelly going
+to sleep doesn't fire it.
 
 ### Output N On / Output N Off
 
