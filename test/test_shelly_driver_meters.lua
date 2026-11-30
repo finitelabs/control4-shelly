@@ -77,6 +77,7 @@ local phases = {}
 for _, p in ipairs({ "a", "b", "c" }) do
   phases[p .. "_act_power"] = 100.0
   phases[p .. "_voltage"] = 230.0
+  phases[p .. "_pf"] = 0.95
 end
 phases.id = 0
 phases.total_act_power = 300.0
@@ -100,5 +101,12 @@ s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"em:0":{"id":0,"tot
 T.eq("a pushed power reaches its variable", Variables["METER_TOTAL_POWER"], "450.5")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"emdata:0":{"id":0,"total_act":12500}}}')
 T.eq("and pushed energy", Variables["METER_TOTAL_ENERGY"], "12.5")
+T.eq("the fields a push leaves out keep their values", Variables["METER_PHASE_A_POWER"], "100")
+T.truthy("a phase's power factor is shown", Variables["METER_PHASE_A_POWER_FACTOR"])
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"em:0":{"a_pf":null}}}')
+T.eq("a reading pushed as null removes its variable", Variables["METER_PHASE_A_POWER_FACTOR"], nil)
+T.eq("and only that one", Variables["METER_PHASE_A_POWER"], "100")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"em:0":{"a_act_power":-0.04}}}')
+T.eq("a small negative power shows as 0, not -0", Variables["METER_PHASE_A_POWER"], "0")
 
 T.finish()

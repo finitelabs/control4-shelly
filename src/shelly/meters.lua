@@ -135,7 +135,8 @@ local function read(variable, status)
   if variable.scale then
     value = value / variable.scale
   end
-  return tonumber(string.format(variable.format or ENERGY_FORMAT, value))
+  -- Adding 0 turns a small negative reading rounded to -0 into 0.
+  return tonumber(string.format(variable.format or ENERGY_FORMAT, value)) + 0
 end
 
 --- @param name string
