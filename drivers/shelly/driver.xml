@@ -231,6 +231,14 @@
         <name>Set Up Lights</name>
         <command>Set_Up_Lights</command>
       </action>
+      <action>
+        <name>Set Up Shades</name>
+        <command>Set_Up_Shades</command>
+      </action>
+      <action>
+        <name>Calibrate</name>
+        <command>Calibrate</command>
+      </action>
     </actions>
     <commands>
       <command>

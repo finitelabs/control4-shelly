@@ -19,6 +19,7 @@ local Lights = require("shelly.lights")
 local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
+local Shades = require("shelly.shades")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -31,8 +32,9 @@ local EVENT = {
   LOST_CONNECTION = 2,
 }
 
---- Persist key for the lights the last full light setup gave a Shelly Light, as Lights:signature() gave them.
+--- Persist keys for the lights and shades the last full setup of each gave a companion, as their signature() gave them.
 local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
+local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
@@ -126,7 +128,7 @@ local function showSignal(wifi)
 end
 
 local connection
-local setUpLights
+local setUpDue
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -135,6 +137,11 @@ end, function()
 end)
 local inputs = Inputs:new()
 local lights = Lights:new(function(method, params)
+  return connection:call(method, params)
+end, function()
+  return connection:isConnected()
+end)
+local shades = Shades:new(function(method, params)
   return connection:call(method, params)
 end, function()
   return connection:isConnected()
@@ -180,9 +187,8 @@ connection = Connection:new({
     power:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
     lights:sync(conn.config, conn.status)
-    if gInitialized and lights:signature() ~= persist:get(LIGHTS_SET_UP_KEY, "") then
-      setUpLights()
-    end
+    shades:sync(conn.config, conn.status)
+    setUpDue(true)
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
@@ -196,6 +202,7 @@ connection = Connection:new({
     power:changed(key, status)
     sensors:changed(key, status)
     lights:changed(key, status)
+    shades:changed(key, status)
   end,
   onEvent = function(event)
     if event.event == "config_changed" then
@@ -206,6 +213,7 @@ connection = Connection:new({
   end,
   onLost = function()
     lights:lost()
+    shades:lost()
     if not gWrongDevice then
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
@@ -343,6 +351,7 @@ function OnDriverInit()
   inputs:restore()
   sensors:restore()
   lights:restore()
+  shades:restore()
   power:hideLevels()
 end
 
@@ -504,24 +513,36 @@ function EC.Find_and_Add_Shellys()
   end)
 end
 
---- Give each light a Shelly Light: the one it had, a Shelly Light in this room bound to nothing, or a new one.
---- The lights are remembered once each has one, so the next setup runs when the device's lights change.
-function setUpLights()
+--- The companions the driver gives the device's parts. Each group is set up once its parts are first known and again
+--- when they change, as its signature() tells, and remembered under its key once every part has a companion.
+local GROUPS = {
+  { parts = lights, key = LIGHTS_SET_UP_KEY, noun = "light", plural = "lights", Plural = "Lights" },
+  { parts = shades, key = SHADES_SET_UP_KEY, noun = "shade", plural = "shades", Plural = "Shades" },
+}
+
+--- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one. One
+--- setup runs at a time; the next group due runs once it ends.
+--- @param group table One of GROUPS.
+local function setUp(group)
   if companions.running then
-    log:print("Lights are already being set up")
+    log:print("%s are already being set up", group.Plural)
     return
   end
-  local signature = lights:signature()
-  local needs = lights:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
+  local signature = group.parts:signature()
+  -- A setup that fails runs again at the next sync, not straight away.
+  group.tried = signature
+  local needs = group.parts:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
   if #needs == 0 then
-    persist:set(LIGHTS_SET_UP_KEY, signature)
-    log:print("This Shelly has no lights to set up")
+    persist:set(group.key, signature)
+    log:print("This Shelly has no %s to set up", group.plural)
+    setUpDue(false)
     return
   end
-  log:print("Setting up %d light(s)", #needs)
+  log:print("Setting up %d %s(s)", #needs, group.noun)
   companions:setup(needs, { spares = "room" }):next(function(result)
     log:print(
-      "Lights set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
+      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
+      group.Plural,
       result.kept,
       result.rebound,
       result.spares,
@@ -529,32 +550,76 @@ function setUpLights()
       result.failed
     )
     if #result.missing > 0 then
-      log:warn("The controller has no %s, so no light was added", table.concat(result.missing, ", "))
+      log:warn("The controller has no %s, so no %s was added", table.concat(result.missing, ", "), group.noun)
     elseif result.failed == 0 then
-      persist:set(LIGHTS_SET_UP_KEY, signature)
+      persist:set(group.key, signature)
     end
-    -- A sync while this setup ran found it running and set nothing up
-    if lights:signature() ~= signature then
-      setUpLights()
-    end
+    -- A sync while this setup ran found it running and set nothing up.
+    setUpDue(false)
   end, function(err)
-    log:warn("Could not set up lights: %s", tostring(err))
+    log:warn("Could not set up %s: %s", group.plural, tostring(err))
+    setUpDue(false)
   end)
+end
+
+--- Set up the first group whose parts changed since its last full setup, once the driver has started.
+--- @param synced boolean The device was just read: a group whose setup failed is tried again.
+function setUpDue(synced)
+  if not gInitialized then
+    return
+  end
+  for _, group in ipairs(GROUPS) do
+    if synced then
+      group.tried = nil
+    end
+  end
+  for _, group in ipairs(GROUPS) do
+    local signature = group.parts:signature()
+    if signature ~= persist:get(group.key, "") and signature ~= group.tried then
+      setUp(group)
+      return
+    end
+  end
+end
+
+--- Set up a group's companions on asking.
+--- @param group table One of GROUPS.
+local function setUpAsked(group)
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not setting up %s: no active license", group.plural)
+    return
+  end
+  --#endif
+  if not connection:isConnected() and group.parts:signature() == "" then
+    log:print("Connect to the Shelly first, so the driver knows its %s", group.plural)
+    return
+  end
+  setUp(group)
 end
 
 function EC.Set_Up_Lights()
   log:trace("EC.Set_Up_Lights()")
+  setUpAsked(GROUPS[1])
+end
+
+function EC.Set_Up_Shades()
+  log:trace("EC.Set_Up_Shades()")
+  setUpAsked(GROUPS[2])
+end
+
+--- Have each cover learn its travel.
+function EC.Calibrate()
+  log:trace("EC.Calibrate()")
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
-    log:warn("Not setting up lights: no active license")
+    log:warn("Not calibrating: no active license")
     return
   end
   --#endif
-  if not connection:isConnected() and lights:signature() == "" then
-    log:print("Connect to the Shelly first, so the driver knows its lights")
-    return
+  if shades:calibrate() == 0 then
+    log:print("This Shelly has no covers to calibrate")
   end
-  setUpLights()
 end
 
 function EC.Refresh_Device()
