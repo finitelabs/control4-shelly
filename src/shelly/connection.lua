@@ -5,6 +5,9 @@
 --
 -- A wrong or missing password stops the reconnects until the password changes,
 -- so the device's failed-login backoff is never fed.
+--
+-- A battery device sleeps between reports, so for one the connection shows
+-- Sleeping instead of retrying, and connects again only when told it woke.
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -36,6 +39,7 @@ local STATUS = {
   LOCKED_OUT = "Too many failed logins, retrying in %d seconds",
   ENCRYPTED_ONLY = "Encrypted Connection Required (not yet supported)",
   OFFLINE = "Offline, retrying in %d seconds",
+  SLEEPING = "Sleeping",
 }
 
 --- @class ShellyConnection
@@ -55,6 +59,7 @@ local STATUS = {
 --- @field connectAfterClose boolean Whether to connect once the old socket has closed.
 --- @field generation integer Counts sockets, so callbacks from an old one are ignored.
 --- @field delay integer Seconds before the next reconnect.
+--- @field sleepy boolean Whether the device sleeps between reports, so a lost connection means asleep.
 local Connection = {}
 Connection.__index = Connection
 
@@ -106,6 +111,7 @@ function Connection:new(opts)
   instance.connectAfterClose = false
   instance.generation = 0
   instance.delay = RECONNECT_FIRST
+  instance.sleepy = false
   instance.rpc = RpcClient:new({
     src = opts.src,
     send = function(text)
@@ -265,6 +271,12 @@ end
 
 --- @private
 function Connection:_scheduleReconnect()
+  if self.sleepy then
+    CancelTimer(self.timerPrefix .. "Reconnect")
+    self.delay = RECONNECT_FIRST
+    self:_setStatus(STATUS.SLEEPING, false)
+    return
+  end
   local wait = self.delay
   self.delay = math.min(self.delay * 2, RECONNECT_CAP)
   -- Armed before the status goes out, so a connect from the status callback cancels it.
@@ -390,6 +402,29 @@ function Connection:reloadConfig()
     end
     return nil
   end)
+end
+
+--- Tell whether the device sleeps between reports.
+--- @param sleepy boolean
+function Connection:setSleepy(sleepy)
+  self.sleepy = sleepy == true
+  if self.sleepy and not self.socket and Timer[self.timerPrefix .. "Reconnect"] then
+    self:_scheduleReconnect()
+  end
+end
+
+--- The device woke: connect, unless a connection is open or under way.
+function Connection:wake()
+  if not self.socket and not self.closing then
+    self:connect()
+  end
+end
+
+--- Apply a report that arrived another way, as if the device had sent it on the socket.
+--- @param method string NotifyStatus or NotifyEvent.
+--- @param params table The notification's params.
+function Connection:apply(method, params)
+  self:_notify(method, params)
 end
 
 --- Apply a notification from the device.

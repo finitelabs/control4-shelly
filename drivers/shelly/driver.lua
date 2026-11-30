@@ -10,6 +10,7 @@ local persist = require("lib.persist")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local values = require("lib.values")
+local Battery = require("shelly.battery")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
@@ -70,7 +71,7 @@ local gNames = {}
 --- talking to it.
 local gWrongDevice = false
 
-local startFollowing, stopFollowing
+local startFollowing, stopFollowing, connectDevice
 
 --- Connection Status while another Shelly answers at the driver's address.
 local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
@@ -151,11 +152,15 @@ local sensors = Sensors:new()
 local power = Power:new(function()
   return gInitialized == true
 end)
+local battery
 
 connection = Connection:new({
   src = "c4-shelly-" .. C4:GetDeviceID(),
   timerPrefix = "Shelly",
   onStatus = function(text, connected)
+    if text == Connection.STATUS.SLEEPING and battery.failure then
+      text = battery.failure
+    end
     UpdateProperty("Connection Status", text)
     if text == Connection.STATUS.ENCRYPTED_ONLY then
       UpdateProperty("Encrypted Connection", "Yes")
@@ -195,6 +200,7 @@ connection = Connection:new({
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
+    battery:synced(conn, connected)
   end,
   onChange = function(key, status)
     if key == "wifi" then
@@ -213,6 +219,7 @@ connection = Connection:new({
     end
   end,
   onEvent = function(event)
+    battery:event(event)
     if event.event == "config_changed" then
       connection:reloadConfig()
     else
@@ -222,13 +229,31 @@ connection = Connection:new({
   onLost = function()
     lights:lost()
     shades:lost()
-    if not gWrongDevice then
+    if not gWrongDevice and not battery.battery then
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
   end,
 })
 
-local function connectDevice()
+battery = Battery:new({
+  connection = connection,
+  owner = C4:GetDeviceID(),
+  controllerAddress = function()
+    return C4:GetControllerNetworkAddress()
+  end,
+  deviceAddress = ipAddress,
+  follow = function(address)
+    -- A host name in IP Address is the installer's, and is kept.
+    local ip = ipAddress()
+    if ip ~= "" and not ip:match("^%d+%.%d+%.%d+%.%d+$") then
+      return
+    end
+    UpdateProperty("IP Address", address)
+    connectDevice()
+  end,
+})
+
+function connectDevice()
   log:trace("connectDevice()")
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
@@ -361,6 +386,7 @@ function OnDriverInit()
   lights:restore()
   shades:restore()
   power:hideLevels()
+  battery:restore()
 end
 
 function OnDriverDestroyed()
@@ -368,6 +394,7 @@ function OnDriverDestroyed()
   stopFollowing()
   Discovery.stop()
   connection:stop()
+  battery:stop()
 end
 
 function OnDriverLateInit()
@@ -470,6 +497,24 @@ function OPC.Device(propertyValue)
   stopFollowing()
   UpdateProperty("IP Address", device.ip)
   connectDevice()
+end
+
+function OPC.Webhook_Port(propertyValue)
+  log:trace("OPC.Webhook_Port('%s')", propertyValue)
+  battery:setPort(propertyValue)
+end
+
+function OnServerStatusChanged(nPort, strStatus)
+  log:debug("OnServerStatusChanged(%s, %s)", nPort, strStatus)
+  battery:serverStatus(tonumber(nPort), strStatus)
+end
+
+function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
+  battery.listener:connection(nHandle, strStatus)
+end
+
+function OnServerDataIn(nHandle, strData, strClientAddress)
+  battery.listener:data(nHandle, strData, strClientAddress)
 end
 
 OPC.suppressDebug["Password"] = true

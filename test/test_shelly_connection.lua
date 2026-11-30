@@ -391,4 +391,42 @@ do
   T.eq("and no call is left waiting", after, waiting)
 end
 
+T.section("a sleeping device")
+do
+  local h = newHarness()
+  h.conn:setSleepy(true)
+  h.conn:configure("192.0.2.16", "")
+  sync(h)
+  local s = h.socket()
+  s.closedByRemote(s)
+  T.eq("shows Sleeping, not offline", h.status(), Connection.STATUS.SLEEPING)
+  T.falsy("runs no reconnect", timerPending("Reconnect"))
+  T.eq("keeps the last readings", h.conn.status["switch:0"].output, false)
+  local sockets = #h.sockets
+  h.conn:wake()
+  T.eq("a wake connects", #h.sockets, sockets + 1)
+  h.conn:wake()
+  T.eq("once", #h.sockets, sockets + 1)
+  h.socket().offline(h.socket())
+  T.eq("asleep again before it answered", h.status(), Connection.STATUS.SLEEPING)
+  T.falsy("still no reconnect", timerPending("Reconnect"))
+
+  h.conn:apply("NotifyStatus", { ["switch:0"] = { output = true } })
+  T.eq("a report from elsewhere updates the status", h.conn.status["switch:0"].output, true)
+  T.eq("and is reported as a change", h.changes[#h.changes].key, "switch:0")
+  h.conn:apply("NotifyEvent", { events = { { component = "flood:0", event = "alarm" } } })
+  T.eq("and an event", h.events[#h.events].event, "alarm")
+end
+
+T.section("a device found to sleep while it retries")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.16", "")
+  h.socket().offline(h.socket())
+  T.truthy("retries while not known to sleep", timerPending("Reconnect"))
+  h.conn:setSleepy(true)
+  T.eq("shows Sleeping once known", h.status(), Connection.STATUS.SLEEPING)
+  T.falsy("and stops retrying", timerPending("Reconnect"))
+end
+
 T.finish()
