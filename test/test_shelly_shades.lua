@@ -294,4 +294,22 @@ T.eq("as does a cover that went", bindings:getDynamicBinding("shade", "cover:1")
 T.eq("the lift stays", shades:signature(), "cover:0")
 T.eq("and one shade is named as this driver", shades:needs("Den Shelly")[1].name, "Den Shelly")
 
+T.section("a connected cover that hasn't reported")
+isConnected = true
+config["cover:0"] = { id = 0 }
+proxied = {}
+shades:sync(config, {})
+local liftNow = shades.items["cover:0"].bindingId
+local _, unknown, told = toldTo(liftNow)
+T.eq("is told an empty state, not that it's offline", told and told.change, "snapshot")
+T.eq("with no level", unknown, {})
+answer = nil
+shades:refresh(shades.items["cover:0"])
+_, unknown, told = toldTo(liftNow)
+T.eq("and a read that finds nothing still leaves it online", told and told.change, "answer")
+isConnected = false
+shades:refresh(shades.items["cover:0"])
+T.eq("while a Shelly that isn't connected is told offline", lastTo(liftNow).command, "UPDATE_DISCONNECT")
+isConnected = true
+
 T.finish()

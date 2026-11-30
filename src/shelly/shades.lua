@@ -138,7 +138,8 @@ function Shades.state(item)
   return { level = state == "open" and 100 or state == "closed" and 0 or nil, moving = moving }
 end
 
---- Tell a shade's Shelly Shade where its cover is, or that it can't be reached.
+--- Tell a shade's Shelly Shade where its cover is, or that it can't be reached. A connected cover that hasn't
+--- reported yet is told with an empty state, so its level shows unknown rather than offline.
 --- @param item ShellyShadeItem
 --- @param change ShellyShadeChange
 --- @param refused integer|nil The id of a command the device refused.
@@ -146,11 +147,11 @@ function Shades:tell(item, change, refused)
   if not item.bindingId then
     return
   end
-  local state = self.connected() and Shades.state(item) or nil
-  if not state then
+  if not self.connected() then
     SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
     return
   end
+  local state = Shades.state(item) or {}
   local params = { entity = SerializeSafe(Shades.info(item)), state = SerializeSafe(state), change = change }
   if refused then
     params.refused, params.unsupported = refused, false
