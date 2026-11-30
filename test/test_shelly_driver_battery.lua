@@ -127,8 +127,8 @@ local function sync()
   return s
 end
 
---- The port the device's webhooks call: the one in the URLs the driver set last.
-local hookPort
+--- The port the device's webhooks call and the key they carry: those in the URLs the driver set last.
+local hookPort, hookKey
 
 --- Answer the webhook calls on a socket from a list of hooks, the way a device does.
 local function answerHooks(s, hooks)
@@ -140,6 +140,7 @@ local function answerHooks(s, hooks)
     calls[#calls + 1] = call
     local url = call.params and call.params.urls and call.params.urls[1]
     hookPort = url and tonumber(url:match(":(%d+)/shelly")) or hookPort
+    hookKey = url and url:match("[?&]k=(%x+)") or hookKey
     if call.method == "Webhook.List" then
       s:reply({ hooks = hooks, rev = 1 })
     elseif call.method == "Webhook.Create" then
@@ -160,7 +161,8 @@ local function methods(calls)
   return table.concat(names, ",")
 end
 
---- A webhook from the device, on the port its webhooks call; nil when nothing listens there.
+--- A webhook from the device, on the port its webhooks call and with their key unless the query has one; nil when
+--- nothing listens there.
 local nextHandle = 1000
 local function webhook(query, address, port)
   port = port or hookPort
@@ -169,6 +171,9 @@ local function webhook(query, address, port)
   end
   nextHandle = nextHandle + 1
   local handle = nextHandle
+  if not query:find("k=", 1, true) then
+    query = query .. "&k=" .. hookKey
+  end
   local request = "GET /shelly?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
   OnServerDataIn(handle, request, address or "192.0.2.16", tostring(port))
   return sent[handle] and sent[handle]:match("^HTTP/1.1 (%d+)")
@@ -195,8 +200,9 @@ T.eq("never touches the foreign one", calls[2].params.id, nil)
 T.eq(
   "points at the controller",
   calls[3].params.urls[1],
-  "http://192.0.2.1:" .. servers[1] .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}"
+  "http://192.0.2.1:" .. servers[1] .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}&k=" .. hookKey
 )
+T.eq("with the driver's own key", #hookKey, 32)
 T.eq("for its component", calls[3].params.cid, 0)
 T.eq("named with the driver's prefix", calls[3].params.name, "c4-" .. C4:GetDeviceID() .. "-temperature0-change")
 T.eq("temperature read", Variables["TEMPERATURE_C"], "21")
@@ -214,7 +220,7 @@ local sockets0 = #sockets
 T.eq("answers the device", webhook("c=temperature:0&e=change&tC=19.5&tF=67.1"), "200")
 T.eq("the reading reaches its variable", Variables["TEMPERATURE_C"], "19.5")
 T.eq("and wakes the connection", #sockets, sockets0 + 1)
-T.eq("refuses another address", webhook("c=temperature:0&e=change&tC=5", "192.0.2.99"), "403")
+T.eq("refuses one without the driver's key", webhook("c=temperature:0&e=change&tC=5&k=" .. ("0"):rep(32)), "403")
 T.eq("which changes nothing", Variables["TEMPERATURE_C"], "19.5")
 socket().offline(socket())
 T.eq("asleep again when the socket is gone", Properties["Connection Status"], "Sleeping")
@@ -302,12 +308,15 @@ s.closedByRemote(s)
 OPC.Webhook_Port("41000")
 T.eq("listens on the new port", servers[#servers], 41000)
 T.eq("nothing sent while asleep", s:last().method, "Webhook.Create")
-webhook("c=temperature:0&e=change&tC=18", nil, 41000)
+T.eq("the old port still answers the webhooks that call it", webhook("c=temperature:0&e=change&tC=18"), "200")
+T.eq("which wake the driver", Variables["TEMPERATURE_C"], "18")
 s = sync()
 calls = answerHooks(s, hooks)
 T.eq("on the next wake, points its own at the new port", methods(calls), "Webhook.List,Webhook.Update,Webhook.Update")
 T.truthy("at the new port", calls[2].params.urls[1]:find(":41000/shelly", 1, true))
 T.eq("by its own id", calls[2].params.id, 2)
+T.falsy("then closes the old port", listening[41600])
+T.truthy("and keeps the new", listening[41000])
 
 T.section("after a restart")
 do
@@ -353,12 +362,47 @@ do
     taken[port] = true
   end
   OPC.Webhook_Port("43000")
-  local failure = "No free port for the webhooks (tried 43000-43004)"
-  T.eq("no free port shows in Connection Status", Properties["Connection Status"], failure)
-  T.eq("a webhook reaches nothing", webhook("c=temperature:0&e=change&tC=15", nil, 43000), nil)
+  T.eq("with no free port asked for, the one in use stays", Properties["Webhook Port"], "42002")
+  T.eq("and still answers", webhook("c=temperature:0&e=change&tC=15"), "200")
+  socket().offline(socket())
+
+  for port = 42003, 42007 do
+    taken[port] = true
+  end
+  listening[42002] = nil
+  OnServerStatusChanged(42002, "OFFLINE")
+  local failure = "No free port for the webhooks (tried 42003-42007)"
+  T.eq("no free port at all shows in Connection Status", Properties["Connection Status"], failure)
+  T.eq("a webhook reaches nothing", webhook("c=temperature:0&e=change&tC=15"), nil)
   taken[43000] = nil
   OPC.Webhook_Port("43000")
   T.eq("a port freed again is used", servers[#servers], 43000)
+  T.eq("and shown", Properties["Webhook Port"], "43000")
+end
+
+T.section("a device at a new address")
+do
+  local port = tonumber(Properties["Webhook Port"])
+  local before = #sockets
+  T.eq(
+    "a webhook with the key from a new address is answered",
+    webhook("c=temperature:0&e=change&tC=14", "192.0.2.40", port),
+    "200"
+  )
+  T.eq("which the driver follows", Properties["IP Address"], "192.0.2.40")
+  T.eq("and wakes there", socket().url, "ws://192.0.2.40/rpc")
+  T.eq("once", #sockets, before + 1)
+  T.eq("the reading reaches its variable", Variables["TEMPERATURE_C"], "14")
+  socket().offline(socket())
+
+  Properties["IP Address"] = ""
+  T.eq(
+    "with no IP Address, one with the key is answered",
+    webhook("c=temperature:0&e=change&tC=13", "192.0.2.41", port),
+    "200"
+  )
+  T.eq("and sets it", Properties["IP Address"], "192.0.2.41")
+  T.eq("its reading too", Variables["TEMPERATURE_C"], "13")
 end
 
 T.finish()

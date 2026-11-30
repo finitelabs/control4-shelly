@@ -1,6 +1,8 @@
 -- A small HTTP server on the controller that a battery Shelly's webhooks
--- call. It answers only the device's own address, reads the request's query
--- (and a POST's form or JSON body), and hands it on.
+-- call. It reads the request's query (and a POST's form or JSON body), answers
+-- only a request that carries the driver's key, and hands it on. It can listen
+-- on more than one port, so webhooks the device still points at an old port
+-- reach the driver until they are moved.
 
 local log = require("lib.logging")
 
@@ -8,40 +10,68 @@ local log = require("lib.logging")
 local MAX_REQUEST_BYTES = 4096
 
 --- @class ShellyListener
---- @field port integer The port it listens on, 0 when stopped.
+--- @field port integer The port the webhooks should call, 0 when there is none.
+--- @field ports table<integer, boolean> Every port it listens on.
 --- @field buffers table<integer, string> Bytes so far per client.
---- @field opts table { allowed: fun(address: string): boolean, onRequest: fun(path: string, params: table<string, string>): boolean, decodeQuery: fun(query: string): table }
+--- @field opts table { allowed: fun(params: table<string, string>): boolean, onRequest: fun(path: string, params: table<string, string>, address: string): boolean, decodeQuery: fun(query: string): table }
 local Listener = {}
 Listener.__index = Listener
 
 --- @param opts table { allowed, onRequest, decodeQuery }
 --- @return ShellyListener listener
 function Listener:new(opts)
-  return setmetatable({ opts = opts, port = 0, buffers = {} }, self)
+  return setmetatable({ opts = opts, port = 0, ports = {}, buffers = {} }, self)
 end
 
---- Listen on a port, closing any server the driver had.
+--- Listen on a port as well as any already open.
 --- @param port integer
---- @return boolean ok Whether the controller opened the port.
-function Listener:start(port)
-  self:stop()
+--- @return boolean ok Whether the port is open.
+function Listener:open(port)
+  if self.ports[port] then
+    return true
+  end
   local ok, err = C4:CreateServer(port, "", false)
   if not ok then
     log:debug("Could not listen on port %d: %s", port, tostring(err))
     return false
   end
-  self.port = port
+  self.ports[port] = true
   log:info("Listening for the Shelly's webhooks on port %d", port)
   return true
 end
 
---- Stop listening.
+--- Listen on the port the webhooks should call, keeping any other open.
+--- @param port integer
+--- @return boolean ok Whether the port is open.
+function Listener:start(port)
+  if not self:open(port) then
+    return false
+  end
+  self.port = port
+  return true
+end
+
+--- Stop listening on one port.
+--- @param port integer
+function Listener:close(port)
+  if not self.ports[port] then
+    return
+  end
+  self.ports[port] = nil
+  if self.port == port then
+    self.port = 0
+  end
+  pcall(function()
+    C4:DestroyServer(port)
+  end)
+  log:info("Stopped listening on port %d", port)
+end
+
+--- Stop listening on every port.
 function Listener:stop()
   self.buffers = {}
-  if self.port ~= 0 then
-    pcall(function()
-      C4:DestroyServer()
-    end)
+  for port in pairs(self.ports) do
+    self:close(port)
   end
   self.port = 0
 end
@@ -77,11 +107,7 @@ end
 --- @param data string
 --- @param address string The client's IP address.
 function Listener:data(handle, data, address)
-  if not self.opts.allowed(tostring(address or "")) then
-    self.buffers[handle] = nil
-    log:warn("Refused a webhook from %s, which is not the Shelly", tostring(address))
-    return respond(handle, 403, "Forbidden")
-  end
+  address = tostring(address or "")
   local buffer = (self.buffers[handle] or "") .. tostring(data or "")
   self.buffers[handle] = buffer
   if #buffer > MAX_REQUEST_BYTES then
@@ -119,7 +145,11 @@ function Listener:data(handle, data, address)
       end
     end
   end
-  if self.opts.onRequest(path, params) then
+  if not self.opts.allowed(params) then
+    log:warn("Refused a request from %s without the driver's key", address)
+    return respond(handle, 403, "Forbidden")
+  end
+  if self.opts.onRequest(path, params, address) then
     return respond(handle, 200, "OK")
   end
   return respond(handle, 404, "Not Found")

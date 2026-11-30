@@ -71,7 +71,7 @@ local gNames = {}
 --- talking to it.
 local gWrongDevice = false
 
-local startFollowing, stopFollowing
+local startFollowing, stopFollowing, connectDevice
 
 --- Connection Status while another Shelly answers at the driver's address.
 local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
@@ -242,9 +242,18 @@ battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
+  follow = function(address)
+    -- A host name in IP Address is the installer's, and is kept.
+    local ip = ipAddress()
+    if ip ~= "" and not ip:match("^%d+%.%d+%.%d+%.%d+$") then
+      return
+    end
+    UpdateProperty("IP Address", address)
+    connectDevice()
+  end,
 })
 
-local function connectDevice()
+function connectDevice()
   log:trace("connectDevice()")
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then

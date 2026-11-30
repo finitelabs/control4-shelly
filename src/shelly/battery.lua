@@ -2,6 +2,10 @@
 -- show Sleeping instead of retrying, listens for the device's webhooks, sets
 -- them while the device is awake, and feeds what they bring into the same
 -- status and event path the WebSocket uses.
+--
+-- Every webhook carries the driver's key, a random one kept across restarts,
+-- and a report without it is refused. One with it is the device's wherever it
+-- comes from, so a device that moved to a new address is followed there.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -13,6 +17,12 @@ local BATTERY_KEY = "ShellyBattery"
 
 --- Persist key for the listener's port.
 local PORT_KEY = "ShellyWebhookPort"
+
+--- Persist key for the ports the device's webhooks may still call, until they are moved.
+local OLD_PORTS_KEY = "ShellyWebhookOldPorts"
+
+--- Persist key for the driver's webhook key.
+local KEY_KEY = "ShellyWebhookKey"
 
 --- The property that shows and sets the port.
 local PORT_PROPERTY = "Webhook Port"
@@ -32,14 +42,14 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field busy boolean Whether setting them is under way.
 --- @field failure string|nil What Connection Status shows while no port could be opened.
 --- @field listener ShellyListener
---- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string }
+--- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string) }
 local Battery = {}
 Battery.__index = Battery
 
 Battery.PORT_PROPERTY = PORT_PROPERTY
 Battery.PORT_TRIES = PORT_TRIES
 
---- @param opts table { connection: ShellyConnection, owner: integer, controllerAddress: fun(): string, deviceAddress: fun(): string }
+--- @param opts table { connection: ShellyConnection, owner: integer, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string) }
 --- @return ShellyBattery battery
 function Battery:new(opts)
   local instance = setmetatable({
@@ -53,11 +63,11 @@ function Battery:new(opts)
   }, self)
   instance.listener = Listener:new({
     decodeQuery = Wake.decodeQuery,
-    allowed = function(address)
-      return instance:allowed(address)
+    allowed = function(params)
+      return instance:allowed(params)
     end,
-    onRequest = function(path, params)
-      return instance:request(path, params)
+    onRequest = function(path, params, address)
+      return instance:request(path, params, address)
     end,
   })
   return instance
@@ -74,29 +84,95 @@ function Battery:port()
   return port
 end
 
+--- The driver's key, which its webhooks carry; made once and kept.
+--- @return string key 32 hex digits.
+function Battery:key()
+  local key = persist:get(KEY_KEY)
+  if type(key) == "string" and key:match("^%x+$") then
+    return key
+  end
+  -- Every driver's Lua starts from the same random seed, so seed from what differs between them and over time
+  local source = table.concat({
+    tostring(C4:UUID("Random")),
+    tostring(os.time()),
+    tostring(os.clock()),
+    tostring(C4:GetTime()),
+    tostring(self.owner),
+  }, "|")
+  local seed = 0
+  for i = 1, #source do
+    seed = (seed * 31 + source:byte(i)) % 2147483647
+  end
+  math.randomseed(seed)
+  local digits = {}
+  for i = 1, 32 do
+    digits[i] = string.format("%x", math.random(0, 15))
+  end
+  key = table.concat(digits)
+  persist:set(KEY_KEY, key)
+  return key
+end
+
+--- @return integer[] ports The ports the device's webhooks may still call, besides the driver's.
+function Battery:oldPorts()
+  local ports = persist:get(OLD_PORTS_KEY, {})
+  return type(ports) == "table" and ports or {}
+end
+
+--- @private
+--- @param ports integer[]
+function Battery:_setOldPorts(ports)
+  if #ports == 0 then
+    persist:delete(OLD_PORTS_KEY)
+  else
+    persist:set(OLD_PORTS_KEY, ports)
+  end
+end
+
 --- @return string base The listener's URL, as http://192.0.2.1:41234.
 function Battery:base()
   return string.format("http://%s:%d", tostring(self.opts.controllerAddress()), self:port())
 end
 
 --- Listen on a port, or the next free one after it, and show the one used. A port other than the one asked for
---- becomes the driver's, and the webhooks move to it at the next wake.
+--- becomes the driver's, and the webhooks move to it at the next wake. The port listened on before stays open until
+--- they have moved, since a sleeping device still calls it; when no new port opens, it stays the driver's.
 --- @private
 --- @param first integer
 --- @return boolean ok
 function Battery:_listen(first)
+  local previous = self.listener.port
   local last = math.min(first + PORT_TRIES - 1, 65535)
   for port = first, last do
     if self.listener:start(port) then
       self.failure = nil
-      if port ~= tonumber(persist:get(PORT_KEY)) then
+      if port ~= first then
         log:warn("Port %d is taken; the webhooks use port %d", first, port)
+      end
+      local old = {}
+      for _, p in ipairs(self:oldPorts()) do
+        if p ~= port and p ~= previous then
+          old[#old + 1] = p
+        end
+      end
+      if previous ~= 0 and previous ~= port then
+        old[#old + 1] = previous
+        self:_request()
+      end
+      self:_setOldPorts(old)
+      if port ~= tonumber(persist:get(PORT_KEY)) then
         persist:set(PORT_KEY, port)
         self:_request()
       end
       UpdateProperty(PORT_PROPERTY, tostring(port))
       return true
     end
+  end
+  if previous ~= 0 then
+    log:warn("Could not listen on ports %d-%d; the webhooks keep port %d", first, last, previous)
+    persist:set(PORT_KEY, previous)
+    UpdateProperty(PORT_PROPERTY, tostring(previous))
+    return false
   end
   self.failure = string.format(LISTEN_FAILED, first, last)
   log:warn("Could not listen for the Shelly's webhooks on ports %d-%d", first, last)
@@ -116,9 +192,13 @@ function Battery:_apply(battery)
     if self.listener.port ~= self:port() then
       self:_listen(self:port())
     end
+    for _, port in ipairs(self:oldPorts()) do
+      self.listener:open(port)
+    end
   else
     self.failure = nil
     self.listener:stop()
+    self:_setOldPorts({})
   end
 end
 
@@ -172,6 +252,12 @@ function Battery:setUp()
     end
     if self.requests == asked then
       self.pending = false
+      for _, port in ipairs(self:oldPorts()) do
+        if port ~= self.listener.port then
+          self.listener:close(port)
+        end
+      end
+      self:_setOldPorts({})
     else
       self:setUp()
     end
@@ -179,7 +265,9 @@ function Battery:setUp()
   conn
     :call("Webhook.List")
     :next(function(list)
-      local plan = Wake.plan(list and list.hooks, Wake.wanted(conn.status, self.owner, self:base()), self.owner)
+      local key = self:key()
+      local wanted = Wake.wanted(conn.status, self.owner, self:base(), key)
+      local plan = Wake.plan(list and list.hooks, wanted, self.owner, key)
       for _, want in ipairs(plan.skipped) do
         log:warn("No room on the Shelly for the webhook %s", want.name)
       end
@@ -217,24 +305,25 @@ function Battery:setUp()
     end)
 end
 
---- Whether a request comes from the device.
---- @param address string
+--- Whether a request carries the driver's key, so comes from a webhook it set.
+--- @param params table<string, string>
 --- @return boolean allowed
-function Battery:allowed(address)
-  if address == "" then
-    return false
-  end
-  local wifi = self.connection.status and self.connection.status.wifi
-  return address == self.opts.deviceAddress() or (type(wifi) == "table" and address == wifi.sta_ip)
+function Battery:allowed(params)
+  return type(params) == "table" and params.k == self:key()
 end
 
---- A webhook arrived from the device.
+--- A webhook arrived from the device. One from an address other than the device's follows it there.
 --- @param path string
 --- @param params table<string, string>
+--- @param address string Where it came from.
 --- @return boolean handled Whether the path is the driver's.
-function Battery:request(path, params)
+function Battery:request(path, params, address)
   if path ~= Wake.PATH then
     return false
+  end
+  if address ~= "" and address ~= self.opts.deviceAddress() then
+    log:info("The Shelly reports from %s now; following it", address)
+    self.opts.follow(address)
   end
   local report = Wake.parse(params)
   if not report then
@@ -275,12 +364,21 @@ end
 --- @param port integer
 --- @param status string ONLINE, or why not.
 function Battery:serverStatus(port, status)
-  if status == "ONLINE" or not self.battery or port ~= self.listener.port then
+  if status == "ONLINE" or not self.battery or not self.listener.ports[port] then
     return
   end
   log:warn("Stopped listening on port %d for the Shelly's webhooks: %s", port, tostring(status))
-  self.listener:stop()
-  if self:_listen(port + 1) then
+  local current = port == self.listener.port
+  self.listener:close(port)
+  if not current then
+    local old = {}
+    for _, p in ipairs(self:oldPorts()) do
+      if p ~= port then
+        old[#old + 1] = p
+      end
+    end
+    self:_setOldPorts(old)
+  elseif self:_listen(port + 1) then
     self:setUp()
   end
 end

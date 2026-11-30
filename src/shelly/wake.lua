@@ -5,9 +5,10 @@
 -- A battery Shelly holds no WebSocket while it sleeps. It wakes on a change
 -- or on its wakeup period, and then calls each webhook set for the event. The
 -- driver sets its webhooks while the device is awake, names each one with its
--- own prefix, and never edits or removes one without it. Each webhook's URL
--- carries the component and event, and the event's readings as ${ev.*} tokens
--- the device fills in.
+-- own prefix, and never edits or removes one without both that prefix and its
+-- key. Each webhook's URL carries the component and event, the event's
+-- readings as ${ev.*} tokens the device fills in, and last the driver's key,
+-- which the listener asks of every report.
 
 --- Apps that always run on batteries.
 local BATTERY_APPS = { HTG3 = true, FloodSG4 = true }
@@ -74,12 +75,22 @@ function Wake.prefix(owner)
   return "c4-" .. tostring(owner) .. "-"
 end
 
+--- Whether a URL carries a key as its k parameter.
+--- @param url any
+--- @param key string
+--- @return boolean
+function Wake.carries(url, key)
+  local query = type(url) == "string" and url:match("%?(.*)$")
+  return query ~= nil and ("&" .. query .. "&"):find("&k=" .. key .. "&", 1, true) ~= nil
+end
+
 --- The webhooks a device should have, one per component and event it reports.
 --- @param status table Shelly.GetStatus's result.
 --- @param owner string|number The driver's device id.
 --- @param base string The listener's URL, as http://192.0.2.1:41234.
+--- @param driverKey string The driver's key, which every report must carry.
 --- @return table[] wanted { name, cid, event, url } in a fixed order.
-function Wake.wanted(status, owner, base)
+function Wake.wanted(status, owner, base, driverKey)
   local keys = {}
   for key in pairs(type(status) == "table" and status or {}) do
     local kind = key:match("^(%a+):%d+$")
@@ -101,6 +112,7 @@ function Wake.wanted(status, owner, base)
       for _, name in ipairs(names) do
         query[#query + 1] = name .. "=${ev." .. spec.readings[name] .. "}"
       end
+      query[#query + 1] = "k=" .. driverKey
       hooks[#hooks + 1] = {
         name = Wake.prefix(owner) .. kind .. id .. "-" .. spec.event,
         cid = tonumber(id),
@@ -112,19 +124,38 @@ function Wake.wanted(status, owner, base)
   return hooks
 end
 
+--- Whether a webhook is the driver's: named with its prefix, and with a URL that carries its key.
+--- @param hook table One of Webhook.List's hooks.
+--- @param prefix string
+--- @param key string
+--- @return boolean
+local function owned(hook, prefix, key)
+  local name = type(hook.name) == "string" and hook.name or ""
+  if name:sub(1, #prefix) ~= prefix then
+    return false
+  end
+  for _, url in ipairs(type(hook.urls) == "table" and hook.urls or {}) do
+    if Wake.carries(url, key) then
+      return true
+    end
+  end
+  return false
+end
+
 --- What to change so a device has the wanted webhooks, touching only the driver's own.
 --- @param hooks table[] Webhook.List's hooks.
 --- @param wanted table[] Wake.wanted's result.
 --- @param owner string|number The driver's device id.
+--- @param key string The driver's key.
 --- @param limit? integer Webhooks the device keeps, BATTERY_HOOK_LIMIT when not given.
 --- @return table plan { create = table[], update = table[], delete = integer[], skipped = table[] }
-function Wake.plan(hooks, wanted, owner, limit)
+function Wake.plan(hooks, wanted, owner, key, limit)
   limit = limit or BATTERY_HOOK_LIMIT
   local prefix = Wake.prefix(owner)
   local own, foreign = {}, 0
   for _, hook in ipairs(type(hooks) == "table" and hooks or {}) do
     local name = type(hook.name) == "string" and hook.name or ""
-    if name:sub(1, #prefix) == prefix then
+    if owned(hook, prefix, key) then
       own[name] = own[name] or {}
       table.insert(own[name], hook)
     else

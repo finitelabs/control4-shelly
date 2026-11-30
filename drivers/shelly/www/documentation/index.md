@@ -213,9 +213,9 @@ Leave it blank for a device without one.
 Shows only for a battery Shelly. The port on the controller that the device's
 webhooks call. The driver picks one for each Shelly driver; change it if another
 service on the controller uses that port. The driver points its webhooks at the
-new port the next time the device wakes. When the port is taken, the driver
-uses the next free one of the four after it and shows that one here; when none
-is free, **Connection Status** says so.
+new port the next time the device wakes. When the port is taken, the driver uses
+the next free one of the four after it and shows that one here; when none is
+free, **Connection Status** says so.
 
 #### Connection Status (read-only)
 
@@ -428,19 +428,26 @@ connects, then:
   retrying, and keeps showing its last readings;
 - listens on **Webhook Port** for the device's reports;
 - while the device is awake, sets one webhook on it for each reading and alarm
-  it reports, each pointing at the controller. Their names start with `c4-` and
-  the driver's device ID. The driver adds, changes or removes only those, never
-  a webhook set in the Shelly app, and stays within the device's 10 webhooks;
-- when a webhook arrives from the device's address, updates the readings, fires
-  the events, and connects to read the device's full status while it is still
-  awake.
+  it reports, each pointing at the controller and carrying a key the driver
+  makes for itself. Their names start with `c4-` and the driver's device ID. The
+  driver adds, changes or removes only webhooks with both that name and its key,
+  never one set in the Shelly app or by another controller, and stays within the
+  device's 10 webhooks;
+- when a webhook with its key arrives, updates the readings, fires the events,
+  and connects to read the device's full status while it is still awake. The
+  driver refuses a report without its key.
 
 To add a battery Shelly, wake it first: press its button, then pick it in
 **Device** or type its **IP Address** while it is awake. Press the button again
 after changing **Webhook Port** or the device's profile, or wait for its next
-report, so the driver can set its webhooks. Give the device a fixed address in
-the router: the driver accepts reports only from the device's address, and can't
-follow a sleeping device to a new one.
+report, so the driver can set its webhooks. The driver keeps listening on the
+old port until it has moved them.
+
+A report with the driver's key from a new address means the device moved: the
+driver sets **IP Address** to it and connects there. An **IP Address** that
+holds a host name is kept. If the controller's address changes, the device's
+webhooks still point at the old one: press the device's button, then **Refresh
+Device** while it is awake, so the driver can point them at the new one.
 
 # <span style="color:#4594D1">Programming</span>
 
