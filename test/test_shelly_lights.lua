@@ -1,0 +1,228 @@
+-- Tests for src/shelly/lights.lua: a SHELLY_LIGHT connection per light, the light's state from its components'
+-- statuses, the calls a Shelly Light's SET makes, and the Shelly Light each light needs.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_lights.lua
+
+local T = require("testlib")
+require("c4_shim")
+
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local Lights = require("shelly.lights")
+
+local proxied = {}
+function C4:SendToProxy(idBinding, command, params)
+  proxied[#proxied + 1] = { id = idBinding, command = command, params = params }
+end
+local function lastTo(id)
+  for i = #proxied, 1, -1 do
+    if proxied[i].id == id then
+      return proxied[i]
+    end
+  end
+end
+local function stateTo(id)
+  local last = lastTo(id)
+  if not last or last.command ~= "STATE" then
+    return nil, nil
+  end
+  return DeserializeSafe(last.params.light), DeserializeSafe(last.params.state)
+end
+
+local calls = {}
+local refuse = false
+local isConnected = true
+local lights = Lights:new(function(method, params)
+  calls[#calls + 1] = { method = method, params = params }
+  if refuse then
+    return deferred.new():reject({ code = -103, message = "refused" })
+  end
+  return deferred.new():resolve(nil)
+end, function()
+  return isConnected
+end)
+
+-- The shapes a Shelly gives: a light's metering fields, and its Kelvin range in config.
+local function lightStatus(id, over)
+  local status = { id = id, source = "init", output = false, brightness = 100, apower = 0.0, aenergy = { total = 0 } }
+  for k, v in pairs(over or {}) do
+    status[k] = v
+  end
+  return status
+end
+
+T.section("which lights a device has")
+local found = Lights.found({
+  ["light:1"] = { id = 1 },
+  ["light:0"] = { id = 0, name = "Porch" },
+  ["cct:0"] = { id = 0, ct_range = { 3000, 6000 } },
+  ["cct:1"] = { id = 1 },
+  ["switch:0"] = { id = 0 },
+  sys = {},
+})
+T.eq("one per light component, numbered in kind order", #found, 4)
+T.eq("a light the device names takes its name", found[1].name, "Porch")
+T.eq("the others are Light N", found[2].name, "Light 2")
+T.eq("dimmers before whites", found[3].key, "cct:0")
+local joined = Lights.found({ ["rgb:0"] = { id = 0 }, ["cct:0"] = { id = 0, name = "Strip" } })
+T.eq("color and white on one strip are one light", #joined, 1)
+T.eq("keyed as the joined light", joined[1].key, "rgbcct:0")
+T.eq("named from either part", joined[1].name, "Strip")
+local mixed = Lights.found({ ["rgb:0"] = { id = 0 }, ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } })
+T.eq("a color light beside dimmers is its own", #mixed, 3)
+T.eq("numbered after them", mixed[3].key .. " " .. mixed[3].name, "rgb:0 Light 3")
+
+T.section("sync")
+local config = {
+  ["light:0"] = { id = 0 },
+  ["rgb:0"] = { id = 0 },
+  ["cct:0"] = { id = 0, ct_range = { 3000, 6000 } },
+  ["rgbw:0"] = { id = 0 },
+  sys = {},
+}
+local status = {
+  ["light:0"] = lightStatus(0, { output = true, brightness = 40, apower = 12.5, aenergy = { total = 1500 } }),
+  ["rgb:0"] = lightStatus(0, { output = true, rgb = { 255, 0, 0 }, brightness = 80, apower = 3 }),
+  ["cct:0"] = lightStatus(0, { ct = 4500, apower = 1 }),
+  ["rgbw:0"] = lightStatus(0, { rgb = { 0, 0, 255 }, white = 100 }),
+}
+lights:sync(config, status)
+local dimmer = bindings:getDynamicBinding("light", "light:0")
+local strip = bindings:getDynamicBinding("light", "rgbcct:0")
+local rgbw = bindings:getDynamicBinding("light", "rgbw:0")
+T.truthy("a connection per light", dimmer and strip and rgbw)
+T.eq("of class SHELLY_LIGHT", strip and strip.class, "SHELLY_LIGHT")
+T.eq("none for the joined light's parts", bindings:getDynamicBinding("light", "rgb:0"), nil)
+local info, state = stateTo(dimmer.bindingId)
+T.truthy("each told its state on sync", info and state)
+T.eq("a dimmer has no color", info.color or info.minK or false, false)
+T.eq("its on and brightness", { state.on, state.brightness }, { true, 40 })
+T.eq("its power and energy in kWh", { state.power, state.energy }, { 12.5, 1.5 })
+info, state = stateTo(strip.bindingId)
+T.eq("the strip shows color and whites", { info.color, info.minK, info.maxK }, { true, 3000, 6000 })
+T.eq("lit in color, from its color part", { state.on, state.brightness, state.rgb and state.rgb[1] }, { true, 80, 255 })
+T.eq("with no white while in color", state.ct, nil)
+T.eq("its power both parts' sum", state.power, 4)
+info, state = stateTo(rgbw.bindingId)
+T.eq("an RGBW light shows its color", { info.color, state.rgb and state.rgb[3] }, { true, 255 })
+
+T.section("reports")
+lights:changed("cct:0", lightStatus(0, { output = true, ct = 5000, brightness = 60 }))
+lights:changed("rgb:0", lightStatus(0, { output = false, rgb = { 255, 0, 0 } }))
+_, state = stateTo(strip.bindingId)
+T.eq("the strip lit in white shows its whites", { state.on, state.ct, state.brightness, state.rgb }, {
+  true,
+  5000,
+  60,
+  nil,
+})
+lights:changed(
+  "light:0",
+  lightStatus(0, { output = true, brightness = 10, transition = { target = { brightness = 90 } } })
+)
+_, state = stateTo(dimmer.bindingId)
+T.eq("a change still running reports where it ends", state.brightness, 90)
+lights:changed("light:0", lightStatus(0, { output = true, brightness = 90 }))
+_, state = stateTo(dimmer.bindingId)
+T.eq("and its end once it has", state.brightness, 90)
+lights:changed("light:0", { id = 0, output = false, brightness = 90 })
+_, state = stateTo(dimmer.bindingId)
+T.eq("a reading the device stops giving goes", state.power, nil)
+lights:changed("rgbw:0", lightStatus(0, { output = true, rgb = { 0, 0, 0 }, white = 255, brightness = 50 }))
+_, state = stateTo(rgbw.bindingId)
+T.eq("an RGBW light lit by its white alone shows white", { state.on, state.rgb }, { true, { 255, 255, 255 } })
+lights:changed("rgbw:0", lightStatus(0, { output = true, rgb = { 0, 0, 0 }, white = 0 }))
+_, state = stateTo(rgbw.bindingId)
+T.eq("and black with its white off", state.rgb, { 0, 0, 0 })
+local before = #proxied
+lights:changed("switch:0", { output = true })
+T.eq("another component tells no light", #proxied, before)
+
+T.section("SET")
+local function setOn(binding, body)
+  calls = {}
+  RFP[binding.bindingId](binding.bindingId, "SET", { body = SerializeSafe(body) })
+  return calls
+end
+local sent = setOn(dimmer, { on = true, brightness = 49.6, seconds = 2 })
+T.eq("a dimmer level goes as Light.Set", sent[1].method, "Light.Set")
+T.eq("in whole percent, over its time", sent[1].params, { id = 0, on = true, brightness = 50, transition_duration = 2 })
+sent = setOn(dimmer, { on = true, brightness = 0.2 })
+T.eq("never below 1 when on, and no time when there is none", sent[1].params, { id = 0, on = true, brightness = 1 })
+sent = setOn(dimmer, { on = false, brightness = 50 })
+T.eq("an off keeps the level", sent[1].params, { id = 0, on = false })
+sent = setOn(rgbw, { on = true, rgb = { 10, 20, 30 } })
+T.eq("an RGBW color goes with its white off", sent[1].method .. " " .. tostring(sent[1].params.white), "RGBW.Set 0")
+T.eq("the color as sent", sent[1].params.rgb, { 10, 20, 30 })
+sent = setOn(strip, { on = true, ct = 9000, brightness = 70 })
+T.eq("a white on the strip goes to its white part", sent[1].method, "CCT.Set")
+T.eq("clamped to its range", sent[1].params.ct, 6000)
+T.eq("the color part is already off, so only one call", #sent, 1)
+lights:changed("cct:0", lightStatus(0, { output = true, ct = 6000, brightness = 70 }))
+lights:changed("rgb:0", lightStatus(0, { output = false, rgb = { 255, 0, 0 }, brightness = 10 }))
+sent = setOn(strip, { on = true, rgb = { 0, 255, 0 } })
+T.eq("a color alone keeps the level the white showed", sent[1].params.brightness, 70)
+T.eq("a color goes to the color part", sent[1].method, "RGB.Set")
+T.eq(
+  "and turns the white part off",
+  sent[2] and (sent[2].method .. " " .. tostring(sent[2].params.on)),
+  "CCT.Set false"
+)
+lights:changed("rgb:0", lightStatus(0, { output = true, rgb = { 0, 255, 0 } }))
+lights:changed("cct:0", lightStatus(0, { output = false, ct = 6000 }))
+sent = setOn(strip, { on = true, brightness = 30 })
+T.eq("a level alone goes to the part lit", sent[1].method, "RGB.Set")
+sent = setOn(strip, { on = false })
+T.eq("an off turns off the part lit", sent[1].method .. " " .. tostring(sent[1].params.on), "RGB.Set false")
+sent = setOn(dimmer, { brightness = 50 })
+T.eq("a SET without on or off sends nothing", #sent, 0)
+
+T.section("refused and offline")
+refuse = true
+proxied = {}
+setOn(dimmer, { on = true })
+T.eq("a refused call tells the light where it still is", lastTo(dimmer.bindingId).command, "STATE")
+refuse = false
+isConnected = false
+proxied = {}
+sent = setOn(dimmer, { on = true })
+T.eq("nothing is sent while the device is away", #sent, 0)
+T.eq("and the light is told it can't be reached", lastTo(dimmer.bindingId).command, "OFFLINE")
+RFP[dimmer.bindingId](dimmer.bindingId, "REFRESH", {})
+T.eq("a REFRESH while away says so too", lastTo(dimmer.bindingId).command, "OFFLINE")
+isConnected = true
+RFP[dimmer.bindingId](dimmer.bindingId, "REFRESH", {})
+T.eq("and is answered with the state once back", lastTo(dimmer.bindingId).command, "STATE")
+proxied = {}
+lights:lost()
+T.eq("a lost connection tells every light", #proxied, 3)
+
+T.section("Shelly Lights needed")
+local needs = lights:needs("Kitchen")
+T.eq("one per light", #needs, 3)
+T.eq("the Shelly Light file, on its connection", { needs[1].file, needs[1].consumer, needs[1].class }, {
+  "shelly_light.c4z",
+  5002,
+  "SHELLY_LIGHT",
+})
+T.eq("named after this driver and the light", needs[1].name, "Kitchen Light 1")
+T.eq("the signature names each light", lights:signature(), "light:0,rgbcct:0,rgbw:0")
+
+T.section("a profile change")
+proxied = {}
+lights:sync({ ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } }, {
+  ["light:0"] = lightStatus(0),
+  ["light:1"] = lightStatus(1),
+})
+T.eq("a light the device lost loses its connection", bindings:getDynamicBinding("light", "rgbcct:0"), nil)
+T.eq("and its Shelly Light is told", lastTo(strip.bindingId).command, "OFFLINE")
+T.eq("the signature follows", lights:signature(), "light:0,light:1")
+T.eq("a Shelly Light for each light now", #lights:needs("Porch"), 2)
+local lone = Lights:new(function() end)
+lone:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("one light alone is named as the driver", lone:needs("Porch")[1].name, "Porch")
+
+T.finish()

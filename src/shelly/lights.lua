@@ -1,0 +1,542 @@
+--- The Shelly's lights: a SHELLY_LIGHT connection for each, which a Shelly Light driver binds to and shows as a
+--- Control4 light (shelly.light_protocol).
+---
+--- Each light is one Shelly component (light:N, rgb:N, rgbw:N or cct:N), except on a device in its RGB plus tunable
+--- white mode, where rgb:N and cct:N are one light: color from the first, whites from the second, only one lit at a
+--- time. Connections are keyed by component, so they stay put when the device's name for a light changes, and go
+--- when the device no longer has it; the Shelly Light bound to one is left in the project.
+
+local log = require("lib.logging")
+local bindings = require("lib.bindings")
+local Protocol = require("shelly.light_protocol")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class ShellyLightItem
+--- @field key string Its connection's key: its component, or rgbcct:N for a joined light.
+--- @field kind ShellyLightKind
+--- @field id integer Its Shelly id, N.
+--- @field name string Its name: the device's, or Light N.
+--- @field bindingId integer|nil Its SHELLY_LIGHT connection.
+--- @field config table<string, table> Its components' config, by component key.
+--- @field status table<string, table> Its components' last status, by component key.
+--- @field white boolean|nil A joined light's part last lit or set: true for its whites, false for its color.
+
+--- @class ShellyLights
+--- @field call fun(method: string, params: table): Deferred Sends a call to the device.
+--- @field connected fun(): boolean Whether the device is connected.
+--- @field items table<string, ShellyLightItem> The lights, by connection key.
+--- @field parts table<string, ShellyLightItem> The lights, by each of their component keys.
+local Lights = {}
+Lights.__index = Lights
+
+Lights.BINDINGS_NAMESPACE = "light"
+
+-- The order lights are numbered in, by kind.
+local KIND_ORDER = { light = 1, rgb = 2, rgbw = 3, cct = 4, rgbcct = 5 }
+
+-- The RPC method that sets each kind of component.
+local SET_METHOD = { light = "Light.Set", rgb = "RGB.Set", rgbw = "RGBW.Set", cct = "CCT.Set" }
+
+-- A tunable white's range where its config gives none.
+local DEFAULT_MIN_K, DEFAULT_MAX_K = 2700, 6500
+
+--- A component key's kind and id, when its kind is one of `kinds`.
+--- @param key any
+--- @param kinds table<string, any>
+--- @return string|nil kind
+--- @return integer|nil id
+local function parseKey(key, kinds)
+  if type(key) ~= "string" then
+    return nil, nil
+  end
+  local kind, id = key:match("^(%a+):(%d+)$")
+  if kind and kinds[kind] then
+    return kind, tointeger(id)
+  end
+  return nil, nil
+end
+
+--- @param key string
+--- @return string|nil kind
+--- @return integer|nil id
+local function split(key)
+  return parseKey(key, SET_METHOD)
+end
+
+--- The parts of a light: its one component, or a joined light's color and white.
+--- @param item ShellyLightItem
+--- @return string|nil colorKey
+--- @return string|nil whiteKey
+--- @return string|nil mainKey
+local function partsOf(item)
+  if item.kind == "rgbcct" then
+    return "rgb:" .. item.id, "cct:" .. item.id, nil
+  end
+  return nil, nil, item.kind .. ":" .. item.id
+end
+
+--- @param item ShellyLightItem
+--- @return string[]
+local function componentKeys(item)
+  local colorKey, whiteKey, mainKey = partsOf(item)
+  if mainKey then
+    return { mainKey }
+  end
+  return { colorKey, whiteKey }
+end
+
+--- @param value any
+--- @return string|nil
+local function ownName(value)
+  return type(value) == "string" and value:match("%S") and value or nil
+end
+
+--- @param call fun(method: string, params: table): Deferred Sends a call to the device.
+--- @param connected? fun(): boolean Whether the device is connected; always, when not given.
+--- @return ShellyLights lights
+function Lights:new(call, connected)
+  local instance = setmetatable({}, self)
+  instance.call = call
+  instance.connected = connected or function()
+    return true
+  end
+  instance.items = {}
+  instance.parts = {}
+  return instance
+end
+
+--- The Kelvin range of a light's whites, or nil for one without.
+--- @param item ShellyLightItem
+--- @return integer|nil minK
+--- @return integer|nil maxK Set exactly when minK is.
+local function whiteRange(item)
+  local _, whiteKey, mainKey = partsOf(item)
+  local key = whiteKey or (item.kind == "cct" and mainKey) or nil
+  if not key then
+    return nil, nil
+  end
+  local range = Select(item.config, key, "ct_range")
+  local lo, hi = tointeger(Select(range, 1)), tointeger(Select(range, 2))
+  if lo and hi and lo > 0 and hi > lo then
+    return lo, hi
+  end
+  return DEFAULT_MIN_K, DEFAULT_MAX_K
+end
+
+--- @param item ShellyLightItem
+--- @return ShellyLightInfo
+function Lights.info(item)
+  local minK, maxK = whiteRange(item)
+  return {
+    kind = item.kind,
+    color = item.kind == "rgb" or item.kind == "rgbw" or item.kind == "rgbcct",
+    minK = minK,
+    maxK = maxK,
+  }
+end
+
+--- A component's status as it will be once its running change ends: Shelly reports a change's end in `transition`.
+--- @param status table|nil
+--- @return table|nil
+local function settled(status)
+  local target = Select(status, "transition", "target")
+  if type(target) ~= "table" then
+    return status
+  end
+  local out = {}
+  for k, v in pairs(status) do
+    out[k] = v
+  end
+  for k, v in pairs(target) do
+    out[k] = v
+  end
+  return out
+end
+
+--- @param ... table|nil The statuses to add up.
+--- @return number|nil power
+--- @return number|nil energy
+local function metering(...)
+  local power, energy
+  for _, status in pairs({ ... }) do
+    local watts = tonumber(Select(status, "apower"))
+    if watts then
+      power = (power or 0) + watts
+    end
+    local wh = tonumber(Select(status, "aenergy", "total"))
+    if wh then
+      energy = (energy or 0) + wh / 1000
+    end
+  end
+  return power, energy
+end
+
+--- @param status table
+--- @return integer[]|nil
+local function rgbOf(status)
+  local rgb = status.rgb
+  if type(rgb) ~= "table" then
+    return nil
+  end
+  local out = {}
+  for i = 1, 3 do
+    local c = tonumber(rgb[i])
+    if not c then
+      return nil
+    end
+    out[i] = math.max(0, math.min(255, math.floor(c + 0.5)))
+  end
+  return out
+end
+
+--- Where a light is now, or nil before its components have reported.
+--- @param item ShellyLightItem
+--- @return ShellyLightState|nil
+function Lights.state(item)
+  local colorKey, whiteKey, mainKey = partsOf(item)
+  if mainKey then
+    local status = settled(item.status[mainKey])
+    if type(status) ~= "table" or type(status.output) ~= "boolean" then
+      return nil
+    end
+    local state = {
+      on = status.output,
+      brightness = tonumber(status.brightness) or 100,
+    }
+    if item.kind == "rgb" or item.kind == "rgbw" then
+      state.rgb = rgbOf(status)
+      -- Control4 drives only the color channels, so a light lit by its white channel alone shows as white
+      local rgb = state.rgb
+      if item.kind == "rgbw" and rgb and rgb[1] + rgb[2] + rgb[3] == 0 and (tonumber(status.white) or 0) > 0 then
+        state.rgb = { 255, 255, 255 }
+      end
+    elseif item.kind == "cct" then
+      state.ct = tointeger(status.ct)
+    end
+    state.power, state.energy = metering(item.status[mainKey])
+    return state
+  end
+  local color, white = settled(item.status[colorKey]), settled(item.status[whiteKey])
+  if type(color) ~= "table" or type(white) ~= "table" then
+    return nil
+  end
+  local colorOn, whiteOn = color.output == true, white.output == true
+  if colorOn ~= whiteOn then
+    item.white = whiteOn
+  end
+  local showsWhite = item.white ~= false
+  local part = showsWhite and white or color
+  local state = {
+    on = colorOn or whiteOn,
+    brightness = tonumber(part.brightness) or 100,
+  }
+  if showsWhite then
+    state.ct = tointeger(white.ct)
+  else
+    state.rgb = rgbOf(color)
+  end
+  state.power, state.energy = metering(item.status[colorKey], item.status[whiteKey])
+  return state
+end
+
+--- Tell a light's Shelly Light where it is, or that it can't be reached.
+--- @param item ShellyLightItem
+function Lights:tell(item)
+  if not item.bindingId then
+    return
+  end
+  local state = self.connected() and Lights.state(item) or nil
+  if not state then
+    SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
+    return
+  end
+  SendToProxy(item.bindingId, Protocol.STATE, {
+    light = SerializeSafe(Lights.info(item)),
+    state = SerializeSafe(state),
+  }, "NOTIFY")
+end
+
+--- One component's call for a SET.
+--- @param kind string Its component's kind.
+--- @param id integer
+--- @param set { brightness: number|nil, seconds: number|nil } The SET's level and time; on is its own argument.
+--- @param on boolean
+--- @return string method
+--- @return table params
+local function setCall(kind, id, set, on)
+  local params = { id = id, on = on }
+  if on and set.brightness then
+    params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
+  end
+  if set.seconds and set.seconds > 0 then
+    params.transition_duration = set.seconds
+  end
+  return SET_METHOD[kind], params
+end
+
+--- @param rgb any
+--- @return integer[]|nil
+local function validRgb(rgb)
+  return type(rgb) == "table" and rgbOf({ rgb = rgb }) or nil
+end
+
+--- The calls that put a light where a SET asks.
+--- @param item ShellyLightItem
+--- @param set ShellyLightSet
+--- @return { method: string, params: table }[]
+function Lights:calls(item, set)
+  local on = set.on == true
+  local rgb = validRgb(set.rgb)
+  local ct = tointeger(set.ct)
+  local minK, maxK = whiteRange(item)
+  if ct and minK and maxK then
+    ct = math.max(minK, math.min(maxK, ct))
+  end
+  local out = {}
+  local function add(kind, extra)
+    local method, params = setCall(kind, item.id, set, on)
+    for k, v in pairs(extra or {}) do
+      params[k] = v
+    end
+    out[#out + 1] = { method = method, params = params }
+  end
+  if item.kind ~= "rgbcct" then
+    local extra = {}
+    if (item.kind == "rgb" or item.kind == "rgbw") and rgb then
+      extra.rgb = rgb
+      if item.kind == "rgbw" then
+        extra.white = 0
+      end
+    elseif item.kind == "cct" and ct then
+      extra.ct = ct
+    end
+    add(item.kind, extra)
+    return out
+  end
+  local colorKey, whiteKey = partsOf(item)
+  if ct then
+    item.white = true
+  elseif rgb then
+    item.white = false
+  end
+  local white = item.white ~= false
+  local lit, other, otherKind = white and whiteKey or colorKey, white and colorKey or whiteKey, white and "rgb" or "cct"
+  -- Switching parts without a level keeps the level the light showed, not the one the dark part last had.
+  local level
+  if on and not set.brightness and Select(item.status, lit, "output") ~= true then
+    level = tonumber(Select(item.status, other, "brightness"))
+  end
+  if white then
+    add("cct", { ct = ct, brightness = level })
+  else
+    add("rgb", { rgb = rgb, brightness = level })
+  end
+  -- Only one part is lit at a time.
+  if Select(item.status, other, "output") == true then
+    local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
+    out[#out + 1] = { method = SET_METHOD[otherKind], params = params }
+  end
+  return out
+end
+
+--- Put a light where its Shelly Light asks. Nothing is sent while the device is not connected; a refused call tells
+--- the Shelly Light where the light still is.
+--- @param item ShellyLightItem
+--- @param set ShellyLightSet|nil
+function Lights:set(item, set)
+  if type(set) ~= "table" or type(set.on) ~= "boolean" then
+    log:warn("%s: a light command without on or off is dropped", item.name)
+    return
+  end
+  if not self.connected() then
+    log:warn("%s: not changing the light, the Shelly is not connected", item.name)
+    self:tell(item)
+    return
+  end
+  for _, c in ipairs(self:calls(item, set)) do
+    self.call(c.method, c.params):next(nil, function(err)
+      log:warn("%s: the Shelly refused %s: %s", item.name, c.method, tostring(err and err.message))
+      self:tell(item)
+      return nil
+    end)
+  end
+end
+
+--- Add or rename a light's connection, and take its Shelly Light's messages.
+--- @param key string
+--- @param kind ShellyLightKind
+--- @param id integer
+--- @param name string
+--- @return ShellyLightItem|nil
+function Lights:_add(key, kind, id, name)
+  local binding = bindings:getOrAddDynamicBinding(Lights.BINDINGS_NAMESPACE, key, "CONTROL", true, name, Protocol.CLASS)
+  if not binding then
+    log:warn("%s: could not add its light connection", name)
+    return nil
+  end
+  local item = self.items[key] or { key = key, config = {}, status = {} }
+  item.kind, item.id, item.name, item.bindingId = kind, id, name, binding.bindingId
+  self.items[key] = item
+  for _, part in ipairs(componentKeys(item)) do
+    self.parts[part] = item
+  end
+
+  RFP[binding.bindingId] = function(_, command, params)
+    log:trace("%s: %s", item.name, command)
+    if command == Protocol.SET then
+      self:set(item, DeserializeSafe(Select(params, "body")))
+    elseif command == Protocol.REFRESH then
+      self:tell(item)
+    end
+  end
+  OBC[binding.bindingId] = function(_, _, bound)
+    if toboolean(bound) then
+      self:tell(item)
+    end
+  end
+  return item
+end
+
+--- @param key string
+--- @return ShellyLightKind|nil kind
+--- @return integer|nil id
+local function keyKind(key)
+  return parseKey(key, KIND_ORDER)
+end
+
+--- Take Shelly Lights' messages on the connections saved from before, until the device is reached.
+function Lights:restore()
+  for key, binding in pairs(bindings:getDynamicBindings(Lights.BINDINGS_NAMESPACE)) do
+    local kind, id = keyKind(key)
+    if kind and id and not self.items[key] and binding.displayName then
+      self:_add(key, kind, id, binding.displayName)
+    end
+  end
+end
+
+--- The lights a device's components make, numbered from 1 in kind order.
+--- @param config table<string, table>
+--- @return { key: string, kind: ShellyLightKind, id: integer, name: string|nil }[]
+function Lights.found(config)
+  local list = {}
+  local seen = {}
+  for key, cfg in pairs(config or {}) do
+    local kind = split(key)
+    if kind and type(cfg) == "table" then
+      seen[key] = cfg
+    end
+  end
+  for key, cfg in pairs(seen) do
+    local kind, id = split(key)
+    if kind == "rgb" and seen["cct:" .. id] then
+      local name = ownName(cfg.name) or ownName(Select(seen, "cct:" .. id, "name"))
+      list[#list + 1] = { key = "rgbcct:" .. id, kind = "rgbcct", id = id, name = name }
+    elseif not (kind == "cct" and seen["rgb:" .. id]) then
+      list[#list + 1] = { key = key, kind = kind, id = id, name = ownName(cfg.name) }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.kind ~= b.kind then
+      return KIND_ORDER[a.kind] < KIND_ORDER[b.kind]
+    end
+    return a.id < b.id
+  end)
+  for i, found in ipairs(list) do
+    found.name = found.name or ("Light " .. i)
+  end
+  return list
+end
+
+--- Match the lights to the device's components, then tell each Shelly Light where its light is.
+--- @param config table<string, table> Shelly.GetConfig's result.
+--- @param status table<string, table> The device's status by component key.
+function Lights:sync(config, status)
+  local present = {}
+  self.parts = {}
+  for _, found in ipairs(Lights.found(config)) do
+    local item = self:_add(found.key, found.kind, found.id, found.name)
+    if item then
+      present[found.key] = true
+      item.config, item.status = {}, {}
+      for _, part in ipairs(componentKeys(item)) do
+        item.config[part] = Select(config, part)
+        item.status[part] = Select(status, part)
+      end
+    end
+  end
+  for key, _ in pairs(bindings:getDynamicBindings(Lights.BINDINGS_NAMESPACE)) do
+    if not present[key] then
+      local item = self.items[key]
+      if item and item.bindingId then
+        SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
+      end
+      log:info("The Shelly no longer has %s; removing its light connection", key)
+      bindings:deleteBinding(Lights.BINDINGS_NAMESPACE, key)
+      self.items[key] = nil
+    end
+  end
+  for _, item in pairs(self.items) do
+    self:tell(item)
+  end
+end
+
+--- Tell a light's Shelly Light about a component's new status, when it is one of its parts.
+--- @param key string
+--- @param status table|nil The component's whole status.
+function Lights:changed(key, status)
+  local item = self.parts[key]
+  if item and type(status) == "table" then
+    item.status[key] = status
+    self:tell(item)
+  end
+end
+
+--- The device can't be reached: tell every Shelly Light.
+function Lights:lost()
+  for _, item in pairs(self.items) do
+    if item.bindingId then
+      SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
+    end
+  end
+end
+
+--- The lights' keys in one string, which changes when the device's set of lights does.
+--- @return string
+function Lights:signature()
+  local keys = {}
+  for key, _ in pairs(self.items) do
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  return table.concat(keys, ",")
+end
+
+--- A Shelly Light for each light, named after this driver and the light.
+--- @param itemName string This driver's name in the project.
+--- @return CompanionNeed[]
+function Lights:needs(itemName)
+  local list = {}
+  for _, item in pairs(self.items) do
+    if item.bindingId then
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.bindingId < b.bindingId
+  end)
+  local needs = {}
+  for _, item in ipairs(list) do
+    needs[#needs + 1] = {
+      binding = item.bindingId,
+      file = Protocol.FILE,
+      consumer = Protocol.CONSUMER_BINDING,
+      class = Protocol.CLASS,
+      name = #list == 1 and itemName or (itemName .. " " .. item.name),
+    }
+  end
+  return needs
+end
+
+return Lights

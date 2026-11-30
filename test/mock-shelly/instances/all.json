@@ -43,6 +43,10 @@
       "profile": "i4-gen3"
     },
     {
+      "port": 18114,
+      "profile": "plus-rgbw-pm"
+    },
+    {
       "port": 18111,
       "profile": "plus-uni"
     },

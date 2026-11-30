@@ -1,0 +1,36 @@
+{
+  "name": "Mock Plus RGBW PM",
+  "gen": 2,
+  "model": "SNDC-0D4P10WW",
+  "app": "PlusRGBWPM",
+  "id_prefix": "shellyplusrgbwpm",
+  "mac": "02000000A00A",
+  "ip": "192.0.2.25",
+  "profile": "rgbw",
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "button"
+      },
+      "status": {
+        "state": null
+      }
+    },
+    "ble": {},
+    "bthome": {}
+  },
+  "profiles": {
+    "light": {
+      "light:0": {},
+      "light:1": {},
+      "light:2": {},
+      "light:3": {}
+    },
+    "rgb": {
+      "rgb:0": {}
+    },
+    "rgbw": {
+      "rgbw:0": {}
+    }
+  }
+}

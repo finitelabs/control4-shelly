@@ -13,7 +13,9 @@ local values = require("lib.values")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
+local companions = require("lib.companions")
 local Inputs = require("shelly.inputs")
+local Lights = require("shelly.lights")
 local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 --#ifdef DRIVERCENTRAL
@@ -27,6 +29,9 @@ local EVENT = {
   CONNECTED = 1,
   LOST_CONNECTION = 2,
 }
+
+--- Persist key for the lights the last full light setup gave a Shelly Light, as Lights:signature() gave them.
+local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
@@ -120,6 +125,7 @@ local function showSignal(wifi)
 end
 
 local connection
+local setUpLights
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -127,6 +133,11 @@ end, function()
   return connection:isConnected()
 end)
 local inputs = Inputs:new()
+local lights = Lights:new(function(method, params)
+  return connection:call(method, params)
+end, function()
+  return connection:isConnected()
+end)
 local power = Power:new(function()
   return gInitialized == true
 end)
@@ -165,6 +176,10 @@ connection = Connection:new({
     outputs:sync(conn.config, conn.status)
     inputs:sync(conn.config, conn.status)
     power:sync(conn.config, conn.status)
+    lights:sync(conn.config, conn.status)
+    if gInitialized and lights:signature() ~= persist:get(LIGHTS_SET_UP_KEY, "") then
+      setUpLights()
+    end
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
@@ -176,6 +191,7 @@ connection = Connection:new({
     outputs:changed(key, status)
     inputs:changed(key, status)
     power:changed(key, status)
+    lights:changed(key, status)
   end,
   onEvent = function(event)
     if event.event == "config_changed" then
@@ -185,6 +201,7 @@ connection = Connection:new({
     end
   end,
   onLost = function()
+    lights:lost()
     if not gWrongDevice then
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
@@ -320,6 +337,7 @@ function OnDriverInit()
   values:restoreValues()
   outputs:restore()
   inputs:restore()
+  lights:restore()
   power:hideLevels()
 end
 
@@ -479,6 +497,59 @@ function EC.Find_and_Add_Shellys()
       log:warn("Could not add Shellys: %s", tostring(err))
     end)
   end)
+end
+
+--- Give each light a Shelly Light: the one it had, a Shelly Light in this room bound to nothing, or a new one.
+--- The lights are remembered once each has one, so the next setup runs when the device's lights change.
+function setUpLights()
+  if companions.running then
+    log:print("Lights are already being set up")
+    return
+  end
+  local signature = lights:signature()
+  local needs = lights:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
+  if #needs == 0 then
+    persist:set(LIGHTS_SET_UP_KEY, signature)
+    log:print("This Shelly has no lights to set up")
+    return
+  end
+  log:print("Setting up %d light(s)", #needs)
+  companions:setup(needs, { spares = "room" }):next(function(result)
+    log:print(
+      "Lights set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
+      result.kept,
+      result.rebound,
+      result.spares,
+      result.added,
+      result.failed
+    )
+    if #result.missing > 0 then
+      log:warn("The controller has no %s, so no light was added", table.concat(result.missing, ", "))
+    elseif result.failed == 0 then
+      persist:set(LIGHTS_SET_UP_KEY, signature)
+    end
+    -- A sync while this setup ran found it running and set nothing up
+    if lights:signature() ~= signature then
+      setUpLights()
+    end
+  end, function(err)
+    log:warn("Could not set up lights: %s", tostring(err))
+  end)
+end
+
+function EC.Set_Up_Lights()
+  log:trace("EC.Set_Up_Lights()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not setting up lights: no active license")
+    return
+  end
+  --#endif
+  if not connection:isConnected() and lights:signature() == "" then
+    log:print("Connect to the Shelly first, so the driver knows its lights")
+    return
+  end
+  setUpLights()
 end
 
 function EC.Refresh_Device()

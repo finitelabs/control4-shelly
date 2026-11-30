@@ -54,6 +54,11 @@ that driver. It adds a driver for each Shelly not yet in the project, named from
 the device, in the same room, and points each one at its device. Enter
 **Password** on each new driver whose Shelly has one.
 
+A Shelly with lights (a dimmer, or a color or tunable white controller) gets a
+**Shelly Light** driver for each light, added and bound once the driver first
+reaches the device, in the same room. Install the Shelly Light driver on the
+controller first. See [Set Up Lights](#set-up-lights).
+
 The driver follows its Shelly by its MAC address, so a new IP address from the
 router is picked up on its own. A reservation still keeps another device from
 taking the Shelly's address.
@@ -198,6 +203,20 @@ Nothing is ever added unless this action is run.
 Reads the device's full status again, or reconnects if the driver is not
 connected.
 
+### Set Up Lights
+
+Gives each of the Shelly's lights a Shelly Light driver, bound to its Light
+connection. A connection already bound is left alone. One bound to nothing gets,
+in order: the Shelly Light it was bound to before, a Shelly Light in this room
+bound to nothing, or a new one, added in this room and named after this driver
+and the light. A Shelly with one light gives its Shelly Light this driver's
+name.
+
+The driver runs this on its own when it first learns the Shelly's lights, and
+again when they change, such as after a new device mode in the Shelly app. Run
+it by hand after unbinding or deleting a Shelly Light. The Lua tab shows what it
+did. A Shelly Light whose light is gone stays in the project, unbound.
+
 ## Connections
 
 The driver adds a connection for each output and input the Shelly has, once it
@@ -232,6 +251,23 @@ of that button: a tap as a tap, a long press as a hold until release.
 Changing an input's type in the Shelly app swaps its connection for the new
 type's. Count and analog inputs get no connection; their readings go to
 variables instead.
+
+### Light N (Shelly Light)
+
+A connection for each light, which a Shelly Light driver binds to (see
+[Set Up Lights](#set-up-lights)). A dimmer channel, a color channel, a color
+channel with white, and a tunable white channel are each one light. On a device
+in its color plus tunable white mode, the color and white channels are one
+light: picking a color lights the color channels, picking a white lights the
+white channels.
+
+On a color channel with white, Control4 drives the color channels only: picking
+a color turns the white channel off. A light lit by its white channel alone,
+from the Shelly app, shows as white in Control4.
+
+The Shelly Light is a Control4 light with brightness, color and color
+temperature as the light has them, ramps, presets, Dim-To-Warm, scenes and
+button links, and its own documentation covers it.
 
 # <span style="color:#4594D1">Programming</span>
 
