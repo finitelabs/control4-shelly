@@ -227,6 +227,10 @@
         <name>Refresh Device</name>
         <command>Refresh_Device</command>
       </action>
+      <action>
+        <name>Set Up Lights</name>
+        <command>Set_Up_Lights</command>
+      </action>
     </actions>
     <commands>
       <command>
