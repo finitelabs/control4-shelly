@@ -1,0 +1,224 @@
+-- What a battery Shelly needs that a powered one doesn't: telling one apart,
+-- the webhooks that make it report to the controller while it sleeps, and
+-- reading what a webhook brings back.
+--
+-- A battery Shelly holds no WebSocket while it sleeps. It wakes on a change
+-- or on its wakeup period, and then calls each webhook set for the event. The
+-- driver sets its webhooks while the device is awake, names each one with its
+-- own prefix, and never edits or removes one without it. Each webhook's URL
+-- carries the component and event, and the event's readings as ${ev.*} tokens
+-- the device fills in.
+
+--- Apps that always run on batteries.
+local BATTERY_APPS = { HTG3 = true, FloodSG4 = true }
+
+--- Webhooks a battery Shelly keeps, and URLs per webhook.
+local BATTERY_HOOK_LIMIT = 10
+local BATTERY_URL_LIMIT = 2
+
+--- The longest URL a webhook takes.
+local URL_LIMIT = 300
+
+--- The events each component type reports, and the readings each carries as
+--- query name and ${ev.*} field. A status patch for the component follows from
+--- the readings, or from `status` for an event that carries none.
+local EVENTS = {
+  temperature = { { event = "change", readings = { tC = "tC", tF = "tF" } } },
+  humidity = { { event = "change", readings = { rh = "rh" } } },
+  illuminance = { { event = "change", readings = { lux = "lux" } } },
+  flood = {
+    { event = "alarm", status = { alarm = true } },
+    { event = "alarm_off", status = { alarm = false } },
+  },
+}
+
+local Wake = {}
+
+Wake.BATTERY_HOOK_LIMIT = BATTERY_HOOK_LIMIT
+Wake.BATTERY_URL_LIMIT = BATTERY_URL_LIMIT
+Wake.URL_LIMIT = URL_LIMIT
+
+--- The path a webhook calls on the driver's listener.
+Wake.PATH = "/shelly"
+
+--- Whether a device runs on batteries and sleeps between reports.
+--- @param info table|nil Shelly.GetDeviceInfo's result.
+--- @param config table|nil Shelly.GetConfig's result.
+--- @param status table|nil Shelly.GetStatus's result.
+--- @return boolean battery
+function Wake.isBattery(info, config, status)
+  if type(info) == "table" and BATTERY_APPS[info.app] then
+    return true
+  end
+  local sys = type(config) == "table" and config.sys or nil
+  if
+    type(sys) == "table" and (sys.wakeup_period ~= nil or (type(sys.sleep) == "table" and sys.sleep.wakeup_period))
+  then
+    return true
+  end
+  for key, value in pairs(type(status) == "table" and status or {}) do
+    if key:match("^devicepower:%d+$") and type(value) == "table" then
+      local external = type(value.external) == "table" and value.external.present
+      if not external then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+--- The prefix of every webhook name one driver owns.
+--- @param owner string|number The driver's device id.
+--- @return string prefix
+function Wake.prefix(owner)
+  return "c4-" .. tostring(owner) .. "-"
+end
+
+--- The webhooks a device should have, one per component and event it reports.
+--- @param status table Shelly.GetStatus's result.
+--- @param owner string|number The driver's device id.
+--- @param base string The listener's URL, as http://192.0.2.1:41234.
+--- @return table[] wanted { name, cid, event, url } in a fixed order.
+function Wake.wanted(status, owner, base)
+  local keys = {}
+  for key in pairs(type(status) == "table" and status or {}) do
+    local kind = key:match("^(%a+):%d+$")
+    if kind and EVENTS[kind] then
+      keys[#keys + 1] = key
+    end
+  end
+  table.sort(keys)
+  local hooks = {}
+  for _, key in ipairs(keys) do
+    local kind, id = key:match("^(%a+):(%d+)$")
+    for _, spec in ipairs(EVENTS[kind]) do
+      local query = { "c=" .. kind .. ":" .. id, "e=" .. spec.event }
+      local names = {}
+      for name in pairs(spec.readings or {}) do
+        names[#names + 1] = name
+      end
+      table.sort(names)
+      for _, name in ipairs(names) do
+        query[#query + 1] = name .. "=${ev." .. spec.readings[name] .. "}"
+      end
+      hooks[#hooks + 1] = {
+        name = Wake.prefix(owner) .. kind .. id .. "-" .. spec.event,
+        cid = tonumber(id),
+        event = kind .. "." .. spec.event,
+        url = base .. Wake.PATH .. "?" .. table.concat(query, "&"),
+      }
+    end
+  end
+  return hooks
+end
+
+--- What to change so a device has the wanted webhooks, touching only the driver's own.
+--- @param hooks table[] Webhook.List's hooks.
+--- @param wanted table[] Wake.wanted's result.
+--- @param owner string|number The driver's device id.
+--- @param limit? integer Webhooks the device keeps, BATTERY_HOOK_LIMIT when not given.
+--- @return table plan { create = table[], update = table[], delete = integer[], skipped = table[] }
+function Wake.plan(hooks, wanted, owner, limit)
+  limit = limit or BATTERY_HOOK_LIMIT
+  local prefix = Wake.prefix(owner)
+  local own, foreign = {}, 0
+  for _, hook in ipairs(type(hooks) == "table" and hooks or {}) do
+    local name = type(hook.name) == "string" and hook.name or ""
+    if name:sub(1, #prefix) == prefix then
+      own[name] = own[name] or {}
+      table.insert(own[name], hook)
+    else
+      foreign = foreign + 1
+    end
+  end
+  local plan = { create = {}, update = {}, delete = {}, skipped = {} }
+  local used = foreign
+  for _, want in ipairs(wanted) do
+    local found = own[want.name] and table.remove(own[want.name], 1)
+    if #want.url > URL_LIMIT then
+      plan.skipped[#plan.skipped + 1] = want
+      if found then
+        plan.delete[#plan.delete + 1] = found.id
+      end
+    elseif found then
+      used = used + 1
+      local urls = type(found.urls) == "table" and found.urls or {}
+      if
+        found.event ~= want.event
+        or found.cid ~= want.cid
+        or found.enable == false
+        or #urls ~= 1
+        or urls[1] ~= want.url
+      then
+        plan.update[#plan.update + 1] = { id = found.id, want = want }
+      end
+    else
+      plan.create[#plan.create + 1] = want
+    end
+  end
+  for _, left in pairs(own) do
+    for _, hook in ipairs(left) do
+      plan.delete[#plan.delete + 1] = hook.id
+    end
+  end
+  table.sort(plan.delete)
+  local room = math.max(limit - used, 0)
+  while #plan.create > room do
+    table.insert(plan.skipped, table.remove(plan.create))
+  end
+  return plan
+end
+
+--- Decode a URL query string.
+--- @param query string|nil Such as c=temperature%3A0&tC=21.5.
+--- @return table<string, string> params
+function Wake.decodeQuery(query)
+  local params = {}
+  for pair in tostring(query or ""):gmatch("[^&]+") do
+    local name, value = pair:match("^([^=]*)=?(.*)$")
+    local function decode(s)
+      return (s:gsub("%+", " "):gsub("%%(%x%x)", function(hex)
+        return string.char(tonumber(hex, 16))
+      end))
+    end
+    if name and name ~= "" then
+      params[decode(name)] = decode(value or "")
+    end
+  end
+  return params
+end
+
+--- Read what a webhook brought: a status patch for its component and the event.
+--- @param params table<string, string> The webhook's query.
+--- @return table|nil report { key, patch, event } or nil when the webhook isn't one of the driver's.
+function Wake.parse(params)
+  local key = type(params) == "table" and params.c or nil
+  local kind, id = tostring(key or ""):match("^(%a+):(%d+)$")
+  local name = params and params.e
+  local spec
+  for _, candidate in ipairs(kind and EVENTS[kind] or {}) do
+    if candidate.event == name then
+      spec = candidate
+    end
+  end
+  if not spec then
+    return nil
+  end
+  local patch = {}
+  for field, value in pairs(spec.status or {}) do
+    patch[field] = value
+  end
+  for query, field in pairs(spec.readings or {}) do
+    local number = tonumber(params[query])
+    if number and number == number and number ~= math.huge and number ~= -math.huge then
+      patch[field] = number
+    end
+  end
+  return {
+    key = key,
+    patch = next(patch) and patch or nil,
+    event = { component = key, id = tonumber(id), event = name },
+  }
+end
+
+return Wake

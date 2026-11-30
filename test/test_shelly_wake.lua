@@ -1,0 +1,238 @@
+-- Tests for src/shelly/wake.lua and src/shelly/listener.lua: telling a battery
+-- Shelly apart, the webhooks it should have, a plan that touches only the
+-- driver's own within the device's limits, reading a webhook's query, and the
+-- listener answering only the device.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_wake.lua
+
+local T = require("testlib")
+require("c4_shim")
+JSON = require("JSON")
+
+local Wake = require("shelly.wake")
+local Listener = require("shelly.listener")
+
+local OWNER = 321
+local BASE = "http://192.0.2.1:40321"
+
+local HT_STATUS = {
+  ["temperature:0"] = { id = 0, tC = 21.0 },
+  ["humidity:0"] = { id = 0, rh = 45 },
+  ["devicepower:0"] = { id = 0, battery = { percent = 90 }, external = { present = false } },
+  sys = {},
+  wifi = { rssi = -60 },
+}
+
+T.section("telling a battery device apart")
+do
+  T.truthy("H&T Gen3 by its app", Wake.isBattery({ app = "HTG3" }, {}, {}))
+  T.truthy("Flood Gen4 by its app", Wake.isBattery({ app = "FloodSG4" }, {}, {}))
+  T.truthy("a wakeup period", Wake.isBattery({ app = "X" }, { sys = { sleep = { wakeup_period = 3600 } } }, {}))
+  T.truthy("a wakeup period on sys", Wake.isBattery({ app = "X" }, { sys = { wakeup_period = 3600 } }, {}))
+  T.truthy("a battery devicepower", Wake.isBattery({ app = "X" }, {}, HT_STATUS))
+  T.falsy(
+    "a devicepower on external power",
+    Wake.isBattery({ app = "X" }, {}, { ["devicepower:0"] = { external = { present = true } } })
+  )
+  T.falsy("a relay", Wake.isBattery({ app = "Plus1PM" }, { sys = {} }, { ["switch:0"] = {} }))
+  T.falsy("nothing known yet", Wake.isBattery(nil, nil, nil))
+end
+
+T.section("the webhooks a device should have")
+local wanted = Wake.wanted(HT_STATUS, OWNER, BASE)
+do
+  T.eq("one per reading component", #wanted, 2)
+  T.eq("humidity first, by key", wanted[1].event, "humidity.change")
+  T.eq("named with the driver's prefix", wanted[1].name, "c4-321-humidity0-change")
+  T.eq("for its component", wanted[1].cid, 0)
+  T.eq("humidity url", wanted[1].url, BASE .. "/shelly?c=humidity:0&e=change&rh=${ev.rh}")
+  T.eq("temperature url", wanted[2].url, BASE .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}")
+  local flood = Wake.wanted({ ["flood:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE)
+  T.eq("flood alarm and alarm off", #flood, 2)
+  T.eq("alarm", flood[1].event, "flood.alarm")
+  T.eq("alarm off", flood[2].event, "flood.alarm_off")
+  for _, hook in ipairs(Wake.wanted(HT_STATUS, OWNER, BASE)) do
+    T.truthy("within the URL limit: " .. hook.name, #hook.url <= Wake.URL_LIMIT)
+  end
+end
+
+T.section("a plan for an empty device")
+do
+  local plan = Wake.plan({}, wanted, OWNER)
+  T.eq("creates both", #plan.create, 2)
+  T.eq("updates none", #plan.update, 0)
+  T.eq("deletes none", #plan.delete, 0)
+end
+
+local function asHooks(list, firstId)
+  local hooks = {}
+  for i, want in ipairs(list) do
+    hooks[#hooks + 1] =
+      { id = firstId + i - 1, name = want.name, cid = want.cid, event = want.event, enable = true, urls = { want.url } }
+  end
+  return hooks
+end
+
+T.section("a plan is idempotent")
+do
+  local plan = Wake.plan(asHooks(wanted, 1), wanted, OWNER)
+  T.eq("creates none", #plan.create, 0)
+  T.eq("updates none", #plan.update, 0)
+  T.eq("deletes none", #plan.delete, 0)
+end
+
+T.section("a plan leaves foreign webhooks alone")
+do
+  local hooks = {
+    { id = 1, name = "porch light", event = "temperature.change", cid = 0, enable = true, urls = { "http://x/y" } },
+    { id = 2, name = "c4-999-temperature0-change", event = "temperature.change", cid = 0, urls = { BASE } },
+    { id = 3, name = nil, event = "humidity.change", cid = 0, urls = { "http://x/z" } },
+  }
+  local plan = Wake.plan(hooks, wanted, OWNER)
+  T.eq("creates the driver's", #plan.create, 2)
+  T.eq("deletes nothing it didn't make", #plan.delete, 0)
+  T.eq("updates nothing it didn't make", #plan.update, 0)
+end
+
+T.section("a plan fixes and removes its own")
+do
+  local hooks = asHooks(wanted, 5)
+  hooks[1].urls = { "http://192.0.2.9:40321/shelly?c=humidity:0&e=change&rh=${ev.rh}" }
+  hooks[#hooks + 1] = { id = 9, name = "c4-321-illuminance0-change", event = "illuminance.change", urls = { BASE } }
+  hooks[#hooks + 1] = { id = 10, name = "c4-321-temperature0-change", event = "temperature.change", urls = { BASE } }
+  local plan = Wake.plan(hooks, wanted, OWNER)
+  T.eq("updates the one with an old address", #plan.update, 1)
+  T.eq("by its id", plan.update[1].id, 5)
+  T.eq("deletes the one no longer wanted and a duplicate", table.concat(plan.delete, ","), "9,10")
+  T.eq("creates none", #plan.create, 0)
+end
+
+T.section("a plan stays within the limit")
+do
+  local hooks = {}
+  for i = 1, 9 do
+    hooks[i] = { id = i, name = "theirs " .. i, event = "temperature.change", urls = { "http://x" } }
+  end
+  local plan = Wake.plan(hooks, wanted, OWNER)
+  T.eq("creates what fits", #plan.create, 1)
+  T.eq("skips the rest", #plan.skipped, 1)
+  T.eq("the first wanted gets the room", plan.create[1].name, wanted[1].name)
+  hooks[10] = { id = 10, name = "theirs 10", event = "temperature.change", urls = { "http://x" } }
+  T.eq("a full device gets none", #Wake.plan(hooks, wanted, OWNER).create, 0)
+  local mine = asHooks({ wanted[2] }, 20)
+  table.remove(hooks)
+  for _, hook in ipairs(mine) do
+    hooks[#hooks + 1] = hook
+  end
+  local kept = Wake.plan(hooks, wanted, OWNER)
+  T.eq("a kept webhook counts toward the limit", #kept.create, 0)
+  T.eq("so the other is skipped", kept.skipped[1].name, wanted[1].name)
+end
+
+T.section("a plan skips a URL that is too long")
+do
+  local long = Wake.wanted(HT_STATUS, OWNER, "http://" .. string.rep("a", 300))
+  local plan = Wake.plan({}, long, OWNER)
+  T.eq("creates none", #plan.create, 0)
+  T.eq("skips both", #plan.skipped, 2)
+end
+
+T.section("reading a webhook")
+do
+  local q = Wake.decodeQuery("c=temperature%3A0&e=change&tC=21.5&tF=70.7&x=a+b")
+  T.eq("decodes escapes", q.c, "temperature:0")
+  T.eq("decodes a plus", q.x, "a b")
+  local report = Wake.parse(q)
+  T.eq("the component", report.key, "temperature:0")
+  T.eq("its reading", report.patch.tC, 21.5)
+  T.eq("its other reading", report.patch.tF, 70.7)
+  T.eq("the event", report.event.event, "change")
+  T.eq("the event's component", report.event.component, "temperature:0")
+  T.eq("the event's id", report.event.id, 0)
+
+  local flood = Wake.parse(Wake.decodeQuery("c=flood:0&e=alarm"))
+  T.eq("an alarm sets the state", flood.patch.alarm, true)
+  T.eq("alarm off clears it", Wake.parse(Wake.decodeQuery("c=flood:0&e=alarm_off")).patch.alarm, false)
+
+  local unfilled = Wake.parse(Wake.decodeQuery("c=humidity:0&e=change&rh=${ev.rh}"))
+  T.eq("an unfilled token is dropped", unfilled.patch, nil)
+  T.eq("but the event stands", unfilled.event.event, "change")
+  T.eq("not a number is dropped", Wake.parse(Wake.decodeQuery("c=humidity:0&e=change&rh=nan")).patch, nil)
+  T.eq("unknown component", Wake.parse(Wake.decodeQuery("c=switch:0&e=on")), nil)
+  T.eq("unknown event", Wake.parse(Wake.decodeQuery("c=temperature:0&e=boom")), nil)
+  T.eq("a bad key", Wake.parse(Wake.decodeQuery("c=temperature&e=change")), nil)
+  T.eq("nothing", Wake.parse({}), nil)
+end
+
+T.section("the listener answers only the device")
+do
+  local sent, closed, created, destroyed = {}, {}, {}, 0
+  function C4:CreateServer(port)
+    created[#created + 1] = port
+  end
+  function C4:DestroyServer()
+    destroyed = destroyed + 1
+  end
+  function C4:ServerSend(handle, data)
+    sent[handle] = (sent[handle] or "") .. data
+  end
+  function C4:ServerCloseClient(handle)
+    closed[handle] = true
+  end
+  local requests = {}
+  local listener = Listener:new({
+    decodeQuery = Wake.decodeQuery,
+    allowed = function(address)
+      return address == "192.0.2.16"
+    end,
+    onRequest = function(path, params)
+      requests[#requests + 1] = { path = path, params = params }
+      return path == "/shelly"
+    end,
+  })
+  listener:start(40321)
+  T.eq("listens on the port", created[1], 40321)
+  listener:start(40322)
+  T.eq("closes the old server first", destroyed, 1)
+
+  listener:data(1, "GET /shelly?c=temperature:0&e=change&tC=20 HTTP/1.1\r\nHost: x\r\n\r\n", "192.0.2.99")
+  T.eq("refuses another address", sent[1]:match("^HTTP/1.1 (%d+)"), "403")
+  T.truthy("and closes", closed[1])
+  T.eq("and passes nothing on", #requests, 0)
+
+  listener:data(2, "GET /shelly?c=temperature:0&e=change&tC=20 HTTP/1.1\r\n", "192.0.2.16")
+  T.eq("waits for the whole head", sent[2], nil)
+  listener:data(2, "Host: x\r\n\r\n", "192.0.2.16")
+  T.eq("answers the device", sent[2]:match("^HTTP/1.1 (%d+)"), "200")
+  T.eq("with its path", requests[1].path, "/shelly")
+  T.eq("and query", requests[1].params.tC, "20")
+
+  local body = '{"c":"humidity:0","e":"change","rh":50}'
+  listener:data(3, "POST /shelly HTTP/1.1\r\nContent-Length: " .. #body .. "\r\n\r\n" .. body:sub(1, 10), "192.0.2.16")
+  T.eq("waits for the whole body", sent[3], nil)
+  listener:data(3, body:sub(11), "192.0.2.16")
+  T.eq("a POST with JSON", requests[2].params.rh, "50")
+  T.eq("its component", requests[2].params.c, "humidity:0")
+
+  listener:data(4, "POST /shelly HTTP/1.1\r\nContent-Length: 15\r\n\r\nc=flood:0&e=al", "192.0.2.16")
+  listener:data(4, "a", "192.0.2.16")
+  T.eq("a POST with a form", requests[3].params.e, "ala")
+
+  listener:data(5, "GET /other HTTP/1.1\r\n\r\n", "192.0.2.16")
+  T.eq("another path is not found", sent[5]:match("^HTTP/1.1 (%d+)"), "404")
+  listener:data(6, "PUT /shelly HTTP/1.1\r\n\r\n", "192.0.2.16")
+  T.eq("another method is refused", sent[6]:match("^HTTP/1.1 (%d+)"), "405")
+  listener:data(7, string.rep("x", 5000), "192.0.2.16")
+  T.eq("too much is refused", sent[7]:match("^HTTP/1.1 (%d+)"), "413")
+
+  listener:data(8, "GET /shelly", "192.0.2.16")
+  listener:connection(8, "OFFLINE")
+  T.eq("a client that leaves is forgotten", listener.buffers[8], nil)
+  listener:stop()
+  T.eq("stops", listener.port, 0)
+end
+
+T.finish()
