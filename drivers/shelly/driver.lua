@@ -40,6 +40,8 @@ local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
+--- The port the device took encrypted connections on, for a unit that accepts only those.
+local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
@@ -119,7 +121,7 @@ local function showDevice(conn)
   UpdateProperty("Model", model)
   UpdateProperty("Firmware", tostring(info.ver or ""))
   UpdateProperty("MAC Address", tostring(info.mac or ""))
-  UpdateProperty("Encrypted Connection", "No")
+  UpdateProperty("Encrypted Connection", conn.tlsPort and "Yes" or "No")
 end
 
 --- Show the Wi-Fi signal from a wifi status.
@@ -164,14 +166,11 @@ connection = Connection:new({
       text = battery.failure
     end
     UpdateProperty("Connection Status", text)
-    if text == Connection.STATUS.ENCRYPTED_ONLY then
-      UpdateProperty("Encrypted Connection", "Yes")
-    end
     if text:find("^Offline") then
       gLost = true
       startFollowing()
     elseif text ~= Connection.STATUS.CONNECTING then
-      -- Connected, or refused for a password or encryption: the device answers where it is.
+      -- Connected, or refused for a password: the device answers where it is.
       gLost = false
       stopFollowing()
     end
@@ -230,6 +229,9 @@ connection = Connection:new({
       inputs:event(event)
     end
   end,
+  onTlsPort = function(port)
+    persist:set(TLS_PORT_PERSIST_KEY, port)
+  end,
   onLost = function()
     lights:lost()
     shades:lost()
@@ -266,7 +268,7 @@ function connectDevice()
   end
   --#endif
   gWrongDevice = false
-  connection:configure(Properties["IP Address"], Properties["Password"])
+  connection:configure(Properties["IP Address"], Properties["Password"], persist:get(TLS_PORT_PERSIST_KEY))
 end
 
 --- @param device ShellyFound
@@ -470,6 +472,7 @@ function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address('%s')", propertyValue)
   if gInitialized then
     persist:delete(MAC_PERSIST_KEY)
+    persist:delete(TLS_PORT_PERSIST_KEY)
     gLost = false
     stopFollowing()
     connectDevice()
@@ -496,6 +499,11 @@ function OPC.Device(propertyValue)
     persist:set(MAC_PERSIST_KEY, device.mac)
   else
     persist:delete(MAC_PERSIST_KEY)
+  end
+  if device.tlsPort then
+    persist:set(TLS_PORT_PERSIST_KEY, device.tlsPort)
+  else
+    persist:delete(TLS_PORT_PERSIST_KEY)
   end
   gLost = false
   stopFollowing()
