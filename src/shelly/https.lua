@@ -1,6 +1,3 @@
--- Where an HTTPS URL points: its host and port. A unit that accepts only encrypted connections
--- redirects to one, and the connection and discovery read it the same way.
-
 local Https = {}
 
 --- The host and port of an https URL, with or without a path; the port is 443 when it names none.
