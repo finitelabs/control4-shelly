@@ -13,9 +13,8 @@
 --- Apps that always run on batteries.
 local BATTERY_APPS = { HTG3 = true, FloodSG4 = true }
 
---- Webhooks a battery Shelly keeps, and URLs per webhook.
+--- Webhooks a battery Shelly keeps.
 local BATTERY_HOOK_LIMIT = 10
-local BATTERY_URL_LIMIT = 2
 
 --- The longest URL a webhook takes.
 local URL_LIMIT = 300
@@ -35,8 +34,6 @@ local EVENTS = {
 
 local Wake = {}
 
-Wake.BATTERY_HOOK_LIMIT = BATTERY_HOOK_LIMIT
-Wake.BATTERY_URL_LIMIT = BATTERY_URL_LIMIT
 Wake.URL_LIMIT = URL_LIMIT
 
 --- The path a webhook calls on the driver's listener.

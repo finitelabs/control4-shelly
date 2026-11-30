@@ -46,9 +46,6 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 local Battery = {}
 Battery.__index = Battery
 
-Battery.PORT_PROPERTY = PORT_PROPERTY
-Battery.PORT_TRIES = PORT_TRIES
-
 --- @param opts table { connection: ShellyConnection, owner: integer, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string) }
 --- @return ShellyBattery battery
 function Battery:new(opts)
@@ -312,7 +309,8 @@ function Battery:allowed(params)
   return type(params) == "table" and params.k == self:key()
 end
 
---- A webhook arrived from the device. One from an address other than the device's follows it there.
+--- A webhook arrived from the device. One from an address other than the device's IP address follows it there; a
+--- device given by host name is left to its name.
 --- @param path string
 --- @param params table<string, string>
 --- @param address string Where it came from.
@@ -321,7 +319,9 @@ function Battery:request(path, params, address)
   if path ~= Wake.PATH then
     return false
   end
-  if address ~= "" and address ~= self.opts.deviceAddress() then
+  local current = self.opts.deviceAddress()
+  local byAddress = current == "" or current:match("^%d+%.%d+%.%d+%.%d+$")
+  if address ~= "" and address ~= current and byAddress then
     log:info("The Shelly reports from %s now; following it", address)
     self.opts.follow(address)
   end

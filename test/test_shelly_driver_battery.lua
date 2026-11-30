@@ -404,6 +404,19 @@ do
   )
   T.eq("and sets it", Properties["IP Address"], "192.0.2.41")
   T.eq("its reading too", Variables["TEMPERATURE_C"], "13")
+
+  Properties["IP Address"] = "shelly-ht.local"
+  local printed = {}
+  local realPrint = print
+  print = function(...)
+    printed[#printed + 1] = table.concat({ ... }, " ")
+  end
+  local answered = webhook("c=temperature:0&e=change&tC=12", "192.0.2.42", port)
+  print = realPrint
+  T.eq("for a device given by host name, a report is answered", answered, "200")
+  T.eq("and its reading read", Variables["TEMPERATURE_C"], "12")
+  T.eq("the host name stays", Properties["IP Address"], "shelly-ht.local")
+  T.falsy("and no move is logged", table.concat(printed, "\n"):find("now; following it", 1, true))
 end
 
 T.finish()
