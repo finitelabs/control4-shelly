@@ -198,6 +198,11 @@ function Lights.state(item)
     }
     if item.kind == "rgb" or item.kind == "rgbw" then
       state.rgb = rgbOf(status)
+      -- Control4 drives only the color channels, so a light lit by its white channel alone shows as white
+      local rgb = state.rgb
+      if item.kind == "rgbw" and rgb and rgb[1] + rgb[2] + rgb[3] == 0 and (tonumber(status.white) or 0) > 0 then
+        state.rgb = { 255, 255, 255 }
+      end
     elseif item.kind == "cct" then
       state.ct = tointeger(status.ct)
     end
