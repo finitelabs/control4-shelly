@@ -49,3 +49,5 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   power.
 - Added reading the Shelly's settings again when they change, so connections
   follow renamed, added, removed and retyped outputs and inputs.
+- Added the Shelly Shade driver, a Control4 blind for each Shelly cover and for
+  its slats, with the Set Up Shades and Calibrate actions.
