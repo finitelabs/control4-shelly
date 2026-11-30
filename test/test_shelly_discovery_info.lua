@@ -99,6 +99,27 @@ do
   T.eq("keeps the port it names", device.tlsPort, 18443)
 end
 
+T.section("a redirect to another host")
+do
+  transfers = {}
+  serve(function(url)
+    if url:match("^http://") then
+      return { code = 301, headers = { Location = "https://203.0.113.9:18443/rpc/Shelly.GetDeviceInfo" } }
+    end
+    return { code = 200, headers = JSON_HEADERS, body = INFO }
+  end)
+  local device = { ip = "192.0.2.24", port = 80, gen = 2 }
+  local info, failed
+  Discovery.getInfo(device):next(function(result)
+    info = result
+  end, function(err)
+    failed = err
+  end)
+  T.eq("gives no info", info, nil)
+  T.truthy("but fails", failed)
+  T.eq("and no TLS port", device.tlsPort, nil)
+end
+
 T.section("a unit answering on 443")
 do
   transfers = {}

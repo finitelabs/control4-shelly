@@ -57,7 +57,7 @@ end
 
 --- Reads a device's Shelly.GetDeviceInfo; a test puts its own in place. A unit that accepts only encrypted
 --- connections redirects to HTTPS, which is followed without checking its certificate, signed by Shelly's own CA;
---- the port it lands on is kept as the device's tlsPort.
+--- the port it lands on is kept as the device's tlsPort. A redirect to another host gives nothing.
 --- @param device ShellyFound The device to ask.
 --- @return Deferred<table, any> info The result, rejected when the device did not answer.
 function Discovery.getInfo(device)
@@ -66,6 +66,11 @@ function Discovery.getInfo(device)
   local options = { timeout = INFO_TIMEOUT, maxRedirects = 1, ssl_verify_peer = false, ssl_verify_host = false }
   return http:get(url, nil, options):next(function(response)
     local landed = tostring(response.url or url)
+    -- A redirect to another host would answer for a different device.
+    local host = landed:lower():match("^https?://%[?([^%]/:?#]+)")
+    if host ~= device.ip:lower() then
+      return deferred.new():reject("redirected to another host")
+    end
     local _, port = Https.parse(landed)
     if port then
       device.tlsPort = port
