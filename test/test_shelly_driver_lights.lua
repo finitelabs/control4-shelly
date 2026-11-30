@@ -166,6 +166,30 @@ result = { kept = 2, rebound = 0, spares = 0, added = 0, failed = 0, missing = {
 ExecuteCommand("Set_Up_Lights", {})
 T.eq("Set Up Lights runs it on asking", #setups, 4)
 
+T.section("lights that change while a setup runs")
+local pending
+function companions:setup(needs, options)
+  setups[#setups + 1] = { needs = needs, options = options }
+  self.running = true
+  pending = deferred.new()
+  return pending
+end
+ExecuteCommand("Set_Up_Lights", {})
+T.eq("a setup starts", #setups, 5)
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyEvent","params":{"ts":3,"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":3,"cfg_rev":8}]}}'
+)
+config["light:2"] = { id = 2 }
+s:reply(config)
+T.eq("the new light waits for the running setup", #setups, 5)
+companions.running = false
+pending:resolve(result)
+T.eq("which then runs again for it", #setups, 6)
+T.eq("with all three lights", #setups[6].needs, 3)
+companions.running = false
+pending:resolve(result)
+
 T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)

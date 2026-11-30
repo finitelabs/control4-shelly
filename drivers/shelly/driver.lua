@@ -528,6 +528,10 @@ function setUpLights()
     elseif result.failed == 0 then
       persist:set(LIGHTS_SET_UP_KEY, signature)
     end
+    -- A sync while this setup ran found it running and set nothing up
+    if lights:signature() ~= signature then
+      setUpLights()
+    end
   end, function(err)
     log:warn("Could not set up lights: %s", tostring(err))
   end)
