@@ -13,8 +13,8 @@
 --- component id, so an add-on sensor doesn't rename the device's own. Zones are always numbered. A connection or event
 --- takes the device's own name for its component when it has one; variables keep their numbered names.
 ---
---- Events fire only from the device's reports, never from a sync, so a reconnect doesn't run programming for what
---- happened while the driver wasn't listening.
+--- Events fire on a change of state the driver sees, from a report or from a reconnect's sync, the same as the contact
+--- proxies' own Opened and Closed. Only the first state after the driver loads is no change, so it fires nothing.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
@@ -319,8 +319,7 @@ end
 
 --- @param item ShellySensorContact
 --- @param status table|nil
---- @param fire boolean Whether a change runs its event.
-function Sensors:_reportContact(item, status, fire)
+function Sensors:_reportContact(item, status)
   if type(status) ~= "table" then
     return
   end
@@ -332,9 +331,7 @@ function Sensors:_reportContact(item, status, fire)
     tellContact(item, detected, first)
     if not first then
       log:info("%s: %s", item.name, detected and spec.on.says or spec.off.says)
-      if fire then
-        events:fire(Sensors.EVENTS_NAMESPACE, item.key .. ":" .. (detected and spec.on.key or spec.off.key))
-      end
+      events:fire(Sensors.EVENTS_NAMESPACE, item.key .. ":" .. (detected and spec.on.key or spec.off.key))
     end
   end
   if item.kind == "presencezone" then
@@ -355,8 +352,7 @@ local function reportIlluminance(number, status)
 end
 
 --- @param status table|nil
---- @param fire boolean Whether falling to low runs Battery Low.
-function Sensors:_reportBattery(status, fire)
+function Sensors:_reportBattery(status)
   local percent = tonumber(Select(status, "battery", "percent"))
   if not percent or not tofinite(percent) then
     return
@@ -366,7 +362,7 @@ function Sensors:_reportBattery(status, fire)
   local was = self.battery
   self.battery = percent
   local low = Sensors.BATTERY_LOW_PERCENT
-  if fire and was ~= nil and was > low and percent <= low then
+  if was ~= nil and was > low and percent <= low then
     log:info("Battery low: %d%%", percent)
     events:fire(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT)
   end
@@ -380,7 +376,8 @@ local function reportSignal(wifi)
   end
 end
 
---- Match the sensors to the device's components, then show each one's reading. Nothing fires from a sync.
+--- Match the sensors to the device's components, then show each one's reading. A change since the driver last heard
+--- the device fires its event; the first state after the driver loads does not.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Sensors:sync(config, status)
@@ -438,7 +435,7 @@ function Sensors:sync(config, status)
           liveVariables["ZONE_" .. number .. "_OBJECTS"] = true
         end
         if item then
-          self:_reportContact(item, status[key], false)
+          self:_reportContact(item, status[key])
         end
       elseif kind == "illuminance" then
         if tonumber(Select(status, key, "lux")) then
@@ -453,7 +450,7 @@ function Sensors:sync(config, status)
   if status[BATTERY_KEY] ~= nil and tonumber(Select(status, BATTERY_KEY, "battery", "percent")) then
     liveVariables.BATTERY = true
     events:getOrAddEvent(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT, "Battery Low", "When the battery falls to low")
-    self:_reportBattery(status[BATTERY_KEY], false)
+    self:_reportBattery(status[BATTERY_KEY])
   else
     self.battery = nil
   end
@@ -523,14 +520,14 @@ function Sensors:changed(key, status)
   end
   local contact = self.contacts[key]
   if contact then
-    self:_reportContact(contact, status, true)
+    self:_reportContact(contact, status)
   end
   local number = self.readings[key]
   if number then
     reportIlluminance(number, status)
   end
   if key == BATTERY_KEY then
-    self:_reportBattery(status, true)
+    self:_reportBattery(status)
   elseif key == "wifi" then
     reportSignal(status)
   end

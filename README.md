@@ -334,10 +334,10 @@ Fire when someone enters an empty presence zone, and when the last one leaves.
 
 Fires when the battery falls to 20% or below.
 
-The sensor events fire only for a change the device reports while the driver is
-connected. One found when the driver connects or reconnects shows on the
-connection and in the variables, but fires no event, so programming doesn't run
-for what happened while the driver wasn't listening.
+The sensor events fire for each change the driver sees, including one found when
+it reconnects, the same as the contact connections' own Opened and Closed. The
+first state the driver hears after it starts is not a change, so it fires
+nothing.
 
 Output, input and sensor events are named the way their connections are, and
 keep their place in programming through a rename.

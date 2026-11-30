@@ -149,7 +149,7 @@ T.truthy("a contact for a flood sensor", f)
 T.eq("a CONTACT_SENSOR", shim[f.bindingId].class, "CONTACT_SENSOR")
 T.eq("named Flood", shim[f.bindingId].name, "Flood")
 T.eq("water shows as STATE_OPENED first", commandsTo(f.bindingId), "STATE_OPENED/NOTIFY")
-T.eq("a sync fires nothing", #fired, 0)
+T.eq("the first sync fires nothing", #fired, 0)
 T.eq("Flood Detected named", Select(eventOf("flood:0:detected"), "name"), "Flood Detected")
 sent = {}
 flood:changed("flood:0", { id = 0, alarm = false, mute = false })
@@ -162,8 +162,11 @@ flood:changed("flood:0", { id = 0, alarm = true })
 T.truthy("water again fires Flood Detected", firedOnly("flood:0:detected"))
 fired = {}
 flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
-T.eq("a change found by a sync shows", Select(sent[#sent], "command"), "CLOSED")
-T.eq("but fires nothing", #fired, 0)
+T.eq("a change found by a reconnect's sync shows", Select(sent[#sent], "command"), "CLOSED")
+T.truthy("and fires its event, as the proxy fires Closed", firedOnly("flood:0:cleared"))
+fired = {}
+flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
+T.eq("a sync with no change fires nothing", #fired, 0)
 
 T.section("presence zones")
 local presence = Sensors:new()
@@ -214,7 +217,7 @@ status["devicepower:0"].battery.percent = 15
 battery:sync(htConfig, status)
 T.eq("battery in percent", Variables["BATTERY"], "15")
 T.eq("signal in dBm", Variables["SIGNAL"], "-61")
-T.eq("low at a sync fires nothing", #fired, 0)
+T.eq("low at the first sync fires nothing", #fired, 0)
 T.eq("Battery Low named", Select(eventOf("battery:low"), "name"), "Battery Low")
 battery:changed("devicepower:0", { id = 0, battery = { V = 2.9, percent = 30 } })
 T.eq("a rise fires nothing", #fired, 0)
@@ -223,6 +226,14 @@ T.truthy("falling to 20 fires Battery Low", firedOnly("battery:low"))
 fired = {}
 battery:changed("devicepower:0", { id = 0, battery = { V = 2.7, percent = 10 } })
 T.eq("staying low fires nothing again", #fired, 0)
+local lowStatus = ht(20, 40)
+lowStatus["devicepower:0"].battery.percent = 50
+battery:sync(htConfig, lowStatus)
+fired = {}
+lowStatus["devicepower:0"].battery.percent = 18
+battery:sync(htConfig, lowStatus)
+T.truthy("falling to low while disconnected fires Battery Low at the reconnect", firedOnly("battery:low"))
+fired = {}
 battery:changed("wifi", { rssi = -70 })
 T.eq("signal follows", Variables["SIGNAL"], "-70")
 
