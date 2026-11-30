@@ -1,0 +1,333 @@
+-- Tests for src/shelly/sensors.lua: temperature and humidity connections and variables, flood and presence zone
+-- contacts and events, illuminance, battery and signal variables, all kept by component key.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_sensors.lua
+
+local T = require("testlib")
+require("c4_shim")
+
+local sent = {}
+function C4:SendToProxy(idBinding, command, params, message)
+  sent[#sent + 1] = { id = idBinding, command = command, params = params, message = message }
+end
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+local now = 0
+ShimSetClock(function()
+  return now
+end)
+
+local bindings = require("lib.bindings")
+local events = require("lib.events")
+local Sensors = require("shelly.sensors")
+
+-- Shapes as the mock's profiles give them.
+local function ht(tC, rh)
+  return {
+    ["temperature:0"] = { id = 0, tC = tC, tF = tC and (tC * 9 / 5 + 32) or nil },
+    ["humidity:0"] = { id = 0, rh = rh },
+    ["devicepower:0"] = { id = 0, battery = { V = 3.0, percent = 100 }, external = { present = false } },
+    wifi = { rssi = -61.0 },
+  }
+end
+local htConfig = {
+  ["temperature:0"] = { id = 0, name = nil, report_thr_C = 0.5 },
+  ["humidity:0"] = { id = 0, name = nil, report_thr = 5.0 },
+  ["devicepower:0"] = { id = 0 },
+}
+
+local function measurement(key)
+  return bindings:getDynamicBinding("measurement", key)
+end
+local function contact(key)
+  return bindings:getDynamicBinding("sensor", key)
+end
+local function eventOf(key)
+  return Select(events:getEvents(), "sensor", key)
+end
+local function firedOnly(key)
+  local id = Select(eventOf(key), "eventId")
+  return #fired == 1 and fired[1] == id
+end
+local function commandsTo(id)
+  local out = {}
+  for _, s in ipairs(sent) do
+    if s.id == id then
+      out[#out + 1] = s.command .. "/" .. s.message
+    end
+  end
+  return table.concat(out, ",")
+end
+local function lastValueTo(id)
+  for i = #sent, 1, -1 do
+    if sent[i].id == id and sent[i].command == "VALUE_CHANGED" then
+      return sent[i].params
+    end
+  end
+end
+
+T.section("temperature and humidity")
+local sensors = Sensors:new()
+sensors:sync(htConfig, ht(21.04, 45.26))
+local shim = ShimDynamicBindings()
+local t, h = measurement("temperature:0"), measurement("humidity:0")
+T.truthy("a connection for each", t and h)
+T.eq("temperature is a TEMPERATURE_VALUE", shim[t.bindingId].class, "TEMPERATURE_VALUE")
+T.eq("humidity is a HUMIDITY_VALUE", shim[h.bindingId].class, "HUMIDITY_VALUE")
+T.eq("the first takes the plain name", shim[t.bindingId].name, "Temperature")
+T.eq("as a provider", shim[t.bindingId].provider, true)
+T.eq("Celsius to 0.1", Variables["TEMPERATURE_C"], "21")
+T.eq("Fahrenheit to 0.1", Variables["TEMPERATURE_F"], "69.9")
+T.eq("humidity to 0.1", Variables["HUMIDITY"], "45.3")
+T.eq("the connection hears the reading", Select(lastValueTo(t.bindingId), "CELSIUS"), 21)
+T.eq("humidity as percent", Select(lastValueTo(h.bindingId), "SCALE"), "PERCENT")
+
+sent = {}
+sensors:changed("temperature:0", { id = 0, tC = 21.01, tF = 69.8 })
+T.eq("a change below the rounding tells nothing", commandsTo(t.bindingId), "")
+sensors:changed("temperature:0", { id = 0, tC = 22.5, tF = 72.5 })
+T.eq("a change tells the connection", commandsTo(t.bindingId), "VALUE_CHANGED/NOTIFY")
+T.eq("and the variable", Variables["TEMPERATURE_C"], "22.5")
+sensors:changed("temperature:0", { id = 0, tC = 23 })
+T.eq("Fahrenheit from Celsius where the device gives none", Variables["TEMPERATURE_F"], "73.4")
+sensors:changed("temperature:0", { id = 0, tC = 0 / 0 })
+T.eq("a reading that is not a number is dropped", Variables["TEMPERATURE_C"], "23")
+
+T.section("a value asked for")
+sent = {}
+now = 10000
+OBC[t.bindingId](t.bindingId, "TEMPERATURE_VALUE", true)
+T.eq("a bind is told the reading", commandsTo(t.bindingId), "VALUE_CHANGED/NOTIFY")
+sent = {}
+RFP[t.bindingId](t.bindingId, "GET_SENSOR_VALUE", {})
+T.eq("an ask with the bind is answered by it", commandsTo(t.bindingId), "")
+now = 12000
+RFP[t.bindingId](t.bindingId, "GET_SENSOR_VALUE", {})
+T.eq("a later ask is answered", commandsTo(t.bindingId), "VALUE_CHANGED/NOTIFY")
+
+T.section("add-on sensors")
+local uni = {
+  ["temperature:100"] = { id = 100, tC = 10 },
+  ["temperature:101"] = { id = 101, tC = 11 },
+  ["humidity:100"] = { id = 100, rh = 50 },
+}
+local uniConfig = {
+  ["temperature:100"] = { id = 100 },
+  ["temperature:101"] = { id = 101, name = "Tank" },
+  ["humidity:100"] = { id = 100 },
+}
+local addon = Sensors:new()
+addon:sync(uniConfig, uni)
+shim = ShimDynamicBindings()
+T.eq("the first add-on is Temperature", shim[measurement("temperature:100").bindingId].name, "Temperature")
+T.eq("the next is named by the device", shim[measurement("temperature:101").bindingId].name, "Tank")
+T.eq("its variables are numbered", Variables["TEMPERATURE_2_C"], "11")
+T.eq("the first's are plain", Variables["TEMPERATURE_C"], "10")
+T.eq("the H&T's sensors are gone", measurement("humidity:0"), nil)
+
+T.section("both the device's own and an add-on")
+local both = Sensors:new()
+both:sync({}, { ["temperature:0"] = { id = 0, tC = 30 }, ["temperature:100"] = { id = 100, tC = 5 } })
+shim = ShimDynamicBindings()
+T.eq("the device's own keeps the plain name", shim[measurement("temperature:0").bindingId].name, "Temperature")
+T.eq("the add-on takes the next number", shim[measurement("temperature:100").bindingId].name, "Temperature 2")
+T.eq("and its variables", Variables["TEMPERATURE_2_C"], "5")
+
+T.section("flood")
+local flood = Sensors:new()
+fired = {}
+sent = {}
+flood:sync({ ["flood:0"] = { id = 0, name = nil } }, { ["flood:0"] = { id = 0, alarm = true, mute = false } })
+local f = contact("flood:0")
+shim = ShimDynamicBindings()
+T.truthy("a contact for a flood sensor", f)
+T.eq("a CONTACT_SENSOR", shim[f.bindingId].class, "CONTACT_SENSOR")
+T.eq("named Flood", shim[f.bindingId].name, "Flood")
+T.eq("water shows as STATE_OPENED first", commandsTo(f.bindingId), "STATE_OPENED/NOTIFY")
+T.eq("the first sync fires nothing", #fired, 0)
+T.eq("Flood Detected named", Select(eventOf("flood:0:detected"), "name"), "Flood Detected")
+sent = {}
+flood:changed("flood:0", { id = 0, alarm = false, mute = false })
+T.eq("dry is CLOSED", commandsTo(f.bindingId), "CLOSED/NOTIFY")
+T.truthy("and fires Flood Cleared", firedOnly("flood:0:cleared"))
+fired = {}
+flood:changed("flood:0", { id = 0, alarm = false, mute = true })
+T.eq("the same state fires nothing", #fired, 0)
+flood:changed("flood:0", { id = 0, alarm = true })
+T.truthy("water again fires Flood Detected", firedOnly("flood:0:detected"))
+fired = {}
+flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
+T.eq("a change found by a reconnect's sync shows", Select(sent[#sent], "command"), "CLOSED")
+T.truthy("and fires its event, as the proxy fires Closed", firedOnly("flood:0:cleared"))
+fired = {}
+flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
+T.eq("a sync with no change fires nothing", #fired, 0)
+
+T.section("presence zones")
+local presence = Sensors:new()
+fired = {}
+sent = {}
+local zoneConfig = {
+  presence = { num_tracks = 1, main_zone = "presencezone:200" },
+  ["presencezone:200"] = { id = 200, name = nil, enable = true },
+  ["presencezone:201"] = { id = 201, name = "Desk", enable = true },
+  ["illuminance:0"] = { id = 0, dark_thr = 30, bright_thr = 500 },
+}
+local zoneStatus = {
+  presence = { live_track = false },
+  ["presencezone:200"] = { id = 200, value = false, num_objects = 0 },
+  ["presencezone:201"] = { id = 201, value = true, num_objects = 2 },
+  ["illuminance:0"] = { id = 0, lux = 123.4, illumination = "twilight" },
+}
+presence:sync(zoneConfig, zoneStatus)
+shim = ShimDynamicBindings()
+local z1, z2 = contact("presencezone:200"), contact("presencezone:201")
+T.eq("zones are numbered from 1", shim[z1.bindingId].name, "Zone 1")
+T.eq("or named by the device", shim[z2.bindingId].name, "Desk")
+T.eq("vacant shows CLOSED", commandsTo(z1.bindingId), "STATE_CLOSED/NOTIFY")
+T.eq("occupied shows OPENED", commandsTo(z2.bindingId), "STATE_OPENED/NOTIFY")
+T.eq("people in a zone", Variables["ZONE_2_OBJECTS"], "2")
+T.eq("named by number even when the zone has a name", Variables["ZONE_1_OBJECTS"], "0")
+T.eq("illuminance in lux", Variables["ILLUMINANCE"], "123")
+T.eq("Desk Occupied named", Select(eventOf("presencezone:201:occupied"), "name"), "Desk Occupied")
+presence:changed("presencezone:200", { id = 200, value = true, num_objects = 1 })
+T.truthy("someone in fires Zone Occupied", firedOnly("presencezone:200:occupied"))
+T.eq("and counts them", Variables["ZONE_1_OBJECTS"], "1")
+fired = {}
+presence:changed("presencezone:201", { id = 201, value = false, num_objects = 0 })
+T.truthy("leaving fires Zone Vacant", firedOnly("presencezone:201:vacant"))
+presence:changed("illuminance:0", { id = 0, lux = 600, illumination = "bright" })
+T.eq("illuminance follows", Variables["ILLUMINANCE"], "600")
+
+T.section("illuminance without lux")
+local dark = Sensors:new()
+dark:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "dark" } })
+T.eq("no variable when the device gives only words", Variables["ILLUMINANCE"], nil)
+
+T.section("battery and signal")
+local battery = Sensors:new()
+fired = {}
+local status = ht(20, 40)
+status["devicepower:0"].battery.percent = 15
+battery:sync(htConfig, status)
+T.eq("battery in percent", Variables["BATTERY"], "15")
+T.eq("signal in dBm", Variables["SIGNAL"], "-61")
+T.eq("low at the first sync fires nothing", #fired, 0)
+T.eq("Battery Low named", Select(eventOf("battery:low"), "name"), "Battery Low")
+battery:changed("devicepower:0", { id = 0, battery = { V = 2.9, percent = 30 } })
+T.eq("a rise fires nothing", #fired, 0)
+battery:changed("devicepower:0", { id = 0, battery = { V = 2.8, percent = 20 } })
+T.truthy("falling to 20 fires Battery Low", firedOnly("battery:low"))
+fired = {}
+battery:changed("devicepower:0", { id = 0, battery = { V = 2.7, percent = 10 } })
+T.eq("staying low fires nothing again", #fired, 0)
+local lowStatus = ht(20, 40)
+lowStatus["devicepower:0"].battery.percent = 50
+battery:sync(htConfig, lowStatus)
+fired = {}
+lowStatus["devicepower:0"].battery.percent = 18
+battery:sync(htConfig, lowStatus)
+T.truthy("falling to low while disconnected fires Battery Low at the reconnect", firedOnly("battery:low"))
+fired = {}
+battery:changed("devicepower:0", { id = 0, battery = { percent = 60 } })
+fired = {}
+for _, percent in ipairs({ 21, 20, 21, 20, 25, 19 }) do
+  battery:changed("devicepower:0", { id = 0, battery = { percent = percent } })
+end
+T.truthy("wavering around 20 fires Battery Low once", firedOnly("battery:low"))
+fired = {}
+battery:changed("devicepower:0", { id = 0, battery = { percent = 26 } })
+battery:changed("devicepower:0", { id = 0, battery = { percent = 20 } })
+T.truthy("and again once it has been back above 25", firedOnly("battery:low"))
+fired = {}
+battery:changed("wifi", { rssi = -70 })
+T.eq("signal follows", Variables["SIGNAL"], "-70")
+
+T.section("nulls in a delta")
+local held = Sensors:new()
+held:sync(htConfig, ht(20, 40))
+held:changed("humidity:0", nil)
+T.eq("a removed status leaves the variable", Variables["HUMIDITY"], "40")
+
+T.section("a sensor that can't read")
+local unplugged = Sensors:new()
+local probe = { ["temperature:100"] = { id = 100 } }
+unplugged:sync(probe, { ["temperature:100"] = { id = 100, tC = 21.5, tF = 70.7 } })
+local m100 = measurement("temperature:100")
+unplugged:changed("temperature:100", { id = 100, tC = NULL, tF = NULL, errors = { "read" } })
+T.eq("loses its Celsius variable", Variables["TEMPERATURE_C"], nil)
+T.eq("and its Fahrenheit one", Variables["TEMPERATURE_F"], nil)
+T.eq("and has no reading", unplugged.measurements["temperature:100"].value, nil)
+sent = {}
+RFP[m100.bindingId](m100.bindingId, "GET_VALUE", {})
+T.eq("so an ask gets no old reading", lastValueTo(m100.bindingId), nil)
+now = now + 5000
+OBC[m100.bindingId](m100.bindingId, "TEMPERATURE_VALUE", 1)
+T.eq("nor does a bind", lastValueTo(m100.bindingId), nil)
+unplugged:sync(probe, { ["temperature:100"] = { id = 100, errors = { "read" } } })
+T.eq("a sync of a sensor that can't read shows nothing either", Variables["TEMPERATURE_C"], nil)
+unplugged:changed("temperature:100", { id = 100, tC = 22, tF = 71.6 })
+T.eq("a reading again shows", Variables["TEMPERATURE_C"], "22")
+
+T.section("a sensor that goes")
+local gone = Sensors:new()
+gone:sync(htConfig, ht(20, 40))
+gone:sync({}, { wifi = { rssi = -50 } })
+T.eq("loses its connection", measurement("temperature:0"), nil)
+T.eq("its variables", Variables["TEMPERATURE_C"], nil)
+T.eq("and humidity's", Variables["HUMIDITY"], nil)
+T.eq("the battery goes with its component", Variables["BATTERY"], nil)
+T.eq("and its event", eventOf("battery:low"), nil)
+T.eq("signal stays", Variables["SIGNAL"], "-50")
+
+T.section("a report before the first sync after a restart")
+Sensors:new()
+  :sync({ ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } }, {
+    ["temperature:0"] = { id = 0, tC = 18 },
+    ["temperature:100"] = { id = 100, tC = 30 },
+    ["presencezone:201"] = { id = 201, value = false, num_objects = 0 },
+  })
+local early = Sensors:new()
+early:restore()
+early:changed("temperature:100", { id = 100, tC = 31 })
+T.eq("an add-on's reading doesn't land in the device's own variable", Variables["TEMPERATURE_C"], "18")
+T.eq("nor its own, which the sync numbers", Variables["TEMPERATURE_2_C"], "30")
+early:changed("presencezone:201", { id = 201, value = true, num_objects = 2 })
+T.eq("a second zone doesn't land in the first's", Variables["ZONE_1_OBJECTS"], nil)
+early:sync(
+  { ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } },
+  {
+    ["temperature:0"] = { id = 0, tC = 18 },
+    ["temperature:100"] = { id = 100, tC = 31 },
+    ["presencezone:201"] = { id = 201, value = true, num_objects = 2 },
+  }
+)
+T.eq("the sync shows it in its own", Variables["TEMPERATURE_2_C"], "31")
+T.eq("and the zone in its own", Variables["ZONE_2_OBJECTS"], "2")
+Sensors:new():sync({}, {})
+
+T.section("across a restart")
+Sensors:new():sync(
+  { ["flood:0"] = { id = 0 } },
+  { ["flood:0"] = { id = 0, alarm = false }, ["devicepower:0"] = {
+    id = 0,
+    battery = { percent = 80 },
+  } }
+)
+T.truthy("a flood sensor's event is saved", eventOf("flood:0:detected"))
+local restarted = Sensors:new()
+restarted:restore()
+T.truthy("its contact comes back before the device is reached", restarted.contacts["flood:0"])
+restarted:sync({ ["temperature:0"] = { id = 0 } }, { ["temperature:0"] = { id = 0, tC = 5 } })
+T.eq("a flood sensor gone while the driver was down loses its connection", contact("flood:0"), nil)
+T.eq("and its events", eventOf("flood:0:cleared"), nil)
+T.eq("and a battery gone loses its variable", Variables["BATTERY"], nil)
+T.eq("and its event", eventOf("battery:low"), nil)
+T.truthy("the new sensor is there", measurement("temperature:0"))
+
+T.finish()

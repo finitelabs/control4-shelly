@@ -269,6 +269,32 @@ The Shelly Light is a Control4 light with brightness, color and color
 temperature as the light has them, ramps, presets, Dim-To-Warm, scenes and
 button links, and its own documentation covers it.
 
+### Temperature / Humidity (temperature and humidity values)
+
+A temperature connection for each temperature sensor and a humidity connection
+for each humidity sensor, for a thermostat or anything else that takes a
+temperature or humidity reading. Each is numbered by its place on the device:
+the device's own sensors count from 1, and add-on sensors count from 1 again
+from the first add-on slot, taking the next free number when the device's own
+already has it. Number 1 is plain Temperature or Humidity, and the others are
+Temperature 2, Temperature 3 and so on, so an add-on never renames the device's
+own. An add-on alone in its second slot is Temperature 2, and removing one
+add-on can renumber another's variables; its connection stays the same. A
+connection tells its reading when it is bound, when it is asked, and when the
+reading changes by 0.1 or more. While a sensor can't read, such as an unplugged
+add-on, it has no reading: its variables are removed and its connection tells
+nothing until it reads again.
+
+### Flood (contact sensor)
+
+A contact sensor connection for each flood sensor, Opened while it detects water
+and Closed while it is dry. A second flood sensor is Flood 2.
+
+### Zone N (contact sensor)
+
+A contact sensor connection for each presence zone, numbered from 1, Opened
+while someone is in the zone and Closed while it is empty.
+
 # <span style="color:#4594D1">Programming</span>
 
 ## Events
@@ -303,8 +329,26 @@ after the driver connects only learns whether the output is in use, so it fires
 neither. Changing either level decides again from the last reading, also without
 firing either.
 
-Output and input events are named the way their connections are, and keep their
-place in programming through a rename.
+### Flood Detected / Flood Cleared
+
+Fire when a flood sensor detects water, and when it is dry again.
+
+### Zone N Occupied / Zone N Vacant
+
+Fire when someone enters an empty presence zone, and when the last one leaves.
+
+### Battery Low
+
+Fires when the battery falls to 20% or below. It fires again only after the
+battery has been back above 25%, so one that wavers around 20% fires once.
+
+The sensor events fire for each change the driver sees, including one found when
+it reconnects, the same as the contact connections' own Opened and Closed. The
+first state the driver hears after it starts is not a change, so it fires
+nothing.
+
+Output, input and sensor events are named the way their connections are, and
+keep their place in programming through a rename.
 
 ## Variables
 
@@ -338,6 +382,34 @@ The total count of input N, for an input set to Count in the Shelly app.
 ### INPUT_N_PERCENT (number)
 
 The reading of input N in percent, for an input set to Analog in the Shelly app.
+
+### TEMPERATURE_C / TEMPERATURE_F (number)
+
+The temperature in °C and °F, to 0.1°. A second sensor's are TEMPERATURE_2_C and
+TEMPERATURE_2_F, and so on.
+
+### HUMIDITY (number)
+
+The relative humidity in percent, to 0.1%. A second sensor's is HUMIDITY_2.
+
+### ILLUMINANCE (number)
+
+The light level in lux, for a device that reports lux.
+
+### ZONE_N_OBJECTS (number)
+
+The number of people in presence zone N.
+
+### BATTERY (number)
+
+The battery's charge in percent, for a device with a battery.
+
+### SIGNAL (number)
+
+The Wi-Fi signal in dBm.
+
+Each sensor variable changes only when its rounded value does, and one the
+device no longer reports is removed.
 
 ## Commands
 
