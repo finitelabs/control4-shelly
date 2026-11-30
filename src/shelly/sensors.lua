@@ -156,9 +156,7 @@ local function ownName(cfg)
   return type(name) == "string" and name:match("%S") and name or nil
 end
 
---- Number the components of one kind from 1, by id. Add-on sensors (ids from 100) and zones (ids from 200) count from
---- their range's start, so an add-on keeps its number whatever the device's own sensors are; a clash takes the next
---- free number.
+--- Number the components of one kind as the module header says; a clash takes the next free number.
 --- @param keys string[]
 --- @return table<string, integer>
 local function numberOf(keys)
