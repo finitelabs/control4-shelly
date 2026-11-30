@@ -101,7 +101,7 @@ end
 --- The Kelvin range of a light's whites, or nil for one without.
 --- @param item ShellyLightItem
 --- @return integer|nil minK
---- @return integer|nil maxK
+--- @return integer|nil maxK Set exactly when minK is.
 local function whiteRange(item)
   local _, whiteKey, mainKey = partsOf(item)
   local key = whiteKey or (item.kind == "cct" and mainKey) or nil
@@ -252,7 +252,7 @@ end
 --- One component's call for a SET.
 --- @param kind string Its component's kind.
 --- @param id integer
---- @param set ShellyLightSet
+--- @param set { brightness: number|nil, seconds: number|nil } The SET's level and time; on is its own argument.
 --- @param on boolean
 --- @return string method
 --- @return table params
@@ -282,7 +282,7 @@ function Lights:calls(item, set)
   local rgb = validRgb(set.rgb)
   local ct = tointeger(set.ct)
   local minK, maxK = whiteRange(item)
-  if ct and minK then
+  if ct and minK and maxK then
     ct = math.max(minK, math.min(maxK, ct))
   end
   local out = {}
@@ -350,6 +350,7 @@ function Lights:set(item, set)
     self.call(c.method, c.params):next(nil, function(err)
       log:warn("%s: the Shelly refused %s: %s", item.name, c.method, tostring(err and err.message))
       self:tell(item)
+      return nil
     end)
   end
 end
@@ -417,7 +418,7 @@ function Lights.found(config)
   local list = {}
   local seen = {}
   for key, cfg in pairs(config or {}) do
-    local kind, id = split(key)
+    local kind = split(key)
     if kind and type(cfg) == "table" then
       seen[key] = cfg
     end
