@@ -40,6 +40,10 @@ ACTIONS = {
 }
 
 
+# How often a traveling cover reports where it is.
+MOTION_TICK_S = 0.1
+
+
 def dumps(obj):
     return json.dumps(obj, separators=(",", ":"))
 
@@ -92,6 +96,7 @@ class Instance:
         self.tasks = set()
         self.webhooks_sent = 0
         self.runner = None
+        self.motion = None
         if not self.gen1:
             self.device.listeners.append(self._queue)
         self.app = self.make_app()
@@ -115,7 +120,25 @@ class Instance:
         r.add_route("GET", "/_mock/state", self.mock_state)
         r.add_route("GET", "/_mock/ca.pem", self.mock_ca)
         r.add_route("POST", "/_mock/{action}", self.mock_action)
+        if not self.gen1:
+            app.on_startup.append(self._start_motion)
+            app.on_cleanup.append(self._stop_motion)
         return app
+
+    async def _start_motion(self, app):
+        self.motion = asyncio.create_task(self._move_covers())
+
+    async def _stop_motion(self, app):
+        if self.motion is not None:
+            self.motion.cancel()
+            self.motion = None
+
+    async def _move_covers(self):
+        """Report traveling covers as they move, while the device is up."""
+        while True:
+            await asyncio.sleep(MOTION_TICK_S)
+            if not self.down and self.device.tick():
+                await self.flush()
 
     async def start(self):
         self.runner = web.AppRunner(self.app, handle_signals=False)

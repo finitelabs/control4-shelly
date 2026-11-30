@@ -27,6 +27,11 @@ SYSTEM = ("sys", "wifi", "cloud", "mqtt", "ws")
 EV_TOKEN = re.compile(r"\$\{ev\.(\w+)\}")
 
 
+def slats_on(cover):
+    """Whether a cover has slat control on and knows its position, so reports slat_pos."""
+    return bool(cover["config"]["slat"]["enable"] and cover["status"].get("pos_control"))
+
+
 class RpcError(Exception):
     def __init__(self, code, message):
         super().__init__(message)
@@ -100,6 +105,8 @@ class Device:
         self.listeners = []
         self.reboot_requests = []
         self.webhook_log = []
+        self.travel_s = float(profile.get("cover_travel_s", 0))
+        self.runs = {}
         self.components = {}
         self.build_components()
 
@@ -117,7 +124,10 @@ class Device:
             comps[key] = {"config": self.system_config(key), "status": {}}
         for key, spec in self.component_specs().items():
             comps[key] = components.make(key, spec)
+            if key.startswith("cover:") and slats_on(comps[key]):
+                comps[key]["status"].setdefault("slat_pos", 0)
         self.components = comps
+        self.runs = {}
 
     def system_config(self, key):
         if key == "sys":
@@ -247,6 +257,12 @@ class Device:
         if not isinstance(cfg, dict):
             raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config'!")
         self.components[key]["config"] = components.deep_merge(self.components[key]["config"], cfg)
+        if key.startswith("cover:"):
+            st = self.components[key]["status"]
+            if slats_on(self.components[key]) and "slat_pos" not in st:
+                self.set_status(key, {"slat_pos": 0})
+            elif not self.components[key]["config"]["slat"]["enable"] and "slat_pos" in st:
+                self.set_status(key, {"slat_pos": None})
         self.config_changed(key)
         return {"restart_required": False}
 
@@ -555,24 +571,80 @@ class Device:
         return None
 
     # ---- cover -------------------------------------------------------------------------------
+    # A cover travels end to end in travel_s seconds (instantly at 0), reporting its position as it
+    # goes once tick() sees the clock move. One with pos_control off has no position: it reports
+    # only that it is opening or closing, and open or closed at an end.
+
+    def _cover_pos(self, key):
+        """Where a cover is now: its run's progress, or its last reported position."""
+        st = self.components[key]["status"]
+        run = self.runs.get(key)
+        if run is None or run["target"] is None:
+            return st.get("current_pos")
+        span = abs(run["target"] - run["from"])
+        done = min(span, (self.clock() - run["at"]) / self.travel_s * 100)
+        return run["from"] + (done if run["target"] >= run["from"] else -done)
+
+    def _slats_follow(self, key, direction):
+        if slats_on(self.components[key]):
+            self.set_status(key, {"slat_pos": 100 if direction == "open" else 0})
 
     def _move(self, key, target, source):
         st = self.components[key]["status"]
-        cur = st["current_pos"]
-        direction = "open" if cur is None or target >= cur else "close"
+        known = bool(st.get("pos_control"))
+        cur = self._cover_pos(key) if known else None
+        if cur is None:
+            cur = 0 if target == 100 else 100
+        direction = "open" if target >= cur else "close"
         self.set_status(
             key,
             {
                 "state": "opening" if direction == "open" else "closing",
                 "source": source,
-                "target_pos": target,
+                "target_pos": target if known else None,
                 "last_direction": direction,
             },
         )
+        self._slats_follow(key, direction)
+        if self.travel_s <= 0:
+            self._arrive(key, target)
+            return
+        self.runs[key] = {"from": cur, "target": target, "at": self.clock(), "kind": "move"}
+
+    def _arrive(self, key, target):
+        self.runs.pop(key, None)
+        known = bool(self.components[key]["status"].get("pos_control"))
         final = "open" if target == 100 else "closed" if target == 0 else "stopped"
-        self.set_status(key, {"state": final, "current_pos": target, "target_pos": None})
+        patch = {"state": final, "target_pos": None}
+        if known:
+            patch["current_pos"] = target
+        self.set_status(key, patch)
         kind, idx = components.split_key(key)
         self.fire_hooks(f"cover.{final}", idx, {"id": idx})
+
+    def _calibrated(self, key):
+        self.runs.pop(key, None)
+        self.set_status(key, {"state": "stopped", "pos_control": True, "current_pos": 0})
+        if self.components[key]["config"]["slat"]["enable"]:
+            self.set_status(key, {"slat_pos": 0})
+
+    def tick(self):
+        """Move each traveling cover on to where the clock has it; whether anything changed."""
+        changed = False
+        for key, run in list(self.runs.items()):
+            elapsed = self.clock() - run["at"]
+            if run["kind"] == "calibrate":
+                if elapsed >= 2 * self.travel_s:
+                    self._calibrated(key)
+                    changed = True
+                continue
+            pos = self._cover_pos(key)
+            if pos == run["target"]:
+                self._arrive(key, run["target"])
+                changed = True
+            elif self.components[key]["status"].get("pos_control"):
+                changed = bool(self.set_status(key, {"current_pos": round(pos)})) or changed
+        return changed
 
     def cover_open(self, params, source):
         self._move(self.need(params, "cover"), 100, source)
@@ -584,7 +656,12 @@ class Device:
 
     def cover_stop(self, params, source):
         key = self.need(params, "cover")
-        self.set_status(key, {"state": "stopped", "source": source, "target_pos": None})
+        patch = {"state": "stopped", "source": source, "target_pos": None}
+        if key in self.runs and self.runs[key]["kind"] == "move":
+            if self.components[key]["status"].get("pos_control"):
+                patch["current_pos"] = round(self._cover_pos(key))
+            del self.runs[key]
+        self.set_status(key, patch)
         return None
 
     def cover_goto(self, params, source):
@@ -595,7 +672,7 @@ class Device:
         if "pos" in params:
             target = params["pos"]
         elif "rel" in params:
-            target = max(0, min(100, st["current_pos"] + params["rel"]))
+            target = max(0, min(100, round(self._cover_pos(key)) + params["rel"]))
         elif "slat_pos" not in params:
             raise RpcError(INVALID_ARGUMENT, "One of pos, rel or slat_pos is required")
         else:
@@ -603,17 +680,24 @@ class Device:
         if "slat_pos" in params:
             if not self.components[key]["config"]["slat"]["enable"]:
                 raise RpcError(FAILED_PRECONDITION, "Slat control is off")
-            self.set_status(key, {"slat_pos": params["slat_pos"]})
+            if not 0 <= params["slat_pos"] <= 100:
+                raise RpcError(INVALID_ARGUMENT, "slat_pos must be 0 to 100")
         if target is not None:
             if not 0 <= target <= 100:
                 raise RpcError(INVALID_ARGUMENT, "pos must be 0 to 100")
             self._move(key, target, source)
+        if "slat_pos" in params:
+            self.set_status(key, {"slat_pos": params["slat_pos"]})
         return None
 
     def cover_calibrate(self, params, source):
         key = self.need(params, "cover")
-        self.set_status(key, {"state": "calibrating", "source": source})
-        self.set_status(key, {"state": "stopped", "pos_control": True, "current_pos": 0})
+        self.runs.pop(key, None)
+        self.set_status(key, {"state": "calibrating", "source": source, "target_pos": None})
+        if self.travel_s <= 0:
+            self._calibrated(key)
+        else:
+            self.runs[key] = {"at": self.clock(), "target": None, "kind": "calibrate"}
         return None
 
     METHODS = {
