@@ -34,9 +34,13 @@ def test_every_profile_builds_with_made_up_addresses():
 def test_instances_config_names_every_profile():
     with open(PROFILES.parent / "instances" / "all.json", encoding="utf-8") as f:
         cfg = json.load(f)
-    assert sorted(i["profile"] for i in cfg["instances"]) == all_profiles()
+    assert sorted({i["profile"] for i in cfg["instances"]}) == all_profiles()
     ports = [i["port"] for i in cfg["instances"]]
     assert len(set(ports)) == len(ports)
+    macs = [
+        {**load_profile(i["profile"]), **i.get("overrides", {})}["mac"] for i in cfg["instances"]
+    ]
+    assert len(set(macs)) == len(macs)
 
 
 def test_battery_devices_get_ten_webhooks():

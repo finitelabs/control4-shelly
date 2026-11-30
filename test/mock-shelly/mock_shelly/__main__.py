@@ -7,8 +7,10 @@ Examples:
 
 A profile is a name from profiles/ or a path to a profile file. A config file is
 {"host": "0.0.0.0", "instances": [{"port": 18101, "profile": "<name or path>",
-"tls_port": 18443}, ...]}; tls_port is optional and serves wss:// and https:// with a
-throwaway CA (GET /_mock/ca.pem).
+"tls_port": 18443, "overrides": {...}}, ...]}; tls_port is optional and serves wss:// and
+https:// with a throwaway CA (GET /_mock/ca.pem), and overrides replaces the profile's own
+top-level keys, so one profile can run twice: in another of its device profiles
+({"profile": "cover"}) under another MAC.
 
 Each instance answers Shelly's API on its port and the control API under /_mock/ (GET /_mock
 lists the actions).
@@ -72,16 +74,20 @@ async def run(args):
         with open(args.config, encoding="utf-8") as f:
             cfg = json.load(f)
         host = host or cfg.get("host")
-        specs += [(int(i["port"]), i["profile"], i.get("tls_port")) for i in cfg["instances"]]
+        specs += [
+            (int(i["port"]), i["profile"], i.get("tls_port"), i.get("overrides"))
+            for i in cfg["instances"]
+        ]
     for item in args.instance:
         port, _, ref = item.partition("=")
-        specs.append((int(port), ref, None))
+        specs.append((int(port), ref, None, None))
     if not specs:
         print("no instances: pass --instance or --config (see --help)", file=sys.stderr)
         return 2
     instances = []
-    for port, ref, tls_port in specs:
+    for port, ref, tls_port, overrides in specs:
         profile = load_profile(ref)
+        profile.update(overrides or {})
         if args.ip:
             profile["ip"] = args.ip
         inst = Instance(profile, host or "0.0.0.0", port, tls_port=tls_port)

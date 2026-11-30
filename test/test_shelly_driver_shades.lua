@@ -1,0 +1,320 @@
+-- Tests for drivers/shelly/driver.lua's shades wiring: a shade connection per cover and per cover's slats on sync,
+-- the device's reports and a lost connection told to them, a Shelly Shade's commands sent to the device and a refusal
+-- told back, Calibrate, and the shade setup that runs when the device's covers are first known or change, after a
+-- running light setup, and on Set Up Shades.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_driver_shades.lua
+
+local T = require("testlib")
+require("c4_shim")
+local F = require("c4_fixtures")
+local JSON = require("JSON")
+
+-- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
+local udpOpened = 0
+require("shelly.discovery").openUdp = function()
+  udpOpened = udpOpened + 1
+  return nil
+end
+
+-- A fake WebSocket in place of the module, so the test can answer as the device.
+local sockets = {}
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+function FakeSocket:SetEstablishedFunction(f)
+  self.established = f
+end
+function FakeSocket:SetProcessMessageFunction(f)
+  self.message = f
+end
+function FakeSocket:SetOfflineFunction(f)
+  self.offline = f
+end
+function FakeSocket:SetClosedByRemoteFunction(f)
+  self.closedByRemote = f
+end
+function FakeSocket:Start() end
+function FakeSocket:Send(text)
+  self.sent[#self.sent + 1] = JSON:decode(text)
+end
+function FakeSocket:delete(onComplete)
+  self.deleted = true
+  if onComplete then
+    onComplete()
+  end
+end
+function FakeSocket:reply(result)
+  local last = self.sent[#self.sent]
+  self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
+end
+package.loaded["drivers-common-public.module.websocket"] = {
+  new = function(_, url)
+    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+    sockets[#sockets + 1] = s
+    return s
+  end,
+}
+local function socket()
+  return sockets[#sockets]
+end
+
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+local attribs = {}
+function C4:SetPropertyAttribs(name, attrib)
+  attribs[name] = attrib
+end
+
+local root = F.repoRoot()
+local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
+F.seedProperties(xml)
+F.answerConfig(xml)
+Properties["IP Address"] = "192.0.2.10"
+Properties["Log Level"] = "6 - Ultra"
+Properties["Log Mode"] = "Print"
+
+local proxied = {}
+function C4:SendToProxy(idBinding, command, params, message)
+  proxied[#proxied + 1] = { id = idBinding, command = command, params = params, message = message }
+end
+local function lastTo(id)
+  for i = #proxied, 1, -1 do
+    if proxied[i].id == id then
+      return proxied[i].command
+    end
+  end
+end
+
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local companions = require("lib.companions")
+
+-- Companion setups asked for, answered with `result`.
+local setups = {}
+local result = { kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} }
+function companions:setup(needs, options)
+  setups[#setups + 1] = { needs = needs, options = options }
+  return deferred.new():resolve(result)
+end
+function C4:GetDeviceDisplayName()
+  return "Kitchen Shelly"
+end
+
+local ok, err = T.capture(function()
+  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+  OnDriverInit()
+  ShimLateInit()
+end)
+T.truthy("loads and starts", ok, err)
+
+local function coverStatus(id, over)
+  local status = { id = id, source = "init", state = "stopped", current_pos = 40, pos_control = true }
+  for k, v in pairs(over or {}) do
+    status[k] = v
+  end
+  return status
+end
+
+local config = {
+  ["cover:0"] = { id = 0, name = "Patio", slat = { enable = true } },
+  ["input:0"] = { id = 0, type = "switch" },
+  ["input:1"] = { id = 1, type = "switch" },
+  sys = {},
+}
+local s = socket()
+s.established(s)
+s:reply({ id = "shelly2pmg4-02000000a00f", mac = "02000000A00F", gen = 4, app = "S2PMG4", ver = "1.6.0" })
+s:reply(config)
+s:reply({ ["cover:0"] = coverStatus(0, { slat_pos = 30 }), ["input:0"] = { id = 0 }, ["input:1"] = { id = 1 } })
+
+local function told(binding)
+  for i = #proxied, 1, -1 do
+    if proxied[i].id == binding.bindingId then
+      local p = proxied[i]
+      return p.command, p.params.state and DeserializeSafe(p.params.state), p.params
+    end
+  end
+end
+
+local function configChanged(rev)
+  s.message(
+    s,
+    '{"src":"dev","method":"NotifyEvent","params":{"ts":2,"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":2,"cfg_rev":'
+      .. rev
+      .. "}]}}"
+  )
+end
+
+T.section("connections")
+local lift = bindings:getDynamicBinding("shade", "cover:0")
+local tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+T.truthy("a shade connection for the cover", lift)
+T.truthy("and one for its slats", tilt)
+T.eq("named as the device names the cover", lift and lift.displayName, "Patio")
+T.eq("and its tilt", tilt and tilt.displayName, "Patio Tilt")
+local command, state = told(lift)
+T.eq("its state told on sync", command, "UPDATE_STATE")
+T.eq("at the cover's position", state.level, 40)
+
+T.section("shade setup")
+T.eq("runs once the shades are known", #setups, 1)
+T.eq("a Shelly Shade for the lift and one for the tilt", #setups[1].needs, 2)
+T.eq("named after this driver and each shade", setups[1].needs[2].name, "Kitchen Shelly Patio Tilt")
+T.eq("from the Shelly Shade driver", setups[1].needs[1].file, "shelly_shade.c4z")
+T.eq("taking a Shelly Shade left in this room", setups[1].options.spares, "room")
+ExecuteCommand("Refresh_Device", {})
+s:reply({ ["cover:0"] = coverStatus(0, { slat_pos = 30 }) })
+T.eq("not again while the shades stay the same", #setups, 1)
+ExecuteCommand("Set_Up_Shades", {})
+T.eq("Set Up Shades runs it on asking", #setups, 2)
+ExecuteCommand("Set_Up_Lights", {})
+T.eq("Set Up Lights finds no lights here", #setups, 2)
+
+T.section("reports and commands")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"state":"opening","target_pos":90}}}')
+local params
+command, state, params = told(lift)
+T.eq("a report reaches the shade", command .. " " .. params.change, "UPDATE_STATE report")
+T.eq("with the merged status", state, { level = 40, target = 90, moving = "opening" })
+ReceivedFromProxy(lift.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "go", level = 20, id = 4 }) })
+T.eq("a level goes to the device as Cover.GoToPosition", s.sent[#s.sent].method, "Cover.GoToPosition")
+T.eq("for its cover", s.sent[#s.sent].params, { id = 0, pos = 20 })
+s.message(
+  s,
+  JSON:encode({ id = s.sent[#s.sent].id, src = "dev", error = { code = -109, message = "calibrate first" } })
+)
+command, state, params = told(lift)
+T.eq("a refusal is told to the shade", command .. " " .. params.change, "UPDATE_STATE answer")
+T.eq("naming the refused command", params.refused, 4)
+ReceivedFromProxy(tilt.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "go", level = 60, id = 5 }) })
+T.eq("a tilt goes to the slats", s.sent[#s.sent].params, { id = 0, slat_pos = 60 })
+ReceivedFromProxy(lift.bindingId, "REFRESH_STATE", {})
+T.eq("a read reads the cover", s.sent[#s.sent].method, "Cover.GetStatus")
+s:reply(coverStatus(0, { current_pos = 55, slat_pos = 60 }))
+command, state, params = told(lift)
+T.eq("and is answered with what it finds", params.change .. " " .. state.level, "answer 55")
+
+T.section("Calibrate")
+ExecuteCommand("Calibrate", {})
+T.eq("calibrates each cover", s.sent[#s.sent].method, "Cover.Calibrate")
+s:reply(nil)
+ReceivedFromProxy(tilt.bindingId, "CALIBRATE", {})
+T.eq("as a Shelly Shade's Calibrate does", s.sent[#s.sent].params, { id = 0 })
+s:reply(nil)
+
+T.section("a setup that fails")
+result = { kept = 1, rebound = 0, spares = 0, added = 0, failed = 1, missing = {} }
+configChanged(7)
+config["cover:1"] = { id = 1 }
+s:reply(config)
+T.eq("new covers run the setup again", #setups, 3)
+T.eq("for all three shades", #setups[3].needs, 3)
+T.eq("the new one numbered after the first", setups[3].needs[3].name, "Kitchen Shelly Shade 2")
+T.eq("and a failed one is not run again straight away", #setups, 3)
+ExecuteCommand("Refresh_Device", {})
+s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
+T.eq("but at the next sync", #setups, 4)
+result = { kept = 3, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} }
+ExecuteCommand("Refresh_Device", {})
+s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
+T.eq("until it succeeds", #setups, 5)
+ExecuteCommand("Refresh_Device", {})
+s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
+T.eq("after which it is done", #setups, 5)
+
+T.section("lights and shades that change while a setup runs")
+local pending
+function companions:setup(needs, options)
+  setups[#setups + 1] = { needs = needs, options = options }
+  self.running = true
+  pending = deferred.new()
+  return pending
+end
+ExecuteCommand("Set_Up_Shades", {})
+T.eq("a setup starts", #setups, 6)
+configChanged(8)
+config["cover:2"] = { id = 2 }
+config["light:0"] = { id = 0 }
+s:reply(config)
+T.eq("the new light and shade wait for it", #setups, 6)
+companions.running = false
+pending:resolve(result)
+T.eq("then the lights are set up", #setups, 7)
+T.eq("for the new light", setups[7].needs[1].file, "shelly_light.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("then the shades, for the new shade", #setups, 8)
+T.eq("with all four", setups[8].needs[1].file .. " " .. #setups[8].needs, "shelly_shade.c4z 4")
+companions.running = false
+pending:resolve(result)
+T.eq("and nothing is left to set up", #setups, 8)
+
+T.section("a setup asked for while another runs")
+local printed = {}
+local realPrint = print
+print = function(...)
+  printed[#printed + 1] = table.concat({ ... }, " ")
+  realPrint(...)
+end
+ExecuteCommand("Set_Up_Lights", {})
+T.eq("a light setup starts", #setups, 9)
+ExecuteCommand("Set_Up_Shades", {})
+print = realPrint
+T.eq("the shade setup waits for it", #setups, 9)
+local said = table.concat(printed, "\n")
+T.truthy("saying it will follow", said:find("A setup is already running; shades will follow", 1, true))
+T.falsy("not that shades are being set up", said:find("Shades are already being set up", 1, true))
+companions.running = false
+pending:resolve(result)
+T.eq("then the shades are set up, though they haven't changed", #setups, 10)
+T.eq("with the Shelly Shade driver", setups[10].needs[1].file, "shelly_shade.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, 10)
+
+T.section("slats on a cover that loses its calibration")
+local tiltBefore = bindings:getDynamicBinding("shade", "cover:0:tilt")
+T.truthy("the calibrated cover has its tilt", tiltBefore)
+proxied = {}
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
+T.eq("its tilt connection goes", bindings:getDynamicBinding("shade", "cover:0:tilt"), nil)
+T.eq("after its Shelly Shade is told", tiltBefore and lastTo(tiltBefore.bindingId), "UPDATE_DISCONNECT")
+T.truthy("the lift stays", bindings:getDynamicBinding("shade", "cover:0"))
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
+tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+T.truthy("and comes back once it is calibrated", tilt)
+
+T.section("a tilt that goes and comes back while a setup runs")
+-- Let the setups the calibration change started run out first.
+repeat
+  local count = #setups
+  companions.running = false
+  pending:resolve(result)
+until #setups == count
+local before = #setups
+ExecuteCommand("Set_Up_Lights", {})
+T.eq("a light setup starts", #setups, before + 1)
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
+T.truthy("the tilt is back", bindings:getDynamicBinding("shade", "cover:0:tilt"))
+T.eq("nothing else starts meanwhile", #setups, before + 1)
+companions.running = false
+pending:resolve(result)
+T.eq("once the light setup ends, the shades are set up again", #setups, before + 2)
+T.eq("with the Shelly Shade driver", setups[before + 2].needs[1].file, "shelly_shade.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, before + 2)
+tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+
+T.section("a lost connection")
+proxied = {}
+s.closedByRemote(s)
+T.eq("each shade is told", told(lift) .. " " .. told(tilt), "UPDATE_DISCONNECT UPDATE_DISCONNECT")
+
+T.finish()

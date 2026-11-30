@@ -87,7 +87,7 @@ async def test_cct_range(mock, rpc):
 
 
 async def test_cover_moves_and_needs_a_known_position(mock, rpc):
-    inst, client = await mock()
+    inst, client = await mock(cover_travel_s=0)
     await client.post("/_mock/profile", json={"name": "cover"})
     await wait_up(inst)
     r = await rpc(client)

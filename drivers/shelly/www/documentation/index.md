@@ -75,6 +75,11 @@ A Shelly with lights (a dimmer, or a color or tunable white controller) gets a
 reaches the device, in the same room. Install the Shelly Light driver on the
 controller first. See [Set Up Lights](#set-up-lights).
 
+A Shelly with a cover (a 2PM in its cover mode, for one) gets a **Shelly Shade**
+driver for the cover the same way, and a second one for its slats when slat
+control is on and the cover is calibrated. Install the Shelly Shade driver on
+the controller first. See [Set Up Shades](#set-up-shades).
+
 The driver follows its Shelly by its MAC address, so a new IP address from the
 router is picked up on its own. A reservation still keeps another device from
 taking the Shelly's address.
@@ -281,6 +286,33 @@ again when they change, such as after a new device mode in the Shelly app. Run
 it by hand after unbinding or deleting a Shelly Light. The Lua tab shows what it
 did. A Shelly Light whose light is gone stays in the project, unbound.
 
+### Set Up Shades
+
+Gives each of the Shelly's covers a Shelly Shade driver, bound to its Shade
+connection, and a second one bound to its Shade Tilt connection when the cover
+has slat control on and is calibrated. It picks each Shelly Shade the way
+[Set Up Lights](#set-up-lights) picks a Shelly Light, and names it after this
+driver and the shade; a Shelly with one shade gives it this driver's name.
+
+The driver runs this on its own when it first learns the Shelly's covers, and
+again when they change, such as after switching a 2PM to its cover mode or
+turning slat control on in the Shelly app, or when a cover is calibrated. Only
+one setup runs at a time: lights and shades that change together are set up one
+after the other, and a setup asked for while another runs follows it. Run it by
+hand after unbinding or deleting a Shelly Shade. A Shelly Shade whose cover is
+gone stays in the project, unbound.
+
+### Calibrate
+
+Has each of the Shelly's covers learn its travel: the motor runs the cover to
+one end and back, and the cover has a position once it is done. A cover that has
+never been calibrated opens, closes and stops, but can't be sent to a level. The
+Shelly Shade's own **Calibrate** action calibrates just its cover.
+
+> [!WARNING]
+> The cover moves end to end while it calibrates. Make sure nothing is in its
+> way.
+
 ## Connections
 
 The driver adds a connection for each output and input the Shelly has, once it
@@ -332,6 +364,19 @@ from the Shelly app, shows as white in Control4.
 The Shelly Light is a Control4 light with brightness, color and color
 temperature as the light has them, ramps, presets, Dim-To-Warm, scenes and
 button links, and its own documentation covers it.
+
+### Shade N / Shade N Tilt (Shelly Shade)
+
+A Shade connection for each cover, and a Shade Tilt connection for each cover
+with slat control on that is calibrated, which a Shelly Shade driver binds to
+(see [Set Up Shades](#set-up-shades)). Each is named from the device's name for
+the cover, or Shade 1, Shade 2 and so on when it has none. The Shelly Shade on a
+Shade connection raises and lowers the cover; the one on a Shade Tilt connection
+turns its slats. Turning slat control off, or a cover losing its calibration,
+removes the Shade Tilt connection, since an uncalibrated cover can't turn its
+slats.
+
+The Shelly Shade is a Control4 blind, and its own documentation covers it.
 
 ### Temperature / Humidity (temperature and humidity values)
 

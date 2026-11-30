@@ -57,6 +57,15 @@
     {
       "port": 18113,
       "profile": "pro-rgbww-pm"
+    },
+    {
+      "port": 18115,
+      "profile": "2pm-gen4",
+      "overrides": {
+        "name": "Mock 2PM Gen4 Cover",
+        "mac": "02000000A00F",
+        "profile": "cover"
+      }
     }
   ]
 }
