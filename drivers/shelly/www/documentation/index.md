@@ -337,10 +337,17 @@ button links, and its own documentation covers it.
 
 A temperature connection for each temperature sensor and a humidity connection
 for each humidity sensor, for a thermostat or anything else that takes a
-temperature or humidity reading. The first of each kind is Temperature or
-Humidity; an add-on sensor after it is numbered from 2, so adding one doesn't
-rename the device's own. A connection tells its reading when it is bound, when
-it is asked, and when the reading changes by 0.1 or more.
+temperature or humidity reading. Each is numbered by its place on the device:
+the device's own sensors count from 1, and add-on sensors count from 1 again
+from the first add-on slot, taking the next free number when the device's own
+already has it. Number 1 is plain Temperature or Humidity, and the others are
+Temperature 2, Temperature 3 and so on, so an add-on never renames the device's
+own. An add-on alone in its second slot is Temperature 2, and removing one
+add-on can renumber another's variables; its connection stays the same. A
+connection tells its reading when it is bound, when it is asked, and when the
+reading changes by 0.1 or more. While a sensor can't read, such as an unplugged
+add-on, it has no reading: its variables are removed and its connection tells
+nothing until it reads again.
 
 ### Flood (contact sensor)
 
@@ -396,11 +403,12 @@ Fire when someone enters an empty presence zone, and when the last one leaves.
 
 ### Battery Low
 
-Fires when the battery falls to 20% or below.
+Fires when the battery falls to 20% or below. It fires again only after the
+battery has been back above 25%, so one that wavers around 20% fires once.
 
-The sensor events fire for each change the driver sees, including one found
-when it reconnects, the same as the contact connections' own Opened and Closed.
-The first state the driver hears after it starts is not a change, so it fires
+The sensor events fire for each change the driver sees, including one found when
+it reconnects, the same as the contact connections' own Opened and Closed. The
+first state the driver hears after it starts is not a change, so it fires
 nothing.
 
 Output, input and sensor events are named the way their connections are, and

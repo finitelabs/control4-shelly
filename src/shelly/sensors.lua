@@ -9,9 +9,12 @@
 --- - devicepower:0: a BATTERY variable in percent, and a Battery Low event.
 --- - wifi: a SIGNAL variable in dBm.
 ---
---- The first of a kind takes the plain names (Temperature, TEMPERATURE_C, Flood); the others are numbered from 2, by
---- component id, so an add-on sensor doesn't rename the device's own. Zones are always numbered. A connection or event
---- takes the device's own name for its component when it has one; variables keep their numbered names.
+--- Each is numbered by its component id's range: the device's own count from 1 (id 0 is 1), add-ons from id 100 and zones
+--- from id 200 count from 1 again, and a number already taken goes to the next free one. Number 1 takes the plain names
+--- (Temperature, TEMPERATURE_C, Flood) and the others are numbered, so an add-on never renames the device's own; an
+--- add-on alone in its second slot is number 2, and removing an add-on can renumber another's variables. Connections are
+--- kept by component key, so a renumbering keeps their bindings. Zones are always numbered. A connection or event takes
+--- the device's own name for its component when it has one; variables keep their numbered names.
 ---
 --- Events fire on a change of state the driver sees, from a report or from a reconnect's sync, the same as the contact
 --- proxies' own Opened and Closed. Only the first state after the driver loads is no change, so it fires nothing.
