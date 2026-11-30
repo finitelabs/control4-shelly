@@ -1,0 +1,516 @@
+--- The Shelly's sensors, each kept by its component key:
+---
+--- - temperature:N: a TEMPERATURE_VALUE connection and TEMPERATURE_C and TEMPERATURE_F variables.
+--- - humidity:N: a HUMIDITY_VALUE connection and a HUMIDITY variable.
+--- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, and Flood Detected and Flood Cleared events.
+--- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
+---   events, and a ZONE_N_OBJECTS variable with the number of people in it.
+--- - illuminance:N: an ILLUMINANCE variable in lux, where the device reports lux.
+--- - devicepower:0: a BATTERY variable in percent, and a Battery Low event.
+--- - wifi: a SIGNAL variable in dBm.
+---
+--- The first of a kind takes the plain names (Temperature, TEMPERATURE_C, Flood); the others are numbered from 2, by
+--- component id, so an add-on sensor doesn't rename the device's own. Zones are always numbered. A connection or event
+--- takes the device's own name for its component when it has one; variables keep their numbered names.
+---
+--- Events fire only from the device's reports, never from a sync, so a reconnect doesn't run programming for what
+--- happened while the driver wasn't listening.
+
+local log = require("lib.logging")
+local bindings = require("lib.bindings")
+local events = require("lib.events")
+local values = require("lib.values")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class ShellyMeasurement
+--- @field key string Its component key.
+--- @field name string Its connection's name.
+--- @field number integer Its number among its kind, from 1.
+--- @field bindingId integer|nil Its value connection.
+--- @field value number|nil Its last reading, as sent to the connection.
+--- @field boundAt number|nil When its connection was last bound, in milliseconds.
+
+--- @class ShellySensorContact
+--- @field key string Its component key.
+--- @field kind string flood or presencezone.
+--- @field name string Its connection's and events' name.
+--- @field number integer Its number among its kind, from 1.
+--- @field bindingId integer|nil Its CONTACT_SENSOR connection.
+--- @field detected boolean|nil Whether it detects water or someone, as last shown; nil until the device says.
+
+--- @class ShellySensors
+--- @field measurements table<string, ShellyMeasurement> The temperature and humidity sensors, by component key.
+--- @field contacts table<string, ShellySensorContact> The flood sensors and presence zones, by component key.
+--- @field readings table<string, integer> The illuminance sensors and presence zones' numbers, by component key.
+--- @field battery number|nil The battery's last percent.
+local Sensors = {}
+Sensors.__index = Sensors
+
+Sensors.MEASUREMENT_NAMESPACE = "measurement"
+Sensors.CONTACT_NAMESPACE = "sensor"
+Sensors.EVENTS_NAMESPACE = "sensor"
+
+--- A battery at or below this percent is low.
+Sensors.BATTERY_LOW_PERCENT = 20
+
+local BATTERY_KEY = "devicepower:0"
+local BATTERY_LOW_EVENT = "battery:low"
+
+-- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
+local ASKED_WITH_BIND_MS = 1000
+
+--- Each measured kind: its connection's class and name, its scale, and how its reading is shown.
+local MEASURED = {
+  temperature = {
+    class = "TEMPERATURE_VALUE",
+    name = "Temperature",
+    scale = "CELSIUS",
+    field = function(status)
+      return tonumber(status.tC)
+    end,
+    show = function(number, status, celsius)
+      local suffix = number == 1 and "" or ("_" .. number)
+      values:update("TEMPERATURE" .. suffix .. "_C", round(celsius, 1), "NUMBER")
+      local fahrenheit = tonumber(status.tF) or c2f(celsius)
+      values:update("TEMPERATURE" .. suffix .. "_F", round(fahrenheit, 1), "NUMBER")
+    end,
+  },
+  humidity = {
+    class = "HUMIDITY_VALUE",
+    name = "Humidity",
+    scale = "PERCENT",
+    field = function(status)
+      return tonumber(status.rh)
+    end,
+    show = function(number, _, percent)
+      values:update("HUMIDITY" .. (number == 1 and "" or ("_" .. number)), round(percent, 1), "NUMBER")
+    end,
+  },
+}
+
+--- Each contact kind: its plain name, its events and what reads as detected.
+local CONTACTS = {
+  flood = {
+    name = "Flood",
+    numberedAlways = false,
+    detected = function(status)
+      return status.alarm
+    end,
+    on = { key = "detected", name = "Detected", says = "detects water" },
+    off = { key = "cleared", name = "Cleared", says = "is dry again" },
+  },
+  presencezone = {
+    name = "Zone",
+    numberedAlways = true,
+    detected = function(status)
+      return status.value
+    end,
+    on = { key = "occupied", name = "Occupied", says = "is occupied" },
+    off = { key = "vacant", name = "Vacant", says = "is vacant" },
+  },
+}
+
+-- The variables this module owns, so those a device no longer gives go, even after a restart.
+local OWNED = {
+  "^TEMPERATURE_[CF]$",
+  "^TEMPERATURE_%d+_[CF]$",
+  "^HUMIDITY$",
+  "^HUMIDITY_%d+$",
+  "^ILLUMINANCE$",
+  "^ILLUMINANCE_%d+$",
+  "^ZONE_%d+_OBJECTS$",
+  "^BATTERY$",
+  "^SIGNAL$",
+}
+
+--- @param key any
+--- @return string|nil kind
+--- @return integer|nil id
+local function split(key)
+  if type(key) ~= "string" then
+    return nil, nil
+  end
+  local kind, id = key:match("^(%a+):(%d+)$")
+  return kind, tointeger(id)
+end
+
+--- @param cfg any
+--- @return string|nil
+local function ownName(cfg)
+  local name = type(cfg) == "table" and cfg.name or nil
+  return type(name) == "string" and name:match("%S") and name or nil
+end
+
+--- Number the components of one kind from 1, by id. Add-on sensors (ids from 100) and zones (ids from 200) count from
+--- their range's start, so an add-on keeps its number whatever the device's own sensors are; a clash takes the next
+--- free number.
+--- @param keys string[]
+--- @return table<string, integer>
+local function numberOf(keys)
+  table.sort(keys, function(a, b)
+    return select(2, split(a)) < select(2, split(b))
+  end)
+  local numbers, taken = {}, {}
+  for _, key in ipairs(keys) do
+    local _, id = split(key)
+    local n = id >= 200 and id - 199 or id >= 100 and id - 99 or id + 1
+    while taken[n] do
+      n = n + 1
+    end
+    taken[n] = true
+    numbers[key] = n
+  end
+  return numbers
+end
+
+--- @param plain string
+--- @param number integer
+--- @param always boolean
+--- @return string
+local function numbered(plain, number, always)
+  return (always or number > 1) and (plain .. " " .. number) or plain
+end
+
+--- @return ShellySensors sensors
+function Sensors:new()
+  local instance = setmetatable({}, self)
+  instance.measurements = {}
+  instance.contacts = {}
+  instance.readings = {}
+  instance.battery = nil
+  return instance
+end
+
+--- @param item ShellyMeasurement
+--- @param idBinding integer
+local function tellValue(item, idBinding)
+  local scale = MEASURED[(split(item.key))].scale
+  if item.value ~= nil then
+    SendToProxy(idBinding, "VALUE_CHANGED", SensorValueParams(item.value, scale), "NOTIFY")
+  end
+end
+
+--- @param key string
+--- @param name string
+--- @param number integer
+--- @return ShellyMeasurement|nil
+function Sensors:_addMeasurement(key, name, number)
+  local kind = MEASURED[(split(key))]
+  local binding = bindings:getOrAddDynamicBinding(Sensors.MEASUREMENT_NAMESPACE, key, "CONTROL", true, name, kind.class)
+  if not binding then
+    log:warn("%s: could not add its %s connection", name, kind.class)
+    return nil
+  end
+  local item = self.measurements[key] or { key = key }
+  item.name = name
+  item.number = number
+  item.bindingId = binding.bindingId
+  self.measurements[key] = item
+  RFP[binding.bindingId] = function(idBinding, strCommand)
+    if strCommand ~= "GET_SENSOR_VALUE" and strCommand ~= "GET_VALUE" then
+      return
+    end
+    if item.boundAt ~= nil and C4:GetTime() - item.boundAt < ASKED_WITH_BIND_MS then
+      return
+    end
+    tellValue(item, idBinding)
+  end
+  OBC[binding.bindingId] = function(idBinding, _, bound)
+    if toboolean(bound) then
+      item.boundAt = C4:GetTime()
+      tellValue(item, idBinding)
+    end
+  end
+  return item
+end
+
+--- @param item ShellySensorContact
+--- @param state boolean
+--- @param first boolean
+local function tellContact(item, state, first)
+  if item.bindingId then
+    SendToProxy(item.bindingId, (first and "STATE_" or "") .. (state and "OPENED" or "CLOSED"), {}, "NOTIFY")
+  end
+end
+
+--- @param key string
+--- @param name string
+--- @param number integer
+--- @return ShellySensorContact|nil
+function Sensors:_addContact(key, name, number)
+  local kind = split(key)
+  local binding = bindings:getOrAddDynamicBinding(Sensors.CONTACT_NAMESPACE, key, "PROXY", true, name, "CONTACT_SENSOR")
+  if not binding then
+    log:warn("%s: could not add its contact connection", name)
+    return nil
+  end
+  local item = self.contacts[key] or { key = key, kind = kind }
+  item.name = name
+  item.number = number
+  item.bindingId = binding.bindingId
+  self.contacts[key] = item
+  OBC[binding.bindingId] = function(_, _, bound)
+    if toboolean(bound) and item.detected ~= nil then
+      tellContact(item, item.detected, true)
+    end
+  end
+  return item
+end
+
+--- Keep the sensors' connections from before, until the device is reached.
+function Sensors:restore()
+  for key, binding in pairs(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE)) do
+    local kind = split(key)
+    if MEASURED[kind] and not self.measurements[key] and binding.displayName then
+      self:_addMeasurement(key, binding.displayName, 1)
+    end
+  end
+  for key, binding in pairs(bindings:getDynamicBindings(Sensors.CONTACT_NAMESPACE)) do
+    local kind = split(key)
+    if CONTACTS[kind] and not self.contacts[key] and binding.displayName then
+      self:_addContact(key, binding.displayName, 1)
+    end
+  end
+end
+
+--- @param item ShellyMeasurement
+--- @param status table|nil
+function Sensors:_reportMeasurement(item, status)
+  local kind = MEASURED[(split(item.key))]
+  local value = type(status) == "table" and kind.field(status) or nil
+  if value == nil or tofinite(value) == nil then
+    return
+  end
+  kind.show(item.number, status, value)
+  local rounded = round(value, 1)
+  if rounded == item.value then
+    return
+  end
+  item.value = rounded
+  if item.bindingId then
+    tellValue(item, item.bindingId)
+  end
+end
+
+--- @param item ShellySensorContact
+--- @param status table|nil
+--- @param fire boolean Whether a change runs its event.
+function Sensors:_reportContact(item, status, fire)
+  if type(status) ~= "table" then
+    return
+  end
+  local spec = CONTACTS[item.kind]
+  local detected = spec.detected(status)
+  if type(detected) == "boolean" and detected ~= item.detected then
+    local first = item.detected == nil
+    item.detected = detected
+    tellContact(item, detected, first)
+    if not first then
+      log:info("%s: %s", item.name, detected and spec.on.says or spec.off.says)
+      if fire then
+        events:fire(Sensors.EVENTS_NAMESPACE, item.key .. ":" .. (detected and spec.on.key or spec.off.key))
+      end
+    end
+  end
+  if item.kind == "presencezone" then
+    local count = tointeger(status.num_objects)
+    if count then
+      values:update("ZONE_" .. item.number .. "_OBJECTS", count, "NUMBER")
+    end
+  end
+end
+
+--- @param number integer
+--- @param status table|nil
+local function reportIlluminance(number, status)
+  local lux = type(status) == "table" and tonumber(status.lux) or nil
+  if lux and tofinite(lux) then
+    values:update("ILLUMINANCE" .. (number == 1 and "" or ("_" .. number)), round(lux, 0), "NUMBER")
+  end
+end
+
+--- @param status table|nil
+--- @param fire boolean Whether falling to low runs Battery Low.
+function Sensors:_reportBattery(status, fire)
+  local percent = tonumber(Select(status, "battery", "percent"))
+  if not percent or not tofinite(percent) then
+    return
+  end
+  percent = round(percent, 0)
+  values:update("BATTERY", percent, "NUMBER")
+  local was = self.battery
+  self.battery = percent
+  local low = Sensors.BATTERY_LOW_PERCENT
+  if fire and was ~= nil and was > low and percent <= low then
+    log:info("Battery low: %d%%", percent)
+    events:fire(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT)
+  end
+end
+
+--- @param wifi table|nil The wifi component's status.
+local function reportSignal(wifi)
+  local rssi = type(wifi) == "table" and tonumber(wifi.rssi) or nil
+  if rssi and tofinite(rssi) then
+    values:update("SIGNAL", round(rssi, 0), "NUMBER")
+  end
+end
+
+--- Match the sensors to the device's components, then show each one's reading. Nothing fires from a sync.
+--- @param config table<string, table> Shelly.GetConfig's result.
+--- @param status table<string, table> The device's status by component key.
+function Sensors:sync(config, status)
+  config = type(config) == "table" and config or {}
+  status = type(status) == "table" and status or {}
+  local byKind = {}
+  local seen = {}
+  for key, _ in pairs(config) do
+    seen[key] = true
+  end
+  for key, _ in pairs(status) do
+    seen[key] = true
+  end
+  for key, _ in pairs(seen) do
+    local kind, id = split(key)
+    if id and (MEASURED[kind] or CONTACTS[kind] or kind == "illuminance") then
+      byKind[kind] = byKind[kind] or {}
+      table.insert(byKind[kind], key)
+    end
+  end
+
+  local liveVariables = {}
+  local liveMeasurements, liveContacts = {}, {}
+  for kind, keys in pairs(byKind) do
+    local numbers = numberOf(keys)
+    for key, number in pairs(numbers) do
+      local own = ownName(config[key])
+      if MEASURED[kind] then
+        local item = self:_addMeasurement(key, own or numbered(MEASURED[kind].name, number, false), number)
+        liveMeasurements[key] = true
+        local suffix = number == 1 and "" or ("_" .. number)
+        if kind == "temperature" then
+          liveVariables["TEMPERATURE" .. suffix .. "_C"] = true
+          liveVariables["TEMPERATURE" .. suffix .. "_F"] = true
+        else
+          liveVariables["HUMIDITY" .. suffix] = true
+        end
+        if item then
+          self:_reportMeasurement(item, status[key])
+        end
+      elseif CONTACTS[kind] then
+        local spec = CONTACTS[kind]
+        local name = own or numbered(spec.name, number, spec.numberedAlways)
+        local item = self:_addContact(key, name, number)
+        liveContacts[key] = true
+        for _, e in ipairs({ spec.on, spec.off }) do
+          events:getOrAddEvent(
+            Sensors.EVENTS_NAMESPACE,
+            key .. ":" .. e.key,
+            name .. " " .. e.name,
+            "When " .. name .. " " .. e.says
+          )
+        end
+        if kind == "presencezone" then
+          liveVariables["ZONE_" .. number .. "_OBJECTS"] = true
+        end
+        if item then
+          self:_reportContact(item, status[key], false)
+        end
+      elseif kind == "illuminance" then
+        if tonumber(Select(status, key, "lux")) then
+          liveVariables["ILLUMINANCE" .. (number == 1 and "" or ("_" .. number))] = true
+        end
+        self.readings[key] = number
+        reportIlluminance(number, status[key])
+      end
+    end
+  end
+
+  if status[BATTERY_KEY] ~= nil and tonumber(Select(status, BATTERY_KEY, "battery", "percent")) then
+    liveVariables.BATTERY = true
+    events:getOrAddEvent(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT, "Battery Low", "When the battery falls to low")
+    self:_reportBattery(status[BATTERY_KEY], false)
+  else
+    self.battery = nil
+  end
+  if tonumber(Select(status, "wifi", "rssi")) then
+    liveVariables.SIGNAL = true
+    reportSignal(status.wifi)
+  end
+
+  for key, _ in pairs(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE)) do
+    if not liveMeasurements[key] then
+      log:info("%s is gone; removing its connection", key)
+      bindings:deleteBinding(Sensors.MEASUREMENT_NAMESPACE, key)
+      self.measurements[key] = nil
+    end
+  end
+  for key, _ in pairs(self.measurements) do
+    if not liveMeasurements[key] then
+      self.measurements[key] = nil
+    end
+  end
+  for key, _ in pairs(bindings:getDynamicBindings(Sensors.CONTACT_NAMESPACE)) do
+    if not liveContacts[key] then
+      log:info("%s is gone; removing its connection", key)
+      bindings:deleteBinding(Sensors.CONTACT_NAMESPACE, key)
+    end
+  end
+  for key, _ in pairs(self.contacts) do
+    if not liveContacts[key] then
+      self.contacts[key] = nil
+    end
+  end
+  for key, _ in pairs(self.readings) do
+    if not seen[key] then
+      self.readings[key] = nil
+    end
+  end
+  -- Saved events and variables outlive a restart, while this module's tables start empty, so drop any no sensor gives
+  for key, _ in pairs(Select(events:getEvents(), Sensors.EVENTS_NAMESPACE) or {}) do
+    local component = key:match("^(.+):[a-z]+$")
+    local keep = (key == BATTERY_LOW_EVENT and liveVariables.BATTERY) or liveContacts[component]
+    if not keep then
+      events:deleteEvent(Sensors.EVENTS_NAMESPACE, key)
+    end
+  end
+  for name, value in pairs(values:getValues()) do
+    if not liveVariables[name] and not Select(value, "deleted") then
+      for _, pattern in ipairs(OWNED) do
+        if name:match(pattern) then
+          values:delete(name)
+          break
+        end
+      end
+    end
+  end
+end
+
+--- Show a component's new status, when it is a sensor's; a change of state fires its event.
+--- @param key string
+--- @param status table|nil The component's whole status.
+function Sensors:changed(key, status)
+  if type(status) ~= "table" then
+    return
+  end
+  local measurement = self.measurements[key]
+  if measurement then
+    self:_reportMeasurement(measurement, status)
+  end
+  local contact = self.contacts[key]
+  if contact then
+    self:_reportContact(contact, status, true)
+  end
+  local number = self.readings[key]
+  if number then
+    reportIlluminance(number, status)
+  end
+  if key == BATTERY_KEY then
+    self:_reportBattery(status, true)
+  elseif key == "wifi" then
+    reportSignal(status)
+  end
+end
+
+return Sensors
