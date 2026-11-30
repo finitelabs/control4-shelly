@@ -203,6 +203,9 @@ When the device stops answering, the driver looks for it on the network, first
 after 30 seconds and then twice as long each time up to every 10 minutes, and
 moves **IP Address** to the address it answers at now.
 
+A typed address also makes the driver try an unencrypted connection first again;
+see **Encrypted Connection**.
+
 #### Password
 
 The device's password, if one is set in the Shelly app or the device's web page.
@@ -233,8 +236,6 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
   waits for it to report; see [Battery Shellys](#battery-shellys).
-- `Encrypted Connection Required (not yet supported)`: the device accepts only
-  encrypted connections. This version of the driver can't connect to it.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
   Shelly took the address. The driver stops talking to it and looks for its own
   device on the network.
@@ -249,7 +250,13 @@ Displays the device's installed firmware version.
 
 #### Encrypted Connection (read-only)
 
-Displays `Yes` when the device accepts only encrypted connections.
+Displays `Yes` when the driver is connected to the device over an encrypted
+connection, and `No` otherwise.
+
+A Shelly that came from the factory with firmware 2.0 or later accepts only
+encrypted connections. The driver finds this out on its first connection and
+connects over the encrypted one from then on, with nothing to set. It doesn't
+check the device's certificate, which Shelly signs itself for each device.
 
 #### Signal Strength (read-only)
 

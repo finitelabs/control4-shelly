@@ -54,3 +54,6 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   follow renamed, added, removed and retyped outputs and inputs.
 - Added the Shelly Shade driver, a Control4 blind for each Shelly cover and for
   its slats, with the Set Up Shades and Calibrate actions.
+- Added encrypted connections to Shellys that accept only those, as units that
+  ship with firmware 2.0 or later do. The driver finds this out on its own and
+  remembers it.
