@@ -12,7 +12,7 @@ local log = require("lib.logging")
 --#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
 --#endif
-local Http = require("lib.http")
+local http = require("lib.http")
 local Mdns = require("shelly.mdns")
 
 require("lib.utils")
@@ -58,7 +58,7 @@ end
 --- @return Deferred<table, any> info The result, rejected when the device did not answer.
 function Discovery.getInfo(device)
   local url = string.format("http://%s:%d/rpc/Shelly.GetDeviceInfo", device.ip, device.port)
-  return Http:new():get(url, nil, { timeout = INFO_TIMEOUT }):next(function(response)
+  return http:get(url, nil, { timeout = INFO_TIMEOUT }):next(function(response)
     local body = response.body
     if type(body) == "string" then
       body = JSON:decode(body)
