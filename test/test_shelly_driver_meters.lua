@@ -1,0 +1,104 @@
+-- Tests for drivers/shelly/driver.lua's energy meter wiring: a three-phase meter's variables built on sync, and its
+-- pushed status routed to them.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_driver_meters.lua
+
+local T = require("testlib")
+require("c4_shim")
+local F = require("c4_fixtures")
+local JSON = require("JSON")
+
+-- No UDP, so a search for Shellys never reaches the network.
+require("shelly.discovery").openUdp = function()
+  return nil
+end
+
+-- A fake WebSocket in place of the module, so the test can answer as the device.
+local sockets = {}
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+function FakeSocket:SetEstablishedFunction(f)
+  self.established = f
+end
+function FakeSocket:SetProcessMessageFunction(f)
+  self.message = f
+end
+function FakeSocket:SetOfflineFunction(f)
+  self.offline = f
+end
+function FakeSocket:SetClosedByRemoteFunction(f)
+  self.closedByRemote = f
+end
+function FakeSocket:Start() end
+function FakeSocket:Send(text)
+  self.sent[#self.sent + 1] = JSON:decode(text)
+end
+function FakeSocket:delete(onComplete)
+  self.deleted = true
+  if onComplete then
+    onComplete()
+  end
+end
+function FakeSocket:reply(result)
+  local last = self.sent[#self.sent]
+  self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
+end
+package.loaded["drivers-common-public.module.websocket"] = {
+  new = function(_, url)
+    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+    sockets[#sockets + 1] = s
+    return s
+  end,
+}
+local function socket()
+  return sockets[#sockets]
+end
+
+local root = F.repoRoot()
+local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
+F.seedProperties(xml)
+F.answerConfig(xml)
+Properties["IP Address"] = "192.0.2.10"
+Properties["Log Level"] = "6 - Ultra"
+Properties["Log Mode"] = "Print"
+
+local ok, err = T.capture(function()
+  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+  OnDriverInit()
+  ShimLateInit()
+end)
+T.truthy("loads and starts", ok, err)
+
+local config = { ["em:0"] = { id = 0 }, ["emdata:0"] = { id = 0 }, sys = {} }
+local phases = {}
+for _, p in ipairs({ "a", "b", "c" }) do
+  phases[p .. "_act_power"] = 100.0
+  phases[p .. "_voltage"] = 230.0
+end
+phases.id = 0
+phases.total_act_power = 300.0
+local s = socket()
+s.established(s)
+s:reply({ id = "shelly3emg3-02000000a004", mac = "02000000A004", gen = 3, app = "3EMG3", ver = "1.6.0" })
+s:reply(config)
+s:reply({
+  ["em:0"] = phases,
+  ["emdata:0"] = { id = 0, total_act = 12000.0, total_act_ret = 0.0 },
+  wifi = { rssi = -58 },
+})
+
+T.section("on sync")
+T.eq("a phase's power", Variables["METER_PHASE_A_POWER"], "100")
+T.eq("the total power", Variables["METER_TOTAL_POWER"], "300")
+T.eq("the total energy in kWh", Variables["METER_TOTAL_ENERGY"], "12")
+
+T.section("notifications")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"em:0":{"id":0,"total_act_power":450.5}}}')
+T.eq("a pushed power reaches its variable", Variables["METER_TOTAL_POWER"], "450.5")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"emdata:0":{"id":0,"total_act":12500}}}')
+T.eq("and pushed energy", Variables["METER_TOTAL_ENERGY"], "12.5")
+
+T.finish()
