@@ -158,6 +158,9 @@ connection = Connection:new({
   src = "c4-shelly-" .. C4:GetDeviceID(),
   timerPrefix = "Shelly",
   onStatus = function(text, connected)
+    if text == Connection.STATUS.SLEEPING and battery.failure then
+      text = battery.failure
+    end
     UpdateProperty("Connection Status", text)
     if text == Connection.STATUS.ENCRYPTED_ONLY then
       UpdateProperty("Encrypted Connection", "Yes")
@@ -494,9 +497,7 @@ end
 
 function OnServerStatusChanged(nPort, strStatus)
   log:debug("OnServerStatusChanged(%s, %s)", nPort, strStatus)
-  if strStatus ~= "ONLINE" and tonumber(nPort) == battery.listener.port then
-    log:warn("Could not listen on port %s for the Shelly's webhooks: %s", tostring(nPort), tostring(strStatus))
-  end
+  battery:serverStatus(tonumber(nPort), strStatus)
 end
 
 function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)

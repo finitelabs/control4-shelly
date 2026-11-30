@@ -59,11 +59,23 @@ local function socket()
   return sockets[#sockets]
 end
 
-local servers, sent = {}, {}
+-- A controller's servers by port: a port another service holds can't be opened, and a request reaches only an open one.
+local servers, sent, listening, taken = {}, {}, {}, {}
 function C4:CreateServer(port)
+  if taken[port] or listening[port] then
+    return false, "Address already in use"
+  end
   servers[#servers + 1] = port
+  listening[port] = true
+  return true
 end
-function C4:DestroyServer() end
+function C4:DestroyServer(port)
+  if port then
+    listening[port] = nil
+  else
+    listening = {}
+  end
+end
 function C4:ServerSend(handle, data)
   sent[handle] = data
 end
@@ -115,6 +127,9 @@ local function sync()
   return s
 end
 
+--- The port the device's webhooks call: the one in the URLs the driver set last.
+local hookPort
+
 --- Answer the webhook calls on a socket from a list of hooks, the way a device does.
 local function answerHooks(s, hooks)
   local calls = {}
@@ -123,6 +138,8 @@ local function answerHooks(s, hooks)
     local call = s:last()
     call.answered = true
     calls[#calls + 1] = call
+    local url = call.params and call.params.urls and call.params.urls[1]
+    hookPort = url and tonumber(url:match(":(%d+)/shelly")) or hookPort
     if call.method == "Webhook.List" then
       s:reply({ hooks = hooks, rev = 1 })
     elseif call.method == "Webhook.Create" then
@@ -143,9 +160,17 @@ local function methods(calls)
   return table.concat(names, ",")
 end
 
-local function webhook(query, address)
-  local handle = #sent + 1000
-  OnServerDataIn(handle, "GET /shelly?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n", address or "192.0.2.16")
+--- A webhook from the device, on the port its webhooks call; nil when nothing listens there.
+local nextHandle = 1000
+local function webhook(query, address, port)
+  port = port or hookPort
+  if not listening[port] then
+    return nil
+  end
+  nextHandle = nextHandle + 1
+  local handle = nextHandle
+  local request = "GET /shelly?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+  OnServerDataIn(handle, request, address or "192.0.2.16", tostring(port))
   return sent[handle] and sent[handle]:match("^HTTP/1.1 (%d+)")
 end
 
@@ -277,7 +302,7 @@ s.closedByRemote(s)
 OPC.Webhook_Port("41000")
 T.eq("listens on the new port", servers[#servers], 41000)
 T.eq("nothing sent while asleep", s:last().method, "Webhook.Create")
-webhook("c=temperature:0&e=change&tC=18")
+webhook("c=temperature:0&e=change&tC=18", nil, 41000)
 s = sync()
 calls = answerHooks(s, hooks)
 T.eq("on the next wake, points its own at the new port", methods(calls), "Webhook.List,Webhook.Update,Webhook.Update")
@@ -289,6 +314,7 @@ do
   s.closedByRemote(s)
   ShimResetEvents()
   ShimRestartDirector()
+  listening = {}
   local before = #servers
   local restarted, restartErr = T.capture(function()
     F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
@@ -297,6 +323,42 @@ do
   T.truthy("loads again", restarted, restartErr)
   T.eq("listens before the device is reached", servers[before + 1], 41000)
   T.eq("still answers a webhook", webhook("c=temperature:0&e=change&tC=17"), "200")
+end
+
+T.section("a port another service holds")
+do
+  ShimLateInit()
+  s = sync()
+  answerHooks(s, hooks)
+  s.closedByRemote(s)
+  taken[42000] = true
+  OPC.Webhook_Port("42000")
+  T.eq("listens on the next free port", servers[#servers], 42001)
+  T.eq("and shows it", Properties["Webhook Port"], "42001")
+  T.eq("which the driver keeps", Properties["Connection Status"], "Sleeping")
+  T.eq("a webhook on it is answered", webhook("c=temperature:0&e=change&tC=16", nil, 42001), "200")
+  s = sync()
+  calls = answerHooks(s, hooks)
+  T.truthy("and the device's webhooks move to it", calls[2].params.urls[1]:find(":42001/shelly", 1, true))
+
+  listening[42001] = nil
+  OnServerStatusChanged(42001, "OFFLINE")
+  T.eq("a port that stops listening moves to the next", servers[#servers], 42002)
+  T.eq("shown", Properties["Webhook Port"], "42002")
+  calls = answerHooks(s, hooks)
+  T.truthy("and the webhooks follow at once", calls[2].params.urls[1]:find(":42002/shelly", 1, true))
+
+  s.closedByRemote(s)
+  for port = 43000, 43004 do
+    taken[port] = true
+  end
+  OPC.Webhook_Port("43000")
+  local failure = "No free port for the webhooks (tried 43000-43004)"
+  T.eq("no free port shows in Connection Status", Properties["Connection Status"], failure)
+  T.eq("a webhook reaches nothing", webhook("c=temperature:0&e=change&tC=15", nil, 43000), nil)
+  taken[43000] = nil
+  OPC.Webhook_Port("43000")
+  T.eq("a port freed again is used", servers[#servers], 43000)
 end
 
 T.finish()

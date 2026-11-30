@@ -171,7 +171,11 @@ T.section("the listener answers only the device")
 do
   local sent, closed, created, destroyed = {}, {}, {}, 0
   function C4:CreateServer(port)
+    if port == 40999 then
+      return false, "Address already in use"
+    end
     created[#created + 1] = port
+    return true
   end
   function C4:DestroyServer()
     destroyed = destroyed + 1
@@ -193,7 +197,9 @@ do
       return path == "/shelly"
     end,
   })
-  listener:start(40321)
+  T.eq("a taken port fails", listener:start(40999), false)
+  T.eq("and listens on none", listener.port, 0)
+  T.eq("a free one opens", listener:start(40321), true)
   T.eq("listens on the port", created[1], 40321)
   listener:start(40322)
   T.eq("closes the old server first", destroyed, 1)

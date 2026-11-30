@@ -22,11 +22,17 @@ end
 
 --- Listen on a port, closing any server the driver had.
 --- @param port integer
+--- @return boolean ok Whether the controller opened the port.
 function Listener:start(port)
   self:stop()
+  local ok, err = C4:CreateServer(port, "", false)
+  if not ok then
+    log:debug("Could not listen on port %d: %s", port, tostring(err))
+    return false
+  end
   self.port = port
-  C4:CreateServer(port, "", false)
   log:info("Listening for the Shelly's webhooks on port %d", port)
+  return true
 end
 
 --- Stop listening.

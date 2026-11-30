@@ -17,6 +17,12 @@ local PORT_KEY = "ShellyWebhookPort"
 --- The property that shows and sets the port.
 local PORT_PROPERTY = "Webhook Port"
 
+--- Ports tried from the one wanted, when it is taken.
+local PORT_TRIES = 5
+
+--- Connection Status when no port could be opened.
+local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
+
 --- @class ShellyBattery
 --- @field connection ShellyConnection
 --- @field owner integer The driver's device id, which names its webhooks.
@@ -24,12 +30,14 @@ local PORT_PROPERTY = "Webhook Port"
 --- @field pending boolean Whether the webhooks wait to be set at the next wake.
 --- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
+--- @field failure string|nil What Connection Status shows while no port could be opened.
 --- @field listener ShellyListener
 --- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string }
 local Battery = {}
 Battery.__index = Battery
 
 Battery.PORT_PROPERTY = PORT_PROPERTY
+Battery.PORT_TRIES = PORT_TRIES
 
 --- @param opts table { connection: ShellyConnection, owner: integer, controllerAddress: fun(): string, deviceAddress: fun(): string }
 --- @return ShellyBattery battery
@@ -71,6 +79,33 @@ function Battery:base()
   return string.format("http://%s:%d", tostring(self.opts.controllerAddress()), self:port())
 end
 
+--- Listen on a port, or the next free one after it, and show the one used. A port other than the one asked for
+--- becomes the driver's, and the webhooks move to it at the next wake.
+--- @private
+--- @param first integer
+--- @return boolean ok
+function Battery:_listen(first)
+  local last = math.min(first + PORT_TRIES - 1, 65535)
+  for port = first, last do
+    if self.listener:start(port) then
+      self.failure = nil
+      if port ~= tonumber(persist:get(PORT_KEY)) then
+        log:warn("Port %d is taken; the webhooks use port %d", first, port)
+        persist:set(PORT_KEY, port)
+        self:_request()
+      end
+      UpdateProperty(PORT_PROPERTY, tostring(port))
+      return true
+    end
+  end
+  self.failure = string.format(LISTEN_FAILED, first, last)
+  log:warn("Could not listen for the Shelly's webhooks on ports %d-%d", first, last)
+  if not self.connection:isConnected() then
+    UpdateProperty("Connection Status", self.failure)
+  end
+  return false
+end
+
 --- @private
 function Battery:_apply(battery)
   self.battery = battery
@@ -79,9 +114,10 @@ function Battery:_apply(battery)
   if battery then
     UpdateProperty(PORT_PROPERTY, tostring(self:port()))
     if self.listener.port ~= self:port() then
-      self.listener:start(self:port())
+      self:_listen(self:port())
     end
   else
+    self.failure = nil
     self.listener:stop()
   end
 end
@@ -224,13 +260,27 @@ function Battery:setPort(value)
     end
     return
   end
-  if port == tonumber(persist:get(PORT_KEY)) then
+  if port == tonumber(persist:get(PORT_KEY)) and (self.listener.port == port or not self.battery) then
     return
   end
   persist:set(PORT_KEY, port)
   if self.battery then
-    self.listener:start(port)
+    self:_listen(port)
     self:_request()
+    self:setUp()
+  end
+end
+
+--- The controller says how a server the driver opened stands. One that stops listening moves to the next free port.
+--- @param port integer
+--- @param status string ONLINE, or why not.
+function Battery:serverStatus(port, status)
+  if status == "ONLINE" or not self.battery or port ~= self.listener.port then
+    return
+  end
+  log:warn("Stopped listening on port %d for the Shelly's webhooks: %s", port, tostring(status))
+  self.listener:stop()
+  if self:_listen(port + 1) then
     self:setUp()
   end
 end

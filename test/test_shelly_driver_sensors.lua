@@ -64,7 +64,9 @@ function C4:FireEventByID(id)
   fired[#fired + 1] = id
 end
 -- The H&T runs on batteries, so the driver listens for its webhooks.
-function C4:CreateServer() end
+function C4:CreateServer()
+  return true
+end
 function C4:DestroyServer() end
 function C4:GetControllerNetworkAddress()
   return "192.0.2.1"

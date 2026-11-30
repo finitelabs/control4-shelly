@@ -149,7 +149,9 @@ Leave it blank for a device without one.
 Shows only for a battery Shelly. The port on the controller that the device's
 webhooks call. The driver picks one for each Shelly driver; change it if another
 service on the controller uses that port. The driver points its webhooks at the
-new port the next time the device wakes.
+new port the next time the device wakes. When the port is taken, the driver uses
+the next free one of the four after it and shows that one here; when none is
+free, **Connection Status** says so.
 
 #### Connection Status (read-only)
 
