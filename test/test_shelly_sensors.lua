@@ -274,6 +274,34 @@ T.eq("the battery goes with its component", Variables["BATTERY"], nil)
 T.eq("and its event", eventOf("battery:low"), nil)
 T.eq("signal stays", Variables["SIGNAL"], "-50")
 
+T.section("a report before the first sync after a restart")
+Sensors:new():sync(
+  { ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } },
+  {
+    ["temperature:0"] = { id = 0, tC = 18 },
+    ["temperature:100"] = { id = 100, tC = 30 },
+    ["presencezone:201"] = { id = 201, value = false, num_objects = 0 },
+  }
+)
+local early = Sensors:new()
+early:restore()
+early:changed("temperature:100", { id = 100, tC = 31 })
+T.eq("an add-on's reading doesn't land in the device's own variable", Variables["TEMPERATURE_C"], "18")
+T.eq("nor its own, which the sync numbers", Variables["TEMPERATURE_2_C"], "30")
+early:changed("presencezone:201", { id = 201, value = true, num_objects = 2 })
+T.eq("a second zone doesn't land in the first's", Variables["ZONE_1_OBJECTS"], nil)
+early:sync(
+  { ["temperature:0"] = { id = 0 }, ["temperature:100"] = { id = 100 }, ["presencezone:201"] = { id = 201 } },
+  {
+    ["temperature:0"] = { id = 0, tC = 18 },
+    ["temperature:100"] = { id = 100, tC = 31 },
+    ["presencezone:201"] = { id = 201, value = true, num_objects = 2 },
+  }
+)
+T.eq("the sync shows it in its own", Variables["TEMPERATURE_2_C"], "31")
+T.eq("and the zone in its own", Variables["ZONE_2_OBJECTS"], "2")
+Sensors:new():sync({}, {})
+
 T.section("across a restart")
 Sensors:new():sync(
   { ["flood:0"] = { id = 0 } },

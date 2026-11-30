@@ -27,7 +27,7 @@ require("lib.utils")
 --- @class ShellyMeasurement
 --- @field key string Its component key.
 --- @field name string Its connection's name.
---- @field number integer Its number among its kind, from 1.
+--- @field number integer|nil Its number among its kind, from 1; nil until a sync numbers it.
 --- @field bindingId integer|nil Its value connection.
 --- @field value number|nil Its last reading, as sent to the connection.
 --- @field boundAt number|nil When its connection was last bound, in milliseconds.
@@ -36,7 +36,7 @@ require("lib.utils")
 --- @field key string Its component key.
 --- @field kind string flood or presencezone.
 --- @field name string Its connection's and events' name.
---- @field number integer Its number among its kind, from 1.
+--- @field number integer|nil Its number among its kind, from 1; nil until a sync numbers it.
 --- @field bindingId integer|nil Its CONTACT_SENSOR connection.
 --- @field detected boolean|nil Whether it detects water or someone, as last shown; nil until the device says.
 
@@ -201,7 +201,7 @@ end
 
 --- @param key string
 --- @param name string
---- @param number integer
+--- @param number integer|nil
 --- @return ShellyMeasurement|nil
 function Sensors:_addMeasurement(key, name, number)
   local kind = MEASURED[(split(key))]
@@ -244,7 +244,7 @@ end
 
 --- @param key string
 --- @param name string
---- @param number integer
+--- @param number integer|nil
 --- @return ShellySensorContact|nil
 function Sensors:_addContact(key, name, number)
   local kind = split(key)
@@ -266,18 +266,19 @@ function Sensors:_addContact(key, name, number)
   return item
 end
 
---- Keep the sensors' connections from before, until the device is reached.
+--- Keep the sensors' connections from before, until the device is reached. They aren't numbered until a sync, since
+--- their numbers depend on the device's other components, so nothing is shown for them before it.
 function Sensors:restore()
   for key, binding in pairs(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE)) do
     local kind = split(key)
     if MEASURED[kind] and not self.measurements[key] and binding.displayName then
-      self:_addMeasurement(key, binding.displayName, 1)
+      self:_addMeasurement(key, binding.displayName, nil)
     end
   end
   for key, binding in pairs(bindings:getDynamicBindings(Sensors.CONTACT_NAMESPACE)) do
     local kind = split(key)
     if CONTACTS[kind] and not self.contacts[key] and binding.displayName then
-      self:_addContact(key, binding.displayName, 1)
+      self:_addContact(key, binding.displayName, nil)
     end
   end
 end
@@ -515,11 +516,11 @@ function Sensors:changed(key, status)
     return
   end
   local measurement = self.measurements[key]
-  if measurement then
+  if measurement and measurement.number then
     self:_reportMeasurement(measurement, status)
   end
   local contact = self.contacts[key]
-  if contact then
+  if contact and contact.number then
     self:_reportContact(contact, status)
   end
   local number = self.readings[key]
