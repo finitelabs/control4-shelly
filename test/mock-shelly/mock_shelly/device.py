@@ -2,7 +2,7 @@
 
 Transport-free: the server feeds it frames and carries what it emits. Behavior follows
 https://shelly-api-docs.shelly.cloud/gen2/: the Shelly, Sys, Webhook, Switch, Cover, Light,
-RGB and CCT pages, General/Notifications and General/SleepManagementForBatteryDevices.
+RGB, RGBW and CCT pages, General/Notifications and General/SleepManagementForBatteryDevices.
 """
 
 import copy
@@ -524,11 +524,20 @@ class Device:
             if not isinstance(b, (int, float)) or not 0 <= b <= 100:
                 raise RpcError(INVALID_ARGUMENT, "brightness must be 0 to 100")
             extra["brightness"] = b
-        if kind == "rgb" and "rgb" in params:
+        if "transition_duration" in params:
+            td = params["transition_duration"]
+            if not isinstance(td, (int, float)) or td < 0:
+                raise RpcError(INVALID_ARGUMENT, "transition_duration must be 0 or more seconds")
+        if kind in ("rgb", "rgbw") and "rgb" in params:
             rgb = params["rgb"]
             if not (isinstance(rgb, list) and len(rgb) == 3 and all(0 <= c <= 255 for c in rgb)):
                 raise RpcError(INVALID_ARGUMENT, "rgb must be [r, g, b], each 0 to 255")
             extra["rgb"] = rgb
+        if kind == "rgbw" and "white" in params:
+            white = params["white"]
+            if not isinstance(white, (int, float)) or not 0 <= white <= 255:
+                raise RpcError(INVALID_ARGUMENT, "white must be 0 to 255")
+            extra["white"] = white
         if kind == "cct" and "ct" in params:
             lo, hi = cfg["ct_range"]
             if not lo <= params["ct"] <= hi:
@@ -628,6 +637,8 @@ class Device:
         "Light.Toggle": lambda self, p, s: self._light_toggle("light", p, s),
         "RGB.Set": lambda self, p, s: self._light_like("rgb", p, s),
         "RGB.Toggle": lambda self, p, s: self._light_toggle("rgb", p, s),
+        "RGBW.Set": lambda self, p, s: self._light_like("rgbw", p, s),
+        "RGBW.Toggle": lambda self, p, s: self._light_toggle("rgbw", p, s),
         "CCT.Set": lambda self, p, s: self._light_like("cct", p, s),
         "CCT.Toggle": lambda self, p, s: self._light_toggle("cct", p, s),
         "Cover.Open": cover_open,

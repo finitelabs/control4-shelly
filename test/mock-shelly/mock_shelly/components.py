@@ -93,6 +93,12 @@ def _rgb(i):
     return config, status
 
 
+def _rgbw(i):
+    config, status = _rgb(i)
+    status["white"] = 0
+    return config, status
+
+
 def _cct(i):
     config, status = _light(i)
     config["ct_range"] = [2700, 6500]
@@ -220,6 +226,7 @@ TYPES = {
     "cover": _cover,
     "light": _light,
     "rgb": _rgb,
+    "rgbw": _rgbw,
     "cct": _cct,
     "input": _input,
     "em": _em,
@@ -238,7 +245,7 @@ TYPES = {
     "bthomesensor": _bthomesensor,
 }
 
-METERED = ("switch", "cover", "light", "rgb", "cct")
+METERED = ("switch", "cover", "light", "rgb", "rgbw", "cct")
 METER_KEYS = ("apower", "voltage", "current", "aenergy", "temperature")
 
 
