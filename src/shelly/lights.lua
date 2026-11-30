@@ -42,18 +42,27 @@ local SET_METHOD = { light = "Light.Set", rgb = "RGB.Set", rgbw = "RGBW.Set", cc
 -- A tunable white's range where its config gives none.
 local DEFAULT_MIN_K, DEFAULT_MAX_K = 2700, 6500
 
---- @param key string
+--- A component key's kind and id, when its kind is one of `kinds`.
+--- @param key any
+--- @param kinds table<string, any>
 --- @return string|nil kind
 --- @return integer|nil id
-local function split(key)
+local function parseKey(key, kinds)
   if type(key) ~= "string" then
     return nil, nil
   end
   local kind, id = key:match("^(%a+):(%d+)$")
-  if kind and SET_METHOD[kind] then
+  if kind and kinds[kind] then
     return kind, tointeger(id)
   end
   return nil, nil
+end
+
+--- @param key string
+--- @return string|nil kind
+--- @return integer|nil id
+local function split(key)
+  return parseKey(key, SET_METHOD)
 end
 
 --- The parts of a light: its one component, or a joined light's color and white.
@@ -394,11 +403,7 @@ end
 --- @return ShellyLightKind|nil kind
 --- @return integer|nil id
 local function keyKind(key)
-  local kind, id = key:match("^(%a+):(%d+)$")
-  if kind and KIND_ORDER[kind] then
-    return kind, tointeger(id)
-  end
-  return nil, nil
+  return parseKey(key, KIND_ORDER)
 end
 
 --- Take Shelly Lights' messages on the connections saved from before, until the device is reached.
