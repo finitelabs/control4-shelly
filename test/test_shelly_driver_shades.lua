@@ -277,6 +277,18 @@ companions.running = false
 pending:resolve(result)
 T.eq("and once only", #setups, 10)
 
+T.section("slats on a cover that loses its calibration")
+local tiltBefore = bindings:getDynamicBinding("shade", "cover:0:tilt")
+T.truthy("the calibrated cover has its tilt", tiltBefore)
+proxied = {}
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
+T.eq("its tilt connection goes", bindings:getDynamicBinding("shade", "cover:0:tilt"), nil)
+T.eq("after its Shelly Shade is told", tiltBefore and lastTo(tiltBefore.bindingId), "UPDATE_DISCONNECT")
+T.truthy("the lift stays", bindings:getDynamicBinding("shade", "cover:0"))
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
+tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+T.truthy("and comes back once it is calibrated", tilt)
+
 T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)

@@ -23,9 +23,9 @@ ______________________________________________________________________
 
 A Control4 blind for one cover of a Shelly, such as a 2PM in its cover mode: one
 Shelly Shade raises and lowers the cover, and a second one turns its slats when
-the cover has slat control on. The **Shelly** driver owns the connection to the
-device; this driver binds to it and shows the shade in Navigator, keypads and
-programming like any other Control4 blind.
+the cover has slat control on and is calibrated. The **Shelly** driver owns the
+connection to the device; this driver binds to it and shows the shade in
+Navigator, keypads and programming like any other Control4 blind.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -57,10 +57,10 @@ programming like any other Control4 blind.
 Install this driver on the controller with the **Shelly** driver. The Shelly
 driver adds a Shelly Shade for each of its device's covers and binds it, once it
 first reaches the device, and a second one for the cover's slats when slat
-control is on in the Shelly app; the **Set Up Shades** action on the Shelly
-driver does the same on demand. To set one up by hand, add this driver and bind
-its **Shelly** connection to a **Shade N** or **Shade N Tilt** connection of the
-Shelly driver.
+control is on in the Shelly app and the cover is calibrated; the **Set Up
+Shades** action on the Shelly driver does the same on demand. To set one up by
+hand, add this driver and bind its **Shelly** connection to a **Shade N** or
+**Shade N Tilt** connection of the Shelly driver.
 
 Calibrate the cover in the Shelly app, or with [Calibrate](#calibrate), before
 using it. A cover that has not learned its travel opens, closes and stops, and

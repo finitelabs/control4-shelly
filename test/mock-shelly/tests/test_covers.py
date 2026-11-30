@@ -115,6 +115,17 @@ async def test_slats(mock, rpc, clock):
     assert (await r.note())["params"]["cover:0"] == {"slat_pos": None}
 
 
+async def test_slats_need_a_calibrated_cover(mock, rpc, clock):
+    inst, client, r = await cover(mock, rpc, cover_travel_s=0)
+    await r.call("Cover.SetConfig", {"id": 0, "config": {"slat": {"enable": True}}})
+    await client.post(
+        "/_mock/status",
+        json={"key": "cover:0", "status": {"pos_control": False, "current_pos": None}},
+    )
+    refused = await r.call("Cover.GoToPosition", {"id": 0, "slat_pos": 50})
+    assert refused["error"]["code"] == FAILED_PRECONDITION
+
+
 async def test_a_cover_instance_runs_in_its_own_profile(mock, rpc):
     inst, client = await mock(profile="cover", mac="02000000A00F")
     r = await rpc(client)

@@ -20,6 +20,7 @@ require("lib.utils")
 --- @field name string Its name: the device's, or Shade N; a tilt's ends in Tilt.
 --- @field bindingId integer|nil Its SHELLY_SHADE connection.
 --- @field status table|nil Its cover's last status.
+--- @field calibrated boolean|nil Whether its cover was calibrated when last seen, to tell when that changes.
 
 --- @class ShellyShades
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
@@ -316,10 +317,11 @@ function Shades:restore()
 end
 
 --- The shades a device's covers make, numbered from 1 in id order: a lift for each, and a tilt for each with slat
---- control on.
+--- control on that is calibrated, since an uncalibrated cover refuses slat moves.
 --- @param config table<string, table>
+--- @param status table<string, table>|nil The device's status by component key.
 --- @return { key: string, id: integer, aspect: "lift"|"tilt", name: string }[]
-function Shades.found(config)
+function Shades.found(config, status)
   local covers = {}
   for key, cfg in pairs(config or {}) do
     local id, aspect = parseKey(key)
@@ -335,7 +337,7 @@ function Shades.found(config)
     local name = ownName(cover.cfg.name) or ("Shade " .. i)
     local key = "cover:" .. cover.id
     list[#list + 1] = { key = key, id = cover.id, aspect = "lift", name = name }
-    if Select(cover.cfg, "slat", "enable") == true then
+    if Select(cover.cfg, "slat", "enable") == true and calibrated(Select(status, key)) then
       list[#list + 1] = { key = key .. TILT, id = cover.id, aspect = "tilt", name = name .. " Tilt" }
     end
   end
@@ -347,11 +349,12 @@ end
 --- @param status table<string, table> The device's status by component key.
 function Shades:sync(config, status)
   local present = {}
-  for _, found in ipairs(Shades.found(config)) do
+  for _, found in ipairs(Shades.found(config, status)) do
     local item = self:_add(found.key, found.id, found.aspect, found.name)
     if item then
       present[found.key] = true
       item.status = Select(status, item.cover)
+      item.calibrated = calibrated(item.status)
     end
   end
   for key, _ in pairs(bindings:getDynamicBindings(Shades.BINDINGS_NAMESPACE)) do
@@ -374,14 +377,21 @@ end
 --- Tell a cover's Shelly Shades about its new status.
 --- @param key string
 --- @param status table|nil The component's whole status.
+--- @return boolean resync Whether the cover was calibrated or lost its calibration, so its tilt comes or goes.
 function Shades:changed(key, status)
   if type(status) ~= "table" then
-    return
+    return false
   end
+  local resync = false
   for _, item in ipairs(self.covers[key] or {}) do
-    item.status = status
+    -- The status table may be the one the connection merges into, so compare with what was last seen.
+    if item.calibrated ~= calibrated(status) then
+      resync = true
+    end
+    item.status, item.calibrated = status, calibrated(status)
     self:tell(item, "report")
   end
+  return resync
 end
 
 --- The device can't be reached: tell every Shelly Shade.

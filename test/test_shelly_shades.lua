@@ -78,12 +78,18 @@ local found = Shades.found({
   ["cover:0"] = { id = 0, name = "Patio", slat = { enable = false } },
   ["switch:0"] = { id = 0 },
   sys = {},
-})
+}, { ["cover:0"] = { pos_control = true }, ["cover:1"] = { pos_control = true } })
 T.eq("a lift per cover, and a tilt for the one with slats", #found, 3)
 T.eq("numbered in id order, a named cover taking its name", found[1].key .. " " .. found[1].name, "cover:0 Patio")
 T.eq("the others are Shade N", found[2].key .. " " .. found[2].name, "cover:1 Shade 2")
 T.eq("its tilt follows it", found[3].key .. " " .. found[3].name, "cover:1:tilt Shade 2 Tilt")
 T.eq("as the tilt aspect", found[3].aspect, "tilt")
+
+local uncalibrated = Shades.found(
+  { ["cover:0"] = { id = 0, slat = { enable = true } } },
+  { ["cover:0"] = { pos_control = false } }
+)
+T.eq("no tilt for a cover with slats that isn't calibrated", #uncalibrated, 1)
 
 T.section("sync")
 local config = {

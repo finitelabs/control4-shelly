@@ -202,7 +202,10 @@ connection = Connection:new({
     power:changed(key, status)
     sensors:changed(key, status)
     lights:changed(key, status)
-    shades:changed(key, status)
+    if shades:changed(key, status) then
+      shades:sync(connection.config, connection.status)
+      setUpDue(false)
+    end
   end,
   onEvent = function(event)
     if event.event == "config_changed" then
