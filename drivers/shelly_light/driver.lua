@@ -1,0 +1,208 @@
+--- Shelly Light: a Control4 light for one light of a Shelly. The Shelly driver owns the device and binds to this
+--- driver's Shelly connection (shelly.light_protocol); the light itself is the shared light library's (lib.light).
+
+require("lib.utils")
+require("drivers-common-public.global.handlers")
+require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
+
+JSON = require("JSON")
+
+local log = require("lib.logging")
+local values = require("lib.values")
+local Light = require("lib.light")
+local Types = require("lib.light.types")
+local Adapter = require("shelly.light_adapter")
+local Protocol = require("shelly.light_protocol")
+--#ifdef DRIVERCENTRAL
+local drivercentral = require("lib.drivercentral")
+local supportCode = require("lib.support-code")
+local updateSettings = require("lib.update-settings")
+--#endif
+
+local PROXY_BINDING = 5001
+local SHELLY_BINDING = Protocol.CONSUMER_BINDING
+
+local adapter = Adapter.new(SHELLY_BINDING)
+
+local light = Light.new(adapter, {
+  api = Types.API,
+  proxy = PROXY_BINDING,
+  links = { top = 300, toggle = 301, bottom = 302 },
+  dims = true,
+  color = true,
+  cct = true,
+  fades = true,
+  defaultOn = true,
+  scenes = true,
+  onModes = true,
+  flash = true,
+  loadGroups = true,
+})
+
+-- Whether the Shelly driver has told this light where it is since the last load, bind or loss.
+local gConnected = false
+
+--- @param status string
+local function updateStatus(status)
+  UpdateProperty("Driver Status", status)
+end
+
+--- Show the light's power and energy, while it meters.
+--- @param state ShellyLightState
+local function showMetering(state)
+  local readings = {
+    { name = "POWER", value = tonumber(state.power), format = "%.1f" },
+    { name = "ENERGY", value = tonumber(state.energy), format = "%.3f" },
+  }
+  for _, reading in ipairs(readings) do
+    if reading.value then
+      values:update(reading.name, tonumber(string.format(reading.format, reading.value)), "NUMBER")
+    else
+      local saved = values:getValue(reading.name)
+      if saved and not saved.deleted then
+        values:delete(reading.name)
+      end
+    end
+  end
+end
+
+--- The light can't be reached: the proxy shows it offline and keeps its level.
+local function lost()
+  gConnected = false
+  updateStatus("Disconnected")
+  light:lost()
+end
+
+---------------------------------------------------------------------------
+-- Lifecycle
+---------------------------------------------------------------------------
+
+function OnDriverInit()
+  --#ifdef DRIVERCENTRAL
+  drivercentral:startClient()
+  --#else
+  C4:AllowExecute(true)
+  --#endif
+  gInitialized = false
+  log:setLogName(C4:GetDeviceData(C4:GetDeviceID(), "name"))
+  log:setLogLevel(Properties["Log Level"])
+  log:setLogMode(Properties["Log Mode"])
+  log:trace("OnDriverInit()")
+  values:restoreValues()
+end
+
+function OnDriverLateInit()
+  log:trace("OnDriverLateInit()")
+  if not CheckMinimumVersion("Driver Status") then
+    return
+  end
+  for p, _ in pairs(Properties) do
+    OnPropertyChanged(p)
+  end
+  gInitialized = true
+  updateStatus("Disconnected")
+  light:start()
+end
+
+---------------------------------------------------------------------------
+-- Property handlers
+---------------------------------------------------------------------------
+
+function OPC.Driver_Status(propertyValue)
+  log:trace("OPC.Driver_Status('%s')", propertyValue)
+  if not gInitialized then
+    UpdateProperty("Driver Status", "Initializing", false)
+  end
+end
+
+function OPC.Driver_Version(propertyValue)
+  log:trace("OPC.Driver_Version('%s')", propertyValue)
+  C4:UpdateProperty("Driver Version", C4:GetDriverConfigInfo("version"))
+end
+
+--#ifdef DRIVERCENTRAL
+function OPC.Automatic_Updates(propertyValue)
+  log:trace("OPC.Automatic_Updates('%s')", propertyValue)
+  if gInitialized then
+    updateSettings:share("Automatic Updates", propertyValue)
+  end
+end
+
+--- An update setting changed on another item.
+function EC.SET_UPDATE_SETTING(params)
+  log:trace("EC.SET_UPDATE_SETTING(%s)", params)
+  updateSettings:take(params)
+end
+
+--- Not logged: the value is the code.
+function OPC.Support_Code(propertyValue)
+  supportCode:enter(propertyValue)
+end
+--#endif
+
+function OPC.Log_Mode(propertyValue)
+  log:trace("OPC.Log_Mode('%s')", propertyValue)
+  log:setLogMode(propertyValue)
+  CancelTimer("LogMode")
+  if not log:isEnabled() then
+    UpdateProperty("Log Level", "3 - Info", true)
+    return
+  end
+  log:warn("Log mode '%s' will expire in 3 hours", propertyValue)
+  SetTimer("LogMode", 3 * ONE_HOUR, function()
+    log:warn("Setting log mode to 'Off' (timer expired)")
+    UpdateProperty("Log Mode", "Off", true)
+  end)
+  OnPropertyChanged("Log Level")
+end
+
+function OPC.Log_Level(propertyValue)
+  log:trace("OPC.Log_Level('%s')", propertyValue)
+  log:setLogLevel(propertyValue)
+end
+
+---------------------------------------------------------------------------
+-- The Shelly connection
+---------------------------------------------------------------------------
+
+RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
+  log:trace("RFP.%s(%s, %s)", strCommand, idBinding, tParams)
+  -- Late init asks for the state again once the light has started.
+  if not gInitialized or idBinding ~= SHELLY_BINDING then
+    return
+  end
+  local info = DeserializeSafe(Select(tParams, "light"))
+  local state = DeserializeSafe(Select(tParams, "state"))
+  if type(info) ~= "table" or type(state) ~= "table" then
+    log:error("RFP.%s called with invalid parameters: %s", strCommand, tParams)
+    return
+  end
+  light:declare(adapter:declare(info))
+  if not gConnected then
+    gConnected = true
+    updateStatus("Connected")
+  end
+  light:report(adapter:report(state))
+  showMetering(state)
+end
+
+RFP[Protocol.OFFLINE] = function(idBinding, strCommand)
+  log:trace("RFP.%s(%s)", strCommand, idBinding)
+  if gInitialized and idBinding == SHELLY_BINDING then
+    lost()
+  end
+end
+
+OBC[SHELLY_BINDING] = function(_, _, bIsBound)
+  log:trace("OBC[SHELLY_BINDING](%s)", bIsBound)
+  -- Director binds this at every controller start, before late init, which asks the Shelly driver itself.
+  if not gInitialized then
+    return
+  end
+  if toboolean(bIsBound) then
+    adapter:refresh()
+    return
+  end
+  lost()
+end

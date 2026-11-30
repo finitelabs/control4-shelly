@@ -1,0 +1,266 @@
+-- shelly_light's rigs for the conformance run (test/test_light_conformance.lua). Each loads the Shelly Light as it
+-- ships, bound to the Shelly driver's lights (src/shelly/lights.lua), and fakes only the device: a Shelly light
+-- component that takes Light.Set, RGB.Set, RGBW.Set and CCT.Set, runs each change over its transition_duration, and
+-- pushes its status as it starts and as it ends. The connection between the two drivers is carried on the case's
+-- clock, as Director carries it.
+
+local C = require("light_conformance")
+local D = require("light_drivers")
+local F = require("c4_fixtures")
+local Light = require("lib.light")
+local Color = require("lib.light.color")
+local Lights = require("shelly.lights")
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+
+local DRIVER = D.path(D.root(), "shelly_light")
+local SHELLY_BINDING, LIGHT_BINDING = 5002, 5013
+
+--- One fake Shelly light component: its status now, and the change it is running.
+--- @param kind string
+--- @param id integer
+--- @param clock table
+local function component(kind, id, clock)
+  local c = { kind = kind, id = id, output = false, brightness = 100, run = nil }
+  if kind == "rgb" or kind == "rgbw" then
+    c.rgb = { 255, 255, 255 }
+  end
+  if kind == "rgbw" then
+    c.white = 0
+  end
+  if kind == "cct" then
+    c.ct = 4000
+  end
+
+  --- The brightness the light shows now: a running change's place between its ends.
+  function c.shown()
+    local r = c.run
+    if not r then
+      return c.output and c.brightness or 0
+    end
+    local t = math.min(1, (clock.now() - r.start) / r.ms)
+    return r.from + (r.to - r.from) * t
+  end
+
+  function c.status()
+    local status = { id = id, source = "WS_in", output = c.output, brightness = c.brightness, apower = 0.0 }
+    status.rgb = c.rgb and { c.rgb[1], c.rgb[2], c.rgb[3] } or nil
+    status.white, status.ct = c.white, c.ct
+    return status
+  end
+  return c
+end
+
+--- The fake device: its components by key, the config the driver reads, and the parent's lights over it.
+--- @param keys string[]
+--- @param clock table
+--- @param push fun(key: string, status: table)
+local function device(keys, clock, push)
+  local d = { components = {}, config = {} }
+  for _, key in ipairs(keys) do
+    local kind, id = key:match("^(%a+):(%d+)$")
+    d.components[key] = component(kind, tonumber(id), clock)
+    d.config[key] = { id = tonumber(id), name = nil }
+    if kind == "cct" then
+      d.config[key].ct_range = { 2700, 6500 }
+    end
+  end
+
+  function d.statusAll()
+    local out = {}
+    for key, c in pairs(d.components) do
+      out[key] = c.status()
+    end
+    return out
+  end
+
+  --- Take one Set call, as a Shelly does.
+  function d.call(method, params)
+    local kind = ({ ["Light.Set"] = "light", ["RGB.Set"] = "rgb", ["RGBW.Set"] = "rgbw", ["CCT.Set"] = "cct" })[method]
+    local key = kind and (kind .. ":" .. tostring(params.id))
+    local c = key and d.components[key]
+    if not c then
+      return deferred.new():reject({ code = -105, message = "No such component" })
+    end
+    local from = c.shown()
+    if params.rgb then
+      c.rgb = { params.rgb[1], params.rgb[2], params.rgb[3] }
+    end
+    if params.white then
+      c.white = params.white
+    end
+    if params.ct then
+      c.ct = params.ct
+    end
+    if params.brightness then
+      c.brightness = params.brightness
+    end
+    if params.on ~= nil then
+      c.output = params.on
+    end
+    local to = c.output and c.brightness or 0
+    local ms = math.floor((params.transition_duration or 0) * 1000 + 0.5)
+    local run = ms > 0 and from ~= to and { from = from, to = to, start = clock.now(), ms = ms } or nil
+    c.run = run
+    local status = c.status()
+    if run then
+      status.transition = { target = { output = c.output, brightness = c.brightness } }
+      clock.at(ms, function()
+        if c.run == run then
+          c.run = nil
+          push(key, c.status())
+        end
+      end)
+    end
+    clock.at(1, function()
+      push(key, status)
+    end)
+    return deferred.new():resolve(nil)
+  end
+  return d
+end
+
+--- Where the light is now, as a rig reads it.
+--- @param d table
+--- @param keys string[]
+--- @return LightValues
+local function lightState(d, keys)
+  local lit
+  for _, key in ipairs(keys) do
+    local c = d.components[key]
+    if c.output or (c.run and c.shown() > 0) then
+      lit = c
+    end
+  end
+  local c = lit or d.components[keys[#keys]]
+  local values = { on = lit ~= nil, level = (lit and c.shown() or c.brightness) / 100 }
+  if c.ct then
+    values.color = { kelvin = c.ct }
+  elseif c.rgb then
+    local x, y = Color.rgbToXY(c.rgb[1] / 255, c.rgb[2] / 255, c.rgb[3] / 255)
+    values.color = x and { x = x, y = y } or nil
+  end
+  return values
+end
+
+--- @param d table
+--- @param keys string[]
+--- @param state LightValues
+local function place(d, keys, state)
+  local color = state.color
+  local white = color and color.kelvin and (color.x == nil or color.mode == "cct")
+  for _, key in ipairs(keys) do
+    local c = d.components[key]
+    c.run = nil
+    local lit = state.on
+    if #keys > 1 then
+      lit = lit and ((c.kind == "cct") == (white == true or color == nil))
+    end
+    if state.on ~= nil then
+      c.output = lit == true
+    end
+    if state.level then
+      c.brightness = math.max(1, math.floor(state.level * 100 + 0.5))
+    end
+    if color then
+      if c.ct and white then
+        c.ct = color.kelvin
+      elseif c.rgb and not white then
+        local r, g, b = Color.xyToRGB(color.x, color.y)
+        c.rgb = { math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5) }
+      end
+    end
+  end
+end
+
+--- A rig over a fake Shelly with the given light components.
+--- @param name string
+--- @param keys string[]
+--- @return LightRig
+local function rig(name, keys)
+  --- @type LightRig
+  local r = { name = name, folder = "shelly_light" }
+
+  function r.load(h, state)
+    local lights
+    local connected = true
+    local d = device(keys, h.clock, function(key, status)
+      if connected then
+        lights:changed(key, status)
+      end
+    end)
+    if state then
+      place(d, keys, state)
+    end
+
+    bindings.getOrAddDynamicBinding = function()
+      return { bindingId = LIGHT_BINDING }
+    end
+    bindings.getDynamicBindings = function()
+      return {}
+    end
+    local send = C4.SendToProxy
+    C4.SendToProxy = function(self, id, cmd, params, ...)
+      if id == LIGHT_BINDING then
+        h.clock.at(1, function()
+          ReceivedFromProxy(SHELLY_BINDING, cmd, params)
+        end)
+        return
+      elseif id == SHELLY_BINDING then
+        h.clock.at(1, function()
+          ReceivedFromProxy(LIGHT_BINDING, cmd, params)
+        end)
+        return
+      end
+      return send(self, id, cmd, params, ...)
+    end
+
+    F.dofileBuild(DRIVER, "oss")
+    h.light = Light.made[#Light.made]
+    OnDriverInit()
+    OnDriverLateInit()
+
+    lights = Lights:new(function(method, params)
+      return d.call(method, params)
+    end, function()
+      return connected
+    end)
+    lights:sync(d.config, d.statusAll())
+    OBC[SHELLY_BINDING](SHELLY_BINDING, "SHELLY_LIGHT", true)
+
+    local function back()
+      connected = true
+      lights:sync(d.config, d.statusAll())
+    end
+    return {
+      state = function()
+        return lightState(d, keys)
+      end,
+      set = function(change)
+        place(d, keys, change)
+        for _, key in ipairs(keys) do
+          lights:changed(key, d.components[key].status())
+        end
+      end,
+      drop = function()
+        connected = false
+        lights:lost()
+      end,
+      back = back,
+    }
+  end
+
+  return r
+end
+
+return {
+  version = C.RIG_VERSION,
+  rigs = {
+    shelly_light = {
+      rig("shelly_light, a dimmer", { "light:0" }),
+      rig("shelly_light, a tunable white", { "cct:0" }),
+      rig("shelly_light, a color light", { "rgb:0" }),
+      rig("shelly_light, color and tunable white as one light", { "rgb:0", "cct:0" }),
+    },
+  },
+}
