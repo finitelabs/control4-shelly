@@ -85,6 +85,20 @@ do
   T.eq("and keeps the port it landed on", device.tlsPort, 18443)
 end
 
+T.section("a redirect with no path")
+do
+  transfers = {}
+  serve(function(url)
+    if url:match("^http://") then
+      return { code = 301, headers = { Location = "https://192.0.2.23:18443" } }
+    end
+    return { code = 200, headers = JSON_HEADERS, body = INFO }
+  end)
+  local device = { ip = "192.0.2.23", port = 80, gen = 2 }
+  Discovery.getInfo(device)
+  T.eq("keeps the port it names", device.tlsPort, 18443)
+end
+
 T.section("a unit answering on 443")
 do
   transfers = {}

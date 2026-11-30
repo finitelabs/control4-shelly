@@ -21,6 +21,7 @@ local deferred = require("deferred")
 local log = require("lib.logging")
 local WebSocket = require("drivers-common-public.module.websocket")
 local RpcClient = require("shelly.rpc")
+local Https = require("shelly.https")
 
 local NULL = RpcClient.NULL
 
@@ -256,12 +257,12 @@ end
 --- @return boolean redirected Whether the answer was a redirect to HTTPS.
 function Connection:_redirectedToHttps(socket)
   local answer = socket.buf or ""
-  local authority = answer:match("^HTTP/1%.%d 30%d") and answer:lower():match("\nlocation:%s*https://([^/\r\n]*)")
-  if self.tlsPort or not authority then
+  local location = answer:match("^HTTP/1%.%d 30%d") and answer:match("\n[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:%s*([^\r\n]*)")
+  -- Only the port is taken, so a redirect can't send the connection to another host.
+  local _, port = Https.parse(location)
+  if self.tlsPort or not port then
     return false
   end
-  -- Only the port is taken, so a redirect can't send the connection to another host.
-  local port = tonumber(authority:match(":(%d+)$")) or 443
   log:info("%s accepts only encrypted connections; connecting on port %d", self.host, port)
   self.tlsPort = port
   if self.opts.onTlsPort then

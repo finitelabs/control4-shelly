@@ -14,6 +14,7 @@ local diagnostics = require("lib.diagnostics")
 --#endif
 local http = require("lib.http")
 local Mdns = require("shelly.mdns")
+local Https = require("shelly.https")
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -65,8 +66,9 @@ function Discovery.getInfo(device)
   local options = { timeout = INFO_TIMEOUT, maxRedirects = 1, ssl_verify_peer = false, ssl_verify_host = false }
   return http:get(url, nil, options):next(function(response)
     local landed = tostring(response.url or url)
-    if landed:match("^https://") then
-      device.tlsPort = tonumber(landed:match("^https://[^/]-:(%d+)/")) or 443
+    local _, port = Https.parse(landed)
+    if port then
+      device.tlsPort = port
     end
     local body = response.body
     if type(body) == "string" then
