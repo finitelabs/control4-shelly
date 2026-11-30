@@ -521,13 +521,13 @@ local GROUPS = {
 }
 
 --- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one. One
---- setup runs at a time; the next group due runs once it ends.
+--- setup runs at a time; the next group due, or asked for, runs once it ends.
 --- @param group table One of GROUPS.
 local function setUp(group)
   if companions.running then
-    log:print("%s are already being set up", group.Plural)
     return
   end
+  group.asked = nil
   local signature = group.parts:signature()
   -- A setup that fails runs again at the next sync, not straight away.
   group.tried = signature
@@ -573,9 +573,12 @@ function setUpDue(synced)
       group.tried = nil
     end
   end
+  if companions.running then
+    return
+  end
   for _, group in ipairs(GROUPS) do
     local signature = group.parts:signature()
-    if signature ~= persist:get(group.key, "") and signature ~= group.tried then
+    if group.asked or (signature ~= persist:get(group.key, "") and signature ~= group.tried) then
       setUp(group)
       return
     end
@@ -593,6 +596,11 @@ local function setUpAsked(group)
   --#endif
   if not connection:isConnected() and group.parts:signature() == "" then
     log:print("Connect to the Shelly first, so the driver knows its %s", group.plural)
+    return
+  end
+  if companions.running then
+    group.asked = true
+    log:print("A setup is already running; %s will follow", group.plural)
     return
   end
   setUp(group)

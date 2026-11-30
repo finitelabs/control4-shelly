@@ -254,6 +254,29 @@ companions.running = false
 pending:resolve(result)
 T.eq("and nothing is left to set up", #setups, 8)
 
+T.section("a setup asked for while another runs")
+local printed = {}
+local realPrint = print
+print = function(...)
+  printed[#printed + 1] = table.concat({ ... }, " ")
+  realPrint(...)
+end
+ExecuteCommand("Set_Up_Lights", {})
+T.eq("a light setup starts", #setups, 9)
+ExecuteCommand("Set_Up_Shades", {})
+print = realPrint
+T.eq("the shade setup waits for it", #setups, 9)
+local said = table.concat(printed, "\n")
+T.truthy("saying it will follow", said:find("A setup is already running; shades will follow", 1, true))
+T.falsy("not that shades are being set up", said:find("Shades are already being set up", 1, true))
+companions.running = false
+pending:resolve(result)
+T.eq("then the shades are set up, though they haven't changed", #setups, 10)
+T.eq("with the Shelly Shade driver", setups[10].needs[1].file, "shelly_shade.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, 10)
+
 T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)
