@@ -126,6 +126,8 @@ class Instance:
             r.add_route("GET", "/roller/{id:\\d+}", self.gen1_roller)
             r.add_route("GET", "/roller/{id:\\d+}/calibrate", self.gen1_calibrate)
             r.add_route("GET", "/light/{id:\\d+}", self.gen1_light)
+            r.add_route("GET", "/color/{id:\\d+}", self.gen1_color)
+            r.add_route("GET", "/white/{id:\\d+}", self.gen1_white)
             r.add_route("GET", "/ota", self.gen1_ota)
             r.add_route("GET", "/ota/check", self.gen1_ota_check)
             r.add_route("GET", "/settings/actions", self.gen1_actions)
@@ -415,12 +417,18 @@ class Instance:
             raise web.HTTPBadRequest(text=err)
         return web.json_response({"ok": True})
 
-    async def gen1_light(self, request):
+    async def gen1_light(self, request, route="light"):
         self.basic_auth(request)
-        light, err = self.device.light(int(request.match_info["id"]), request.query)
+        light, err = self.device.light(int(request.match_info["id"]), request.query, route)
         if err:
             raise web.HTTPBadRequest(text=err)
         return web.json_response(light)
+
+    async def gen1_color(self, request):
+        return await self.gen1_light(request, "color")
+
+    async def gen1_white(self, request):
+        return await self.gen1_light(request, "white")
 
     async def gen1_ota(self, request):
         self.basic_auth(request)

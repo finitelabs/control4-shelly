@@ -1,5 +1,5 @@
-"""One Gen1 device: /shelly, /status, /settings, /relay, /roller, /light, /ota, /settings/actions
-and /reboot, with HTTP Basic auth and modes.
+"""One Gen1 device: /shelly, /status, /settings, /relay, /roller, /light, /color, /white, /ota,
+/settings/actions and /reboot, with HTTP Basic auth and modes.
 
 From https://shelly-api-docs.shelly.cloud/gen1/: /shelly never needs auth; when auth is on,
 everything else does. A device with modes (the 2.5's relay and roller, the RGBW2's color and
@@ -254,11 +254,24 @@ class Gen1Device:
         self._changed()
         return None
 
-    def light(self, idx, query):
-        """GET /light/<id>?turn=on|off|toggle&brightness=&transition=. Returns (light, error)."""
+    # What each color and white parameter takes; a value outside is refused.
+    LIGHT_RANGES = {
+        "red": (0, 255),
+        "green": (0, 255),
+        "blue": (0, 255),
+        "white": (0, 255),
+        "gain": (0, 100),
+    }
+
+    def light(self, idx, query, route="light"):
+        """GET /light/<id>, /color/<id> or /white/<id> with turn=on|off|toggle, brightness=, transition=, and in
+        color red=, green=, blue=, white=, gain=, or temp= on a tunable white. /color and /white answer only in
+        their own mode. Returns (light, error)."""
         lights, light = self._channel("lights", idx)
         if light is None:
             return None, f"Bad light index {idx}"
+        if route != "light" and light.get("mode") != route:
+            return None, f"Not in {route} mode"
         turn = query.get("turn")
         if turn is not None:
             if turn not in ("on", "off", "toggle"):
@@ -269,6 +282,29 @@ class Gen1Device:
                 light["brightness"] = max(1, min(100, int(query["brightness"])))
             except ValueError:
                 return None, "Bad brightness"
+        for name, (lo, hi) in self.LIGHT_RANGES.items():
+            if name not in query:
+                continue
+            if light.get("mode") != "color":
+                return None, f"No {name} in white mode"
+            try:
+                value = int(query[name])
+            except ValueError:
+                return None, f"Bad {name}"
+            if not lo <= value <= hi:
+                return None, f"Bad {name}"
+            light[name] = value
+        if "temp" in query:
+            temp_range = self.profile.get("temp_range")
+            if temp_range is None or "temp" not in light:
+                return None, "No temp on this light"
+            try:
+                temp = int(query["temp"])
+            except ValueError:
+                return None, "Bad temp"
+            if not temp_range[0] <= temp <= temp_range[1]:
+                return None, "Bad temp"
+            light["temp"] = temp
         if "transition" in query:
             try:
                 transition = int(query["transition"])

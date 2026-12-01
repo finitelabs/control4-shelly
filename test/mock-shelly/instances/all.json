@@ -74,6 +74,18 @@
     {
       "port": 18117,
       "profile": "gen1-plug-s"
+    },
+    {
+      "port": 18118,
+      "profile": "gen1-duo"
+    },
+    {
+      "port": 18119,
+      "profile": "gen1-vintage"
+    },
+    {
+      "port": 18120,
+      "profile": "gen1-duo-rgbw"
     }
   ]
 }
