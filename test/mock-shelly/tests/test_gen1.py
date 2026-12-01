@@ -378,3 +378,27 @@ async def test_motion_stays_awake_and_acts_on_motion(mock, receiver):
     assert status["sensor"]["motion"] is True
     state = await (await client.get("/_mock/state")).json()
     assert state["webhook_log"][0]["status"] == 200
+
+
+async def test_newer_firmware_lists_urls_as_objects(mock, receiver):
+    inst, client = await mock("gen1-motion", url_objects=True)
+    actions = (await (await client.get("/settings/actions")).json())["actions"]
+    assert actions["motion_on"][0]["urls"] == []
+    query = (
+        "index=0&name=motion_on&enabled=true"
+        f"&urls[0][url]={quote(receiver['base'] + '?a=motion_on', safe='')}&urls[0][int]=0800-2000"
+    )
+    actions = (await (await client.get(URL("/settings/actions?" + query, encoded=True))).json())[
+        "actions"
+    ]
+    assert actions["motion_on"][0]["urls"] == [
+        {"url": receiver["base"] + "?a=motion_on", "int": "0800-2000"}
+    ]
+    query = f"index=0&name=motion_off&enabled=true&urls[]={quote(receiver['base'], safe='')}"
+    actions = (await (await client.get(URL("/settings/actions?" + query, encoded=True))).json())[
+        "actions"
+    ]
+    assert actions["motion_off"][0]["urls"] == [], "a plain urls[] is not taken"
+    body = {"status": {"sensor": {"motion": True}}, "actions": ["motion_on"]}
+    assert (await client.post("/_mock/act", json=body)).status == 200
+    assert receiver["got"] == ["/gen1?a=motion_on"]
