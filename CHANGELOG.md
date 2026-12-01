@@ -83,6 +83,9 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   where none is set, or over CoIoT once this controller is the device's peer,
   and reads it again every 30 seconds. Find and Add Shellys adds them too. The
   action URLs stay on the device after the driver is removed.
+- Added Gen1 lights: the RGBW2 in color and white modes, the Duo, the Duo RGBW
+  and the Vintage, each with a Shelly Light, and Device Mode between color and
+  white.
 - Added the Username property, for a Gen1 Shelly whose login name was changed.
 - Added the Use This Controller for CoIoT action and the CoIoT Peer property for
   a Gen1 Shelly. The driver never takes a device off CoIoT multicast on its own,
