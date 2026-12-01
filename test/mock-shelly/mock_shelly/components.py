@@ -255,6 +255,35 @@ def _bthomesensor(i):
     return config, {"id": i, "value": None, "last_updated_ts": 0}
 
 
+def _blutrv(i):
+    config = {
+        "id": i,
+        "addr": None,
+        "name": None,
+        "trv": None,
+        "temp_sensors": [],
+        "dw_sensors": [],
+        "meta": None,
+    }
+    status = {
+        "id": i,
+        "target_C": 4.0,
+        "current_C": None,
+        "pos": 0,
+        "errors": [],
+        "rssi": -60,
+        "battery": 100,
+        "packet_id": 0,
+        "last_updated_ts": 0,
+        "key": False,
+        "paired": True,
+        "rpc": True,
+        "rsv": -1,
+        "fw_ver": None,
+    }
+    return config, status
+
+
 def _plain(i):
     return {}, {}
 
@@ -288,6 +317,7 @@ TYPES = {
     "presencezone": _presencezone,
     "bthomedevice": _bthomedevice,
     "bthomesensor": _bthomesensor,
+    "blutrv": _blutrv,
 }
 
 METERED = ("switch", "cover", "light", "rgb", "rgbw", "cct")

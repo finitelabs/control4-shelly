@@ -40,7 +40,7 @@ end
 
 local function newHarness(opts)
   opts = opts or {}
-  local h = { requests = {}, statuses = {}, syncs = {}, changes = {}, events = {}, lost = 0 }
+  local h = { requests = {}, statuses = {}, syncs = {}, changes = {}, events = {}, lost = 0, heard = 0 }
   h.conn = Gen1Connection:new({
     timerPrefix = "G1",
     onStatus = function(text, connected)
@@ -57,6 +57,9 @@ local function newHarness(opts)
     end,
     onLost = function()
       h.lost = h.lost + 1
+    end,
+    onHeard = function()
+      h.heard = h.heard + 1
     end,
     coiotPeer = function()
       return opts.peer
@@ -603,6 +606,19 @@ do
   T.eq("a wake while reading waits for it", #h.requests, before + 1)
   h.answer(status(false))
   T.eq("then reads again", #h.requests, before + 2)
+end
+
+T.section("a read the device answers, and a CoIoT report from it, both count as hearing it")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.connect("192.0.2.1:45001")
+  local after = h.heard
+  h.conn:coiot(coap(0xFF00, '{"G":[[0,1101,1]]}'), "192.0.2.21")
+  T.eq("a report from it is heard", h.heard, after + 1)
+  h.conn:coiot(coap(0xFF01, '{"G":[[0,1101,1]]}'), "192.0.2.99")
+  T.eq("another device's is not", h.heard, after + 1)
+  h.answer(status(true))
+  T.eq("the read it starts is heard too", h.heard, after + 2)
 end
 
 T.finish()

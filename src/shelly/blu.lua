@@ -11,6 +11,7 @@ local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local deferred = require("deferred")
 local Protocol = require("shelly.blu_protocol")
+local Thermostats = require("shelly.thermostats")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -302,10 +303,12 @@ function Blu:sync(config, status)
 
   local byAddr, links = {}, 0
   local was = self.devices
+  local trvs = Thermostats.trvDevices(config)
   self.devices = {}
   for key, cfg in pairs(config) do
     local id, addr = idOf(key, "bthomedevice"), addrOf(Select(cfg, "addr"))
-    if id and addr then
+    -- A BLU TRV is a Shelly Thermostat, not a Shelly BLU.
+    if id and addr and not trvs[key] then
       local device = was[key]
       if not device or device.addr ~= addr then
         device = { key = key, id = id, addr = addr, buttons = {}, readings = {} }

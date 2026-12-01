@@ -380,6 +380,47 @@ class Gen1Device:
         self._changed()
         return valve, None
 
+    # The targets a TRV takes, in Celsius.
+    TRV_TARGET = (4.0, 31.0)
+
+    def thermostat_settings(self, idx, query):
+        """GET /settings/thermostats/<id>?target_t= on a TRV. Takes the target at once. Returns (settings, error)."""
+        thermostats, thermostat = self._channel("thermostats", idx)
+        if thermostat is None:
+            return None, f"Bad thermostat index {idx}"
+        settings = copy.deepcopy((self.settings().get("thermostats") or [{}])[idx])
+        if "target_t" in query:
+            try:
+                target = float(query["target_t"])
+            except ValueError:
+                return None, f"Bad target_t '{query['target_t']}'"
+            lo, hi = self.TRV_TARGET
+            if not lo <= target <= hi:
+                return None, f"target_t {target} is out of range"
+            thermostat["target_t"] = dict(thermostat.get("target_t") or {}, value=target)
+            settings["target_t"] = dict(settings.get("target_t") or {}, value=target)
+            self.status_extra["thermostats"] = thermostats
+            self._changed()
+        return settings, None
+
+    def thermostat(self, idx, query):
+        """GET /thermostats/<id>?boost_minutes= on a TRV: starts a boost, or stops one with 0. Returns (thermostat,
+        error)."""
+        thermostats, thermostat = self._channel("thermostats", idx)
+        if thermostat is None:
+            return None, f"Bad thermostat index {idx}"
+        if "boost_minutes" in query:
+            try:
+                minutes = int(query["boost_minutes"])
+            except ValueError:
+                return None, f"Bad boost_minutes '{query['boost_minutes']}'"
+            if minutes < 0:
+                return None, "boost_minutes must not be negative"
+            thermostat["boost_minutes"] = minutes
+            self.status_extra["thermostats"] = thermostats
+            self._changed()
+        return thermostat, None
+
     def press(self, idx, event):
         """A press on input idx: S, L, SS, SSS, or on an i3 SL or LS, counted as the device counts them."""
 

@@ -40,6 +40,7 @@ Gen1.MODELS = {
   ["SHBTN-2"] = "ShellyButton1",
   ["SHMOS-01"] = "ShellyMotion",
   ["SHMOS-02"] = "ShellyMotion2",
+  ["SHTRV-01"] = "ShellyTRV",
 }
 
 --- The host name prefixes of the same models, as mDNS shows them before the device is asked.
@@ -65,6 +66,7 @@ Gen1.PREFIXES = {
   shellybutton1 = true,
   shellymotionsensor = true,
   shellymotion2 = true,
+  shellytrv = true,
 }
 
 --- Models whose one input is a push button with no setting for it.
@@ -409,6 +411,9 @@ function Gen1.config(settings, status, shelly)
     config[lights.kind .. ":" .. (i - 1)] =
       { id = i - 1, name = ownName(Select(light, "name")), ct_range = lights.range }
   end
+  if Gen1.trv(status) then
+    config["trv:0"] = { id = 0 }
+  end
   for i, input in ipairs(list(status.inputs)) do
     if type(input) == "table" then
       local kind = inputType(settings, i, shelly)
@@ -705,6 +710,28 @@ function Gen1.pressEvents(n, kind)
   return out
 end
 
+--- A Shelly TRV's valve, in the shape a BLU TRV's blutrv component has: its temperature, target, valve position
+--- (absent while not calibrated), battery, boost minutes left, and not_calibrated among its errors while it isn't.
+--- @param status table|nil /status
+--- @return table|nil trv Nil for a device with no thermostat.
+function Gen1.trv(status)
+  local thermostat = Select(status, "thermostats", 1)
+  if type(thermostat) ~= "table" then
+    return nil
+  end
+  local pos = tofinite(tonumber(thermostat.pos))
+  local valid = Select(thermostat, "tmp", "is_valid") ~= false
+  return {
+    id = 0,
+    current_C = valid and tofinite(tonumber(Select(thermostat, "tmp", "value"))) or nil,
+    target_C = tofinite(tonumber(Select(thermostat, "target_t", "value"))),
+    pos = pos and pos >= 0 and pos or nil,
+    battery = tofinite(tonumber(Select(status, "bat", "value"))),
+    boost_minutes = tofinite(tonumber(thermostat.boost_minutes)),
+    errors = Select(status, "calibrated") == false and { "not_calibrated" } or {},
+  }
+end
+
 --- The device's status by component, as Shelly.GetStatus gives it.
 --- @param status table /status
 --- @param settings table /settings
@@ -769,6 +796,7 @@ function Gen1.status(status, settings, shelly)
   for key, value in pairs(Gen1.meters(status)) do
     out[key] = value
   end
+  out["trv:0"] = Gen1.trv(status)
 
   local wifi = list(status.wifi_sta)
   out.wifi = { rssi = tonumber(wifi.rssi), sta_ip = wifi.ip, ssid = wifi.ssid }
@@ -908,6 +936,16 @@ function Gen1.request(method, params, shelly, settings, status)
     return Gen1.url("/settings/valve/" .. id, { { "go", "open" } })
   elseif method == "Valve.Close" then
     return Gen1.url("/settings/valve/" .. id, { { "go", "close" } })
+  elseif method == "TRV.SetTarget" and tonumber(params.target_C) then
+    local target = math.max(4, math.min(31, tonumber(params.target_C)))
+    return Gen1.url("/settings/thermostats/" .. id, { { "target_t", target } })
+  elseif method == "TRV.SetBoost" then
+    local seconds = tonumber(params.duration)
+    local minutes = seconds and math.max(1, math.ceil(seconds / 60))
+      or tointeger(Select(settings, "thermostats", 1, "boost_minutes"))
+    return minutes and Gen1.url("/thermostats/" .. id, { { "boost_minutes", minutes } }) or nil
+  elseif method == "TRV.ClearBoost" then
+    return Gen1.url("/thermostats/" .. id, { { "boost_minutes", 0 } })
   elseif method == "Shelly.Reboot" then
     return "/reboot"
   elseif method == "Shelly.SetProfile" and type(params.name) == "string" then

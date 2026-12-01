@@ -1,8 +1,8 @@
 --- Shelly: one Shelly device, Gen1 to Gen4, on the local network. It shows the device's outputs, inputs, sensors and
---- meters itself, and owns the suite's companions: a Shelly Light or Shelly Shade binds to the light or shade
---- connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol), and each Shelly BLU, found by
---- its address, is sent the reports of the BLU devices the Shelly hears (shelly.blu_protocol). In the OSS build it
---- also updates every driver of the suite.
+--- meters itself, and owns the suite's companions: a Shelly Light, Shelly Shade or Shelly Thermostat binds to the
+--- light, shade or valve connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol,
+--- shelly.thermostat_protocol), and each Shelly BLU, found by its address, is sent the reports of the BLU devices the
+--- Shelly hears (shelly.blu_protocol). In the OSS build it also updates every driver of the suite.
 
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
@@ -38,6 +38,7 @@ local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
+local Thermostats = require("shelly.thermostats")
 local System = require("shelly.system")
 local Virtuals = require("shelly.virtuals")
 local updateSettings = require("lib.update-settings")
@@ -61,10 +62,12 @@ local EVENT = {
   FIRMWARE_UPDATE_AVAILABLE = 3,
 }
 
---- Persist keys for the lights and shades the last full setup of each gave a companion, as their signature() gave them.
+--- Persist keys for the lights, shades, thermostats and BLU devices the last full setup of each gave a companion, as
+--- their signature() gave them.
 local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
 local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
 local BLU_SET_UP_KEY = "ShellyBluSetUp"
+local THERMOSTATS_SET_UP_KEY = "ShellyThermostatsSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
@@ -207,7 +210,8 @@ end
 
 local connection
 local setUpDue
-local shadesRemoved
+local groupRemoved
+local GROUPS
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -221,6 +225,11 @@ end, function()
   return connection:isConnected()
 end)
 local shades = Shades:new(function(method, params)
+  return connection:call(method, params)
+end, function()
+  return connection:isConnected()
+end)
+local thermostats = Thermostats:new(function(method, params)
   return connection:call(method, params)
 end, function()
   return connection:isConnected()
@@ -296,7 +305,10 @@ local callbacks = {
     showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
     lights:sync(conn.config, conn.status)
     if shades:sync(conn.config, conn.status) then
-      shadesRemoved()
+      groupRemoved(GROUPS[2])
+    end
+    if thermostats:sync(conn.config, conn.status) then
+      groupRemoved(GROUPS[4])
     end
     setUpDue(true)
     if connected then
@@ -318,9 +330,10 @@ local callbacks = {
     blu:changed(key, status)
     lights:changed(key, status)
     virtuals:changed(key, status)
+    thermostats:changed(key, status)
     if shades:changed(key, status) then
       if shades:sync(connection.config, connection.status) then
-        shadesRemoved()
+        groupRemoved(GROUPS[2])
       end
       setUpDue(false)
     end
@@ -343,9 +356,13 @@ local callbacks = {
     blu:lost()
     lights:lost()
     shades:lost()
+    thermostats:lost()
     if not gWrongDevice and not battery.battery then
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
+  end,
+  onHeard = function()
+    thermostats:heard()
   end,
 }
 
@@ -637,6 +654,7 @@ function OnDriverInit()
   showBluProperties(next(bindings:getDynamicBindings(Blu.NAMESPACE)) ~= nil)
   lights:restore()
   shades:restore()
+  thermostats:restore()
   power:hideLevels()
   battery:restore()
   showGen1()
@@ -991,7 +1009,7 @@ end
 
 --- The companions the driver gives the device's parts. Each group is set up once its parts are first known and again
 --- when they change, as its signature() tells, and remembered under its key once every part has a companion.
-local GROUPS = {
+GROUPS = {
   { parts = lights, key = LIGHTS_SET_UP_KEY, noun = "light", plural = "lights", Plural = "Lights" },
   { parts = shades, key = SHADES_SET_UP_KEY, noun = "shade", plural = "shades", Plural = "Shades" },
   -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
@@ -1002,6 +1020,13 @@ local GROUPS = {
     plural = "BLU devices",
     Plural = "BLU devices",
     spares = false,
+  },
+  {
+    parts = thermostats,
+    key = THERMOSTATS_SET_UP_KEY,
+    noun = "thermostat",
+    plural = "thermostats",
+    Plural = "Thermostats",
   },
 }
 
@@ -1024,6 +1049,7 @@ local function setUp(group)
     return
   end
   log:print("Setting up %d %s(s)", #needs, group.noun)
+  local removals = group.removals
   companions:setup(needs, { spares = group.spares ~= false and "room" or nil }):next(function(result)
     log:print(
       "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
@@ -1036,7 +1062,8 @@ local function setUp(group)
     )
     if #result.missing > 0 then
       log:warn("The controller has no %s, so no %s was added", table.concat(result.missing, ", "), group.noun)
-    elseif result.failed == 0 then
+    elseif result.failed == 0 and group.removals == removals then
+      -- A connection that went while this ran took its binding, so the next setUpDue runs the group again.
       persist:set(group.key, signature)
     end
     -- A sync while this setup ran found it running and set nothing up.
@@ -1070,10 +1097,13 @@ function setUpDue(synced)
   end
 end
 
---- A shade connection went with its binding, so the shades need a setup even if the same one comes back first.
-function shadesRemoved()
-  persist:delete(SHADES_SET_UP_KEY)
-  GROUPS[2].tried = nil
+--- A group's connection went with its binding, so the group needs a setup even if the same one comes back first,
+--- or while its own setup runs.
+--- @param group table One of GROUPS.
+function groupRemoved(group)
+  persist:delete(group.key)
+  group.tried = nil
+  group.removals = (group.removals or 0) + 1
 end
 
 --- Set up a group's companions on asking.
@@ -1110,6 +1140,11 @@ end
 function EC.Set_Up_BLU_Devices()
   log:trace("EC.Set_Up_BLU_Devices()")
   setUpAsked(GROUPS[3])
+end
+
+function EC.Set_Up_Thermostats()
+  log:trace("EC.Set_Up_Thermostats()")
+  setUpAsked(GROUPS[4])
 end
 
 --- A Shelly BLU started and asks after its device.

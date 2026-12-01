@@ -1,0 +1,480 @@
+--- The Shelly's radiator valves: a SHELLY_THERMOSTAT connection for each, which a Shelly Thermostat binds to and shows
+--- as a Control4 thermostat (shelly.thermostat_protocol).
+---
+--- A BLU TRV paired with a BLU Gateway is the gateway's blutrv:N, whose calls go to the valve through BluTrv.Call; a
+--- Gen1 Shelly TRV is its own trv:0, which the Gen1 adapter gives in the same shape. Connections are keyed by
+--- component, so they stay put when the device's name for a valve changes, and go when the device no longer has it.
+
+local log = require("lib.logging")
+local bindings = require("lib.bindings")
+local Protocol = require("shelly.thermostat_protocol")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class ShellyThermostatItem
+--- @field key string Its component key: blutrv:N or trv:N.
+--- @field kind "blutrv"|"trv"
+--- @field id integer Its Shelly id, N.
+--- @field name string Its name: the device's, or Thermostat N.
+--- @field bindingId integer|nil Its SHELLY_THERMOSTAT connection.
+--- @field status table|nil Its last status.
+--- @field unsent number|nil A Gen1 TRV's target, in Celsius, that didn't reach it; sent again once it answers.
+
+--- @class ShellyThermostats
+--- @field call fun(method: string, params: table): Deferred Sends a call to the device.
+--- @field connected fun(): boolean Whether the device is connected.
+--- @field items table<string, ShellyThermostatItem> The valves, by component key.
+--- @field taken table<string, integer> By valve, how many statuses were taken, so an older read's answer is dropped.
+local Thermostats = {}
+Thermostats.__index = Thermostats
+
+Thermostats.BINDINGS_NAMESPACE = "thermostat"
+
+--- How long a BLU TRV may go unheard before its gateway is asked again, and the valve shown as not heard if the
+--- gateway still has nothing newer. Shelly's docs give no report interval, so this is generous.
+Thermostats.STALE_S = 30 * 60
+
+--- The targets each kind takes, in Celsius, as Shelly's API gives them.
+Thermostats.LIMITS = {
+  blutrv = { minC = 4, maxC = 30 },
+  trv = { minC = 4, maxC = 31 },
+}
+
+--- A component key's kind and id.
+--- @param key any
+--- @return "blutrv"|"trv"|nil kind
+--- @return integer|nil id
+local function parseKey(key)
+  if type(key) ~= "string" then
+    return nil, nil
+  end
+  local kind, id = key:match("^(%a+):(%d+)$")
+  if kind ~= "blutrv" and kind ~= "trv" then
+    return nil, nil
+  end
+  return kind, tointeger(id)
+end
+
+--- @param value any
+--- @return string|nil
+local function ownName(value)
+  return type(value) == "string" and value:match("%S") and value or nil
+end
+
+--- @param call fun(method: string, params: table): Deferred Sends a call to the device.
+--- @param connected? fun(): boolean Whether the device is connected; always, when not given.
+--- @return ShellyThermostats thermostats
+function Thermostats:new(call, connected)
+  local instance = setmetatable({}, self)
+  instance.call = call
+  instance.connected = connected or function()
+    return true
+  end
+  instance.items = {}
+  instance.taken = {}
+  return instance
+end
+
+--- What a valve takes.
+--- @param item ShellyThermostatItem
+--- @return ShellyThermostatInfo
+function Thermostats.info(item)
+  local limits = Thermostats.LIMITS[item.kind]
+  return { minC = limits.minC, maxC = limits.maxC, boostKnown = item.kind == "trv" }
+end
+
+--- @param value any
+--- @return number|nil
+local function finite(value)
+  return tofinite(tonumber(value))
+end
+
+--- Seconds since a BLU TRV was last heard by its gateway, or nil where that isn't known.
+--- @param item ShellyThermostatItem
+--- @return number|nil
+local function unheardFor(item)
+  local ts = item.kind == "blutrv" and finite(Select(item.status, "last_updated_ts")) or nil
+  return ts and ts > 0 and os.time() - ts or nil
+end
+
+--- A valve's readings now, or nil before it has reported.
+--- @param item ShellyThermostatItem
+--- @return ShellyThermostatState|nil
+function Thermostats.state(item)
+  local status = item.status
+  if type(status) ~= "table" then
+    return nil
+  end
+  local errors = {}
+  for _, err in ipairs(type(status.errors) == "table" and status.errors or {}) do
+    if type(err) == "string" then
+      errors[#errors + 1] = err
+    end
+  end
+  local unheard = unheardFor(item)
+  if unheard and unheard > Thermostats.STALE_S then
+    errors[#errors + 1] = "not_heard"
+  end
+  local valve = finite(status.pos)
+  local battery = finite(status.battery)
+  local boost = finite(status.boost_minutes)
+  local boosting = nil
+  if boost then
+    boosting = boost > 0
+  end
+  return {
+    currentC = finite(status.current_C),
+    targetC = finite(status.target_C),
+    valve = valve and valve >= 0 and math.min(100, valve) or nil,
+    battery = battery and math.max(0, math.min(100, battery)) or nil,
+    boosting = boosting,
+    errors = errors,
+  }
+end
+
+--- Tell a valve's Shelly Thermostat its readings, or that it can't be reached. A connected valve that hasn't
+--- reported yet is told with an empty state, so its readings show unknown rather than offline.
+--- @param item ShellyThermostatItem
+--- @param change ShellyThermostatChange
+--- @param refused integer|nil The id of a command the device refused.
+function Thermostats:tell(item, change, refused)
+  if not item.bindingId then
+    return
+  end
+  if not self.connected() then
+    SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
+    return
+  end
+  local state = Thermostats.state(item) or { errors = {} }
+  local params = { entity = SerializeSafe(Thermostats.info(item)), state = SerializeSafe(state), change = change }
+  params.refused, params.waiting = refused, item.unsent
+  SendToProxy(item.bindingId, Protocol.STATE, params, "NOTIFY")
+  self:_watch(item)
+end
+
+--- Look at a BLU TRV again once it would count as not heard: the gateway's status changes only with the valve's
+--- readings, so it is read for the time the gateway last heard the valve.
+--- @param item ShellyThermostatItem
+function Thermostats:_watch(item)
+  local timer = "ThermostatHeard" .. item.key
+  CancelTimer(timer)
+  local unheard = unheardFor(item)
+  if not unheard or unheard > Thermostats.STALE_S then
+    return
+  end
+  SetTimer(timer, (Thermostats.STALE_S - unheard + 1) * ONE_SECOND, function()
+    if self.items[item.key] == item then
+      self:refresh(item, "report")
+    end
+  end)
+end
+
+--- The TRV call that carries out a command, as the valve itself takes it.
+--- @param item ShellyThermostatItem
+--- @param command ShellyThermostatCommand
+--- @return string|nil method
+--- @return table|nil params
+function Thermostats.trvCall(item, command)
+  local op = command.op
+  if op == "target" then
+    local target = tonumber(command.targetC)
+    if not target then
+      return nil, nil
+    end
+    local limits = Thermostats.LIMITS[item.kind]
+    target = math.max(limits.minC, math.min(limits.maxC, math.floor(target * 10 + 0.5) / 10))
+    return "TRV.SetTarget", { id = 0, target_C = target }
+  elseif op == "boost" then
+    local minutes = tonumber(command.minutes)
+    local seconds = minutes and minutes > 0 and math.floor(minutes * 60 + 0.5) or nil
+    return "TRV.SetBoost", { id = 0, duration = seconds }
+  elseif op == "stop_boost" then
+    return "TRV.ClearBoost", { id = 0 }
+  end
+  return nil, nil
+end
+
+--- The call to the device that carries out a command: a BLU TRV's goes through its gateway.
+--- @param item ShellyThermostatItem
+--- @param command ShellyThermostatCommand
+--- @return string|nil method
+--- @return table|nil params
+function Thermostats.callFor(item, command)
+  local method, params = Thermostats.trvCall(item, command)
+  if not method or item.kind == "trv" then
+    return method, params
+  end
+  return "BluTrv.Call", { id = item.id, method = method, params = params }
+end
+
+--- Carry out a command from a valve's Shelly Thermostat. Nothing is sent while the device is not connected, which the
+--- Shelly Thermostat is told; a refused call is told to it as refused.
+--- @param item ShellyThermostatItem
+--- @param command ShellyThermostatCommand|nil
+function Thermostats:command(item, command)
+  local method, params = nil, nil
+  if type(command) == "table" then
+    method, params = Thermostats.callFor(item, command)
+  end
+  local id = type(command) == "table" and tointeger(command.id) or nil
+  if not method then
+    log:warn("%s: a thermostat command it can't carry out is refused", item.name)
+    self:tell(item, "answer", id)
+    return
+  end
+  if not self.connected() then
+    log:warn("%s: not sending %s, the Shelly is not connected", item.name, method)
+    self:tell(item, "answer", id)
+    return
+  end
+  local unsent = item.kind == "trv" and command.op == "target" and params.target_C or nil
+  if unsent then
+    -- A newer target replaces one still waiting, so a read answering while it is out doesn't send the old one after it.
+    item.unsent = nil
+  end
+  self.call(method, params):next(function()
+    if unsent then
+      item.unsent = nil
+    end
+  end, function(err)
+    local code = tonumber(Select(err, "code")) or 0
+    if unsent and (code < 400 or code >= 500) then
+      -- A TRV saving power can miss a request; it gets the target once it answers again.
+      log:info("%s: the TRV didn't take %s °C; sending it again once it answers", item.name, tostring(unsent))
+      item.unsent = unsent
+      self:tell(item, "answer")
+      return nil
+    end
+    log:warn("%s: the Shelly refused %s: %s", item.name, method, tostring(err and err.message))
+    self:tell(item, "answer", id)
+    return nil
+  end)
+end
+
+--- The device answered: send each Gen1 TRV the target that didn't reach it.
+function Thermostats:heard()
+  for _, item in pairs(self.items) do
+    if item.unsent and not item.resending and self.connected() then
+      local target = item.unsent
+      item.resending = true
+      self.call("TRV.SetTarget", { id = 0, target_C = target }):next(function()
+        item.resending = nil
+        if item.unsent == target then
+          item.unsent = nil
+          self:tell(item, "answer")
+        end
+      end, function(err)
+        item.resending = nil
+        log:debug(
+          "%s: the TRV still didn't take %s °C: %s",
+          item.name,
+          tostring(target),
+          tostring(err and err.message)
+        )
+        return nil
+      end)
+    end
+  end
+end
+
+--- Read a valve and tell its Shelly Thermostat, when the device is connected; else tell it so.
+--- @param item ShellyThermostatItem
+--- @param change? ShellyThermostatChange How the answer is told; an answer when not given.
+function Thermostats:refresh(item, change)
+  change = change or "answer"
+  if not self.connected() then
+    self:tell(item, change)
+    return
+  end
+  local taken = self.taken[item.key]
+  local method = item.kind == "blutrv" and "BluTrv.GetStatus" or "TRV.GetStatus"
+  self.call(method, { id = item.id }):next(function(status)
+    if type(status) == "table" and taken == self.taken[item.key] then
+      item.status = status
+    end
+    self:tell(item, change)
+  end, function(err)
+    log:warn("%s: could not read the thermostat: %s", item.name, tostring(err and err.message))
+    self:tell(item, change)
+    return nil
+  end)
+end
+
+--- Add or rename a valve's connection, and take its Shelly Thermostat's messages.
+--- @param key string
+--- @param name string
+--- @return ShellyThermostatItem|nil
+function Thermostats:_add(key, name)
+  local kind, id = parseKey(key)
+  local binding =
+    bindings:getOrAddDynamicBinding(Thermostats.BINDINGS_NAMESPACE, key, "PROXY", true, name, Protocol.CLASS)
+  if not binding then
+    log:warn("%s: could not add its thermostat connection", name)
+    return nil
+  end
+  local item = self.items[key] or { key = key }
+  item.kind, item.id, item.name, item.bindingId = kind, id, name, binding.bindingId
+  self.items[key] = item
+
+  RFP[binding.bindingId] = function(_, command, params)
+    log:trace("%s: %s", item.name, command)
+    if command == Protocol.COMMAND then
+      self:command(item, DeserializeSafe(Select(params, "body")))
+    elseif command == Protocol.REFRESH then
+      self:refresh(item)
+    end
+  end
+  OBC[binding.bindingId] = function(_, _, bound)
+    if toboolean(bound) then
+      self:tell(item, "snapshot")
+    end
+  end
+  return item
+end
+
+--- Take Shelly Thermostats' messages on the connections saved from before, until the device is reached.
+function Thermostats:restore()
+  for key, binding in pairs(bindings:getDynamicBindings(Thermostats.BINDINGS_NAMESPACE)) do
+    if parseKey(key) and not self.items[key] and binding.displayName then
+      self:_add(key, binding.displayName)
+    end
+  end
+end
+
+--- The valves a device has, numbered from 1 in key order.
+--- @param config table<string, table>
+--- @return { key: string, name: string }[]
+function Thermostats.found(config)
+  local valves = {}
+  for key, cfg in pairs(config or {}) do
+    local kind, id = parseKey(key)
+    if kind and type(cfg) == "table" then
+      valves[#valves + 1] = { key = key, kind = kind, id = id, cfg = cfg }
+    end
+  end
+  table.sort(valves, function(a, b)
+    if a.kind ~= b.kind then
+      return a.kind < b.kind
+    end
+    return a.id < b.id
+  end)
+  local list = {}
+  for i, valve in ipairs(valves) do
+    list[#list + 1] = { key = valve.key, name = ownName(valve.cfg.name) or ("Thermostat " .. i) }
+  end
+  return list
+end
+
+--- The BTHome devices that are a BLU TRV's own, which the gateway shows beside its blutrv component.
+--- @param config table<string, table>|nil
+--- @return table<string, boolean>
+function Thermostats.trvDevices(config)
+  local out = {}
+  for key, cfg in pairs(type(config) == "table" and config or {}) do
+    local trv = parseKey(key) == "blutrv" and Select(cfg, "trv") or nil
+    if type(trv) == "string" then
+      out[trv] = true
+    end
+  end
+  return out
+end
+
+--- Match the thermostats to the device's valves, then tell each Shelly Thermostat its valve's readings.
+--- @param config table<string, table> Shelly.GetConfig's result.
+--- @param status table<string, table> The device's status by component key.
+--- @return boolean removed Whether a thermostat connection went, taking its Composer binding with it.
+function Thermostats:sync(config, status)
+  local present = {}
+  local removed = false
+  for _, found in ipairs(Thermostats.found(config)) do
+    local item = self:_add(found.key, found.name)
+    if item then
+      present[found.key] = true
+      item.status = Select(status, found.key)
+      self.taken[found.key] = (self.taken[found.key] or 0) + 1
+    end
+  end
+  for key, _ in pairs(bindings:getDynamicBindings(Thermostats.BINDINGS_NAMESPACE)) do
+    if not present[key] then
+      local item = self.items[key]
+      if item and item.bindingId then
+        SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
+      end
+      CancelTimer("ThermostatHeard" .. key)
+      log:info("The Shelly no longer has %s; removing its thermostat connection", key)
+      bindings:deleteBinding(Thermostats.BINDINGS_NAMESPACE, key)
+      self.items[key] = nil
+      removed = true
+    end
+  end
+  for _, item in pairs(self.items) do
+    self:tell(item, "snapshot")
+  end
+  return removed
+end
+
+--- Tell a valve's Shelly Thermostat about its new status.
+--- @param key string
+--- @param status table|nil The component's whole status.
+function Thermostats:changed(key, status)
+  local item = self.items[key]
+  if not item or type(status) ~= "table" then
+    return
+  end
+  self.taken[key] = (self.taken[key] or 0) + 1
+  item.status = status
+  local target = finite(status.target_C)
+  if item.unsent and target and math.abs(target - item.unsent) < 0.05 then
+    item.unsent = nil
+  end
+  self:tell(item, "report")
+end
+
+--- The device can't be reached: tell every Shelly Thermostat.
+function Thermostats:lost()
+  for _, item in pairs(self.items) do
+    if item.bindingId then
+      SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
+    end
+  end
+end
+
+--- The thermostats' keys in one string, which changes when the device's set of valves does.
+--- @return string
+function Thermostats:signature()
+  local keys = {}
+  for key, _ in pairs(self.items) do
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  return table.concat(keys, ",")
+end
+
+--- A Shelly Thermostat for each valve, named after this driver and the valve.
+--- @param itemName string This driver's name in the project.
+--- @return CompanionNeed[]
+function Thermostats:needs(itemName)
+  local list = {}
+  for _, item in pairs(self.items) do
+    if item.bindingId then
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.bindingId < b.bindingId
+  end)
+  local needs = {}
+  for _, item in ipairs(list) do
+    needs[#needs + 1] = {
+      binding = item.bindingId,
+      file = Protocol.FILE,
+      consumer = Protocol.CONSUMER_BINDING,
+      class = Protocol.CLASS,
+      name = #list == 1 and itemName or (itemName .. " " .. item.name),
+    }
+  end
+  return needs
+end
+
+return Thermostats

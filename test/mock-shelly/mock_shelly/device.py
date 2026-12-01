@@ -111,6 +111,8 @@ class Device:
         self.updating = False
         self.ota_error = None
         self.webhook_log = []
+        # The calls BluTrv.Call passed to a TRV, in order.
+        self.trv_calls = []
         self.travel_s = float(profile.get("cover_travel_s", 0))
         self.runs = {}
         self.components = {}
@@ -443,12 +445,18 @@ class Device:
         names = set(self.METHODS)
         if "bthome" not in self.components:
             names = {n for n in names if not n.startswith("BTHome")}
+        if not any(key.startswith("blutrv:") for key in self.components):
+            names = {n for n in names if not n.startswith("BluTrv")}
         for key in self.components:
             kind, _ = components.split_key(key)
             prefix = (
                 "Sys"
                 if kind == "sys"
-                else kind.upper() if kind in ("rgb", "cct", "ws") else kind.title()
+                else (
+                    "BluTrv"
+                    if kind == "blutrv"
+                    else kind.upper() if kind in ("rgb", "cct", "ws") else kind.title()
+                )
             )
             names.update(f"{prefix}.{v}" for v in ("GetStatus", "GetConfig", "SetConfig"))
         return {"methods": sorted(names)}
@@ -862,6 +870,36 @@ class Device:
             self.emit_event(key, event, {"idx": idx, "channel": 0})
         return packet
 
+    # ---- BLU TRV ------------------------------------------------------------------------------
+
+    # The targets TRV.SetTarget takes, in Celsius.
+    TRV_TARGET = (4.0, 30.0)
+
+    def blutrv_call(self, params, source):
+        """BluTrv.Call: an RPC to the TRV through the gateway. TRV.SetTarget, TRV.SetBoost and TRV.ClearBoost answer
+        null; the new target shows in the gateway's status as the TRV reports it, here at once."""
+        key = self.need(params, "blutrv")
+        method = params.get("method")
+        if not isinstance(method, str):
+            raise RpcError(INVALID_ARGUMENT, "Missing required argument 'method'!")
+        inner = params.get("params") or {}
+        if not isinstance(inner, dict):
+            raise RpcError(INVALID_ARGUMENT, "params must be an object")
+        self.trv_calls.append({"key": key, "method": method, "params": copy.deepcopy(inner)})
+        if method == "TRV.SetTarget":
+            target = inner.get("target_C")
+            lo, hi = self.TRV_TARGET
+            if not isinstance(target, (int, float)) or not lo <= target <= hi:
+                raise RpcError(INVALID_ARGUMENT, f"target_C must be from {lo} to {hi}")
+            self.set_status(key, {"target_C": float(target)})
+            return None
+        if method in ("TRV.SetBoost", "TRV.ClearBoost"):
+            duration = inner.get("duration")
+            if duration is not None and (not isinstance(duration, int) or duration <= 0):
+                raise RpcError(INVALID_ARGUMENT, "duration must be a positive number of seconds")
+            return None
+        raise RpcError(NO_HANDLER, f"No handler for {method}")
+
     # ---- Smoke and virtual components ---------------------------------------------------------
 
     def smoke_mute(self, params, source):
@@ -958,6 +996,7 @@ class Device:
         "BTHome.AddDevice": bthome_add,
         "BTHome.DeleteDevice": bthome_delete,
         "BTHomeDevice.GetKnownObjects": bthome_known_objects,
+        "BluTrv.Call": blutrv_call,
         "Smoke.Mute": smoke_mute,
         "Boolean.Set": lambda self, p, s: self._virtual_set("boolean", p, s),
         "Number.Set": lambda self, p, s: self._virtual_set("number", p, s),
