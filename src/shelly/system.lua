@@ -7,6 +7,7 @@
 local log = require("lib.logging")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 local System = {}
@@ -18,6 +19,9 @@ System.DEVICE_MODE = "Device Mode"
 System.ZIGBEE = "Zigbee"
 
 System.UP_TO_DATE = "Up to date"
+System.UPDATE_TIMER = "ShellyFirmwareUpdate"
+-- How long an update may run before the driver stops waiting for it; see the design notes.
+System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
 
 --- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
 --- @class ShellyModes
@@ -78,6 +82,9 @@ function System:new(call, onUpdateAvailable, modes)
     -- An Update Firmware between its check and Shelly.Update, and the version an update it started is going to.
     starting = false,
     updatingTo = nil,
+    -- The device's uptime when last read, and whether it restarted since the update began; a reconnect alone isn't one.
+    uptime = nil,
+    restarted = false,
     -- What an update is doing or did, shown in place of the offer, and whether that is a failure, kept until the next try.
     progress = nil,
     failed = false,
@@ -152,17 +159,21 @@ end
 --- @param connected boolean Read in full after connecting, so after any restart.
 function System:sync(info, config, status, connected)
   self.version = type(Select(info, "ver")) == "string" and info.ver or nil
+  self:_seeUptime(Select(status, "sys", "uptime"))
   if connected then
     if self.updatingTo then
       if self.version == self.updatingTo then
         log:print("The Shelly updated to %s", self.version)
         self.progress = nil
-      else
+        self:_endUpdate()
+      elseif self.restarted then
         log:warn("The Shelly restarted on %s, not %s", tostring(self.version), self.updatingTo)
         self.progress = "Update did not finish"
         self.failed = true
+        self:_endUpdate()
+      else
+        log:info("Reconnected while updating to %s; still waiting", self.updatingTo)
       end
-      self.updatingTo = nil
     elseif not self.failed then
       -- An update started elsewhere has finished with the restart.
       self.progress = nil
@@ -178,6 +189,7 @@ end
 --- @param status table|nil
 function System:changed(key, status)
   if key == "sys" then
+    self:_seeUptime(Select(status, "uptime"))
     self:_offer(Select(status, "available_updates"))
   elseif key == "zigbee" then
     self:_showZigbee(status)
@@ -200,6 +212,40 @@ local OTA = {
   end,
 }
 
+--- An uptime lower than the last one read means the device restarted.
+--- @param uptime any
+function System:_seeUptime(uptime)
+  uptime = tointeger(uptime)
+  if not uptime then
+    return
+  end
+  if self.uptime and uptime < self.uptime then
+    self.restarted = true
+  end
+  self.uptime = uptime
+end
+
+--- Start waiting for an update to a version.
+--- @param version string
+function System:_beginUpdate(version)
+  self.updatingTo = version
+  self.restarted = false
+  SetTimer(System.UPDATE_TIMER, System.UPDATE_TIMEOUT_MS, function()
+    log:warn("Couldn't confirm the update to %s; check the Shelly's firmware", tostring(self.updatingTo))
+    self.updatingTo = nil
+    self.restarted = false
+    self.progress = "Couldn't confirm the update"
+    self.failed = false
+    self:_show()
+  end)
+end
+
+function System:_endUpdate()
+  CancelTimer(System.UPDATE_TIMER)
+  self.updatingTo = nil
+  self.restarted = false
+end
+
 --- A device event.
 --- @param event table
 --- @return boolean taken The event was an update's.
@@ -214,8 +260,9 @@ function System:event(event)
     log:info("%s", self.progress)
   elseif name == "ota_error" then
     log:warn("%s", self.progress)
-    self.updatingTo = nil
+    self:_endUpdate()
   else
+    self.restarted = self.restarted or name == "ota_success"
     log:print("%s", self.progress)
   end
   self:_show()
@@ -263,12 +310,12 @@ function System:update()
       return
     end
     log:print("Updating the Shelly from %s to %s; it restarts once done", tostring(self.version), v)
-    self.updatingTo = v
+    self:_beginUpdate(v)
     self.progress = "Updating to " .. v
     self.failed = false
     self:_show()
     return self.call("Shelly.Update", { stage = stage }):next(nil, function(err)
-      self.updatingTo = nil
+      self:_endUpdate()
       self.progress = "Update failed: " .. messageOf(err)
       self.failed = true
       log:warn("%s", self.progress)

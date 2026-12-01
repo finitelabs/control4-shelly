@@ -184,12 +184,18 @@ local function connect(ver, profile, config, status)
   end
 end
 
---- The device restarts: the socket closes, and the reconnect timer runs. Timers also run Log Mode's, so it is set again.
+--- Run one timer, leaving the rest, so a running update's timeout fires only when a test means it to.
+local function fire(name)
+  local timer = Timer[name]
+  local fn = TimerFunctions[timer]
+  CancelTimer(name)
+  fn(timer, 0)
+end
+
+--- The connection drops, from a restart or not: the socket closes, and the reconnect timer runs.
 local function restarted()
   s.closedByRemote(s)
-  ShimFireTimers()
-  Properties["Log Mode"] = "Print"
-  OnPropertyChanged("Log Mode")
+  fire("ShellyReconnect")
 end
 
 T.section("firmware on connecting")
@@ -271,8 +277,11 @@ s:reply({ stable = { version = "1.8.1" }, beta = { version = "1.9.0-beta1" } })
 T.eq("takes the beta", lastSent().params, { stage = "beta" })
 s:reply(nil)
 restarted()
+connect("1.8.0", "switch", SWITCH_CONFIG, { sys = { uptime = 500 } })
+T.eq("a reconnect without a restart keeps waiting", Properties["Firmware Update"], "Updating to 1.9.0-beta1")
+restarted()
 printed = {}
-connect("1.8.0", "switch", SWITCH_CONFIG, { sys = {} })
+connect("1.8.0", "switch", SWITCH_CONFIG, { sys = { uptime = 5 } })
 T.eq("an update that didn't take says so", Properties["Firmware Update"], "Update did not finish")
 T.truthy("and logs it", said("restarted on 1.8.0, not 1.9.0-beta1"))
 restarted()
@@ -280,6 +289,21 @@ connect("1.8.0", "switch", SWITCH_CONFIG, { sys = {} })
 T.eq("which stays through a reconnect, until the next check", Properties["Firmware Update"], "Update did not finish")
 Properties["Firmware Channel"] = "Stable"
 OnPropertyChanged("Firmware Channel")
+
+T.section("an update that never reports back")
+ExecuteCommand("Update_Firmware", {})
+s:reply({ stable = { version = "1.8.1" } })
+s:reply(nil)
+restarted()
+connect("1.8.0", "switch", SWITCH_CONFIG, { sys = { uptime = 60 } })
+T.eq("waits through a reconnect", Properties["Firmware Update"], "Updating to 1.8.1")
+printed = {}
+fire("ShellyFirmwareUpdate")
+T.eq("until the timeout, which says it couldn't confirm", Properties["Firmware Update"], "Couldn't confirm the update")
+T.truthy("and logs it", said("Couldn't confirm the update to 1.8.1"))
+ExecuteCommand("Update_Firmware", {})
+T.eq("Update Firmware can run again", lastSent().method, "Shelly.CheckForUpdate")
+s:reply({})
 
 T.section("Restart Device")
 ExecuteCommand("Restart_Device", {})

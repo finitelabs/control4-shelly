@@ -1,5 +1,5 @@
 -- Tests for src/shelly/system.lua: which firmware Update Firmware would take, when an offer is news, update events
--- told apart from others, one update at a time, and a mode change that isn't one.
+-- told apart from others, one update at a time, a restart told from a reconnect, and a mode change that isn't one.
 --
 -- Run from the driver root:
 --   make test
@@ -83,6 +83,48 @@ do
   T.eq("the first then updates", sent[2], "Shelly.Update")
   T.eq("a third while it runs is refused too", updating:update(), nil)
   T.eq("and sends nothing either", #sent, 2)
+end
+
+T.section("telling a restart from a reconnect")
+do
+  local function updating(uptime)
+    local u = System:new(function(method)
+      return deferred.new():resolve(method == "Shelly.CheckForUpdate" and { stable = { version = "1.7.0" } } or nil)
+    end, function() end)
+    u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = uptime } }, true)
+    u:update()
+    return u
+  end
+  local u = updating(100)
+  u:changed("sys", { uptime = 160 })
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 170 } }, true)
+  T.eq("a reconnect with uptime still rising keeps waiting", u.updatingTo, "1.7.0")
+  T.eq("and isn't a failure", u.failed, false)
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 3 } }, true)
+  T.eq(
+    "a lower uptime on the old version is an update that didn't finish",
+    shown[System.FIRMWARE_UPDATE],
+    "Update did not finish"
+  )
+  T.eq("a failure", u.failed, true)
+
+  u = updating(100)
+  u:event({ component = "sys", event = "ota_success" })
+  u:sync({ ver = "1.6.0" }, {}, { sys = {} }, true)
+  T.eq("so is the old version after ota_success, with no uptime", u.failed, true)
+
+  u = updating(100)
+  u:sync({ ver = "1.6.0" }, {}, { sys = {} }, true)
+  T.eq("with no uptime and no ota_success, it keeps waiting", u.updatingTo, "1.7.0")
+  ShimFireTimers()
+  T.eq("until the timeout gives up", u.updatingTo, nil)
+  T.eq("saying it couldn't confirm", shown[System.FIRMWARE_UPDATE], "Couldn't confirm the update")
+  T.eq("which isn't a failure", u.failed, false)
+
+  u = updating(100)
+  u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 4 } }, true)
+  ShimFireTimers()
+  T.eq("a finished update stops the timeout", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
 end
 
 T.section("modes")
