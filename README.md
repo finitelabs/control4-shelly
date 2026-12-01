@@ -223,6 +223,13 @@ reason until the next check or update.
 The firmware **Update Firmware** installs. `Beta` takes a beta when the Shelly
 offers one newer than its stable firmware, and stable otherwise.
 
+#### CoIoT Peer (read-only)
+
+Shows only for a Gen1 Shelly. Where it sends CoIoT changes: `multicast` when no
+peer is set, which is how it comes, or the peer's address. After **Use This
+Controller for CoIoT** it shows the new peer followed by `, after a restart`
+until the driver reads the device again; see [Gen1 Shellys](#gen1-shellys).
+
 #### Encrypted Connection (read-only)
 
 Displays `Yes` when the driver is connected to the device over an encrypted
@@ -370,6 +377,14 @@ The driver never updates a Shelly unless this action is run.
 ### Restart Device
 
 Restarts the Shelly. The driver reconnects once it is back.
+
+### Use This Controller for CoIoT
+
+For a Gen1 Shelly: makes this controller the device's CoIoT peer, so it reports
+changes at once. Run **Restart Device** afterwards; the device takes the peer
+only when it restarts. The device then stops multicasting CoIoT, so other
+systems reading it, such as home automation hubs, lose its pushed changes. On
+any other Shelly this action does nothing. See [Gen1 Shellys](#gen1-shellys).
 
 ## Connections
 
@@ -542,12 +557,15 @@ it in **Username**.
 A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
 ways, and reads the device again on each:
 
-- **CoIoT.** A Gen1 Shelly sends a short message on every change to its CoIoT
-  peer. When the device has no peer set, the driver sets this controller as the
-  peer, on a port of the driver's own. The device takes a new peer the next time
-  it restarts, so run **Restart Device** once after adding it for changes to
-  show at once. A peer set on the device's web page is left as it is, unless it
-  is this controller on a port the driver no longer uses.
+- **CoIoT.** A Gen1 Shelly sends a short message on every change. With no peer
+  set, which is how it comes, it multicasts these messages, and other systems
+  such as home automation hubs may read them. The driver never changes that on
+  its own, nor a peer that points at another host. To have the device send to
+  this controller instead, run **Use This Controller for CoIoT**, then **Restart
+  Device** once: the device takes a new peer only when it restarts. The device
+  then stops multicasting, so other systems reading it lose its pushed changes.
+  If the driver's own port changes later, it moves its peer to the new port.
+  **CoIoT Peer** shows where the device sends.
 - **Action URLs.** When no CoIoT message arrives within 2 minutes of connecting,
   the driver puts its own URL in each of the device's button and output actions
   that has none, pointing at the controller and carrying the driver's key. When
@@ -845,8 +863,11 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added Gen1 Shellys: the Shelly 1, 1PM, 2.5 (relay and roller), Dimmer 2 and
   Plug S, with their outputs, inputs, buttons, roller and light, power metering,
   firmware updates, Restart Device and Device Mode. The driver tells a Gen1
-  device apart on its own, hears of its changes over CoIoT, or through action
-  URLs it sets only where none is set, and reads it again every 30 seconds. Find
-  and Add Shellys adds them too. The action URLs stay on the device after the
-  driver is removed.
+  device apart on its own, hears of its changes through action URLs it sets only
+  where none is set, or over CoIoT once this controller is the device's peer,
+  and reads it again every 30 seconds. Find and Add Shellys adds them too. The
+  action URLs stay on the device after the driver is removed.
 - Added the Username property, for a Gen1 Shelly whose login name was changed.
+- Added the Use This Controller for CoIoT action and the CoIoT Peer property for
+  a Gen1 Shelly. The driver never takes a device off CoIoT multicast on its own,
+  as other systems may read it.
