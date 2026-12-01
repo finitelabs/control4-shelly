@@ -207,6 +207,23 @@ do
   T.contains("a Shelly Shade's Calibrate too", shade:match("<commands>(.-)</commands>") or "", "<name>Calibrate</name>")
 end
 
+T.section("a conditional for the connection")
+do
+  T.contains("in programming", xml, "<name>SHELLY_CONNECTED</name>")
+
+  T.eq(
+    "Disconnected while not connected",
+    TC.SHELLY_CONNECTED("SHELLY_CONNECTED", { VALUE = "Disconnected", LOGIC = "EQUAL" }),
+    true
+  )
+  T.eq("not Connected", TC.SHELLY_CONNECTED("SHELLY_CONNECTED", { VALUE = "Connected", LOGIC = "EQUAL" }), false)
+  T.eq(
+    "NOT_EQUAL turns it",
+    TC.SHELLY_CONNECTED("SHELLY_CONNECTED", { VALUE = "Connected", LOGIC = "NOT_EQUAL" }),
+    true
+  )
+end
+
 T.section("device connection addresses at init")
 T.eq("clears every one left set by the last run", #cleared, 100)
 T.eq("from 6100", cleared[1], 6100)

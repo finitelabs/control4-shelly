@@ -15,7 +15,18 @@
   <composer_categories>
     <category>Other</category>
   </composer_categories>
-  <conditionals/>
+  <conditionals>
+    <conditional>
+      <id>1</id>
+      <name>SHELLY_CONNECTED</name>
+      <type>BOOL</type>
+      <condition_statement>Shelly connection status</condition_statement>
+      <description>NAME Shelly is STRING</description>
+      <true_text>Connected</true_text>
+      <false_text>Disconnected</false_text>
+      <sort_order>1</sort_order>
+    </conditional>
+  </conditionals>
   <events>
     <event>
       <id>1</id>

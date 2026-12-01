@@ -1160,6 +1160,19 @@ function EC.Update_Firmware()
   end
 end
 
+--- Tests whether the driver is connected to its Shelly, the state its Connected and Lost Connection events report.
+--- @param strConditionName string
+--- @param tParams table VALUE ("Connected" or "Disconnected") and LOGIC.
+--- @return boolean result
+function TC.SHELLY_CONNECTED(strConditionName, tParams)
+  log:trace("TC.SHELLY_CONNECTED(%s, %s)", strConditionName, tParams)
+  local test = Select(tParams, "VALUE") == "Connected"
+  if Select(tParams, "LOGIC") == "NOT_EQUAL" then
+    return test ~= connection:isConnected()
+  end
+  return test == connection:isConnected()
+end
+
 function EC.Restart_Device()
   log:trace("EC.Restart_Device()")
   if canAct("restarting") then
