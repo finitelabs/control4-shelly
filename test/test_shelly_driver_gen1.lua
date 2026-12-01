@@ -169,7 +169,12 @@ local contact = bindings:getDynamicBinding("contact", "input:0")
 T.truthy("a relay per output", relay0 and bindings:getDynamicBinding("relay", "switch:1"))
 T.truthy("a button link for the momentary input, a contact for the toggle", button and contact)
 T.eq("the CoIoT peer is set to the driver's own port", waiting("coiot_peer") ~= nil, true)
-local udp = servers[#servers]
+local udp
+for _, server in ipairs(servers) do
+  if server.udp then
+    udp = server
+  end
+end
 T.truthy("on a UDP listener", udp and udp.udp == true and udp.identifier == "shelly-coiot")
 T.contains("on this controller", waiting("coiot_peer").url, "coiot_peer=192.0.2.1%3A" .. udp.port)
 answer("coiot_peer", SETTINGS)
