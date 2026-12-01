@@ -42,3 +42,15 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   programming.
 - Added a Connected conditional for programming.
 - Added automatic driver updates for the whole suite.
+- Added the Gen1 i3, Plug US, 1L, Uni and EM, with Short Then Long and Long Then
+  Short Pressed events on the i3's buttons.
+- Added the Uni's analog voltage and add-on temperature and humidity sensors,
+  and the EM's reactive power and power factor per channel.
+- Added the Gen1 Gas, with a Gas contact connection, its alarm, concentration,
+  sensor, self-test and valve as variables, gas events, and commands for its
+  valve, self-test and alarm.
+
+### Fixed
+
+- Fixed a Gen1 device with outputs showing its own internal temperature as a
+  Temperature sensor.
