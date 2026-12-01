@@ -182,8 +182,8 @@ for _, server in ipairs(servers) do
 end
 T.truthy("on a UDP listener", udp and udp.udp == true and udp.identifier == "shelly-coiot")
 
-T.section("Use This Controller for CoIoT")
-ExecuteCommand("LUA_ACTION", { ACTION = "Use_This_Controller_for_CoIoT" })
+T.section("Gen1: Use This Controller for Updates")
+ExecuteCommand("LUA_ACTION", { ACTION = "Gen1_Use_This_Controller_for_Updates" })
 T.contains("sets this controller as the peer", waiting("coiot_peer").url, "coiot_peer=192.0.2.1%3A" .. udp.port)
 local peered = {}
 for k, v in pairs(SETTINGS) do

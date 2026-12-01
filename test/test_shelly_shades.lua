@@ -270,12 +270,9 @@ T.eq("keeps the newer position", state.level, 80)
 T.section("calibrate")
 ReceivedFromProxy(tilt.bindingId, "CALIBRATE", {})
 T.eq("a Shelly Shade's Calibrate calibrates its cover", lastCall(), { method = "Cover.Calibrate", params = { id = 0 } })
-calls = {}
-T.eq("calibrating all asks each cover once", shades:calibrate(), 1)
-T.eq("by its lift", calls, { { method = "Cover.Calibrate", params = { id = 0 } } })
 isConnected = false
 calls = {}
-shades:calibrate()
+ReceivedFromProxy(tilt.bindingId, "CALIBRATE", {})
 T.eq("nothing is sent while not connected", calls, {})
 isConnected = true
 

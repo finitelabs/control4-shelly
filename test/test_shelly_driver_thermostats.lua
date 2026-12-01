@@ -1,7 +1,7 @@
 -- Tests for drivers/shelly/driver.lua's thermostats wiring: a thermostat connection per BLU TRV on a BLU Gateway on
 -- sync, its BTHome device left out of the BLU devices, the device's reports and a lost connection told to it, a
 -- Shelly Thermostat's commands sent through BluTrv.Call and a refusal told back, and the thermostat setup that runs
--- when the valves are first known and on Set Up Thermostats.
+-- when the valves are first known and on Set Up Connected Devices.
 --
 -- Run from the driver root:
 --   make test
@@ -186,8 +186,8 @@ T.eq("taking a Shelly Thermostat left in this room", setups[1].options.spares, "
 ExecuteCommand("Refresh_Device", {})
 s:reply({ ["blutrv:200"] = trvStatus() })
 T.eq("not again while the valves stay the same", #setups, 1)
-ExecuteCommand("Set Up Thermostats", {})
-T.eq("Set Up Thermostats runs it on asking", #setups, 2)
+ExecuteCommand("Set Up Connected Devices", {})
+T.eq("Set Up Connected Devices runs it on asking", #setups, 2)
 
 T.section("reports and commands")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"blutrv:200":{"target_C":22.5,"pos":35}}}')
@@ -261,7 +261,7 @@ T.contains(
 )
 
 T.section("a valve that goes and comes back while its own setup runs")
-ExecuteCommand("Set Up Thermostats", {})
+ExecuteCommand("Set Up Connected Devices", {})
 before = #setups
 T.eq("a thermostat setup starts", setups[before].needs[1].file, "shelly_thermostat.c4z")
 configChanged(11)

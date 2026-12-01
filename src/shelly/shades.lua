@@ -251,19 +251,6 @@ function Shades:calibrateCover(id, name)
   end)
 end
 
---- Calibrate every cover the device has.
---- @return integer count The covers asked.
-function Shades:calibrate()
-  local count = 0
-  for _, item in pairs(self.items) do
-    if item.aspect == "lift" then
-      self:calibrateCover(item.id, item.name)
-      count = count + 1
-    end
-  end
-  return count
-end
-
 --- Add or rename a shade's connection, and take its Shelly Shade's messages.
 --- @param key string
 --- @param id integer

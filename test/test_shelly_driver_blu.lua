@@ -239,8 +239,8 @@ ShimSetDevices({
   },
 })
 local before = #setups
-ExecuteCommand("Set_Up_BLU_Devices", {})
-T.eq("Set Up BLU Devices asks again", #setups, before + 1)
+ExecuteCommand("Set_Up_Connected_Devices", {})
+T.eq("Set Up Connected Devices asks again", #setups, before + 1)
 T.eq("for the device with none", #setups[#setups].needs, 1)
 T.eq("only", setups[#setups].needs[1].binding, door.bindingId)
 
@@ -360,7 +360,7 @@ T.eq("for the device left without one", Select(setups[#setups], "needs", 1, "bin
 ExecuteCommand(Protocol.REFUSED, refusal)
 ShimFireTimers()
 T.eq("the same refusal again sets nothing up", #setups, asked + 1)
-T.truthy("and says what to do", said("then run Set Up BLU Devices"))
+T.truthy("and says what to do", said("then run Set Up Connected Devices"))
 
 T.section("restart")
 do

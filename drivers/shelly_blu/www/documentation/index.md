@@ -75,10 +75,10 @@ that several of them hear is acted on once.
 Install this driver on the controller with the **Shelly** driver. Add the BLU
 device to a Shelly with the Shelly driver's **Add BLU Devices** action, or in
 the Shelly app; the Shelly driver then adds a Shelly BLU for the device and
-binds it, unless the project has one for the device already. The **Set Up BLU
-Devices** action on the Shelly driver does the same on demand. To set one up by
-hand, add this driver and bind its **Shelly** connection to the device's
-connection on the Shelly driver.
+binds it, unless the project has one for the device already. The **Set Up
+Connected Devices** action on the Shelly driver does the same on demand. To set
+one up by hand, add this driver and bind its **Shelly** connection to the
+device's connection on the Shelly driver.
 
 The Shelly BLU knows its device by its Bluetooth address, which the Shelly
 driver it is bound to gives it. Unbound, it keeps its address, and every Shelly

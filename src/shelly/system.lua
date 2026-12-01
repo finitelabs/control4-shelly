@@ -273,26 +273,6 @@ function System:event(event)
   return true
 end
 
---- Have the device look for new firmware now.
---- @return table A promise.
-function System:check()
-  return self.call("Shelly.CheckForUpdate"):next(function(result)
-    if not self.updatingTo then
-      self.progress = nil
-      self.failed = false
-    end
-    self:_offer({ stable = Select(result, "stable"), beta = Select(result, "beta") })
-    local v = self:offered()
-    if v then
-      log:print("Firmware %s is available; run Update Firmware to install it", v)
-    else
-      log:print("The Shelly's firmware %s is up to date", tostring(self.version))
-    end
-  end, function(err)
-    log:warn("Could not check for firmware: %s", messageOf(err))
-  end)
-end
-
 --- Install the newest firmware on the channel Firmware Channel picks. The device restarts once it has it.
 --- @return table|nil A promise, or nil while an update runs.
 function System:update()
