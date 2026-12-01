@@ -46,7 +46,15 @@ do
   T.falsy("1.7.1 has none", Gen1.atLeast("1.7.1", Gen1.ACTIONS_FIRMWARE))
   T.truthy("1.10.0 is at least 1.8.0", Gen1.atLeast("1.10.0", "1.8.0"))
   T.truthy("the 2.5 is supported", Gen1.supported("SHSW-25"))
-  T.falsy("the RGBW2 waits for its own step", Gen1.supported("SHRGBW2"))
+  for _, model in ipairs({ "SHRGBW2", "SHCB-1", "SHBDUO-1", "SHVIN-1" }) do
+    T.truthy(model .. " is supported", Gen1.supported(model))
+  end
+  T.falsy("the first Bulb waits until it is tested", Gen1.supported("SHBLB-1"))
+  T.falsy("the RGBW", Gen1.supported("SHRGBW"))
+  for _, id in ipairs({ "shellyrgbw2-AABBCC", "shellycolorbulb-AABBCC", "ShellyBulbDuo-AABBCC", "ShellyVintage-AABBCC" }) do
+    T.truthy("a found " .. id .. " is", Gen1.supportedId(id))
+  end
+  T.falsy("a found first Bulb is not yet", Gen1.supportedId("shellybulb-AABBCC"))
   T.truthy("a found 2.5 is supported", Gen1.supportedId("shellyswitch25-02000000B001"))
   T.truthy("a found Plug S is supported", Gen1.supportedId("shellyplug-s-AABBCC"))
   T.falsy("a found door sensor is not yet", Gen1.supportedId("shellydw2-AABBCC"))
@@ -148,6 +156,186 @@ do
   T.eq("on", status["light:0"].output, true)
   T.eq("brightness", status["light:0"].brightness, 42)
   T.eq("power", status["light:0"].apower, 30)
+end
+
+local RGBW2 = { type = "SHRGBW2", mac = "02000000B003", fw = "x/v1.14.0", num_meters = 1 }
+
+local function rgbw2Light(extra)
+  local light = {
+    ison = true,
+    source = "http",
+    mode = "color",
+    red = 255,
+    green = 64,
+    blue = 0,
+    white = 0,
+    gain = 70,
+    effect = 0,
+    transition = 0,
+  }
+  for k, v in pairs(extra or {}) do
+    light[k] = v
+  end
+  return light
+end
+
+T.section("RGBW2 in color")
+do
+  local settings = { mode = "color", lights = { { name = "Strip" } } }
+  local raw = { lights = { rgbw2Light() }, meters = { { power = 8.5, is_valid = true } }, inputs = {} }
+  local config = Gen1.config(settings, raw, RGBW2)
+  T.eq("one color light with a white channel", config["rgbw:0"], { id = 0, name = "Strip" })
+  T.eq("no dimmed light", config["light:0"], nil)
+  local status = Gen1.status(raw, settings, RGBW2)
+  local light = status["rgbw:0"]
+  T.eq("on", light.output, true)
+  T.eq("its level is the gain", light.brightness, 70)
+  T.eq("its color", light.rgb, { 255, 64, 0 })
+  T.eq("its white", light.white, 0)
+  T.eq("power", light.apower, 8.5)
+  T.eq("no dimmed light", status["light:0"], nil)
+  local info = Gen1.info(RGBW2, settings)
+  T.eq("it has modes even when /settings lists no others", info.profile, "color")
+  local profiles = Gen1.profiles(settings, RGBW2).profiles
+  T.truthy("color", profiles.color)
+  T.truthy("white", profiles.white)
+  T.eq(
+    "a color, with its level as the gain",
+    Gen1.request(
+      "RGBW.Set",
+      { id = 0, on = true, rgb = { 10, 20, 30 }, white = 0, brightness = 55, transition_duration = 2 },
+      RGBW2,
+      settings
+    ),
+    "/color/0?turn=on&red=10&green=20&blue=30&white=0&gain=55&transition=2000"
+  )
+  T.eq(
+    "values past the device's range are cut to it",
+    Gen1.request(
+      "RGBW.Set",
+      { id = 0, on = true, rgb = { 300, -5, 30 }, white = 999, brightness = 120, transition_duration = 30 },
+      RGBW2,
+      settings
+    ),
+    "/color/0?turn=on&red=255&green=0&blue=30&white=255&gain=100&transition=5000"
+  )
+  T.eq("off", Gen1.request("RGBW.Set", { id = 0, on = false }, RGBW2, settings), "/color/0?turn=off")
+  T.eq("no dimmed light to set in color", Gen1.request("Light.Set", { id = 0, on = true }, RGBW2, settings), nil)
+end
+
+T.section("RGBW2 in white")
+do
+  local settings = { mode = "white", lights = { {}, { name = "Cove" }, {}, {} } }
+  local channel = { ison = false, mode = "white", brightness = 30 }
+  local raw = {
+    lights = { channel, { ison = true, mode = "white", brightness = 80 }, channel, channel },
+    meters = { { power = 0, is_valid = true }, { power = 4, is_valid = true }, {}, {} },
+  }
+  local shelly = { type = "SHRGBW2", num_meters = 4 }
+  local config = Gen1.config(settings, raw, shelly)
+  for i = 0, 3 do
+    T.truthy("dimmed channel " .. i, config["light:" .. i])
+  end
+  T.eq("no color light", config["rgbw:0"], nil)
+  T.eq("its name", config["light:1"].name, "Cove")
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("on", status["light:1"].output, true)
+  T.eq("its level", status["light:1"].brightness, 80)
+  T.eq("its power", status["light:1"].apower, 4)
+  T.eq(
+    "a channel is set at /white",
+    Gen1.request("Light.Set", { id = 2, on = true, brightness = 40 }, shelly, settings),
+    "/white/2?turn=on&brightness=40"
+  )
+  T.eq("no color to set in white", Gen1.request("RGBW.Set", { id = 0, on = true }, shelly, settings), nil)
+  T.eq("back to color", Gen1.request("Shelly.SetProfile", { name = "color" }, shelly, settings), "/settings?mode=color")
+end
+
+T.section("Duo: tunable white")
+do
+  local duo = { type = "SHBDUO-1", num_meters = 1 }
+  local settings = { lights = { { name = "Lamp" } } }
+  local raw = {
+    lights = { { ison = true, brightness = 60, white = 50, temp = 4000, transition = 0 } },
+    meters = { { power = 5, total = 600, is_valid = true } },
+  }
+  local config = Gen1.config(settings, raw, duo)
+  T.eq("a tunable white with its range", config["cct:0"], { id = 0, name = "Lamp", ct_range = { 2700, 6500 } })
+  local status = Gen1.status(raw, settings, duo)
+  T.eq("its level", status["cct:0"].brightness, 60)
+  T.eq("its white", status["cct:0"].ct, 4000)
+  T.eq("its energy in Wh", status["cct:0"].aenergy.total, 10)
+  T.eq(
+    "a white, kept to its range",
+    Gen1.request("CCT.Set", { id = 0, on = true, brightness = 30, ct = 9000, transition_duration = 1 }, duo, settings),
+    "/light/0?turn=on&brightness=30&temp=6500&transition=1000"
+  )
+  T.eq(
+    "and at its warm end",
+    Gen1.request("CCT.Set", { id = 0, on = true, ct = 2000 }, duo, settings),
+    "/light/0?turn=on&temp=2700"
+  )
+  T.eq("no modes", Gen1.profiles(settings, duo), { profiles = {} })
+end
+
+T.section("Duo RGBW: color or tunable white")
+do
+  local bulb = { type = "SHCB-1", num_meters = 1 }
+  local color = { mode = "color", lights = { { name = "Globe" } } }
+  local white = { mode = "white", lights = { { name = "Globe" } } }
+  local raw = {
+    lights = {
+      {
+        ison = true,
+        mode = "white",
+        red = 0,
+        green = 0,
+        blue = 255,
+        white = 0,
+        gain = 40,
+        brightness = 90,
+        temp = 3500,
+      },
+    },
+    meters = { { power = 6, is_valid = true } },
+  }
+  T.eq("in color it is a color light", Gen1.config(color, raw, bulb)["rgbw:0"], { id = 0, name = "Globe" })
+  T.eq(
+    "in white a tunable white",
+    Gen1.config(white, raw, bulb)["cct:0"],
+    { id = 0, name = "Globe", ct_range = { 3000, 6500 } }
+  )
+  local inColor = Gen1.status(raw, color, bulb)["rgbw:0"]
+  T.eq("its color level is the gain", inColor.brightness, 40)
+  T.eq("its color", inColor.rgb, { 0, 0, 255 })
+  local inWhite = Gen1.status(raw, white, bulb)["cct:0"]
+  T.eq("its white level", inWhite.brightness, 90)
+  T.eq("its white", inWhite.ct, 3500)
+  T.eq(
+    "a color is set at /light",
+    Gen1.request("RGBW.Set", { id = 0, on = true, rgb = { 1, 2, 3 }, white = 0 }, bulb, color),
+    "/light/0?turn=on&red=1&green=2&blue=3&white=0"
+  )
+  T.eq(
+    "a white, kept to its range",
+    Gen1.request("CCT.Set", { id = 0, on = true, ct = 2700 }, bulb, white),
+    "/light/0?turn=on&temp=3000"
+  )
+  T.truthy("it has modes", Gen1.profiles(white, bulb).profiles.color)
+end
+
+T.section("Vintage: one dimmed light")
+do
+  local vintage = { type = "SHVIN-1", num_meters = 1 }
+  local settings = { lights = { { name = "Pendant" } } }
+  local raw = { lights = { { ison = true, brightness = 25 } }, meters = { { power = 2, is_valid = true } } }
+  T.eq("a dimmed light", Gen1.config(settings, raw, vintage)["light:0"], { id = 0, name = "Pendant" })
+  T.eq("its level", Gen1.status(raw, settings, vintage)["light:0"].brightness, 25)
+  T.eq(
+    "set at /light",
+    Gen1.request("Light.Set", { id = 0, on = true, brightness = 25 }, vintage, settings),
+    "/light/0?turn=on&brightness=25"
+  )
 end
 
 T.section("requests")

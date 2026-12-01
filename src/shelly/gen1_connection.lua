@@ -238,7 +238,7 @@ function Gen1Connection:connect()
           return
         end
         self.info = Gen1.info(shelly, settings)
-        self.config = Gen1.config(settings, raw)
+        self.config = Gen1.config(settings, raw, shelly)
         self.status = Gen1.status(raw, settings, shelly)
         self.raw = raw
         self.connected = true
@@ -378,7 +378,7 @@ end
 function Gen1Connection:_takeSettings(settings)
   self.settings = settings
   self.info = Gen1.info(self.shelly, settings)
-  self.config = Gen1.config(settings, self.raw)
+  self.config = Gen1.config(settings, self.raw, self.shelly)
   self.status = Gen1.status(self.raw, settings, self.shelly)
   self:_showPeer()
   if self.opts.onSync then
@@ -438,7 +438,7 @@ function Gen1Connection:call(method, params)
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
   if method == "Shelly.ListProfiles" then
-    return deferred.new():resolve(Gen1.profiles(self.settings))
+    return deferred.new():resolve(Gen1.profiles(self.settings, self.shelly))
   elseif method == "Shelly.CheckForUpdate" then
     return self
       :_get("/ota/check")
@@ -462,7 +462,7 @@ function Gen1Connection:call(method, params)
       return Gen1.cover(roller, id)
     end)
   end
-  local path = Gen1.request(method, params)
+  local path = Gen1.request(method, params, self.shelly, self.settings)
   if not path then
     return deferred.new():reject({ code = -32601, message = "a Gen1 Shelly has no " .. method })
   end
