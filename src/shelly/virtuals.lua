@@ -2,7 +2,7 @@
 ---
 --- - boolean:N, number:N, text:N and enum:N: a variable each, set from programming as well as by the device, and a
 ---   Changed event. Setting the variable sets the component on the device; one the device refuses goes back to the
----   component's value. An enum takes only one of its options.
+---   component's value. An enum takes only one of its options, or empty, which clears it.
 --- - button:N: Pressed, Double Pressed, Triple Pressed and Long Pressed events, fired when the device reports the
 ---   press, and pressed from programming with the driver's Press Virtual Button command.
 --- - group:N only gathers other components in the device's app, so it gets nothing.

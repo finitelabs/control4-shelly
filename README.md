@@ -703,14 +703,18 @@ the device says one was added or removed:
   same, the lower ID keeps it and the other ends in its ID;
 - setting that variable from programming sets the component on the Shelly. A
   value the Shelly refuses, a number that isn't one, or a text that isn't one of
-  an enum's options puts the variable back;
+  an enum's options puts the variable back. Setting an enum's variable to empty
+  clears its value. Until the driver has read the Shelly after a restart, a
+  value set from programming is logged and put back;
 - each fires `{Name} Changed` when its value changes, from any source;
 - a button component fires `{Name} Pressed`, `Double Pressed`, `Triple Pressed`
   and `Long Pressed`, and **Press Virtual Button** presses it;
 - a group only arranges the others in the Shelly app, so it gets nothing.
 
-Renaming a component renames its variable; its events keep their place in
-programming. A battery Shelly isn't asked for virtual components.
+Renaming a component gives it a variable of the new name in place of the old
+one; its events keep their place in programming. A name another component
+already has stays with that one. A battery Shelly isn't asked for virtual
+components.
 
 ## Gen1 Shellys
 
@@ -862,7 +866,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Gas Heavy Leak                                    | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                    |
 | Gas Self-Test Passed / Gas Sensor Fault           | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                              |
 | Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke detects smoke, and when it no longer does.                                                                                                             |
-| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses.                                                                                                                           |
+| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                       |
 | Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                           |
 | `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes.                                                                                                  |
 | `{Name}` Pressed / Double / Triple / Long Pressed | Fires when a virtual button component is pressed, from the Shelly app, a script or **Press Virtual Button**.                                                                   |
