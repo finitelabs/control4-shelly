@@ -219,6 +219,23 @@ _, shown = stateTo(lightBinding("light:0").bindingId)
 T.eq("and the dimmed ones show the reading", { shown and shown.on, shown and shown.brightness }, { true, 70 })
 conn:stop()
 
+T.section("a settings read that fails is asked again")
+conn:configure("192.0.2.23", "")
+answer("/shelly$", { type = "SHRGBW2", mac = "02000000B003", fw = "x/v1.14.0", num_meters = 1 })
+answer("/settings$", rgbw2Settings("color"))
+answer("/status$", rgbw2Status("color"))
+conn:read()
+answer("/status$", rgbw2Status("white"))
+refuse = true
+answer("/settings$", nil)
+refuse = false
+conn:read()
+answer("/status$", rgbw2Status("white"))
+T.truthy("the next reading in the new mode asks for the settings again", waiting("/settings$"))
+answer("/settings$", rgbw2Settings("white"))
+T.truthy("and the lights follow", lightBinding("light:0") and not lightBinding("rgbw:0"))
+conn:stop()
+
 T.section("an RGBW2 found in another mode than its settings say")
 wired:sync({}, {})
 proxied = {}

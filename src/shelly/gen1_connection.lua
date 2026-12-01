@@ -441,6 +441,8 @@ function Gen1Connection:reloadConfig()
     end
   end, function(err)
     if generation == self.generation then
+      -- The next reading in another mode asks again.
+      self.awaitingMode = nil
       log:warn("Could not read the Shelly's settings again: %s", tostring(Select(err, "message")))
     end
   end)
