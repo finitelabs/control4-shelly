@@ -78,6 +78,7 @@ Gen1Connection.PRESS_READ_MS = 10000
 --- @field settings table /settings as last read.
 --- @field shelly table /shelly as last read.
 --- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
+--- @field knownHost string|nil The address the device last answered at, whose /shelly and /settings are kept.
 --- @field sleepy boolean Whether the device sleeps between reports, so one that doesn't answer is asleep.
 --- @field pressExpected table<integer, integer> By input, the press count up to which an action URL told the presses, so
 ---   a read that counts them doesn't tell them again.
@@ -259,37 +260,69 @@ function Gen1Connection:connect()
       end
       self.settings = settings
       return self:_get("/status"):next(function(raw)
-        if not current() then
-          return
-        end
-        self.info = Gen1.info(shelly, settings)
-        self.config = Gen1.config(settings, raw, shelly)
-        local other = Gen1.otherMode(shelly, settings, raw)
-        self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
-        self.raw = raw
-        self.awaitingMode = nil
-        self.connected = true
-        self.readFailures = 0
-        self.delay = RECONNECT_FIRST
-        self.coiotHeard = false
-        self.pressExpected, self.pressReadAt = {}, {}
-        self:_setStatus(STATUS.CONNECTED, true)
-        if self.opts.onSync then
-          self.opts.onSync(self, true)
-        end
-        if other then
-          self.awaitingMode = settings.mode
-          self:reloadConfig()
-        end
-        self:_schedulePoll()
-        if not self.sleepy then
-          self:_setUpCoiot()
-          -- The driver's own action URLs follow a new controller address or port.
-          self:setUpActions(false)
+        if current() then
+          self:_connected(shelly, settings, raw)
         end
       end, onFail)
     end, onFail)
   end, onFail)
+end
+
+--- @private
+--- The device answered: show it from its /shelly, /settings and /status.
+--- @param shelly table
+--- @param settings table
+--- @param raw table
+function Gen1Connection:_connected(shelly, settings, raw)
+  self.info = Gen1.info(shelly, settings)
+  self.config = Gen1.config(settings, raw, shelly)
+  local other = Gen1.otherMode(shelly, settings, raw)
+  self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
+  self.raw = raw
+  self.knownHost = self.host
+  self.awaitingMode = nil
+  self.connected = true
+  self.readFailures = 0
+  self.delay = RECONNECT_FIRST
+  self.coiotHeard = false
+  self.pressExpected, self.pressReadAt = {}, {}
+  self:_setStatus(STATUS.CONNECTED, true)
+  if self.opts.onSync then
+    self.opts.onSync(self, true)
+  end
+  if other then
+    self.awaitingMode = settings.mode
+    self:reloadConfig()
+  end
+  self:_schedulePoll()
+  if not self.sleepy then
+    self:_setUpCoiot()
+    -- The driver's own action URLs follow a new controller address or port.
+    self:setUpActions(false)
+  end
+end
+
+--- @private
+--- A sleeping device known at this address woke: read /status first, as it may soon sleep again, and the rest only
+--- when its answer isn't the device's.
+function Gen1Connection:_wakeKnown()
+  self:_drop()
+  local generation = self.generation
+  local shelly, settings = self.shelly, self.settings
+  self:_get("/status"):next(function(raw)
+    if generation ~= self.generation then
+      return
+    end
+    if tostring(Select(raw, "mac") or ""):upper() ~= tostring(shelly.mac or ""):upper() then
+      self:connect()
+      return
+    end
+    self:_connected(shelly, settings, raw)
+  end, function(err)
+    if generation == self.generation then
+      self:_failed(err)
+    end
+  end)
 end
 
 --- @return boolean
@@ -630,6 +663,8 @@ end
 function Gen1Connection:wake()
   if self.connected then
     self:read()
+  elseif self.sleepy and self.knownHost == self.host and self.shelly.type and next(self.settings) then
+    self:_wakeKnown()
   else
     self:connect()
   end

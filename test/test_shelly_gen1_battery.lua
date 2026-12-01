@@ -231,9 +231,26 @@ do
   T.falsy("so no retry", Timer["B1Reconnect"])
   T.falsy("and no poll", Timer["B1Poll"])
   h.conn:wake()
-  T.truthy("a call reads it at once", h.waiting()[1]:find("/shelly$"))
-  h.answer("/shelly$", nil, 0)
+  T.eq("a call reads its status first, as its settings are known", h.waiting(), { "http://192.0.2.40/status" })
+  h.answer("/status$", nil, 0)
   T.eq("asleep again before it could be read", h.status(), Connection.STATUS.SLEEPING)
+  h.conn:wake()
+  local woke = {}
+  for k, v in pairs(HT.status) do
+    woke[k] = v
+  end
+  woke.bat = { value = 9, voltage = 2.4 }
+  woke.mac = "02000000B010"
+  h.answer("/status$", woke)
+  T.eq("one request reads it", h.status(), Connection.STATUS.CONNECTED)
+  T.eq("with its battery", Select(h.conn.status, "devicepower:0", "battery", "percent"), 9)
+  T.eq("and nothing else asked", h.waiting(), {})
+  h.conn:read()
+  h.answer("/status$", nil, 0)
+  h.conn:wake()
+  h.answer("/status$", { mac = "02000000FFFF", tmp = HT.status.tmp })
+  T.truthy("another device answering is asked who it is", h.waiting()[1]:find("/shelly$"))
+  h.answer("/shelly$", nil, 0)
 end
 
 T.section("at a restart, a device known to sleep shows Sleeping, not Offline")

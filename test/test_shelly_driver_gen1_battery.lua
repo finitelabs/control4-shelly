@@ -147,6 +147,7 @@ local STATUS = {
   act_reasons = { "button" },
   wifi_sta = { ip = "192.0.2.40", rssi = -60 },
   uptime = 3,
+  mac = "02000000B010",
 }
 local ACTIONS = {
   actions = {
@@ -213,8 +214,12 @@ T.section("a report call while it sleeps")
 T.eq("answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"), "200")
 T.eq("the temperature reaches its variable", Variables["TEMPERATURE_C"], "19.5")
 T.eq("and the humidity", Variables["HUMIDITY"], "60")
-T.truthy("and the device is read while it may still be awake", waiting("/shelly$"))
-answer("/shelly$", nil, 0)
+T.eq(
+  "and the device is read while it may still be awake, its status first",
+  requests[#requests].url,
+  "http://192.0.2.40/status"
+)
+answer("/status$", nil, 0)
 T.eq("already asleep", Properties["Connection Status"], "Sleeping")
 T.eq("a call without the driver's key refused", call("k=wrong&u=C&a=report_url?hum=1&temp=1.00"), "403")
 T.eq("and changes nothing", Variables["TEMPERATURE_C"], "19.5")
