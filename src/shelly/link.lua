@@ -12,6 +12,7 @@ require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
 local log = require("lib.logging")
+local diagnostics = require("lib.diagnostics")
 local http = require("lib.http")
 local JSON = require("JSON")
 local Connection = require("shelly.connection")
@@ -134,6 +135,12 @@ function methods:_probe(why)
     end)
   end
   local ok, asked = pcall(self.probe, self._host)
+  if not ok then
+    -- The probe never raises on what a device answers, so this is a driver bug.
+    --#ifdef DRIVERCENTRAL
+    diagnostics:captureError(tostring(asked), nil, "Shelly.Link.Probe")
+    --#endif
+  end
   if not ok or not asked then
     log:debug("Could not ask %s its generation: %s", self._host, tostring(asked))
     retry()

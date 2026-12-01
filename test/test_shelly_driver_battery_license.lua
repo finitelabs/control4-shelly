@@ -9,6 +9,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+require("shelly_quiet_http")
 local cloud = require("dc_cloud")
 cloud.answer = { AC = 1, AS = "License Activated" }
 local JSON = require("JSON")
@@ -175,6 +176,27 @@ do
     drivercentral:_set(true)
   end)
   T.truthy("listens again", listening[hookPort])
+end
+
+T.section("an error in a controller callback")
+do
+  local diagnostics = require("lib.diagnostics")
+  local captured = {}
+  local capture = diagnostics.captureError
+  function diagnostics.captureError(_, message, _, source)
+    captured[#captured + 1] = { message = message, source = source }
+  end
+  local Battery = require("shelly.battery")
+  local serverStatus = Battery.serverStatus
+  function Battery.serverStatus()
+    error("boom")
+  end
+  local raised = not T.capture(function()
+    OnServerStatusChanged(hookPort, "OFFLINE")
+  end)
+  Battery.serverStatus, diagnostics.captureError = serverStatus, capture
+  T.eq("is caught", raised, false)
+  T.eq("and reported", captured[1] and captured[1].source, "Shelly.OnServerStatusChanged")
 end
 
 T.finish()

@@ -10,6 +10,7 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+local diagnostics = require("lib.diagnostics")
 local Discovery = require("shelly.discovery")
 local Gen1 = require("shelly.gen1")
 
@@ -108,7 +109,7 @@ local function add(file, room, device)
     d:reject(string.format("no answer to adding %s in %d s", name, ADD_TIMEOUT_MS / 1000))
   end)
   log:info("Adding %s for the Shelly at %s in room %s", name, device.ip, room)
-  C4:AddDevice(file, room, name, function(deviceId, info)
+  local function added(deviceId, info)
     deviceId = tointeger(deviceId)
     if deviceId == 0 then
       deviceId = nil
@@ -129,7 +130,11 @@ local function add(file, room, device)
       log:warn("The controller could not add %s: %s", file, type(info) == "table" and info.Value or "")
     end
     d:resolve(deviceId)
-  end)
+  end
+  --#ifdef DRIVERCENTRAL
+  added = diagnostics:wrap(added, "Shelly.AddDevice")
+  --#endif
+  C4:AddDevice(file, room, name, added)
   return d
 end
 

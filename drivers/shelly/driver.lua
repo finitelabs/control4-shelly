@@ -805,6 +805,13 @@ function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
   battery.listener:data(nHandle, strData, strClientAddress)
 end
 
+--#ifdef DRIVERCENTRAL
+OnServerStatusChanged = diagnostics:wrap(OnServerStatusChanged, "Shelly.OnServerStatusChanged")
+OnServerConnectionStatusChanged =
+  diagnostics:wrap(OnServerConnectionStatusChanged, "Shelly.OnServerConnectionStatusChanged")
+OnServerDataIn = diagnostics:wrap(OnServerDataIn, "Shelly.OnServerDataIn")
+--#endif
+
 function OPC.Username(propertyValue)
   log:trace("OPC.Username('%s')", propertyValue)
   if gInitialized then

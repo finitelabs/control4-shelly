@@ -188,6 +188,11 @@ local function named(found)
           settle()
         end)
       else
+        if not ok then
+          --#ifdef DRIVERCENTRAL
+          diagnostics:captureError(tostring(asked), nil, "Shelly.Discovery.GetInfo")
+          --#endif
+        end
         settle()
       end
     end
