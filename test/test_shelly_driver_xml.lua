@@ -9,8 +9,7 @@
 
 local T = require("testlib")
 
--- make test runs from the repo root and run_test.sh from test/, so paths start at this file.
-local ROOT = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/.."
+local ROOT = require("c4_fixtures").repoRoot()
 
 local function read(path)
   local f = assert(io.open(path, "r"))
@@ -19,7 +18,6 @@ local function read(path)
   return text
 end
 
--- Every driver folder is checked, so a driver added later can't skip this.
 local DRIVERS = {}
 local ls = assert(io.popen('ls "' .. ROOT .. '/drivers"'))
 for name in ls:lines() do
