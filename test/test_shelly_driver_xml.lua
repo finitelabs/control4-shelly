@@ -9,8 +9,6 @@
 
 local T = require("testlib")
 
-local DRIVERS = { "shelly", "shelly_blu", "shelly_light", "shelly_shade", "shelly_thermostat" }
-
 -- make test runs from the repo root and run_test.sh from test/, so paths start at this file.
 local ROOT = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/.."
 
@@ -21,10 +19,23 @@ local function read(path)
   return text
 end
 
+-- Every driver folder is checked, so a driver added later can't skip this.
+local DRIVERS = {}
+local ls = assert(io.popen('ls "' .. ROOT .. '/drivers"'))
+for name in ls:lines() do
+  local f = io.open(ROOT .. "/drivers/" .. name .. "/driver.xml", "r")
+  if f then
+    f:close()
+    table.insert(DRIVERS, name)
+  end
+end
+ls:close()
+
 T.section("a driver with no proxy is a combo driver, and one with a proxy is not")
+T.eq("the drivers folder has drivers", #DRIVERS > 0, true)
 for _, name in ipairs(DRIVERS) do
   local xml = read(ROOT .. "/drivers/" .. name .. "/driver.xml")
-  local hasProxy = xml:find("<proxy%s") ~= nil
+  local hasProxy = xml:find("<proxy[%s>]") ~= nil
   local combo = xml:match("<combo>(.-)</combo>")
   if hasProxy then
     T.eq(name .. " has a proxy and no combo", combo, nil)
