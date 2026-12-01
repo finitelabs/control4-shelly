@@ -157,8 +157,8 @@ local KINDS = {
   },
 }
 
---- @param onStatus fun(online: boolean) Told when the first Shelly has the device, and when the last lets it go.
---- @param onHost fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it.
+--- @param onStatus? fun(online: boolean) Told when the first Shelly has the device, and when the last lets it go.
+--- @param onHost? fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it; both may be set later.
 --- @return ShellyBluDevice
 function BluDevice:new(onStatus, onHost)
   local instance = setmetatable({}, self)

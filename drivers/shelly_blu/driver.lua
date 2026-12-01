@@ -28,8 +28,8 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- @type integer|nil
 local gDuplicateOf = nil
 
---- @type ShellyBluDevice
-local device
+--- The device, told its status and host once the handlers below are set.
+local device = BluDevice:new()
 
 local function showStatus()
   if not gInitialized then
@@ -51,12 +51,13 @@ local function showStatus()
   UpdateProperty("Driver Status", status)
 end
 
-device = BluDevice:new(function()
+device.onStatus = function()
   showStatus()
-end, function(name, rssi)
+end
+device.onHost = function(name, rssi)
   UpdateProperty("Last Host", name or "")
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
-end)
+end
 
 --- Ask every Shelly driver for the device.
 local function askHosts()
