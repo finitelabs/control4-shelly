@@ -196,6 +196,18 @@ T.truthy("back in color the color light returns", lightBinding("rgbw:0"))
 T.eq("and the dimmed ones go", lightBinding("light:0"), nil)
 answer("/status$", rgbw2Status("color"))
 
+T.section("a refused set leaves the light where it is")
+local strip2 = lightBinding("rgbw:0")
+_, shown = stateTo(strip2.bindingId)
+T.eq("shown in its color", shown and shown.rgb, { 0, 0, 255 })
+refuse = true
+proxied = {}
+RFP[strip2.bindingId](strip2.bindingId, "SET", { body = SerializeSafe({ on = true, rgb = { 255, 0, 0 } }) })
+answer("/color/0", nil)
+refuse = false
+_, shown = stateTo(strip2.bindingId)
+T.eq("the light is told where it still is", shown and shown.rgb, { 0, 0, 255 })
+
 T.section("an RGBW2 put in white in the Shelly app")
 conn:read()
 answer("/status$", rgbw2Status("white"))
