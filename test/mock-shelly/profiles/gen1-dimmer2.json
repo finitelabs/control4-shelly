@@ -60,5 +60,77 @@
         "btn_type": "toggle"
       }
     ]
+  },
+  "actions": {
+    "btn1_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn1_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn1_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn1_longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn2_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn2_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn2_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn2_longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
   }
 }

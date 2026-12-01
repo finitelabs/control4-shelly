@@ -102,7 +102,7 @@ local KITCHEN = {
   app = "S1PMG4",
   name = "Kitchen, Island",
 }
-local CELLAR = { key = "shelly1-0a1b2c", id = "shelly1-0a1b2c", ip = "192.0.2.20", port = 80, gen = 1 }
+local CELLAR = { key = "shellydw2-0a1b2c", id = "shellydw2-0a1b2c", ip = "192.0.2.20", port = 80, gen = 1 }
 network = { PORCH, GARAGE, KITCHEN, CELLAR }
 
 local root = F.repoRoot()
@@ -143,13 +143,13 @@ T.eq("lists every Shelly found, idle item first", items(), {
   "Porch Light (192.0.2.10)",
   "shellypro2-02000000beef (192.0.2.11)",
   "Kitchen  Island (192.0.2.12)",
-  "shelly1-0a1b2c (192.0.2.20) Gen1 not yet supported",
+  "shellydw2-0a1b2c (192.0.2.20) Gen1 not yet supported",
 })
 T.eq("idle item selected", Properties["Device"], "(Select)")
 
 T.section("picking a Gen1 device")
 T.capture(function()
-  Properties["Device"] = "shelly1-0a1b2c (192.0.2.20) Gen1 not yet supported"
+  Properties["Device"] = "shellydw2-0a1b2c (192.0.2.20) Gen1 not yet supported"
   OnPropertyChanged("Device")
 end)
 T.eq("IP Address left alone", Properties["IP Address"], "")

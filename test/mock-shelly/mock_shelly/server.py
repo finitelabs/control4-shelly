@@ -14,6 +14,7 @@ app, a password set elsewhere.
 import asyncio
 import json
 import logging
+import socket
 import ssl
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
@@ -37,7 +38,9 @@ ACTIONS = {
     "enhanced_security": "{} turns enhanced security on, as a factory 2.x unit has it",
     "expire_nonces": "{} ages every digest nonce past its hour",
     "reboot": "{} reboots the device",
-    "updates": "{stable?: {version}, beta?: {version}} sets the firmware the update server offers",
+    "updates": "{stable?: {version}, beta?: {version}} sets the firmware the update server offers"
+    " (Gen1: {version, beta?}, full firmware ids, seen 2 s after /ota/check)",
+    "press": "{input, event} a Gen1 press on an input: S, L, SS or SSS",
     "ota_error": "{msg} makes the next update fail with this message; null clears it",
     "drop": "{} closes every WebSocket client",
 }
@@ -103,7 +106,10 @@ class Instance:
         self.webhooks_sent = 0
         self.runner = None
         self.motion = None
-        if not self.gen1:
+        if self.gen1:
+            self.device.listeners.append(self._coiot)
+            self.coiot_sent = 0
+        else:
             self.device.listeners.append(self._queue)
         self.app = self.make_app()
 
@@ -117,6 +123,12 @@ class Instance:
             r.add_route("GET", "/status", self.gen1_status)
             r.add_route("GET", "/settings", self.gen1_settings)
             r.add_route("GET", "/relay/{id:\\d+}", self.gen1_relay)
+            r.add_route("GET", "/roller/{id:\\d+}", self.gen1_roller)
+            r.add_route("GET", "/roller/{id:\\d+}/calibrate", self.gen1_calibrate)
+            r.add_route("GET", "/light/{id:\\d+}", self.gen1_light)
+            r.add_route("GET", "/ota", self.gen1_ota)
+            r.add_route("GET", "/ota/check", self.gen1_ota_check)
+            r.add_route("GET", "/settings/actions", self.gen1_actions)
             r.add_route("GET", "/reboot", self.gen1_reboot)
         else:
             r.add_route("GET", "/rpc", self.rpc_get)
@@ -272,7 +284,11 @@ class Instance:
         while self.device.reboot_requests:
             self.spawn(self.reboot(self.device.reboot_requests.pop(0)))
         while getattr(self.device, "update_requests", None):
-            self.spawn(self.update(self.device.update_requests.pop(0)["version"]))
+            version = self.device.update_requests.pop(0)["version"]
+            if self.gen1:
+                self.spawn(self.reboot({"version": version}))
+            else:
+                self.spawn(self.update(version))
 
     async def rpc_get(self, request):
         if request.headers.get("Upgrade", "").lower() == "websocket":
@@ -384,6 +400,61 @@ class Instance:
         if err:
             raise web.HTTPBadRequest(text=err)
         return web.json_response(relay)
+
+    async def gen1_roller(self, request):
+        self.basic_auth(request)
+        roller, err = self.device.roller(int(request.match_info["id"]), request.query)
+        if err:
+            raise web.HTTPBadRequest(text=err)
+        return web.json_response(roller)
+
+    async def gen1_calibrate(self, request):
+        self.basic_auth(request)
+        err = self.device.calibrate(int(request.match_info["id"]))
+        if err:
+            raise web.HTTPBadRequest(text=err)
+        return web.json_response({"ok": True})
+
+    async def gen1_light(self, request):
+        self.basic_auth(request)
+        light, err = self.device.light(int(request.match_info["id"]), request.query)
+        if err:
+            raise web.HTTPBadRequest(text=err)
+        return web.json_response(light)
+
+    async def gen1_ota(self, request):
+        self.basic_auth(request)
+        out = self.device.ota(request.query)
+        self.after_call()
+        return web.json_response(out)
+
+    async def gen1_ota_check(self, request):
+        self.basic_auth(request)
+        self.device.ota_check()
+        return web.json_response({"status": "ok"})
+
+    async def gen1_actions(self, request):
+        self.basic_auth(request)
+        if "name" in request.query:
+            err = self.device.set_action(request.raw_path.partition("?")[2])
+            if err:
+                raise web.HTTPBadRequest(text=err)
+        return web.json_response({"actions": self.device.actions})
+
+    def _coiot(self):
+        """Send a CoIoT status datagram to the live peer, as the device does on a change."""
+        peer = self.device.coiot_live
+        if not peer:
+            return
+        host, _, port = peer.partition(":")
+        # From 0xFF00, so the message id holds the byte that also marks the payload.
+        mid = (0xFF00 + self.coiot_sent) % 65536
+        self.coiot_sent += 1
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.sendto(self.device.coiot_packet(mid), (host, int(port or 5683)))
+        except OSError as e:
+            log.warning("coiot: %s", e)
 
     async def gen1_reboot(self, request):
         self.basic_auth(request)
@@ -538,6 +609,10 @@ class Instance:
                 self.spawn(self.reboot({}))
             elif action == "updates" and not self.gen1:
                 d.offer(body)
+            elif action == "updates" and self.gen1:
+                d.offer(body.get("version"), body.get("beta"))
+            elif action == "press" and self.gen1:
+                d.press(int(body.get("input", 0)), body.get("event", "S"))
             elif action == "ota_error" and not self.gen1:
                 d.ota_error = body.get("msg")
             elif action == "drop":

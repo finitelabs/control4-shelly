@@ -12,7 +12,8 @@ This driver connects Control4 to a Shelly device on the local network. It keeps
 a live connection to the device, so changes made from the Shelly app or the
 device itself show up at once. A battery Shelly, which sleeps between reports,
 reports to the driver when it wakes instead; see
-[Battery Shellys](#battery-shellys).
+[Battery Shellys](#battery-shellys). A Gen1 Shelly keeps no connection open; see
+[Gen1 Shellys](#gen1-shellys).
 
 # <span style="color:#4594D1">Index</span>
 
@@ -26,6 +27,7 @@ reports to the driver when it wakes instead; see
   - [Driver Actions](#driver-actions)
   - [Connections](#connections)
   - [Battery Shellys](#battery-shellys)
+  - [Gen1 Shellys](#gen1-shellys)
   - [BLU Devices](#blu-devices)
 - [Programming](#programming)
   - [Events](#events)
@@ -127,8 +129,10 @@ makes it this driver's device. The list is filled when the driver starts with
 **IP Address** blank, each time **Find and Add Shellys** runs, and each time the
 driver looks for its device while the device is offline.
 
-Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
-driver doesn't connect to them, so picking one changes nothing.
+Gen1 relays, dimmers and plugs are listed like any other Shelly; see
+[Gen1 Shellys](#gen1-shellys). Other Gen1 models are listed with
+`Gen1 not yet supported`. This version of the driver doesn't connect to them, so
+picking one changes nothing.
 
 #### IP Address
 
@@ -142,6 +146,11 @@ moves **IP Address** to the address it answers at now.
 
 A typed address also makes the driver try an unencrypted connection first again;
 see **Encrypted Connection**.
+
+#### Username
+
+Shows only for a Gen1 Shelly. The login name set with its password: `admin`
+unless it was changed on the device's web page.
 
 #### Password
 
@@ -186,6 +195,8 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
   waits for it to report; see [Battery Shellys](#battery-shellys).
+- `This Gen1 Shelly (SHDW-2) isn't supported`: a Gen1 model this version of the
+  driver doesn't connect to answers at **IP Address**.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
   Shelly took the address. The driver stops talking to it and looks for its own
   device on the network.
@@ -211,6 +222,13 @@ reason until the next check or update.
 
 The firmware **Update Firmware** installs. `Beta` takes a beta when the Shelly
 offers one newer than its stable firmware, and stable otherwise.
+
+#### CoIoT Peer (read-only)
+
+Shows only for a Gen1 Shelly. Where it sends CoIoT changes: `multicast` when no
+peer is set, which is how it comes, or the peer's address. After **Use This
+Controller for CoIoT** it shows the new peer followed by `, after a restart`
+until the driver reads the device again; see [Gen1 Shellys](#gen1-shellys).
 
 #### Encrypted Connection (read-only)
 
@@ -359,6 +377,14 @@ The driver never updates a Shelly unless this action is run.
 ### Restart Device
 
 Restarts the Shelly. The driver reconnects once it is back.
+
+### Use This Controller for CoIoT
+
+For a Gen1 Shelly: makes this controller the device's CoIoT peer, so it reports
+changes at once. Run **Restart Device** afterwards; the device takes the peer
+only when it restarts. The device then stops multicasting CoIoT, so other
+systems reading it, such as home automation hubs, lose its pushed changes. On
+any other Shelly this action does nothing. See [Gen1 Shellys](#gen1-shellys).
 
 ## Connections
 
@@ -517,6 +543,45 @@ driver sets **IP Address** to it and connects there. An **IP Address** that
 holds a host name is kept. If the controller's address changes, the device's
 webhooks still point at the old one: press the device's button, then **Refresh
 Device** while it is awake, so the driver can point them at the new one.
+
+## Gen1 Shellys
+
+The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 2.5 (in
+relay or roller mode), Dimmer 2 and Plug S. Each gets the same connections,
+variables and events as a Gen2 device with the same outputs, inputs, cover or
+light. Pick one in **Device** or type its **IP Address**; the driver asks the
+device which generation it is, and asks again if a device of the other
+generation later answers at that address. If its login name isn't `admin`, enter
+it in **Username**.
+
+A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
+ways, and reads the device again on each:
+
+- **CoIoT.** A Gen1 Shelly sends a short message on every change. With no peer
+  set, which is how it comes, it multicasts these messages, and other systems
+  such as home automation hubs may read them. The driver never changes that on
+  its own, nor a peer that points at another host. To have the device send to
+  this controller instead, run **Use This Controller for CoIoT**, then **Restart
+  Device** once: the device takes a new peer only when it restarts. The device
+  then stops multicasting, so other systems reading it lose its pushed changes.
+  If the driver's own port changes later, it moves its peer to the new port.
+  **CoIoT Peer** shows where the device sends.
+- **Action URLs.** When no CoIoT message arrives within 2 minutes of connecting,
+  the driver puts its own URL in each of the device's button and output actions
+  that has none, pointing at the controller and carrying the driver's key. When
+  the controller's address or port changes, the driver updates its own URLs. An
+  action with any other URL in it, set by an installer or another system, is
+  left as it is. Firmware older than 1.8.0 has no action URLs. The driver's URLs
+  stay on the device after the driver is removed; to clear them, open the
+  device's web page, go to **Actions**, and empty each URL that points at the
+  controller.
+- **Reading the device** every 30 seconds, and every second while a cover moves.
+
+A Gen1 input's presses are read from the device's count of them, so a single,
+double, triple and long press each fire their event once the device reports the
+press. Holding a button fires Long Pressed on release, not while held.
+
+**Encrypted Connection** stays `No`: Gen1 Shellys have none.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -795,3 +860,14 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   or a 3EM, in another mode and sets up its connections for it.
 - Added the Zigbee property for a Shelly that can run Zigbee, which hosts no BLU
   devices while it does.
+- Added Gen1 Shellys: the Shelly 1, 1PM, 2.5 (relay and roller), Dimmer 2 and
+  Plug S, with their outputs, inputs, buttons, roller and light, power metering,
+  firmware updates, Restart Device and Device Mode. The driver tells a Gen1
+  device apart on its own, hears of its changes through action URLs it sets only
+  where none is set, or over CoIoT once this controller is the device's peer,
+  and reads it again every 30 seconds. Find and Add Shellys adds them too. The
+  action URLs stay on the device after the driver is removed.
+- Added the Username property, for a Gen1 Shelly whose login name was changed.
+- Added the Use This Controller for CoIoT action and the CoIoT Peer property for
+  a Gen1 Shelly. The driver never takes a device off CoIoT multicast on its own,
+  as other systems may read it.

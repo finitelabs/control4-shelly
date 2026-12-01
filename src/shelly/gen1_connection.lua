@@ -1,0 +1,730 @@
+-- A Gen1 Shelly over HTTP, kept in the same shape as the Gen2 connection, so the
+-- rest of the driver reads it the same way: info, config and status by
+-- component key, and onSync, onChange, onEvent and onLost as the device changes.
+--
+-- A Gen1 device keeps no connection open. The driver hears of changes three
+-- ways, and reads /status again on each:
+--   * CoIoT: the device sends a datagram to its peer on every change. The
+--     driver sets itself as the peer when none is set; the device takes a new
+--     peer when it next restarts.
+--   * Action URLs: when no CoIoT datagram arrives, the driver puts its own URL
+--     in each button and output action that has none. An action an installer
+--     set is left as it is.
+--   * A poll, as a safety net, and every second while a cover moves.
+
+require("lib.utils")
+require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
+
+local deferred = require("deferred")
+local JSON = require("JSON")
+local log = require("lib.logging")
+local http = require("lib.http")
+local Gen1 = require("shelly.gen1")
+local Connection = require("shelly.connection")
+local Wake = require("shelly.wake")
+
+local STATUS = Connection.STATUS
+
+--- Seconds between reconnects, doubling up to the cap.
+local RECONNECT_FIRST = 5
+local RECONNECT_CAP = 300
+
+--- How long a request may take, in seconds.
+local REQUEST_TIMEOUT = 10
+
+local Gen1Connection = {}
+Gen1Connection.__index = Gen1Connection
+
+--- How often /status is read when nothing else said it changed, and while a cover moves.
+Gen1Connection.POLL_MS = 30 * ONE_SECOND
+Gen1Connection.MOVING_POLL_MS = ONE_SECOND
+
+--- How long the device takes to look for firmware after /ota/check.
+Gen1Connection.OTA_CHECK_MS = 5 * ONE_SECOND
+
+--- Reads of /status in a row that may fail before the device counts as lost; one Wi-Fi hiccup isn't.
+Gen1Connection.READ_FAILURES = 3
+
+--- How long to wait for a CoIoT datagram before setting action URLs.
+Gen1Connection.COIOT_WAIT_MS = 2 * ONE_MINUTE
+
+--- Status text for a Gen1 model the driver doesn't connect to.
+Gen1Connection.UNSUPPORTED = "This Gen1 Shelly (%s) isn't supported"
+
+--- The path the driver's action URLs call.
+Gen1Connection.ACTION_PATH = "/gen1"
+
+--- @class ShellyGen1Connection
+--- @field host string
+--- @field info table|nil
+--- @field config table
+--- @field status table<string, table>
+--- @field connected boolean
+--- @field tlsPort nil Gen1 has no encrypted connection.
+--- @field opts table
+--- @field raw table|nil /status as last read.
+--- @field settings table /settings as last read.
+--- @field shelly table /shelly as last read.
+--- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
+
+--- Create a connection.
+--- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
+--- @return ShellyGen1Connection
+function Gen1Connection:new(opts)
+  local instance = setmetatable({}, self)
+  instance.opts = opts
+  instance.timerPrefix = opts.timerPrefix
+  instance.get = opts.get
+    or function(url, headers)
+      return http:get(url, headers, { timeout = REQUEST_TIMEOUT, privateUrl = true })
+    end
+  instance.host = ""
+  instance.username = "admin"
+  instance.passwordText = ""
+  instance.info = nil
+  instance.config = {}
+  instance.status = {}
+  instance.settings = {}
+  instance.shelly = {}
+  instance.raw = nil
+  instance.connected = false
+  instance.tlsPort = nil
+  instance.generation = 0
+  instance.delay = RECONNECT_FIRST
+  instance.reading = false
+  instance.readAgain = false
+  instance.readFailures = 0
+  instance.coiotPayload = nil
+  instance.coiotHeard = false
+  return instance
+end
+
+--- @private
+function Gen1Connection:_setStatus(text, connected)
+  self.opts.onStatus(text, connected)
+end
+
+--- @private
+function Gen1Connection:_timer(name)
+  return self.timerPrefix .. name
+end
+
+--- Point the connection at a device and connect.
+--- @param host string
+--- @param password string
+--- @param username? string The device's login name; admin when empty.
+function Gen1Connection:configure(host, password, username)
+  self.host = host or ""
+  self.passwordText = password or ""
+  self.username = not IsEmpty(username) and username or "admin"
+  self.delay = RECONNECT_FIRST
+  self:connect()
+end
+
+--- @private
+function Gen1Connection:_drop()
+  self.generation = self.generation + 1
+  self.reading, self.readAgain = false, false
+  for _, name in ipairs({ "Reconnect", "Poll", "CoIoT" }) do
+    CancelTimer(self:_timer(name))
+  end
+  if self.connected then
+    self.connected = false
+    if self.opts.onLost then
+      self.opts.onLost()
+    end
+  end
+end
+
+--- Stop reading the device.
+function Gen1Connection:stop()
+  self:_drop()
+end
+
+--- @private
+--- @param path string
+--- @param open? boolean Sent without the login, as /shelly needs none.
+--- @return Deferred
+function Gen1Connection:_get(path, open)
+  local headers = {}
+  if not open and not IsEmpty(self.passwordText) then
+    headers.Authorization = "Basic " .. C4:Base64Encode(self.username .. ":" .. self.passwordText)
+  end
+  return self.get("http://" .. self.host .. path, headers):next(function(response)
+    local body = response.body
+    if type(body) == "string" and body:match("^%s*[%[{]") then
+      local ok, decoded = pcall(JSON.decode, JSON, body)
+      body = ok and decoded or body
+    end
+    return type(body) == "table" and body or {}
+  end, function(err)
+    return deferred.new():reject({
+      code = tonumber(Select(err, "code")) or 0,
+      message = tostring(Select(err, "error") or err),
+    })
+  end)
+end
+
+--- @private
+function Gen1Connection:_scheduleReconnect()
+  local wait = self.delay
+  self.delay = math.min(self.delay * 2, RECONNECT_CAP)
+  SetTimer(self:_timer("Reconnect"), wait * ONE_SECOND, function()
+    self:connect()
+  end)
+  self:_setStatus(string.format(STATUS.OFFLINE, wait), false)
+end
+
+--- @private
+function Gen1Connection:_failed(err)
+  if Select(err, "code") == 401 then
+    local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.PASSWORD_INCORRECT
+    log:warn("%s: %s", self.host, text)
+    self:_drop()
+    self:_setStatus(text, false)
+    return
+  end
+  log:info("No answer from %s: %s", self.host, tostring(Select(err, "message")))
+  self:_drop()
+  self:_scheduleReconnect()
+end
+
+--- Read the device in full now.
+function Gen1Connection:connect()
+  self:_drop()
+  if IsEmpty(self.host) then
+    self:_setStatus(STATUS.NOT_CONFIGURED, false)
+    return
+  end
+  self:_setStatus(STATUS.CONNECTING, false)
+  local generation = self.generation
+  local function current()
+    return generation == self.generation
+  end
+  local function onFail(err)
+    if current() then
+      self:_failed(err)
+    end
+  end
+  self:_get("/shelly", true):next(function(shelly)
+    if not current() then
+      return
+    end
+    if tointeger(shelly.gen) or type(shelly.type) ~= "string" then
+      -- Not a Gen1 answer: another device, or a Gen2+ one, may answer at the address now.
+      log:info("%s gave no Gen1 answer to /shelly; asking it its generation again", self.host)
+      self:_drop()
+      self:_setStatus(STATUS.CONNECTING, false)
+      if self.onRefused then
+        self.onRefused()
+      end
+      return
+    end
+    if not Gen1.supported(shelly.type) then
+      log:warn("%s is a Gen1 Shelly of type %s, which this driver doesn't connect to", self.host, tostring(shelly.type))
+      self:_drop()
+      self:_setStatus(string.format(Gen1Connection.UNSUPPORTED, tostring(shelly.type)), false)
+      return
+    end
+    self.shelly = shelly
+    return self:_get("/settings"):next(function(settings)
+      if not current() then
+        return
+      end
+      self.settings = settings
+      return self:_get("/status"):next(function(raw)
+        if not current() then
+          return
+        end
+        self.info = Gen1.info(shelly, settings)
+        self.config = Gen1.config(settings, raw)
+        self.status = Gen1.status(raw, settings, shelly)
+        self.raw = raw
+        self.connected = true
+        self.readFailures = 0
+        self.delay = RECONNECT_FIRST
+        self.coiotHeard = false
+        self:_setStatus(STATUS.CONNECTED, true)
+        if self.opts.onSync then
+          self.opts.onSync(self, true)
+        end
+        self:_schedulePoll()
+        self:_setUpCoiot()
+        -- The driver's own action URLs follow a new controller address or port.
+        self:setUpActions(false)
+      end, onFail)
+    end, onFail)
+  end, onFail)
+end
+
+--- @return boolean
+function Gen1Connection:isConnected()
+  return self.connected == true
+end
+
+--- @private
+--- Whether a cover is on its way, so its position is read every second.
+function Gen1Connection:_moving()
+  for key, value in pairs(self.status) do
+    if
+      key:match("^cover:") and (value.state == "opening" or value.state == "closing" or value.state == "calibrating")
+    then
+      return true
+    end
+  end
+  return false
+end
+
+--- @private
+function Gen1Connection:_schedulePoll()
+  local wait = self:_moving() and Gen1Connection.MOVING_POLL_MS or Gen1Connection.POLL_MS
+  SetTimer(self:_timer("Poll"), wait, function()
+    self:read()
+  end)
+end
+
+--- @param a any
+--- @param b any
+--- @return boolean
+local function same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then
+    return a == b
+  end
+  for k, v in pairs(a) do
+    if not same(v, b[k]) then
+      return false
+    end
+  end
+  for k in pairs(b) do
+    if a[k] == nil then
+      return false
+    end
+  end
+  return true
+end
+
+--- @private
+--- Take a new reading of /status: each part that changed is told, then each button press.
+function Gen1Connection:_take(raw)
+  local now = Gen1.status(raw, self.settings, self.shelly)
+  local events = Gen1.events(self.raw, raw)
+  self.raw = raw
+  local keys = {}
+  for key in pairs(now) do
+    keys[key] = true
+  end
+  for key in pairs(self.status) do
+    keys[key] = true
+  end
+  for key in pairs(keys) do
+    if not same(self.status[key], now[key]) then
+      self.status[key] = now[key]
+      if self.opts.onChange then
+        self.opts.onChange(key, now[key])
+      end
+    end
+  end
+  for _, event in ipairs(events) do
+    if self.opts.onEvent then
+      self.opts.onEvent(event)
+    end
+  end
+end
+
+--- Read /status now; a read asked for while one runs runs once it ends.
+function Gen1Connection:read()
+  if not self.connected then
+    return
+  end
+  if self.reading then
+    self.readAgain = true
+    return
+  end
+  self.reading = true
+  CancelTimer(self:_timer("Poll"))
+  local generation = self.generation
+  self:_get("/status"):next(function(raw)
+    if generation ~= self.generation then
+      return
+    end
+    self.reading = false
+    self.readFailures = 0
+    self:_take(raw)
+    if self.readAgain then
+      self.readAgain = false
+      self:read()
+    else
+      self:_schedulePoll()
+    end
+  end, function(err)
+    if generation ~= self.generation then
+      return
+    end
+    self.readFailures = self.readFailures + 1
+    if Select(err, "code") ~= 401 and self.readFailures < Gen1Connection.READ_FAILURES then
+      log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
+      self.reading, self.readAgain = false, false
+      self:_schedulePoll()
+      return
+    end
+    self:_failed(err)
+  end)
+end
+
+--- @private
+--- Take new settings: the components and their status follow them, as a mode change needs.
+--- @param settings table /settings
+function Gen1Connection:_takeSettings(settings)
+  self.settings = settings
+  self.info = Gen1.info(self.shelly, settings)
+  self.config = Gen1.config(settings, self.raw)
+  self.status = Gen1.status(self.raw, settings, self.shelly)
+  self:_showPeer()
+  if self.opts.onSync then
+    self.opts.onSync(self, false)
+  end
+end
+
+--- Read the device's settings and status again, as after it reports a change to them.
+function Gen1Connection:reloadConfig()
+  if not self.connected then
+    return
+  end
+  local generation = self.generation
+  self:_get("/settings"):next(function(settings)
+    if generation == self.generation then
+      self:_takeSettings(settings)
+    end
+  end, function(err)
+    if generation == self.generation then
+      log:warn("Could not read the Shelly's settings again: %s", tostring(Select(err, "message")))
+    end
+  end)
+end
+
+--- Read the device in full again.
+function Gen1Connection:refresh()
+  if not self.connected then
+    self:connect()
+    return
+  end
+  self:reloadConfig()
+end
+
+--- @param path string
+--- @return Deferred
+function Gen1Connection:_command(path)
+  local generation = self.generation
+  return self:_get(path):next(function(body)
+    if generation == self.generation then
+      self:read()
+    end
+    return body
+  end, function(err)
+    if generation == self.generation and err.code == 401 then
+      self:_failed(err)
+    end
+    return deferred.new():reject(err)
+  end)
+end
+
+--- Make a Gen2 call on the device, as the Gen1 request that does the same.
+--- @param method string
+--- @param params? table
+--- @return Deferred result Rejects with { code, message }; code -1 while the device isn't connected.
+function Gen1Connection:call(method, params)
+  if not self.connected then
+    return deferred.new():reject({ code = -1, message = "not connected" })
+  end
+  if method == "Shelly.ListProfiles" then
+    return deferred.new():resolve(Gen1.profiles(self.settings))
+  elseif method == "Shelly.CheckForUpdate" then
+    return self
+      :_get("/ota/check")
+      :next(function()
+        -- The device looks in the background; /ota shows what it found once it has.
+        local found = deferred.new()
+        SetTimer(self:_timer("OtaCheck"), Gen1Connection.OTA_CHECK_MS, function()
+          found:resolve()
+        end)
+        return found
+      end)
+      :next(function()
+        return self:_get("/ota")
+      end)
+      :next(function(ota)
+        return Gen1.updates(ota)
+      end)
+  elseif method == "Cover.GetStatus" then
+    local id = tointeger(Select(params, "id")) or 0
+    return self:_get("/roller/" .. id):next(function(roller)
+      return Gen1.cover(roller, id)
+    end)
+  end
+  local path = Gen1.request(method, params)
+  if not path then
+    return deferred.new():reject({ code = -32601, message = "a Gen1 Shelly has no " .. method })
+  end
+  if method == "Shelly.SetProfile" then
+    -- /settings answers with the settings in the new mode; they are taken before /status is read in it.
+    local generation = self.generation
+    return self:_get(path):next(function(settings)
+      if generation == self.generation and type(settings.mode) == "string" then
+        self:_takeSettings(settings)
+        self:read()
+      end
+      return settings
+    end)
+  end
+  return self:_command(path)
+end
+
+--- Gen1 mains devices never sleep.
+function Gen1Connection:setSleepy() end
+
+--- The device said something changed: read it, or connect when it isn't.
+function Gen1Connection:wake()
+  if self.connected then
+    self:read()
+  else
+    self:connect()
+  end
+end
+
+--- Apply a report that arrived another way, as the Gen2 connection does.
+--- @param method string NotifyStatus or NotifyEvent.
+--- @param params table
+function Gen1Connection:apply(method, params)
+  if method == "NotifyStatus" then
+    for key, value in pairs(params or {}) do
+      self.status[key] = value
+      if self.opts.onChange then
+        self.opts.onChange(key, value)
+      end
+    end
+  elseif method == "NotifyEvent" then
+    for _, event in ipairs(Select(params, "events") or {}) do
+      if self.opts.onEvent then
+        self.opts.onEvent(event)
+      end
+    end
+  end
+end
+
+--- @private
+--- The device's IP address: IP Address when it is one, else the address the device gave in its last /status.
+--- @return string|nil
+function Gen1Connection:_address()
+  local host = self.host:gsub(":%d+$", "")
+  if host:match("^%d+%.%d+%.%d+%.%d+$") then
+    return host
+  end
+  local ip = Select(self.raw, "wifi_sta", "ip")
+  return type(ip) == "string" and ip ~= "" and ip or nil
+end
+
+--- A CoIoT datagram arrived. One from another address is not this device's; one that says what the last one said
+--- is the device's periodic report, and changes nothing.
+--- @param data string
+--- @param address string
+function Gen1Connection:coiot(data, address)
+  if not self.connected or address ~= self:_address() then
+    return
+  end
+  local payload = Gen1.coapPayload(data)
+  if not payload then
+    return
+  end
+  if not self.coiotHeard then
+    self.coiotHeard = true
+    CancelTimer(self:_timer("CoIoT"))
+    log:info("%s reports changes over CoIoT", self.host)
+  end
+  if payload ~= self.coiotPayload then
+    self.coiotPayload = payload
+    self:read()
+  end
+end
+
+--- What the device's CoIoT peer is, for the installer: multicast when it has none, as the device then multicasts.
+--- @return string
+function Gen1Connection:coiotPeerText()
+  local coiot = Select(self.settings, "coiot") or {}
+  if coiot.enabled == false then
+    return "Off"
+  end
+  local current = tostring(coiot.peer or "")
+  return current ~= "" and current or "multicast"
+end
+
+--- @private
+function Gen1Connection:_showPeer(text)
+  if self.opts.onPeer then
+    self.opts.onPeer(text or self:coiotPeerText())
+  end
+end
+
+--- @private
+--- Move the driver's own CoIoT peer to the listener's port now, then wait for a datagram before setting action URLs.
+--- An empty peer means the device multicasts, which other systems may rely on, so it and any other host's peer stay.
+function Gen1Connection:_setUpCoiot()
+  local generation = self.generation
+  local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
+  local coiot = Select(self.settings, "coiot") or {}
+  local current = tostring(coiot.peer or "")
+  local host = peer and peer:match("^([^:]+)")
+  -- A peer at this controller on another port is the driver's from before, when its listener had another port.
+  local moved = host ~= nil and current ~= peer and current:match("^([^:]+)") == host
+  if peer and coiot.enabled ~= false and moved then
+    log:print("Moving this Shelly's CoIoT peer to %s; it takes it at its next restart", peer)
+    self:_setPeer(peer)
+  elseif peer and current ~= peer then
+    log:info("The Shelly sends CoIoT to %s, not this controller; leaving it", current ~= "" and current or "multicast")
+  end
+  self:_showPeer()
+  SetTimer(self:_timer("CoIoT"), Gen1Connection.COIOT_WAIT_MS, function()
+    if generation == self.generation and not self.coiotHeard then
+      self:setUpActions(true)
+    end
+  end)
+end
+
+--- @private
+--- @param peer string
+--- @return Deferred settings Resolves with the device's settings once set, or with nil when it couldn't be.
+function Gen1Connection:_setPeer(peer)
+  local generation = self.generation
+  return self:_get(Gen1.url("/settings", { { "coiot_peer", peer } })):next(function(settings)
+    if generation == self.generation and type(settings) == "table" then
+      self.settings = settings
+    end
+    return settings
+  end, function(err)
+    if generation == self.generation then
+      log:warn("Could not set the Shelly's CoIoT peer: %s", tostring(Select(err, "message")))
+    end
+  end)
+end
+
+--- Make this controller the device's CoIoT peer, at the installer's word. The device then stops multicasting CoIoT,
+--- so other systems reading it lose its pushed changes; it takes the peer at its next restart.
+--- @return boolean started False when not connected or the driver has no CoIoT listener.
+function Gen1Connection:useForCoiot()
+  local peer = self.connected and self.opts.coiotPeer and self.opts.coiotPeer() or nil
+  if not peer then
+    return false
+  end
+  local generation = self.generation
+  self:_setPeer(peer):next(function(settings)
+    if settings and generation == self.generation then
+      log:print("This Shelly's CoIoT peer is now %s; run Restart Device once for it to take it", peer)
+      self:_showPeer(peer .. ", after a restart")
+    end
+  end)
+  return true
+end
+
+--- Whether an action is one that says an output, a cover or a button changed.
+--- @param name string
+--- @return boolean
+local function watched(name)
+  return name:find("btn") ~= nil
+    or name:find("push") ~= nil
+    or name:match("^out_o") ~= nil
+    or name:match("^roller_") ~= nil
+end
+
+--- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
+--- A URL that carries the driver's key is the driver's, from an older address or port; any other is someone else's,
+--- and stays as it is.
+--- @param urls string[]
+--- @param url string The driver's URL now.
+--- @param key string The driver's key.
+--- @param fill boolean Whether an empty action gets the driver's URL.
+--- @return string[]|nil urls The action's new URLs, or nil to leave it.
+local function actionUrls(urls, url, key, fill)
+  local kept, ours, stale = {}, false, false
+  for _, u in ipairs(urls) do
+    if Wake.carries(u, key) then
+      stale = stale or u ~= url
+      if not ours then
+        kept[#kept + 1] = url
+      end
+      ours = true
+    elseif not IsEmpty(u) then
+      kept[#kept + 1] = u
+    end
+  end
+  if ours then
+    return stale and kept or nil
+  end
+  return fill and #kept == 0 and { url } or nil
+end
+
+--- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
+--- URL now. An action with anyone else's URL keeps it as it is.
+--- @param fill? boolean Whether empty actions get the driver's URL, as when no CoIoT arrives.
+--- @return Deferred done Resolves with the number of actions set.
+function Gen1Connection:setUpActions(fill)
+  local url = self.opts.actionUrl and self.opts.actionUrl() or nil
+  if not url or not self.connected then
+    return deferred.new():resolve(0)
+  end
+  local key = url:match("[?&]k=([^&]+)") or ""
+  if not Gen1.atLeast(Select(self.info, "ver"), Gen1.ACTIONS_FIRMWARE) then
+    if fill then
+      log:warn(
+        "No CoIoT from the Shelly, and its firmware %s has no action URLs; it is read every %d seconds",
+        tostring(Select(self.info, "ver")),
+        Gen1Connection.POLL_MS / ONE_SECOND
+      )
+    end
+    return deferred.new():resolve(0)
+  end
+  local generation = self.generation
+  return self:_get("/settings/actions"):next(function(body)
+    local due = {}
+    for name, entries in pairs(Select(body, "actions") or {}) do
+      if type(name) == "string" and watched(name) and type(entries) == "table" then
+        for _, entry in ipairs(entries) do
+          local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
+          local new = actionUrls(urls, url, key, fill == true)
+          if new then
+            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new }
+          end
+        end
+      end
+    end
+    table.sort(due, function(a, b)
+      return a.name < b.name or (a.name == b.name and a.index < b.index)
+    end)
+    local set = 0
+    local function nextOne(i)
+      local a = due[i]
+      if not a or generation ~= self.generation then
+        if set > 0 then
+          log:print("Set %d of the Shelly's action URLs to tell the driver of changes", set)
+        end
+        return set
+      end
+      local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
+      for _, u in ipairs(a.urls) do
+        query[#query + 1] = { "urls[]", u }
+      end
+      return self:_get(Gen1.url("/settings/actions", query)):next(function()
+        set = set + 1
+        return nextOne(i + 1)
+      end, function(err)
+        log:warn("Could not set the Shelly's %s: %s", a.name, tostring(Select(err, "message")))
+        return nextOne(i + 1)
+      end)
+    end
+    return nextOne(1)
+  end, function(err)
+    log:warn("Could not read the Shelly's actions: %s", tostring(Select(err, "message")))
+    return 0
+  end)
+end
+
+return Gen1Connection

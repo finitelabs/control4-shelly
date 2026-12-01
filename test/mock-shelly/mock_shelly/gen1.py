@@ -1,14 +1,17 @@
-"""One Gen1 device: /shelly, /status, /settings, /relay and /reboot, with HTTP Basic auth and
-modes.
+"""One Gen1 device: /shelly, /status, /settings, /relay, /roller, /light, /ota, /settings/actions
+and /reboot, with HTTP Basic auth and modes.
 
 From https://shelly-api-docs.shelly.cloud/gen1/: /shelly never needs auth; when auth is on,
 everything else does. A device with modes (the 2.5's relay and roller, the RGBW2's color and
-white) changes mode with /settings?mode=, which reboots it.
+white) changes mode with /settings?mode=, which reboots it. Its CoIoT peer takes effect at the
+next restart; once set, each status change is sent there as a CoIoT datagram.
 """
 
 import base64
 import copy
+import json
 import time
+from urllib.parse import unquote_plus
 
 from .components import deep_merge
 
@@ -32,7 +35,22 @@ class Gen1Device:
         self.asleep = False
         self.boot_at = clock()
         self.reboot_requests = []
+        self.next_mode = None
         self.status_extra = {}
+        self.coiot_peer = profile.get("coiot_peer", "")
+        # The peer the device sends to, which a restart takes from coiot_peer.
+        self.coiot_live = self.coiot_peer
+        self.actions = copy.deepcopy(profile.get("actions") or {})
+        self.update = {
+            "status": "idle",
+            "has_update": False,
+            "new_version": self.fw,
+            "old_version": self.fw,
+        }
+        self.update_requests = []
+        self.offered = None
+        self.check_at = None
+        self.listeners = []
 
     @property
     def hostname(self):
@@ -74,13 +92,15 @@ class Gen1Device:
         return out
 
     def status(self):
+        self._settle_check()
         out = {
             "wifi_sta": {"connected": True, "ssid": "mock", "ip": self.ip, "rssi": -55},
             "cloud": {"enabled": False, "connected": False},
             "mqtt": {"connected": False},
             "time": time.strftime("%H:%M", time.gmtime(self.wall())),
             "unixtime": int(self.wall()),
-            "has_update": False,
+            "has_update": self.update["has_update"],
+            "update": dict(self.update),
             "mac": self.mac,
             "uptime": int(self.clock() - self.boot_at),
         }
@@ -93,11 +113,12 @@ class Gen1Device:
             "name": self.name,
             "fw": self.fw,
             "login": {"enabled": self.auth_enabled, "unprotected": False, "username": "admin"},
-            "coiot": {"enabled": True, "update_period": 15, "peer": ""},
+            "coiot": {"enabled": True, "update_period": 15, "peer": self.coiot_peer},
         }
         if self.modes:
-            out["mode"] = self.mode
-            out["alt_modes"] = [m for m in self.modes if m != self.mode]
+            mode = self.next_mode or self.mode
+            out["mode"] = mode
+            out["alt_modes"] = [m for m in self.modes if m != mode]
         out.update(self._part("settings"))
         return out
 
@@ -109,8 +130,12 @@ class Gen1Device:
                 return f"Invalid mode '{mode}'"
             if mode != self.mode:
                 self.reboot_requests.append({"mode": mode})
+                # The answer already shows the new mode, ahead of the restart that applies it.
+                self.next_mode = mode
         if "name" in query:
             self.name = query["name"]
+        if "coiot_peer" in query:
+            self.coiot_peer = query["coiot_peer"]
         return None
 
     def relay(self, idx, query):
@@ -140,13 +165,199 @@ class Gen1Device:
             else:
                 relay.update(has_timer=False, timer_started=0, timer_duration=0, timer_remaining=0)
             self.status_extra["relays"] = relays
+            self._changed()
         return relay, None
 
-    def reboot(self, mode=None):
+    def coiot_payload(self):
+        """The status part of a CoIoT report: each channel's state, as G triples."""
+        status = self.status()
+        g = []
+        for i, relay in enumerate(status.get("relays") or []):
+            g.append([i, 1101, int(relay.get("ison", False))])
+        for i, roller in enumerate(status.get("rollers") or []):
+            g.append([i, 1103, roller.get("current_pos", -1)])
+        for i, light in enumerate(status.get("lights") or []):
+            g.append([i, 1101, int(light.get("ison", False))])
+            g.append([i, 5101, light.get("brightness", 0)])
+        for i, inp in enumerate(status.get("inputs") or []):
+            g.append([i, 2101, inp.get("input", 0)])
+            g.append([i, 2103, inp.get("event_cnt", 0)])
+        return json.dumps({"G": g}, separators=(",", ":")).encode()
+
+    def coiot_packet(self, mid):
+        """A CoAP NON with code 0.30, as a Gen1 device sends: options 3332 (its id), 3412 (validity) and
+        3420 (serial), then 0xFF and the payload."""
+
+        def option(delta, value):
+            def nib(n):
+                if n < 13:
+                    return n, b""
+                if n < 269:
+                    return 13, bytes([n - 13])
+                return 14, (n - 269).to_bytes(2, "big")
+
+            d, dx = nib(delta)
+            n, nx = nib(len(value))
+            return bytes([(d << 4) | n]) + dx + nx + value
+
+        ident = f"{self.type}#{self.mac}#2".encode()
+        out = bytes([0x50, 0x1E]) + mid.to_bytes(2, "big")
+        out += option(3332, ident)
+        out += option(3412 - 3332, (38400).to_bytes(2, "big"))
+        out += option(3420 - 3412, (mid & 0xFFFF).to_bytes(2, "big"))
+        return out + b"\xff" + self.coiot_payload()
+
+    def _changed(self):
+        for listener in self.listeners:
+            listener()
+
+    def _channel(self, name, idx):
+        items = copy.deepcopy(self.status().get(name) or [])
+        if not 0 <= idx < len(items):
+            return items, None
+        return items, items[idx]
+
+    def roller(self, idx, query):
+        """GET /roller/<id>?go=open|close|stop|to_pos&roller_pos=. Moves at once. Returns (roller, error)."""
+        rollers, roller = self._channel("rollers", idx)
+        if roller is None:
+            return None, f"Bad roller index {idx}"
+        go = query.get("go")
+        if go is None:
+            return roller, None
+        if go not in ("open", "close", "stop", "to_pos"):
+            return None, f"Bad go '{go}'"
+        if go == "to_pos":
+            if not roller.get("positioning"):
+                return None, "Roller is not calibrated"
+            try:
+                pos = int(query["roller_pos"])
+            except (KeyError, ValueError):
+                return None, "Bad roller_pos"
+            direction = "open" if pos > roller["current_pos"] else "close"
+            roller.update(current_pos=pos, last_direction=direction)
+        elif go in ("open", "close"):
+            roller.update(last_direction=go)
+            if roller.get("positioning"):
+                roller["current_pos"] = 100 if go == "open" else 0
+        roller.update(state="stop", stop_reason="normal", source="http")
+        self.status_extra["rollers"] = rollers
+        self._changed()
+        return roller, None
+
+    def calibrate(self, idx):
+        rollers, roller = self._channel("rollers", idx)
+        if roller is None:
+            return f"Bad roller index {idx}"
+        roller.update(calibrating=False, positioning=True, current_pos=0, state="stop")
+        self.status_extra["rollers"] = rollers
+        self._changed()
+        return None
+
+    def light(self, idx, query):
+        """GET /light/<id>?turn=on|off|toggle&brightness=&transition=. Returns (light, error)."""
+        lights, light = self._channel("lights", idx)
+        if light is None:
+            return None, f"Bad light index {idx}"
+        turn = query.get("turn")
+        if turn is not None:
+            if turn not in ("on", "off", "toggle"):
+                return None, f"Bad turn '{turn}'"
+            light["ison"] = not light["ison"] if turn == "toggle" else turn == "on"
+        if "brightness" in query:
+            try:
+                light["brightness"] = max(1, min(100, int(query["brightness"])))
+            except ValueError:
+                return None, "Bad brightness"
+        if "transition" in query:
+            try:
+                transition = int(query["transition"])
+            except ValueError:
+                return None, "Bad transition"
+            if not 0 <= transition <= 5000:
+                return None, "Bad transition"
+            light["transition"] = transition
+        light["source"] = "http"
+        self.status_extra["lights"] = lights
+        self._changed()
+        return light, None
+
+    def press(self, idx, event):
+        """A press on input idx: S, L, SS or SSS, counted as the device counts them."""
+        inputs = copy.deepcopy(self.status().get("inputs") or [])
+        inputs[idx]["event"] = event
+        inputs[idx]["event_cnt"] = inputs[idx].get("event_cnt", 0) + 1
+        self.status_extra["inputs"] = inputs
+        self._changed()
+
+    # How long the device takes to look for firmware after /ota/check.
+    CHECK_S = 2.0
+
+    def offer(self, version, beta=None):
+        """What the update server offers; the device sees it only once a check has had time to run."""
+        self.offered = (version, beta)
+
+    def ota_check(self):
+        self.check_at = self.clock()
+
+    def _settle_check(self):
+        if self.offered is None or self.check_at is None:
+            return
+        if self.clock() - self.check_at < self.CHECK_S:
+            return
+        version, beta = self.offered
+        self.offered, self.check_at = None, None
+        self.update.update(has_update=version is not None, new_version=version or self.fw)
+        if beta is not None:
+            self.update["beta_version"] = beta
+
+    def ota(self, query):
+        self._settle_check()
+        if query.get("update") == "true" and self.update["has_update"]:
+            self.update_requests.append({"version": self.update["new_version"]})
+        elif query.get("beta") == "true" and self.update.get("beta_version"):
+            self.update_requests.append({"version": self.update["beta_version"]})
+        return dict(self.update)
+
+    def set_action(self, raw_query):
+        """GET /settings/actions?index=&name=&enabled=&urls[]=. Returns an error or None.
+
+        Names are matched on the raw query, as the device's web server does: only values are
+        percent-decoded, so urls%5B%5D is not urls[].
+        """
+        pairs = []
+        for part in raw_query.split("&"):
+            if part:
+                name, _, value = part.partition("=")
+                pairs.append((name, unquote_plus(value)))
+        query = {}
+        for name, value in pairs:
+            query.setdefault(name, []).append(value)
+        name = (query.get("name") or [None])[0]
+        if name not in self.actions:
+            return f"Unknown action '{name}'"
+        try:
+            index = int((query.get("index") or ["0"])[0])
+            entry = self.actions[name][index]
+        except (ValueError, IndexError):
+            return "Bad index"
+        if "enabled" in query:
+            entry["enabled"] = query["enabled"][0] == "true"
+        if "urls[]" in query:
+            entry["urls"] = list(query["urls[]"])
+        return None
+
+    def reboot(self, mode=None, version=None):
         if mode is not None:
             self.mode = mode
             self.status_extra = {}
+        if version is not None:
+            self.fw = version
+            self.update.update(has_update=False, new_version=version, old_version=version)
+        self.next_mode = None
+        self.coiot_live = self.coiot_peer
         self.boot_at = self.clock()
 
     def set_status(self, patch):
         self.status_extra = deep_merge(self.status_extra, patch)
+        self._changed()

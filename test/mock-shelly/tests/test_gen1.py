@@ -3,6 +3,7 @@ import base64
 
 import aiohttp
 import pytest
+from yarl import URL
 
 from conftest import wait_up
 
@@ -25,6 +26,7 @@ async def test_mode_change_reboots_into_the_new_mode(mock):
     inst, client = await mock("gen1-25")
     resp = await client.get("/settings?mode=roller")
     assert resp.status == 200
+    assert (await resp.json())["mode"] == "roller"
     await wait_up(inst)
     status = await (await client.get("/status")).json()
     assert "rollers" in status and "relays" not in status
@@ -97,3 +99,129 @@ async def test_basic_auth_rejects_a_wrong_password_or_user(mock):
     for cred in (b"admin:nope", b"root:pw", b"admin:"):
         header = {"Authorization": "Basic " + base64.b64encode(cred).decode()}
         assert (await client.get("/status", headers=header)).status == 401
+
+
+async def test_roller_goes_to_position_and_calibrates(mock):
+    inst, client = await mock("gen1-25")
+    await client.get("/settings?mode=roller")
+    await wait_up(inst)
+    roller = await (await client.get("/roller/0?go=to_pos&roller_pos=40")).json()
+    assert roller["current_pos"] == 40 and roller["last_direction"] == "open"
+    roller = await (await client.get("/roller/0?go=close")).json()
+    assert roller["current_pos"] == 0 and roller["state"] == "stop"
+    assert (await client.get("/roller/0?go=dance")).status == 400
+    inst.device.status_extra["rollers"][0]["positioning"] = False
+    assert (await client.get("/roller/0?go=to_pos&roller_pos=10")).status == 400
+    assert (await client.get("/roller/0/calibrate")).status == 200
+    status = await (await client.get("/status")).json()
+    assert status["rollers"][0]["positioning"] is True
+
+
+async def test_dimmer_light_brightness_and_transition(mock):
+    inst, client = await mock("gen1-dimmer2")
+    light = await (await client.get("/light/0?turn=on&brightness=150&transition=800")).json()
+    assert light["ison"] is True and light["brightness"] == 100 and light["transition"] == 800
+    assert (await client.get("/light/0?turn=up")).status == 400
+    assert (await client.get("/light/0?turn=on&transition=5001")).status == 400
+    assert (await client.get("/light/3?turn=on")).status == 400
+
+
+async def test_presses_count_on_inputs(mock):
+    inst, client = await mock("gen1-1pm")
+    await client.post("/_mock/press", json={"input": 0, "event": "L"})
+    await client.post("/_mock/press", json={"input": 0, "event": "S"})
+    status = await (await client.get("/status")).json()
+    assert status["inputs"][0] == {"input": 0, "event": "S", "event_cnt": 2}
+
+
+async def test_actions_are_set_by_name_and_index(mock):
+    inst, client = await mock("gen1-plug-s")
+    actions = (await (await client.get("/settings/actions")).json())["actions"]
+    assert actions["out_on_url"] == [{"index": 0, "enabled": False, "urls": []}]
+    url = "/settings/actions?index=0&name=out_on_url&enabled=true&urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dab"
+    actions = (await (await client.get(URL(url, encoded=True))).json())["actions"]
+    assert actions["out_on_url"][0] == {
+        "index": 0,
+        "enabled": True,
+        "urls": ["http://192.0.2.1:40001/gen1?k=ab"],
+    }
+    assert (await client.get("/settings/actions?name=nope&index=0")).status == 400
+
+
+async def test_an_encoded_name_is_not_the_name(mock):
+    inst, client = await mock("gen1-plug-s")
+    url = "/settings/actions?index=0&name=out_on_url&enabled=true&urls%5B%5D=http%3A%2F%2Fx"
+    actions = (await (await client.get(URL(url, encoded=True))).json())["actions"]
+    assert actions["out_on_url"][0]["urls"] == []
+
+
+async def test_ota_offers_and_updates_with_a_restart(mock, clock):
+    inst, client = await mock("gen1-1pm")
+    new = "20240101-000000/v1.14.1-gabcdef0"
+    await client.post("/_mock/updates", json={"version": new})
+    assert (await (await client.get("/ota")).json())["has_update"] is False
+    await client.get("/ota/check")
+    assert (await (await client.get("/ota")).json())["has_update"] is False
+    clock.advance(2)
+    ota = await (await client.get("/ota")).json()
+    assert ota["has_update"] is True and ota["new_version"] == new
+    status = await (await client.get("/status")).json()
+    assert status["update"]["has_update"] is True
+    await client.get("/ota?update=true")
+    await wait_up(inst)
+    shelly = await (await client.get("/shelly")).json()
+    assert shelly["fw"] == new
+    assert (await (await client.get("/ota")).json())["has_update"] is False
+
+
+async def test_coiot_peer_takes_effect_on_restart_and_reports_changes(mock):
+    received = []
+
+    class Peer(asyncio.DatagramProtocol):
+        def datagram_received(self, data, addr):
+            received.append(data)
+
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(Peer, local_addr=("127.0.0.1", 0))
+    port = transport.get_extra_info("sockname")[1]
+    try:
+        inst, client = await mock("gen1-1pm")
+        settings = await (await client.get(f"/settings?coiot_peer=127.0.0.1:{port}")).json()
+        assert settings["coiot"]["peer"] == f"127.0.0.1:{port}"
+        await client.get("/relay/0?turn=on")
+        await asyncio.sleep(0.05)
+        assert received == []
+        await client.post("/_mock/reboot")
+        await wait_up(inst)
+        await client.get("/relay/0?turn=off")
+        for _ in range(50):
+            if received:
+                break
+            await asyncio.sleep(0.01)
+        assert received and received[0][:2] == bytes([0x50, 0x1E])
+        assert received[0][2] == 0xFF
+        assert received[0].endswith(inst.device.coiot_payload())
+    finally:
+        transport.close()
+
+
+async def test_coiot_packet_options_walk_to_the_payload(mock):
+    inst, client = await mock("gen1-25")
+    packet = inst.device.coiot_packet(0xFF07)
+    assert packet[0] >> 6 == 1 and packet[0] & 0x0F == 0
+    pos, number = 4, 0
+    while packet[pos] != 0xFF:
+        delta, length = packet[pos] >> 4, packet[pos] & 0x0F
+        pos += 1
+        if delta == 13:
+            delta, pos = packet[pos] + 13, pos + 1
+        elif delta == 14:
+            delta, pos = int.from_bytes(packet[pos : pos + 2], "big") + 269, pos + 2
+        if length == 13:
+            length, pos = packet[pos] + 13, pos + 1
+        number += delta
+        if number == 3332:
+            assert packet[pos : pos + length] == b"SHSW-25#02000000B001#2"
+        pos += length
+    assert number == 3420
+    assert packet[pos + 1 :] == inst.device.coiot_payload()

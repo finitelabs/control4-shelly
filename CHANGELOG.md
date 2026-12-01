@@ -76,3 +76,14 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   or a 3EM, in another mode and sets up its connections for it.
 - Added the Zigbee property for a Shelly that can run Zigbee, which hosts no BLU
   devices while it does.
+- Added Gen1 Shellys: the Shelly 1, 1PM, 2.5 (relay and roller), Dimmer 2 and
+  Plug S, with their outputs, inputs, buttons, roller and light, power metering,
+  firmware updates, Restart Device and Device Mode. The driver tells a Gen1
+  device apart on its own, hears of its changes through action URLs it sets only
+  where none is set, or over CoIoT once this controller is the device's peer,
+  and reads it again every 30 seconds. Find and Add Shellys adds them too. The
+  action URLs stay on the device after the driver is removed.
+- Added the Username property, for a Gen1 Shelly whose login name was changed.
+- Added the Use This Controller for CoIoT action and the CoIoT Peer property for
+  a Gen1 Shelly. The driver never takes a device off CoIoT multicast on its own,
+  as other systems may read it.
