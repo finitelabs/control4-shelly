@@ -43,8 +43,8 @@ local LIGHTS = {
     white = { kind = "light", path = "/white/" },
   },
   ["SHCB-1"] = {
-    color = { kind = "rgbw", path = "/light/", single = true },
-    white = { kind = "cct", path = "/light/", range = { 3000, 6500 }, single = true },
+    color = { kind = "rgbw", path = "/light/", single = true, mode = "color" },
+    white = { kind = "cct", path = "/light/", range = { 3000, 6500 }, single = true, mode = "white" },
   },
   ["SHBDUO-1"] = { kind = "cct", path = "/light/", range = { 2700, 6500 } },
 }
@@ -59,7 +59,7 @@ local MODES = {
 --- How a device's lights read and are set in its current mode.
 --- @param shelly table|nil /shelly
 --- @param settings table|nil /settings
---- @return { kind: string, path: string, range: integer[]|nil, single: boolean|nil }
+--- @return { kind: string, path: string, range: integer[]|nil, single: boolean|nil, mode: string|nil }
 local function lightsOf(shelly, settings)
   local entry = LIGHTS[Select(shelly, "type")]
   if not entry then
@@ -489,6 +489,7 @@ function Gen1.request(method, params, shelly, settings)
     local rgb = list(params.rgb)
     return Gen1.url(lights.path .. id, {
       { "turn", params.on and "on" or "off" },
+      { "mode", lights.mode },
       { "red", clamp(rgb[1], 0, 255) },
       { "green", clamp(rgb[2], 0, 255) },
       { "blue", clamp(rgb[3], 0, 255) },
@@ -500,6 +501,7 @@ function Gen1.request(method, params, shelly, settings)
     local range = lights.range or {}
     return Gen1.url(lights.path .. id, {
       { "turn", params.on and "on" or "off" },
+      { "mode", lights.mode },
       { "brightness", clamp(params.brightness, 0, 100) },
       { "temp", range[1] and clamp(params.ct, range[1], range[2]) or nil },
       { "transition", ms(params.transition_duration) },

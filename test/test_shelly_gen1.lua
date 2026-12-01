@@ -314,12 +314,12 @@ do
   T.eq(
     "a color is set at /light",
     Gen1.request("RGBW.Set", { id = 0, on = true, rgb = { 1, 2, 3 }, white = 0 }, bulb, color),
-    "/light/0?turn=on&red=1&green=2&blue=3&white=0"
+    "/light/0?turn=on&mode=color&red=1&green=2&blue=3&white=0"
   )
   T.eq(
     "a white, kept to its range",
     Gen1.request("CCT.Set", { id = 0, on = true, ct = 2700 }, bulb, white),
-    "/light/0?turn=on&temp=3000"
+    "/light/0?turn=on&mode=white&temp=3000"
   )
   T.truthy("it has modes", Gen1.profiles(white, bulb).profiles.color)
 end
