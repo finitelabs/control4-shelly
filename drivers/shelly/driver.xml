@@ -25,6 +25,11 @@
       <name>Lost Connection</name>
       <description>When NAME loses its connection to its Shelly</description>
     </event>
+    <event>
+      <id>3</id>
+      <name>Firmware Update Available</name>
+      <description>When NAME's Shelly offers newer firmware on the channel Firmware Channel picks</description>
+    </event>
   </events>
   <config>
     <script file="driver.lua" jit="1"/>
@@ -154,6 +159,23 @@
         <readonly>true</readonly>
       </property>
       <property>
+        <name>Firmware Update</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+        <description>Newer firmware the Shelly offers, or an update's progress.</description>
+      </property>
+      <property>
+        <name>Firmware Channel</name>
+        <type>LIST</type>
+        <items>
+          <item>Stable</item>
+          <item>Beta</item>
+        </items>
+        <default>Stable</default>
+        <description>The firmware Update Firmware installs. Beta takes a beta when one is newer, otherwise stable.</description>
+      </property>
+      <property>
         <name>Encrypted Connection</name>
         <type>STRING</type>
         <default/>
@@ -170,6 +192,18 @@
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Device Mode</name>
+        <type>DYNAMIC_LIST</type>
+        <description>For a Shelly with modes, such as switch or cover: picking one restarts the Shelly in it, which deletes its webhooks and schedules. The driver then sets up its connections again.</description>
+      </property>
+      <property>
+        <name>Zigbee</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+        <description>For a Shelly that can run Zigbee. While it does, it hosts no BLU devices.</description>
       </property>
       <property>
         <name>Output 1 In Use Level</name>
@@ -264,6 +298,22 @@
       <action>
         <name>Calibrate</name>
         <command>Calibrate</command>
+      </action>
+      <action>
+        <name>Check for Firmware Update</name>
+        <command>Check_for_Firmware_Update</command>
+      </action>
+      <action>
+        <name>Update Firmware</name>
+        <command>Update_Firmware</command>
+      </action>
+      <action>
+        <name>Restart Device</name>
+        <command>Restart_Device</command>
+      </action>
+      <action>
+        <name>Identify Device</name>
+        <command>Identify_Device</command>
       </action>
     </actions>
     <commands>

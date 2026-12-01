@@ -1,0 +1,77 @@
+-- Tests for src/shelly/system.lua: which firmware Update Firmware would take, when an offer is news, update events
+-- told apart from others, and a mode change that isn't one.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_system.lua
+
+local T = require("testlib")
+require("c4_shim")
+local deferred = require("deferred")
+
+local System = require("shelly.system")
+
+local shown = {}
+function UpdateProperty(name, value)
+  shown[name] = value
+end
+function SetPropertyVisible() end
+function UpdatePropertyList() end
+
+local calls = {}
+local function call(method, params)
+  calls[#calls + 1] = { method = method, params = params }
+  return deferred.new():resolve({ profiles = {} })
+end
+
+local announced = {}
+local function fresh()
+  announced = {}
+  return System:new(call, function(v)
+    announced[#announced + 1] = v
+  end)
+end
+
+T.section("what Update Firmware takes")
+local system = fresh()
+system:sync({ ver = "1.6.0" }, {}, { sys = { available_updates = { stable = { version = "1.6.0" } } } }, true)
+T.eq("an offer of the installed version is no offer", system:offered(), nil)
+T.eq("and shows up to date", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
+system:changed("sys", { available_updates = { stable = { version = "1.7.0" }, beta = { version = "1.6.0" } } })
+system:setChannel("Beta")
+local v, stage = system:offered()
+T.eq("on beta with no newer beta, stable", (v or "") .. " " .. (stage or ""), "1.7.0 stable")
+system:changed("sys", { available_updates = { stable = { version = "" } } })
+T.eq("an empty version is no offer", system:offered(), nil)
+
+T.section("when an offer is news")
+system = fresh()
+system:sync({ ver = "1.6.0" }, {}, {}, true)
+T.eq("none at start is taken in silence", #announced, 0)
+system:changed("sys", { available_updates = { stable = { version = "1.7.0" } } })
+T.eq("the first after it is told", announced, { "1.7.0" })
+system:sync({ ver = "1.6.0" }, {}, { sys = { available_updates = { stable = { version = "1.7.0" } } } }, true)
+T.eq("not again after a reconnect", #announced, 1)
+system:changed("sys", { available_updates = {} })
+system:changed("sys", { available_updates = { stable = { version = "1.7.0" } } })
+T.eq("but again once withdrawn and offered again", #announced, 2)
+
+T.section("events")
+T.eq("another component's event isn't an update's", system:event({ component = "input:0", event = "ota_begin" }), false)
+T.eq("nor another sys event", system:event({ component = "sys", event = "config_changed" }), false)
+T.eq("a progress without a percent still shows", system:event({ component = "sys", event = "ota_progress" }), true)
+T.eq("as updating", shown[System.FIRMWARE_UPDATE], "Updating")
+
+T.section("modes")
+system = fresh()
+calls = {}
+system:sync({ ver = "1.6.0" }, {}, {}, true)
+T.eq("a Shelly with one mode lists none", #calls, 0)
+T.eq("and changes none", system:setMode("cover"), nil)
+system:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
+calls = {}
+T.eq("its own mode is no change", system:setMode("switch"), nil)
+T.eq("and sends nothing", #calls, 0)
+
+T.finish()
