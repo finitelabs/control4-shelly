@@ -360,11 +360,6 @@ The driver never updates a Shelly unless this action is run.
 
 Restarts the Shelly. The driver reconnects once it is back.
 
-### Identify Device
-
-Asks the Shelly to show itself, so it can be found among others. Shelly firmware
-doesn't offer this on every device; the Lua tab says so when this one doesn't.
-
 ## Connections
 
 The driver adds a connection for each output and input the Shelly has, once it
@@ -793,7 +788,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   the Check for Firmware Update and Update Firmware actions, and the Firmware
   Update Available event. The driver updates a Shelly only when Update Firmware
   runs.
-- Added the Restart Device and Identify Device actions.
+- Added the Restart Device action.
 - Added the Device Mode property, which puts a Shelly with modes, such as a 2PM
   or a 3EM, in another mode and sets up its connections for it.
 - Added the Zigbee property for a Shelly that can run Zigbee, which hosts no BLU

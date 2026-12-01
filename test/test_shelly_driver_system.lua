@@ -1,5 +1,5 @@
 -- Tests for drivers/shelly/driver.lua's device-wide actions: the firmware offered and its event, Check for Firmware
--- Update and Update Firmware through the device's restart, Restart Device and Identify Device, Device Mode and the
+-- Update and Update Firmware through the device's restart, Restart Device, Device Mode and the
 -- connections rebuilt after a mode change, and Zigbee turning BLU hosting off.
 --
 -- Run from the driver root:
@@ -281,15 +281,10 @@ T.eq("which stays through a reconnect, until the next check", Properties["Firmwa
 Properties["Firmware Channel"] = "Stable"
 OnPropertyChanged("Firmware Channel")
 
-T.section("Restart Device and Identify Device")
+T.section("Restart Device")
 ExecuteCommand("Restart_Device", {})
 T.eq("Restart Device reboots the Shelly", lastSent().method, "Shelly.Reboot")
 s:reply(nil)
-ExecuteCommand("Identify_Device", {})
-T.eq("Identify Device asks it to show itself", lastSent().method, "Shelly.Identify")
-printed = {}
-fail(404, "No handler for Shelly.Identify")
-T.truthy("a Shelly without it says so", said("This Shelly's firmware has no Identify"))
 
 T.section("Device Mode")
 T.eq("shown on a Shelly with modes", attribs["Device Mode"], 0)

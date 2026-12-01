@@ -926,13 +926,6 @@ function EC.Restart_Device()
   end
 end
 
-function EC.Identify_Device()
-  log:trace("EC.Identify_Device()")
-  if canAct("identifying") then
-    system:identify()
-  end
-end
-
 function OPC.Firmware_Channel(propertyValue)
   log:trace("OPC.Firmware_Channel('%s')", propertyValue)
   system:setChannel(propertyValue)

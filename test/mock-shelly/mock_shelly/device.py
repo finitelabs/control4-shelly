@@ -110,9 +110,6 @@ class Device:
         self.update_requests = []
         self.updating = False
         self.ota_error = None
-        # Shelly's pages list no Identify; a profile can give one to try the driver's call.
-        self.identify = bool(profile.get("identify"))
-        self.identified = 0
         self.webhook_log = []
         self.travel_s = float(profile.get("cover_travel_s", 0))
         self.runs = {}
@@ -399,12 +396,6 @@ class Device:
         self.fw_id = f"20261113-000000/{version}-0000000"
         self.components["sys"]["config"]["device"]["fw_id"] = self.fw_id
         self.updates = {s: u for s, u in self.updates.items() if u["version"] != version}
-
-    def identify_rpc(self, params, source):
-        if not self.identify:
-            raise RpcError(NO_HANDLER, "No handler for Shelly.Identify")
-        self.identified += 1
-        return None
 
     def reboot_rpc(self, params, source):
         self.reboot_requests.append({})
@@ -866,7 +857,6 @@ class Device:
         "Shelly.Reboot": reboot_rpc,
         "Shelly.CheckForUpdate": check_for_update,
         "Shelly.Update": update_rpc,
-        "Shelly.Identify": identify_rpc,
         "Shelly.SetAuth": set_auth,
         "Webhook.Create": webhook_create,
         "Webhook.Update": webhook_update,

@@ -311,10 +311,6 @@
         <name>Restart Device</name>
         <command>Restart_Device</command>
       </action>
-      <action>
-        <name>Identify Device</name>
-        <command>Identify_Device</command>
-      </action>
     </actions>
     <commands>
       <command>

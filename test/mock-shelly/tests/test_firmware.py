@@ -1,7 +1,7 @@
 import aiohttp
 
 from conftest import wait_up
-from mock_shelly.device import FAILED_PRECONDITION, INVALID_ARGUMENT, NO_HANDLER, NOT_FOUND
+from mock_shelly.device import FAILED_PRECONDITION, INVALID_ARGUMENT, NOT_FOUND
 
 
 async def events_until(r, last):
@@ -97,13 +97,3 @@ async def test_update_takes_stage_or_url(mock, rpc):
     r = await rpc(client)
     reply = await r.call("Shelly.Update", {"stage": "stable", "url": "http://192.0.2.1/fw.zip"})
     assert reply["error"]["code"] == INVALID_ARGUMENT
-
-
-async def test_identify(mock, rpc):
-    inst, client = await mock()
-    r = await rpc(client)
-    assert (await r.call("Shelly.Identify"))["error"]["code"] == NO_HANDLER
-    inst, client = await mock(identify=True)
-    r = await rpc(client)
-    assert (await r.call("Shelly.Identify"))["result"] is None
-    assert inst.device.identified == 1

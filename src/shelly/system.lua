@@ -1,4 +1,4 @@
---- The Shelly as a whole: its firmware and updates, Restart and Identify, its mode (profile), and Zigbee.
+--- The Shelly as a whole: its firmware and updates, Restart, its mode (profile), and Zigbee.
 ---
 --- Nothing here writes to the device on its own: an update, a restart or a mode change runs only from an action or a
 --- property a person sets. A mode change and an update both restart the device; the connection then reads it again in
@@ -18,9 +18,6 @@ System.DEVICE_MODE = "Device Mode"
 System.ZIGBEE = "Zigbee"
 
 System.UP_TO_DATE = "Up to date"
-
---- The error a Gen2+ device gives for a method it doesn't have.
-local NO_HANDLER = 404
 
 --- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
 --- @class ShellyModes
@@ -281,19 +278,6 @@ function System:restart()
     log:print("The Shelly is restarting")
   end, function(err)
     log:warn("Could not restart the Shelly: %s", messageOf(err))
-  end)
-end
-
---- @return table A promise.
-function System:identify()
-  return self.call("Shelly.Identify"):next(function()
-    log:print("The Shelly is showing itself")
-  end, function(err)
-    if Select(err, "code") == NO_HANDLER then
-      log:print("This Shelly's firmware has no Identify")
-    else
-      log:warn("Could not identify the Shelly: %s", messageOf(err))
-    end
   end)
 end
 

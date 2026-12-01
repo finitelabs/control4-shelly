@@ -424,11 +424,6 @@ The driver never updates a Shelly unless this action is run.
 
 Restarts the Shelly. The driver reconnects once it is back.
 
-### Identify Device
-
-Asks the Shelly to show itself, so it can be found among others. Shelly firmware
-doesn't offer this on every device; the Lua tab says so when this one doesn't.
-
 ## Connections
 
 The driver adds a connection for each output and input the Shelly has, once it
