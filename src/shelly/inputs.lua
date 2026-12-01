@@ -5,7 +5,7 @@
 ---   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events,
 ---   and Short Then Long Pressed and Long Then Short Pressed on a button the device tells those of.
 --- - count: a COUNTER_N variable with the device's total count and COUNTER_N_FREQUENCY with its pulse rate in Hz, plus
----   COUNTER_N_VALUE with the device's own scaling of the total where one is set on it, and a Count Changed event.
+---   COUNTER_N_VALUE with the device's own scaling of the total where one is set on it, and a Count Changed event when the total rises (a reset fires nothing).
 --- - analog: an INPUT_N_PERCENT variable with the device's reading in percent, plus INPUT_N_VALUE with the device's
 ---   own scaling of it where one is set on it, and a Changed event.
 ---
@@ -200,7 +200,12 @@ local READINGS = {
         end,
       },
     },
-    event = { key = "count", name = "Count Changed", says = "counts more pulses" },
+    event = {
+      key = "count",
+      name = "Count Changed",
+      says = "counts more pulses, not when its count resets",
+      rises = true,
+    },
   },
   analog = {
     variable = "INPUT_%d_PERCENT",
@@ -243,7 +248,7 @@ function Inputs:_reportReading(item, status)
   values:update(item.variable, value, "NUMBER")
   local before = item.value
   item.value = value
-  if before ~= nil and value ~= before then
+  if before ~= nil and (kind.event.rises and value > before or not kind.event.rises and value ~= before) then
     events:fire(Inputs.EVENTS_NAMESPACE, item.key .. ":" .. kind.event.key)
   end
 end
