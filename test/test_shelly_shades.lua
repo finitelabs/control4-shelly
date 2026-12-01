@@ -14,6 +14,19 @@ local bindings = require("lib.bindings")
 local deferred = require("deferred")
 local Shades = require("shelly.shades")
 
+-- Composer binds only connections of the same type: 1 is CONTROL, 2 is PROXY.
+local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
+local function consumerType(path, class)
+  local f = assert(io.open(here .. path, "r"))
+  local xml = f:read("*a")
+  f:close()
+  for conn in xml:gmatch("<connection>(.-)</connection>") do
+    if conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true) then
+      return ({ ["1"] = "CONTROL", ["2"] = "PROXY" })[conn:match("<type>(%d+)</type>")]
+    end
+  end
+end
+
 local proxied = {}
 function C4:SendToProxy(idBinding, command, params)
   proxied[#proxied + 1] = { id = idBinding, command = command, params = params }
@@ -102,6 +115,11 @@ local tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
 T.truthy("a connection for the cover's lift", lift)
 T.truthy("and one for its tilt", tilt)
 T.eq("of class SHELLY_SHADE", lift and lift.class, "SHELLY_SHADE")
+T.eq(
+  "of the type the Shelly Shade's connection takes",
+  lift and lift.type,
+  consumerType("../drivers/shelly_shade/driver.xml", "SHELLY_SHADE")
+)
 T.eq("named Shade 1", lift and lift.displayName, "Shade 1")
 T.eq("and Shade 1 Tilt", tilt and tilt.displayName, "Shade 1 Tilt")
 T.eq("none for a switch", bindings:getDynamicBinding("shade", "switch:0"), nil)

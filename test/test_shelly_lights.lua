@@ -13,6 +13,19 @@ local bindings = require("lib.bindings")
 local deferred = require("deferred")
 local Lights = require("shelly.lights")
 
+-- Composer binds only connections of the same type: 1 is CONTROL, 2 is PROXY.
+local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
+local function consumerType(path, class)
+  local f = assert(io.open(here .. path, "r"))
+  local xml = f:read("*a")
+  f:close()
+  for conn in xml:gmatch("<connection>(.-)</connection>") do
+    if conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true) then
+      return ({ ["1"] = "CONTROL", ["2"] = "PROXY" })[conn:match("<type>(%d+)</type>")]
+    end
+  end
+end
+
 local proxied = {}
 function C4:SendToProxy(idBinding, command, params)
   proxied[#proxied + 1] = { id = idBinding, command = command, params = params }
@@ -95,6 +108,11 @@ local strip = bindings:getDynamicBinding("light", "rgbcct:0")
 local rgbw = bindings:getDynamicBinding("light", "rgbw:0")
 T.truthy("a connection per light", dimmer and strip and rgbw)
 T.eq("of class SHELLY_LIGHT", strip and strip.class, "SHELLY_LIGHT")
+T.eq(
+  "of the type the Shelly Light's connection takes",
+  strip and strip.type,
+  consumerType("../drivers/shelly_light/driver.xml", "SHELLY_LIGHT")
+)
 T.eq("none for the joined light's parts", bindings:getDynamicBinding("light", "rgb:0"), nil)
 local info, state = stateTo(dimmer.bindingId)
 T.truthy("each told its state on sync", info and state)

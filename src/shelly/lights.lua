@@ -371,7 +371,7 @@ end
 --- @param name string
 --- @return ShellyLightItem|nil
 function Lights:_add(key, kind, id, name)
-  local binding = bindings:getOrAddDynamicBinding(Lights.BINDINGS_NAMESPACE, key, "CONTROL", true, name, Protocol.CLASS)
+  local binding = bindings:getOrAddDynamicBinding(Lights.BINDINGS_NAMESPACE, key, "PROXY", true, name, Protocol.CLASS)
   if not binding then
     log:warn("%s: could not add its light connection", name)
     return nil

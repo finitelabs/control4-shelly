@@ -267,7 +267,7 @@ end
 --- @param name string
 --- @return ShellyShadeItem|nil
 function Shades:_add(key, id, aspect, name)
-  local binding = bindings:getOrAddDynamicBinding(Shades.BINDINGS_NAMESPACE, key, "CONTROL", true, name, Protocol.CLASS)
+  local binding = bindings:getOrAddDynamicBinding(Shades.BINDINGS_NAMESPACE, key, "PROXY", true, name, Protocol.CLASS)
   if not binding then
     log:warn("%s: could not add its shade connection", name)
     return nil
