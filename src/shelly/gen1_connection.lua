@@ -84,6 +84,7 @@ Gen1Connection.PRESS_READ_MS = 10000
 ---   a read that counts them doesn't tell them again.
 --- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
 ---   URL call for that same press, arriving after the read, doesn't tell it again.
+--- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
@@ -116,6 +117,7 @@ function Gen1Connection:new(opts)
   instance.coiotHeard = false
   instance.sleepy = false
   instance.pressExpected, instance.pressReadAt = {}, {}
+  instance.reports = 0
   return instance
 end
 
@@ -459,14 +461,20 @@ function Gen1Connection:read()
   end
   self.reading = true
   CancelTimer(self:_timer("Poll"))
-  local generation = self.generation
+  local generation, reports = self.generation, self.reports
   self:_get("/status"):next(function(raw)
     if generation ~= self.generation then
       return
     end
     self.reading = false
     self.readFailures = 0
-    self:_take(raw)
+    if reports ~= self.reports then
+      -- An action's call came after this read was sent, so the read may show the state from before it.
+      log:trace("Discarding a /status read sent before an action's call")
+      self.readAgain = true
+    else
+      self:_take(raw)
+    end
     if self.readAgain then
       self.readAgain = false
       self:read()
@@ -617,6 +625,9 @@ end
 --- @param params table<string, string> The call's query.
 function Gen1Connection:report(params)
   local patches, press = Gen1.report(params)
+  if next(patches) then
+    self.reports = self.reports + 1
+  end
   local keys = {}
   for key in pairs(patches) do
     keys[#keys + 1] = key

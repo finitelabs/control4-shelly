@@ -287,6 +287,30 @@ do
   h.conn:stop()
 end
 
+T.section("a read sent before an action's call doesn't undo what the call reports")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.45", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B014", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  h.conn:read()
+  h.conn:report({ k = "abc", a = "motion_on" })
+  T.eq("the call shows motion", h.changes["motion:0"] and h.changes["motion:0"].motion, true)
+  h.conn:wake()
+  h.answer("/status$", MOTION.status)
+  T.eq("the read sent before it is not taken", h.changes["motion:0"].motion, true)
+  local after = {}
+  for k, v in pairs(MOTION.status) do
+    after[k] = v
+  end
+  after.sensor = { motion = true, vibration = false, active = true, is_valid = true }
+  h.answer("/status$", after)
+  T.eq("the read after it is", h.changes["motion:0"].motion, true)
+  T.eq("and none is left waiting", #h.waiting(), 0)
+  h.conn:stop()
+end
+
 T.section("at a restart, a device known to sleep shows Sleeping, not Offline")
 do
   local h = newHarness()
