@@ -149,6 +149,7 @@
           <classname>SHELLY_BLU</classname>
         </class>
       </classes>
+      <hidden>False</hidden>
     </connection>
   </connections>
 </devicedata>

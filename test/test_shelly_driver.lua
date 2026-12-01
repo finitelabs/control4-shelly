@@ -176,6 +176,20 @@ ShimFireTimers()
 T.eq("and with Automatic Updates on, the check runs on its own", #updaterCalls, 2)
 T.eq("unforced", updaterCalls[2] and updaterCalls[2].force, nil)
 
+T.section("each companion's connection to the Shelly shows in Composer")
+for d, class in pairs({ shelly_light = "SHELLY_LIGHT", shelly_shade = "SHELLY_SHADE", shelly_blu = "SHELLY_BLU" }) do
+  local dx = assert(io.open(root .. "/drivers/" .. d .. "/driver.xml")):read("*a")
+  local shown
+  for conn in dx:gmatch("<connection>(.-)</connection>") do
+    if
+      conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true)
+    then
+      shown = conn:match("<hidden>(%a+)</hidden>")
+    end
+  end
+  T.eq(d, shown, "False")
+end
+
 T.section("device connection addresses at init")
 T.eq("clears every one left set by the last run", #cleared, 100)
 T.eq("from 6100", cleared[1], 6100)

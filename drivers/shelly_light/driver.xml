@@ -186,6 +186,7 @@
           <classname>SHELLY_LIGHT</classname>
         </class>
       </classes>
+      <hidden>False</hidden>
     </connection>
   </connections>
 </devicedata>

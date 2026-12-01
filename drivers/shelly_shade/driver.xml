@@ -176,6 +176,7 @@
           <classname>SHELLY_SHADE</classname>
         </class>
       </classes>
+      <hidden>False</hidden>
     </connection>
   </connections>
 </devicedata>
