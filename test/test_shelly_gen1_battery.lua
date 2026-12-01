@@ -277,6 +277,58 @@ do
   T.eq("its humidity", asleep.changes["humidity:0"], { id = 0, rh = 61 })
 end
 
+T.section("a press told by its action URL and by a read is told once, in either order")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local function inputs(event, count)
+    return { inputs = { { input = 0, event = event, event_cnt = count } }, bat = { value = 70, voltage = 4.1 } }
+  end
+  local function presses(h)
+    local n = 0
+    for _, e in ipairs(h.events) do
+      if e == "btn_up" or e == "double_push" then
+        n = n + 1
+      end
+    end
+    return n
+  end
+  local h = newHarness("http://192.0.2.1:40001/gen1?k=abc")
+  h.conn:configure("192.0.2.43", "")
+  h.answer("/shelly$", BUTTON.shelly)
+  h.answer("/settings$", BUTTON.settings)
+  h.answer("/status$", inputs("S", 11))
+
+  h.conn:read()
+  h.conn:report({ k = "abc", a = "shortpush_url" })
+  T.eq("the call first, with a read in flight", presses(h), 1)
+  h.answer("/status$", inputs("S", 11))
+  T.eq("which reads the old count", presses(h), 1)
+  h.conn:read()
+  h.answer("/status$", inputs("S", 12))
+  T.eq("then a read at the new count doesn't tell it again", presses(h), 1)
+  h.conn:read()
+  h.answer("/status$", inputs("S", 13))
+  T.eq("the next press, read without a call, is told", presses(h), 2)
+
+  now = now + 60000
+  h.conn:read()
+  h.answer("/status$", inputs("SS", 14))
+  T.eq("a read first tells the press", presses(h), 3)
+  now = now + 500
+  h.conn:report({ k = "abc", a = "double_shortpush_url" })
+  T.eq("and its call, coming after, doesn't tell it again", presses(h), 3)
+  now = now + 500
+  h.conn:report({ k = "abc", a = "shortpush_url" })
+  T.eq("the next press's call is told", presses(h), 4)
+  h.conn:read()
+  h.answer("/status$", inputs("S", 15))
+  T.eq("and not again by its read", presses(h), 4)
+  ShimSetClock(nil)
+end
+
 T.section("the driver's URL goes in each action the device reports on, naming it")
 do
   local base = "http://192.0.2.1:40001/gen1?k=abc"

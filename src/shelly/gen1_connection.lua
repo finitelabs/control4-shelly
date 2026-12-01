@@ -62,6 +62,10 @@ Gen1Connection.UNSUPPORTED = "This Gen1 Shelly (%s) isn't supported"
 --- The path the driver's action URLs call.
 Gen1Connection.ACTION_PATH = "/gen1"
 
+--- How long after a read told a press its action URL call may still come for it: about as long as a sleeping button
+--- stays awake.
+Gen1Connection.PRESS_READ_MS = 10000
+
 --- @class ShellyGen1Connection
 --- @field host string
 --- @field info table|nil
@@ -75,7 +79,10 @@ Gen1Connection.ACTION_PATH = "/gen1"
 --- @field shelly table /shelly as last read.
 --- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
 --- @field sleepy boolean Whether the device sleeps between reports, so one that doesn't answer is asleep.
---- @field reportedPress table<integer, boolean> Inputs whose press an action URL told, so the next read doesn't tell it again.
+--- @field pressExpected table<integer, integer> By input, the press count up to which an action URL told the presses, so
+---   a read that counts them doesn't tell them again.
+--- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
+---   URL call for that same press, arriving after the read, doesn't tell it again.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
@@ -107,7 +114,7 @@ function Gen1Connection:new(opts)
   instance.coiotPayload = nil
   instance.coiotHeard = false
   instance.sleepy = false
-  instance.reportedPress = {}
+  instance.pressExpected, instance.pressReadAt = {}, {}
   return instance
 end
 
@@ -265,7 +272,7 @@ function Gen1Connection:connect()
         self.readFailures = 0
         self.delay = RECONNECT_FIRST
         self.coiotHeard = false
-        self.reportedPress = {}
+        self.pressExpected, self.pressReadAt = {}, {}
         self:_setStatus(STATUS.CONNECTED, true)
         if self.opts.onSync then
           self.opts.onSync(self, true)
@@ -382,11 +389,22 @@ function Gen1Connection:_take(raw)
       end
     end
   end
-  local told = self.reportedPress
-  self.reportedPress = {}
+  local told = {}
+  for n, expected in pairs(self.pressExpected) do
+    local count = tonumber(Select(raw, "inputs", n + 1, "event_cnt"))
+    if count and count <= expected then
+      told[n] = true
+    end
+    if not count or count >= expected then
+      self.pressExpected[n] = nil
+    end
+  end
   for _, event in ipairs(events) do
-    if self.opts.onEvent and not told[event.id] then
-      self.opts.onEvent(event)
+    if not told[event.id] then
+      self.pressReadAt[event.id] = C4:GetTime()
+      if self.opts.onEvent then
+        self.opts.onEvent(event)
+      end
     end
   end
 end
@@ -584,7 +602,16 @@ function Gen1Connection:report(params)
     end
   end
   if press then
-    self.reportedPress[0] = true
+    local readAt = self.pressReadAt[0]
+    self.pressReadAt[0] = nil
+    if readAt and C4:GetTime() - readAt <= Gen1Connection.PRESS_READ_MS then
+      -- A read already told this press.
+      return
+    end
+    local last = tonumber(Select(self.raw, "inputs", 1, "event_cnt"))
+    if last then
+      self.pressExpected[0] = last + 1
+    end
     for _, event in ipairs(Gen1.pressEvents(0, press)) do
       if self.opts.onEvent then
         self.opts.onEvent(event)
