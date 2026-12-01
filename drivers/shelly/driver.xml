@@ -12,6 +12,7 @@
   <copyright>Copyright 2026 Finite Labs, LLC. All rights reserved.</copyright>
   <created>11/28/2026 12:00:00 PM</created>
   <modified/>
+  <combo>true</combo>
   <minimum_os_version>3.3.0</minimum_os_version>
   <composer_categories>
     <category>Other</category>
