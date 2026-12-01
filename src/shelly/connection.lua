@@ -220,9 +220,10 @@ function Connection:connect()
     local host = self.host:gsub(":%d+$", "")
     url = "wss://" .. host .. (self.tlsPort == 443 and "" or (":" .. self.tlsPort)) .. "/rpc"
   end
-  local socket = self.newSocket(url)
-  if not socket then
-    log:error("Could not open a WebSocket to %s", url)
+  -- Opening one takes a network binding and raises when none is free, which a retry may find.
+  local ok, socket = pcall(self.newSocket, url)
+  if not ok or not socket then
+    log:error("Could not open a WebSocket to %s: %s", url, tostring(ok and "none made" or socket))
     self:_scheduleReconnect()
     return
   end
