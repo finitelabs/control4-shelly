@@ -62,7 +62,8 @@ local EVENT = {
   FIRMWARE_UPDATE_AVAILABLE = 3,
 }
 
---- Persist keys for the lights, shades, thermostats and BLU devices the last full setup of each gave a companion, as their signature() gave them.
+--- Persist keys for the lights, shades, thermostats and BLU devices the last full setup of each gave a companion, as
+--- their signature() gave them.
 local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
 local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
 local BLU_SET_UP_KEY = "ShellyBluSetUp"

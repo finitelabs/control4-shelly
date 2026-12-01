@@ -229,6 +229,10 @@ function Thermostats:command(item, command)
     return
   end
   local unsent = item.kind == "trv" and command.op == "target" and params.target_C or nil
+  if unsent then
+    -- A newer target replaces one still waiting, so a read answering while it is out doesn't send the old one after it.
+    item.unsent = nil
+  end
   self.call(method, params):next(function()
     if unsent then
       item.unsent = nil

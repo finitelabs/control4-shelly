@@ -58,11 +58,17 @@ local isConnected = true
 local answer = nil
 --- Reads left unanswered until the test answers them, while set.
 local held = nil
+--- Every call left unanswered until the test answers it, while set.
+local heldAll = nil
 local function newThermostats()
   return Thermostats:new(function(method, params)
     calls[#calls + 1] = { method = method, params = params }
     if refuse then
       return deferred.new():reject(refusal)
+    end
+    if heldAll then
+      heldAll[#heldAll + 1] = deferred.new()
+      return heldAll[#heldAll]
     end
     local read = method == "BluTrv.GetStatus" or method == "TRV.GetStatus"
     if read and held then
@@ -305,6 +311,20 @@ ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op =
 before = #calls
 gen1:heard()
 T.eq("a newer target that went through replaces it", #calls, before)
+
+refuse = true
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 22, id = 8 }) })
+refuse = false
+heldAll = {}
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 25, id = 9 }) })
+local outstanding = heldAll
+heldAll = nil
+before = #calls
+gen1:heard()
+T.eq("a newer target still on its way replaces it too", #calls, before)
+outstanding[1]:resolve(nil)
+gen1:heard()
+T.eq("and nothing older is sent once it lands", #calls, before)
 
 refuse = true
 refusal = { code = 400, message = "Bad target_t" }
