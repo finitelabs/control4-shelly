@@ -120,7 +120,7 @@
       <property>
         <name>BLU Device</name>
         <type>DYNAMIC_LIST</type>
-        <description>After Add BLU Devices: pick a BLU device the Shelly found to add it. Its buttons and readings then show on this driver.</description>
+        <description>After Add BLU Devices: pick a BLU device the Shelly found to add it. It then gets a Shelly BLU of its own, where its buttons and readings show.</description>
       </property>
       <property>
         <name>BLU Key</name>

@@ -383,7 +383,7 @@ function Blu:event(event)
   return true
 end
 
---- The devices still waiting for a Shelly BLU, sorted, so a setup runs again when one is added or one loses its own.
+--- Every device's address, sorted, so a setup runs again when one is added or removed.
 --- @return string
 function Blu:signature()
   local addrs = {}
