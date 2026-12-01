@@ -596,6 +596,20 @@ do
   s:replyTo(newer, { components = { { key = "number:200", config = { id = 200 } } }, offset = 0, total = 1 })
   s:replyTo(older, { components = {}, offset = 0, total = 0 })
   T.eq("an older load that ends last doesn't win", Select(h.components, 1, "key"), "number:200")
+
+  h.conn:reloadConfig()
+  T.eq("a settings change reads the config", s:last().method, "Shelly.GetConfig")
+  s:reply({})
+  T.eq("then the components", s:last().method, "Shelly.GetComponents")
+  s:reply({ components = {}, offset = 0, total = 0 })
+  h.conn:refresh()
+  s:reply({})
+  T.eq("a refresh reads them too", s:last().method, "Shelly.GetComponents")
+  s:reply({ components = {}, offset = 0, total = 0 })
+  s.offline(s)
+  ShimFireTimers()
+  sync(h)
+  T.eq("a reconnect reads them again", h.socket():last().method, "Shelly.GetComponents")
 end
 do
   local h = newHarness()

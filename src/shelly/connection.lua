@@ -409,6 +409,7 @@ function Connection:refresh()
       if self.opts.onSync then
         self.opts.onSync(self, false)
       end
+      self:loadComponents()
     end
   end, function(err)
     if generation == self.generation then
