@@ -1,7 +1,7 @@
--- Tests for drivers/shelly/driver.lua's shades wiring: a shade connection per cover and per cover's slats on sync,
--- the device's reports and a lost connection told to them, a Shelly Shade's commands sent to the device and a refusal
--- told back, a Shelly Shade's Calibrate, and the shade setup that runs when the device's covers are first known or change, after a
--- running light setup, and on Set Up Connected Devices.
+-- Tests for drivers/shelly/driver.lua's shades wiring: a shade connection per cover and per cover's slats on sync, the
+-- device's reports and a lost connection told to them, a Shelly Shade's commands sent to the device and a refusal told
+-- back, a Shelly Shade's Calibrate, and the shade setup that runs when the device's covers are first known or change,
+-- after a running light setup, and on Set Up Connected Devices.
 --
 -- Run from the driver root:
 --   make test
