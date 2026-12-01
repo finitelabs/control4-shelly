@@ -45,6 +45,8 @@ ACTIONS = {
     "press": "{input, event} a Gen1 press on an input: S, L, SS or SSS, or on an i3 SL or LS",
     "ota_error": "{msg} makes the next update fail with this message; null clears it",
     "drop": "{} closes every WebSocket client",
+    "add_component": "{key, spec?} adds a dynamic component, as the app or a script does",
+    "remove_component": "{key} removes a dynamic component",
 }
 
 
@@ -657,10 +659,16 @@ class Instance:
                 d.ota_error = body.get("msg")
             elif action == "drop":
                 await self.drop_clients()
+            elif action == "add_component" and not self.gen1:
+                d.add_component(body["key"], body.get("spec"))
+            elif action == "remove_component" and not self.gen1:
+                d.remove_component(body["key"])
             else:
                 raise web.HTTPNotFound(text=f"no action {action} for this device")
         except KeyError as e:
             raise web.HTTPBadRequest(text=f"missing {e}")
+        except RpcError as e:
+            raise web.HTTPBadRequest(text=e.message)
         if not self.gen1:
             await self.flush()
         return web.json_response({"ok": True})

@@ -39,9 +39,11 @@ local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
 local System = require("shelly.system")
+local Virtuals = require("shelly.virtuals")
 local updateSettings = require("lib.update-settings")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
+local deferred = require("deferred")
 local supportCode = require("lib.support-code")
 local diagnostics = require("lib.diagnostics")
 --#endif
@@ -229,6 +231,14 @@ local blu = Blu:new(function(method, params)
 end)
 local meters = Meters:new()
 local gas = Gas:new()
+local virtuals = Virtuals:new(function(method, params)
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    return deferred.new():reject({ message = "no active license" })
+  end
+  --#endif
+  return connection:call(method, params)
+end)
 local system = System:new(function(method, params)
   return connection:call(method, params)
 end, function()
@@ -307,6 +317,7 @@ local callbacks = {
     sensors:changed(key, status)
     blu:changed(key, status)
     lights:changed(key, status)
+    virtuals:changed(key, status)
     if shades:changed(key, status) then
       if shades:sync(connection.config, connection.status) then
         shadesRemoved()
@@ -314,11 +325,16 @@ local callbacks = {
       setUpDue(false)
     end
   end,
+  onComponents = function(conn)
+    virtuals:sync(conn.components)
+  end,
   onEvent = function(event)
     battery:event(event)
     if event.event == "config_changed" then
       connection:reloadConfig()
-    elseif not system:event(event) and not blu:event(event) then
+    elseif event.component == "sys" and (event.event == "component_added" or event.event == "component_removed") then
+      connection:loadComponents()
+    elseif not system:event(event) and not blu:event(event) and not virtuals:event(event) then
       inputs:event(event)
     end
   end,
@@ -1332,6 +1348,32 @@ function EC.Mute_Smoke_Alarm()
   for _, id in ipairs(ids) do
     connection:call("Smoke.Mute", { id = id }):next(nil, function(err)
       log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
+    end)
+  end
+end
+
+--- The Press Virtual Button command's lists: the device's virtual buttons, and the presses.
+GCPL = GCPL or {}
+function GCPL.Press_Virtual_Button(paramName)
+  if paramName == "Button" then
+    return virtuals:buttonNames()
+  end
+  local presses = {}
+  for _, p in ipairs(Virtuals.PRESSES) do
+    presses[#presses + 1] = p.name
+  end
+  return presses
+end
+
+function EC.Press_Virtual_Button(params)
+  log:trace("EC.Press_Virtual_Button(%s)", params)
+  if not canAct("pressing a virtual button") then
+    return
+  end
+  local pressed = virtuals:press(Select(params, "Button"), Select(params, "Press"))
+  if pressed then
+    pressed:next(nil, function(err)
+      log:warn("Could not press %s: %s", tostring(Select(params, "Button")), tostring(Select(err, "message")))
     end)
   end
 end

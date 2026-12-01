@@ -1,0 +1,199 @@
+-- Tests for src/shelly/virtuals.lua: a variable and Changed event per valued virtual component, set from programming
+-- through the device; press events and the press command for a virtual button; all kept by component key.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_virtuals.lua
+
+local T = require("testlib")
+require("c4_shim")
+local deferred = require("deferred")
+
+local programmed = {}
+function C4:GetCodeItems(_, eventId)
+  if programmed[eventId] then
+    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
+  end
+  return { codeitems = {} }
+end
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+
+local events = require("lib.events")
+local Virtuals = require("shelly.virtuals")
+
+-- Every call the module makes, answered by the test as the device.
+local calls = {}
+local function call(method, params)
+  local d = deferred.new()
+  calls[#calls + 1] = { method = method, params = params, d = d }
+  return d
+end
+
+local function eventOf(key)
+  return Select(events:getEvents(), "virtual", key)
+end
+local function firedOnly(key)
+  return #fired == 1 and fired[1] == Select(eventOf(key), "eventId")
+end
+--- Set a variable as programming does, which calls its handler with the new text.
+local function program(name, text)
+  Variables[name] = text
+  OVC[name](text)
+end
+
+-- Shapes as Shelly.GetComponents gives them, with config and status.
+local function components(over)
+  local list = {
+    {
+      key = "boolean:200",
+      config = { id = 200, name = "Gate status", persisted = false, default_value = false, meta = nil },
+      status = { value = false, source = "init", last_update_ts = 0 },
+    },
+    {
+      key = "number:200",
+      config = { id = 200, name = "Savings", min = 0, max = 100, persisted = false, default_value = 0 },
+      status = { value = 12.5, source = "init", last_update_ts = 0 },
+    },
+    {
+      key = "text:201",
+      config = { id = 201, name = nil, max_len = 255, persisted = false, default_value = "" },
+      status = { value = "hello", source = "init", last_update_ts = 0 },
+    },
+    {
+      key = "enum:202",
+      config = { id = 202, name = "Mode", options = { "away", "home", "night" }, persisted = false },
+      status = { value = "home", source = "init", last_update_ts = 0 },
+    },
+    { key = "button:203", config = { id = 203, name = "Doorbell", meta = nil }, status = {} },
+    { key = "group:204", config = { id = 204, name = "Panel", meta = nil }, status = { value = {} } },
+  }
+  for _, c in ipairs(over or {}) do
+    list[#list + 1] = c
+  end
+  return list
+end
+
+T.section("on sync")
+local virtuals = Virtuals:new(call)
+virtuals:sync(components())
+T.eq("a boolean's variable takes its name", Variables["VIRTUAL_GATE_STATUS"], "0")
+T.eq("a number's", Variables["VIRTUAL_SAVINGS"], "12.5")
+T.eq("a text with no name takes its type and id", Variables["VIRTUAL_TEXT_201"], "hello")
+T.eq("an enum's shows its option", Variables["VIRTUAL_MODE"], "home")
+T.eq("a group gets no variable", Variables["VIRTUAL_PANEL"], nil)
+T.eq("a Changed event per valued component", Select(eventOf("boolean:200:changed"), "name"), "Gate status Changed")
+T.eq("one with no name takes its type and id", Select(eventOf("text:201:changed"), "name"), "Text 201 Changed")
+T.eq("a button's press events", Select(eventOf("button:203:single"), "name"), "Doorbell Pressed")
+T.eq("and long", Select(eventOf("button:203:long"), "name"), "Doorbell Long Pressed")
+T.eq("a group gets no events", eventOf("group:204:changed"), nil)
+T.eq("the first values fire nothing", #fired, 0)
+T.eq("the command lists the buttons", table.concat(virtuals:buttonNames(), ","), "Doorbell")
+
+T.section("the device changes a value")
+fired = {}
+virtuals:changed("boolean:200", { value = true, source = "WS_in", last_update_ts = 1 })
+T.eq("the variable follows", Variables["VIRTUAL_GATE_STATUS"], "1")
+T.truthy("and fires Changed", firedOnly("boolean:200:changed"))
+fired = {}
+virtuals:changed("boolean:200", { value = true, source = "WS_in", last_update_ts = 2 })
+T.eq("the same value fires nothing", #fired, 0)
+virtuals:changed("number:200", { value = "nonsense" })
+T.eq("a value of the wrong kind is ignored", Variables["VIRTUAL_SAVINGS"], "12.5")
+
+T.section("programming sets a value")
+calls = {}
+program("VIRTUAL_SAVINGS", "40")
+T.eq("the device is asked", Select(calls, 1, "method"), "Number.Set")
+T.eq("for the component", Select(calls, 1, "params", "id"), 200)
+T.eq("with the number", Select(calls, 1, "params", "value"), 40)
+calls[1].d:resolve(nil)
+fired = {}
+virtuals:changed("number:200", { value = 40 })
+T.truthy("the device's report fires Changed", firedOnly("number:200:changed"))
+
+calls = {}
+program("VIRTUAL_GATE_STATUS", "0")
+T.eq("a boolean sets with Boolean.Set", Select(calls, 1, "method"), "Boolean.Set")
+T.eq("as a boolean", Select(calls, 1, "params", "value"), false)
+calls[1].d:reject({ code = -103, message = "Invalid argument" })
+T.eq("one the device refuses goes back", Variables["VIRTUAL_GATE_STATUS"], "1")
+
+calls = {}
+program("VIRTUAL_TEXT_201", "world")
+T.eq("a text sets with Text.Set", Select(calls, 1, "method"), "Text.Set")
+T.eq("as text", Select(calls, 1, "params", "value"), "world")
+
+calls = {}
+program("VIRTUAL_MODE", "night")
+T.eq("an enum sets with Enum.Set", Select(calls, 1, "method"), "Enum.Set")
+T.eq("to the option", Select(calls, 1, "params", "value"), "night")
+calls = {}
+program("VIRTUAL_MODE", "party")
+T.eq("a value that isn't an option isn't sent", #calls, 0)
+T.eq("and goes back", Variables["VIRTUAL_MODE"], "home")
+program("VIRTUAL_SAVINGS", "lots")
+T.eq("a number that isn't one isn't sent", #calls, 0)
+T.eq("and goes back", Variables["VIRTUAL_SAVINGS"], "40")
+
+calls = {}
+program("VIRTUAL_SAVINGS", "40")
+T.eq("the value the device has isn't sent again", #calls, 0)
+
+T.section("a virtual button")
+fired = {}
+T.truthy("a press is the button's", virtuals:event({ component = "button:203", id = 203, event = "single_push" }))
+T.truthy("and fires Pressed", firedOnly("button:203:single"))
+fired = {}
+virtuals:event({ component = "button:203", id = 203, event = "double_push" })
+T.truthy("a double press fires Double Pressed", firedOnly("button:203:double"))
+T.falsy("another component's event isn't", virtuals:event({ component = "input:0", id = 0, event = "single_push" }))
+calls = {}
+T.truthy("the command presses it", virtuals:press("Doorbell", "Long"))
+T.eq("with Button.Trigger", Select(calls, 1, "method"), "Button.Trigger")
+T.eq("for its id", Select(calls, 1, "params", "id"), 203)
+T.eq("and the press", Select(calls, 1, "params", "event"), "long_push")
+calls = {}
+T.eq("no press for a button it doesn't have", virtuals:press("Porch", "Single"), nil)
+T.eq("or a press there isn't", virtuals:press("Doorbell", "Quadruple"), nil)
+T.eq("nothing is sent", #calls, 0)
+
+T.section("rename, a name taken twice, and removal")
+local renamed = components()
+renamed[1].config.name = "Front gate"
+renamed[1].status.value = true
+virtuals:sync(renamed)
+T.eq("a renamed component's variable follows its name", Variables["VIRTUAL_FRONT_GATE"], "1")
+T.eq("and the old one goes", Variables["VIRTUAL_GATE_STATUS"], nil)
+T.eq("its event keeps its key and takes the name", Select(eventOf("boolean:200:changed"), "name"), "Front gate Changed")
+local twice = components({
+  { key = "boolean:205", config = { id = 205, name = "Front-gate!" }, status = { value = false } },
+})
+twice[1].config.name = "Front gate"
+twice[1].status.value = true
+virtuals:sync(twice)
+T.eq("of two names that come out the same, the lower id keeps it", Variables["VIRTUAL_FRONT_GATE"], "1")
+T.eq("and the other ends in its id", Variables["VIRTUAL_FRONT_GATE_205"], "0")
+
+local textEvent = Select(eventOf("text:201:changed"), "eventId")
+programmed[textEvent] = true
+local kept = components()[1]
+kept.config.name = "Front gate"
+kept.status.value = true
+virtuals:sync({ kept })
+T.eq("a component gone loses its variable", Variables["VIRTUAL_SAVINGS"], nil)
+T.eq("and its event", eventOf("number:200:changed"), nil)
+T.truthy("unless programming uses it", eventOf("text:201:changed"))
+T.eq("a button gone loses its events", eventOf("button:203:single"), nil)
+T.eq("and leaves the command's list", #virtuals:buttonNames(), 0)
+
+T.section("after a restart")
+local again = Virtuals:new(call)
+again:sync({})
+T.eq("a saved variable no component gives goes", Variables["VIRTUAL_FRONT_GATE"], nil)
+T.eq("and a saved event", eventOf("boolean:200:changed"), nil)
+
+T.finish()

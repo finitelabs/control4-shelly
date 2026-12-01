@@ -180,8 +180,14 @@ local function connect(ver, profile, config, status)
   s:reply(config)
   s:reply(status)
   if profile then
-    T.eq("the modes are listed after a full read", lastSent().method, "Shelly.ListProfiles")
-    s:reply(PROFILES)
+    local asked
+    for _, sent in ipairs(s.sent) do
+      if sent.method == "Shelly.ListProfiles" then
+        asked = sent
+      end
+    end
+    T.truthy("the modes are listed after a full read", asked)
+    s.message(s, JSON:encode({ id = asked and asked.id, src = "dev", result = PROFILES }))
   end
 end
 

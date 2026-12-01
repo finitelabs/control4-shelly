@@ -1,0 +1,399 @@
+--- The device's virtual components, which its app or a script makes (ids from 200):
+---
+--- - boolean:N, number:N, text:N and enum:N: a variable each, set from programming as well as by the device, and a
+---   Changed event. Setting the variable sets the component on the device; one the device refuses goes back to the
+---   component's value. An enum takes only one of its options.
+--- - button:N: Pressed, Double Pressed, Triple Pressed and Long Pressed events, fired when the device reports the
+---   press, and pressed from programming with the driver's Press Virtual Button command.
+--- - group:N only gathers other components in the device's app, so it gets nothing.
+---
+--- A variable is named VIRTUAL_ and the component's name, in capitals with each run of other characters as one _, or
+--- VIRTUAL_ and its type and id where it has no name. A second component whose name comes out the same takes its id
+--- on the end. A component renamed on the device renames its variable, which takes programming on the old name with
+--- it. Events are kept by component, so they keep their programming through a rename.
+
+local log = require("lib.logging")
+local events = require("lib.events")
+local programming = require("shelly.programming")
+local values = require("lib.values")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class ShellyVirtual
+--- @field key string Its component key, such as boolean:200.
+--- @field type string boolean, number, text or enum.
+--- @field id integer Its component id.
+--- @field name string Its events' name: the device's, or its type and id.
+--- @field variable string Its variable.
+--- @field options string[]|nil An enum's options.
+--- @field value any Its value as the device last told it; nil until it says.
+--- @field known boolean Whether the device has told its value.
+
+--- @class ShellyVirtualButton
+--- @field key string Its component key, button:N.
+--- @field id integer Its component id.
+--- @field name string Its events' and the command's name for it.
+
+--- @class ShellyVirtuals
+--- @field call fun(method: string, params: table): table Calls a method on the device; returns a promise.
+--- @field items table<string, ShellyVirtual> The valued components, by component key.
+--- @field buttons table<string, ShellyVirtualButton> The buttons, by component key.
+local Virtuals = {}
+Virtuals.__index = Virtuals
+
+Virtuals.NAMESPACE = "virtual"
+
+--- Each valued type: its RPC namespace, variable type and how a value from programming reads.
+local TYPES = {
+  boolean = {
+    method = "Boolean.Set",
+    varType = "BOOL",
+    label = "Boolean",
+    read = function(text)
+      local lower = string.lower(tostring(text))
+      if lower == "1" or lower == "true" then
+        return true
+      elseif lower == "0" or lower == "false" then
+        return false
+      end
+      return nil
+    end,
+  },
+  number = {
+    method = "Number.Set",
+    varType = "NUMBER",
+    label = "Number",
+    read = function(text)
+      return tofinite(tonumber(text))
+    end,
+  },
+  text = {
+    method = "Text.Set",
+    varType = "STRING",
+    label = "Text",
+    read = function(text)
+      return text ~= nil and tostring(text) or nil
+    end,
+  },
+  enum = {
+    method = "Enum.Set",
+    varType = "STRING",
+    label = "Enum",
+    read = function(text)
+      return text ~= nil and tostring(text) or nil
+    end,
+  },
+}
+
+--- Each button event: the device's event, its key suffix, name suffix and what its description says.
+local BUTTON_EVENTS = {
+  { event = "single_push", key = "single", name = "Pressed", says = "is pressed" },
+  { event = "double_push", key = "double", name = "Double Pressed", says = "is pressed twice" },
+  { event = "triple_push", key = "triple", name = "Triple Pressed", says = "is pressed three times" },
+  { event = "long_push", key = "long", name = "Long Pressed", says = "is held" },
+}
+
+--- The presses the Press Virtual Button command offers, by the name it shows.
+Virtuals.PRESSES = {
+  { name = "Single", event = "single_push" },
+  { name = "Double", event = "double_push" },
+  { name = "Triple", event = "triple_push" },
+  { name = "Long", event = "long_push" },
+}
+
+--- @param key any
+--- @return string|nil kind
+--- @return integer|nil id
+local function split(key)
+  if type(key) ~= "string" then
+    return nil, nil
+  end
+  local kind, id = key:match("^(%a+):(%d+)$")
+  return kind, tointeger(id)
+end
+
+--- @param cfg any
+--- @return string|nil
+local function ownName(cfg)
+  local name = type(cfg) == "table" and cfg.name or nil
+  return type(name) == "string" and name:match("%S") and name or nil
+end
+
+--- A variable name from a component's name: capitals, with each run of other characters as one _.
+--- @param name string
+--- @return string|nil
+local function variableName(name)
+  local upper = string.upper(name):gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
+  return upper ~= "" and ("VIRTUAL_" .. upper) or nil
+end
+
+--- The value a variable shows for a component's value: an enum with none shows as empty.
+--- @param value any
+--- @return any
+local function shown(value)
+  if value == nil then
+    return ""
+  end
+  return value
+end
+
+--- @param call fun(method: string, params: table): table Calls a method on the device; returns a promise.
+--- @return ShellyVirtuals virtuals
+function Virtuals:new(call)
+  local instance = setmetatable({}, self)
+  instance.call = call
+  instance.items = {}
+  instance.buttons = {}
+  return instance
+end
+
+--- Show a component's value; a change the driver sees fires its Changed event.
+--- @param item ShellyVirtual
+--- @param status any
+function Virtuals:_report(item, status)
+  if type(status) ~= "table" then
+    return
+  end
+  local value = status.value
+  if item.type == "boolean" and type(value) ~= "boolean" then
+    return
+  elseif item.type == "number" then
+    value = tofinite(tonumber(value))
+    if value == nil then
+      return
+    end
+  elseif item.type == "text" and type(value) ~= "string" then
+    return
+  elseif item.type == "enum" and value ~= nil and type(value) ~= "string" then
+    return
+  end
+  local first = not item.known
+  local changed = first or item.value ~= value
+  item.value, item.known = value, true
+  -- The value is kept before the variable changes, so the variable's own change reads as the device's and isn't sent
+  -- back to it.
+  values:update(item.variable, shown(value), TYPES[item.type].varType, nil, nil, { property = false })
+  if changed and not first then
+    log:info("%s: %s", item.name, tostring(value))
+    events:fire(Virtuals.NAMESPACE, item.key .. ":changed")
+  end
+end
+
+--- Put a component's variable back to its value, after a set the driver didn't send or the device refused.
+--- @param item ShellyVirtual
+function Virtuals:_revert(item)
+  if item.known then
+    values:update(item.variable, shown(item.value), TYPES[item.type].varType, nil, nil, { property = false })
+  end
+end
+
+--- Set a component from its variable, set from programming.
+--- @param item ShellyVirtual
+--- @param text any The variable's new value.
+function Virtuals:_set(item, text)
+  local kind = TYPES[item.type]
+  local value = kind.read(text)
+  if item.type == "enum" and value == "" then
+    value = nil
+  end
+  if item.known and value == item.value then
+    return
+  end
+  if value == nil then
+    log:warn("%s: %s isn't a %s value", item.name, tostring(text), item.type)
+    self:_revert(item)
+    return
+  end
+  if item.type == "enum" then
+    local allowed = false
+    for _, option in ipairs(item.options or {}) do
+      if option == value then
+        allowed = true
+      end
+    end
+    if not allowed then
+      log:warn("%s: %s isn't one of its options", item.name, tostring(value))
+      self:_revert(item)
+      return
+    end
+  end
+  self.call(kind.method, { id = item.id, value = value }):next(nil, function(err)
+    log:warn("Could not set %s to %s: %s", item.name, tostring(value), tostring(Select(err, "message")))
+    self:_revert(item)
+  end)
+end
+
+--- Match the virtual components to the device's, then show each one's value. A change since the driver last heard the
+--- device fires its event; the first value after the driver loads does not.
+--- @param components table[] Shelly.GetComponents's components: { key, config, status }.
+function Virtuals:sync(components)
+  local valued, buttons = {}, {}
+  for _, component in ipairs(type(components) == "table" and components or {}) do
+    local kind, id = split(Select(component, "key"))
+    if id and (TYPES[kind] or kind == "button") then
+      local list = kind == "button" and buttons or valued
+      list[#list + 1] =
+        { key = component.key, kind = kind, id = id, config = component.config, status = component.status }
+    end
+  end
+  table.sort(valued, function(a, b)
+    return a.id < b.id or (a.id == b.id and a.kind < b.kind)
+  end)
+  table.sort(buttons, function(a, b)
+    return a.id < b.id
+  end)
+
+  local live, liveVariables, liveEvents = {}, {}, {}
+  for _, c in ipairs(valued) do
+    local own = ownName(c.config)
+    local name = own or (TYPES[c.kind].label .. " " .. c.id)
+    local variable = own and variableName(own) or ("VIRTUAL_" .. string.upper(c.kind) .. "_" .. c.id)
+    if liveVariables[variable] then
+      variable = variable .. "_" .. c.id
+    end
+    liveVariables[variable] = true
+    local item = self.items[c.key]
+    if item and item.variable ~= variable then
+      local saved = values:getValue(item.variable)
+      if saved and not saved.deleted then
+        values:delete(item.variable)
+      end
+      item.known = false
+    end
+    item = item or { key = c.key, type = c.kind, id = c.id, known = false }
+    item.name = name
+    item.variable = variable
+    item.options = nil
+    if c.kind == "enum" and type(Select(c.config, "options")) == "table" then
+      item.options = {}
+      for _, option in ipairs(c.config.options) do
+        item.options[#item.options + 1] = tostring(option)
+      end
+    end
+    self.items[c.key] = item
+    live[c.key] = true
+    liveEvents[c.key .. ":changed"] = true
+    events:getOrAddEvent(Virtuals.NAMESPACE, c.key .. ":changed", name .. " Changed", "When " .. name .. " changes")
+    -- Set before the variable is made, so it comes up writable.
+    values:setCallback(variable, function(text)
+      self:_set(item, text)
+    end)
+    if item.known then
+      values:update(variable, shown(item.value), TYPES[c.kind].varType, nil, nil, { property = false })
+    end
+    self:_report(item, c.status)
+  end
+  for key, _ in pairs(self.items) do
+    if not live[key] then
+      self.items[key] = nil
+    end
+  end
+
+  local labels = {}
+  self.buttons = {}
+  for _, c in ipairs(buttons) do
+    local name = ownName(c.config) or ("Button " .. c.id)
+    if labels[name] then
+      name = name .. " " .. c.id
+    end
+    labels[name] = true
+    self.buttons[c.key] = { key = c.key, id = c.id, name = name }
+    for _, e in ipairs(BUTTON_EVENTS) do
+      liveEvents[c.key .. ":" .. e.key] = true
+      events:getOrAddEvent(
+        Virtuals.NAMESPACE,
+        c.key .. ":" .. e.key,
+        name .. " " .. e.name,
+        "When " .. name .. " " .. e.says
+      )
+    end
+  end
+
+  -- Saved variables and events outlive a restart, while this module's tables start empty, so drop any no component
+  -- gives.
+  for name, value in pairs(values:getValues()) do
+    if name:match("^VIRTUAL_") and not liveVariables[name] and not Select(value, "deleted") then
+      values:delete(name)
+    end
+  end
+  for key, _ in pairs(Select(events:getEvents(), Virtuals.NAMESPACE) or {}) do
+    if not liveEvents[key] then
+      programming.dropEvent(Virtuals.NAMESPACE, key)
+    end
+  end
+end
+
+--- Show a component's new status, when it is a valued virtual component's.
+--- @param key string
+--- @param status table|nil
+function Virtuals:changed(key, status)
+  local item = self.items[key]
+  if item then
+    self:_report(item, status)
+  end
+end
+
+--- Act on an event the device sent, when it is a virtual button's press.
+--- @param event table A NotifyEvent entry: { component = "button:200", event = "single_push", ... }.
+--- @return boolean handled
+function Virtuals:event(event)
+  local button = self.buttons[Select(event, "component") or ""]
+  if not button then
+    return false
+  end
+  for _, e in ipairs(BUTTON_EVENTS) do
+    if e.event == event.event then
+      log:info("%s %s", button.name, string.lower(e.name))
+      events:fire(Virtuals.NAMESPACE, button.key .. ":" .. e.key)
+    end
+  end
+  return true
+end
+
+--- The buttons' names, in id order, for the Press Virtual Button command.
+--- @return string[]
+function Virtuals:buttonNames()
+  local list = {}
+  for _, button in pairs(self.buttons) do
+    list[#list + 1] = button
+  end
+  table.sort(list, function(a, b)
+    return a.id < b.id
+  end)
+  local names = {}
+  for _, button in ipairs(list) do
+    names[#names + 1] = button.name
+  end
+  return names
+end
+
+--- Press a virtual button on the device.
+--- @param name string The button's name, as the command lists it.
+--- @param press string|nil Single, Double, Triple or Long; Single when not given.
+--- @return table|nil promise The call, or nil when there is no such button or press.
+function Virtuals:press(name, press)
+  local button
+  for _, b in pairs(self.buttons) do
+    if b.name == name then
+      button = b
+    end
+  end
+  if not button then
+    log:warn("This Shelly has no virtual button %s", tostring(name))
+    return nil
+  end
+  local event
+  for _, p in ipairs(Virtuals.PRESSES) do
+    if p.name == (press or "Single") then
+      event = p.event
+    end
+  end
+  if not event then
+    log:warn("%s isn't a press", tostring(press))
+    return nil
+  end
+  return self.call("Button.Trigger", { id = button.id, event = event })
+end
+
+return Virtuals

@@ -130,6 +130,10 @@
     {
       "port": 18131,
       "profile": "plus-smoke"
+    },
+    {
+      "port": 18132,
+      "profile": "1pm-mini-gen3-virtual"
     }
   ]
 }
