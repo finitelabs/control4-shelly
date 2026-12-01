@@ -64,9 +64,12 @@ local COIOT_DEVICE_PORT = 5683
 local gCoiotPort = nil
 local closeCoiot
 
---- Show Username only for a Gen1 device, the one generation whose login name can change.
-local function showUsername()
-  SetPropertyVisible("Username", persist:get(GEN_PERSIST_KEY) == 1)
+--- Show Username and CoIoT Peer only for a Gen1 device, the one generation with a login name that can change and
+--- with CoIoT.
+local function showGen1()
+  local gen1 = persist:get(GEN_PERSIST_KEY) == 1
+  SetPropertyVisible("Username", gen1)
+  SetPropertyVisible("CoIoT Peer", gen1)
 end
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
@@ -249,7 +252,7 @@ local callbacks = {
     local gen = tointeger(Select(conn.info, "gen"))
     if gen and gen ~= persist:get(GEN_PERSIST_KEY) then
       persist:set(GEN_PERSIST_KEY, gen)
-      showUsername()
+      showGen1()
     end
     showDevice(conn)
     showSignal(conn.status.wifi)
@@ -358,6 +361,9 @@ connection = Link.new({
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
     coiotPeer = coiotPeer,
+    onPeer = function(text)
+      UpdateProperty("CoIoT Peer", text)
+    end,
     actionUrl = function()
       if not battery:serve(true) then
         return nil
@@ -369,7 +375,7 @@ connection = Link.new({
   onStatus = callbacks.onStatus,
   onGen = function(gen)
     persist:set(GEN_PERSIST_KEY, gen)
-    showUsername()
+    showGen1()
     if gen ~= 1 then
       battery:serve(false)
       closeCoiot()
@@ -549,7 +555,7 @@ function OnDriverInit()
   shades:restore()
   power:hideLevels()
   battery:restore()
-  showUsername()
+  showGen1()
   -- Shown once the device is read, on one that has modes or Zigbee.
   SetPropertyVisible(System.DEVICE_MODE, false)
   SetPropertyVisible(System.ZIGBEE, false)
@@ -664,7 +670,7 @@ function OPC.Device(propertyValue)
   end
   keepTlsPort(device.tlsPort)
   persist:set(GEN_PERSIST_KEY, device.gen)
-  showUsername()
+  showGen1()
   gLost = false
   stopFollowing()
   UpdateProperty("IP Address", device.ip)
@@ -1058,6 +1064,25 @@ function EC.Restart_Device()
   log:trace("EC.Restart_Device()")
   if canAct("restarting") then
     system:restart()
+  end
+end
+
+--- Make this controller the Gen1 device's CoIoT peer. The device then stops multicasting CoIoT, so other systems
+--- reading it lose its pushed changes, and it takes the peer at its next restart.
+function EC.Use_This_Controller_for_CoIoT()
+  log:trace("EC.Use_This_Controller_for_CoIoT()")
+  if persist:get(GEN_PERSIST_KEY) ~= 1 then
+    log:print("Not setting a CoIoT peer: only a Gen1 Shelly has one")
+    return
+  end
+  if not canAct("setting the CoIoT peer") then
+    return
+  end
+  log:print(
+    "Making this controller the Shelly's CoIoT peer: it stops multicasting, so other systems reading it lose its pushed changes"
+  )
+  if not connection.gen1:useForCoiot() then
+    log:warn("Could not listen for CoIoT, so the Shelly's peer is left as it is")
   end
 end
 

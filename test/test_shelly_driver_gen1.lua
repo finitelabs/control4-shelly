@@ -171,7 +171,9 @@ local button = bindings:getDynamicBinding("button", "input:1")
 local contact = bindings:getDynamicBinding("contact", "input:0")
 T.truthy("a relay per output", relay0 and bindings:getDynamicBinding("relay", "switch:1"))
 T.truthy("a button link for the momentary input, a contact for the toggle", button and contact)
-T.eq("the CoIoT peer is set to the driver's own port", waiting("coiot_peer") ~= nil, true)
+T.falsy("a device that multicasts keeps multicasting", waiting("coiot_peer"))
+T.eq("CoIoT Peer shows it", Properties["CoIoT Peer"], "multicast")
+T.truthy("CoIoT Peer shown", visible["CoIoT Peer"])
 local udp
 for _, server in ipairs(servers) do
   if server.udp then
@@ -179,8 +181,17 @@ for _, server in ipairs(servers) do
   end
 end
 T.truthy("on a UDP listener", udp and udp.udp == true and udp.identifier == "shelly-coiot")
-T.contains("on this controller", waiting("coiot_peer").url, "coiot_peer=192.0.2.1%3A" .. udp.port)
-answer("coiot_peer", SETTINGS)
+
+T.section("Use This Controller for CoIoT")
+ExecuteCommand("LUA_ACTION", { ACTION = "Use_This_Controller_for_CoIoT" })
+T.contains("sets this controller as the peer", waiting("coiot_peer").url, "coiot_peer=192.0.2.1%3A" .. udp.port)
+local peered = {}
+for k, v in pairs(SETTINGS) do
+  peered[k] = v
+end
+peered.coiot = { enabled = true, peer = "192.0.2.1:" .. udp.port }
+answer("coiot_peer", peered)
+T.eq("CoIoT Peer says a restart is needed", Properties["CoIoT Peer"], "192.0.2.1:" .. udp.port .. ", after a restart")
 
 T.section("commands")
 ExecuteCommand("Turn_Output_On", { Output = "1" })

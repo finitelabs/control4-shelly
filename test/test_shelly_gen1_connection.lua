@@ -61,6 +61,9 @@ local function newHarness(opts)
     coiotPeer = function()
       return opts.peer
     end,
+    onPeer = function(text)
+      h.peerText = text
+    end,
     actionUrl = function()
       return opts.actionUrl
     end,
@@ -385,12 +388,24 @@ do
   SetTimer = saved
 end
 
-T.section("CoIoT: the driver becomes the peer of a device with none")
+T.section("CoIoT: a device that multicasts is left multicasting")
 do
   local h = newHarness({ peer = "192.0.2.1:45001" })
   h.connect("")
-  T.eq("sets itself as the peer", h.last().url, "http://192.0.2.21/settings?coiot_peer=192.0.2.1%3A45001")
+  for _, req in ipairs(h.requests) do
+    T.falsy("no peer set: " .. req.url, req.url:find("coiot_peer"))
+  end
+  T.eq("shown as multicast", h.peerText, "multicast")
+end
+
+T.section("CoIoT: Use This Controller for CoIoT sets the peer, and a datagram reads the device")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.connect("")
+  T.truthy("started", h.conn:useForCoiot())
+  T.eq("sets this controller as the peer", h.last().url, "http://192.0.2.21/settings?coiot_peer=192.0.2.1%3A45001")
   h.answer(settings("192.0.2.1:45001"))
+  T.eq("shown, with the restart it needs", h.peerText, "192.0.2.1:45001, after a restart")
   T.truthy("waits for a datagram", timerPending("CoIoT"))
   local before = #h.requests
   h.conn:coiot(coap(0xFF00, '{"G":[[0,1101,1]]}'), "192.0.2.21")
@@ -433,6 +448,7 @@ do
   local same = newHarness({ peer = "192.0.2.1:45001" })
   same.connect("192.0.2.1:45001")
   T.eq("the same peer is left", #same.requests, 3)
+  T.eq("and shown", same.peerText, "192.0.2.1:45001")
 end
 
 T.section("CoIoT: a peer the installer set is left alone")
@@ -445,6 +461,7 @@ do
   h.answer(status(false))
   before = #h.requests
   T.eq("no setting sent", before, 3)
+  T.eq("shown", h.peerText, "192.0.2.50:5683")
 end
 
 T.section("no CoIoT: action URLs fill only the empty actions")

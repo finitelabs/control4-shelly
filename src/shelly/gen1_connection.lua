@@ -69,7 +69,7 @@ Gen1Connection.ACTION_PATH = "/gen1"
 --- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
 
 --- Create a connection.
---- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, actionUrl?: fun(): string|nil }
+--- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
 --- @return ShellyGen1Connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -380,6 +380,7 @@ function Gen1Connection:_takeSettings(settings)
   self.info = Gen1.info(self.shelly, settings)
   self.config = Gen1.config(settings, self.raw)
   self.status = Gen1.status(self.raw, settings, self.shelly)
+  self:_showPeer()
   if self.opts.onSync then
     self.opts.onSync(self, false)
   end
@@ -546,8 +547,27 @@ function Gen1Connection:coiot(data, address)
   end
 end
 
+--- What the device's CoIoT peer is, for the installer: multicast when it has none, as the device then multicasts.
+--- @return string
+function Gen1Connection:coiotPeerText()
+  local coiot = Select(self.settings, "coiot") or {}
+  if coiot.enabled == false then
+    return "Off"
+  end
+  local current = tostring(coiot.peer or "")
+  return current ~= "" and current or "multicast"
+end
+
 --- @private
---- Make the driver the device's CoIoT peer when it has none, then wait for a datagram before setting action URLs.
+function Gen1Connection:_showPeer(text)
+  if self.opts.onPeer then
+    self.opts.onPeer(text or self:coiotPeerText())
+  end
+end
+
+--- @private
+--- Move the driver's own CoIoT peer to the listener's port now, then wait for a datagram before setting action URLs.
+--- An empty peer means the device multicasts, which other systems may rely on, so it and any other host's peer stay.
 function Gen1Connection:_setUpCoiot()
   local generation = self.generation
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
@@ -556,21 +576,53 @@ function Gen1Connection:_setUpCoiot()
   local host = peer and peer:match("^([^:]+)")
   -- A peer at this controller on another port is the driver's from before, when its listener had another port.
   local moved = host ~= nil and current ~= peer and current:match("^([^:]+)") == host
-  if peer and coiot.enabled ~= false and (current == "" or moved) then
-    log:print("Making the controller this Shelly's CoIoT peer; it reports changes at once from its next restart")
-    self:_get(Gen1.url("/settings", { { "coiot_peer", peer } })):next(nil, function(err)
-      if generation == self.generation then
-        log:warn("Could not set the Shelly's CoIoT peer: %s", tostring(Select(err, "message")))
-      end
-    end)
+  if peer and coiot.enabled ~= false and moved then
+    log:print("Moving this Shelly's CoIoT peer to %s; it takes it at its next restart", peer)
+    self:_setPeer(peer)
   elseif peer and current ~= peer then
-    log:info("The Shelly sends CoIoT to %s, not this controller; leaving it", current ~= "" and current or "nowhere")
+    log:info("The Shelly sends CoIoT to %s, not this controller; leaving it", current ~= "" and current or "multicast")
   end
+  self:_showPeer()
   SetTimer(self:_timer("CoIoT"), Gen1Connection.COIOT_WAIT_MS, function()
     if generation == self.generation and not self.coiotHeard then
       self:setUpActions(true)
     end
   end)
+end
+
+--- @private
+--- @param peer string
+--- @return Deferred settings Resolves with the device's settings once set, or with nil when it couldn't be.
+function Gen1Connection:_setPeer(peer)
+  local generation = self.generation
+  return self:_get(Gen1.url("/settings", { { "coiot_peer", peer } })):next(function(settings)
+    if generation == self.generation and type(settings) == "table" then
+      self.settings = settings
+    end
+    return settings
+  end, function(err)
+    if generation == self.generation then
+      log:warn("Could not set the Shelly's CoIoT peer: %s", tostring(Select(err, "message")))
+    end
+  end)
+end
+
+--- Make this controller the device's CoIoT peer, at the installer's word. The device then stops multicasting CoIoT,
+--- so other systems reading it lose its pushed changes; it takes the peer at its next restart.
+--- @return boolean started False when not connected or the driver has no CoIoT listener.
+function Gen1Connection:useForCoiot()
+  local peer = self.connected and self.opts.coiotPeer and self.opts.coiotPeer() or nil
+  if not peer then
+    return false
+  end
+  local generation = self.generation
+  self:_setPeer(peer):next(function(settings)
+    if settings and generation == self.generation then
+      log:print("This Shelly's CoIoT peer is now %s; run Restart Device once for it to take it", peer)
+      self:_showPeer(peer .. ", after a restart")
+    end
+  end)
+  return true
 end
 
 --- Whether an action is one that says an output, a cover or a button changed.
