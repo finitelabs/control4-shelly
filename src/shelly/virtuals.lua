@@ -9,8 +9,8 @@
 ---
 --- A variable is named VIRTUAL_ and the component's name, in capitals with each run of other characters as one _, or
 --- VIRTUAL_ and its type and id where it has no name. A second component whose name comes out the same takes its id
---- on the end. A component renamed on the device renames its variable, which takes programming on the old name with
---- it. Events are kept by component, so they keep their programming through a rename.
+--- on the end, and a name already held stays with its holder. A component renamed on the device gets a variable of
+--- the new name in place of the old one. Events are kept by component, so they keep their programming through a rename.
 
 local log = require("lib.logging")
 local events = require("lib.events")
@@ -146,6 +146,19 @@ function Virtuals:new(call)
   instance.items = {}
   instance.buttons = {}
   return instance
+end
+
+--- Answer a write to a saved variable before the device is read after a restart: it can't be sent, so it is logged and
+--- the variable goes back to its saved value. The first sync replaces these with the components' own.
+function Virtuals:restore()
+  for name, saved in pairs(values:getValues()) do
+    if name:match("^VIRTUAL_") and saved.varType and not saved.deleted then
+      values:setCallback(name, function(text)
+        log:warn("Not setting %s to %s: the device has not been reached", name, tostring(text))
+        values:update(name, saved.value, saved.varType, nil, nil, { property = false })
+      end)
+    end
+  end
 end
 
 --- Show a component's value; a change the driver sees fires its Changed event.

@@ -99,12 +99,20 @@ local function eventId(namespace, key)
   return Select(events:getEvents(), namespace, key, "eventId")
 end
 
+-- A virtual component's variable saved by an earlier run.
+require("lib.values"):update("VIRTUAL_HEATER", true, "BOOL", true)
+
 local ok, err = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
   OnDriverInit()
   ShimLateInit()
 end)
 T.truthy("loads and starts", ok, err)
+
+T.section("a saved virtual variable before the device is read")
+Variables["VIRTUAL_HEATER"] = "0"
+OnVariableChanged("VIRTUAL_HEATER")
+T.eq("a write from programming goes back", Variables["VIRTUAL_HEATER"], "1")
 
 -- A powered Gen3 with an analog input, a smoke sensor and virtual components.
 local s = sockets[#sockets]

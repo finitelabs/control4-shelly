@@ -206,6 +206,18 @@ again:sync({})
 T.eq("a saved variable no component gives goes", Variables["VIRTUAL_FRONT_GATE"], nil)
 T.eq("and a saved event", eventOf("boolean:200:changed"), nil)
 
+T.section("a saved variable written before the device answers")
+do
+  values:update("VIRTUAL_HEATER", true, "BOOL", true)
+  local v = Virtuals:new(call)
+  v:restore()
+  calls = {}
+  program("VIRTUAL_HEATER", "0")
+  T.eq("isn't sent", #calls, 0)
+  T.eq("and goes back", Variables["VIRTUAL_HEATER"], "1")
+  v:sync({})
+end
+
 T.section("names settled before any variable changes")
 do
   local v = Virtuals:new(call)
