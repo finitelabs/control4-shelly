@@ -10,7 +10,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch` |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |
 
-`assets/` holds what the pages share: the Finite Labs logo, `scene.js`, which draws the banners' art, and the brand's logo as `brand-mark.png`.
+`assets/` holds what the pages share: the Finite Labs logo, `scene.js`, which draws the banners' art, and the brand's logo as `brand-mark.png`. Shelly's is its round mark, unedited, from https://www.shelly.com/cdn/shop/files/shelly_logo_sq.png, the same file as in `resources/Driver Icons.sketch`. Shelly publishes no brand kit or usage terms, and its site marks the logo all rights reserved; the mark is used only to name the devices the driver works with. It comes only in color, so the banners draw it on a light hub.
 
 `description.md` is the listing's description, written as below. `make build` turns it into `dist/drivercentral/listing/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `listing/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload.
 
