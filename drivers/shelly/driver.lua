@@ -680,11 +680,11 @@ function OPC.BLU_Device(propertyValue)
     return
   end
   --#endif
-  blu:add(found, Properties[BLU_KEY]):next(function(key)
+  -- The key is for this one device: it doesn't stay for the next, added or not.
+  local bluKey = found.encrypted and Properties[BLU_KEY] or nil
+  UpdateProperty(BLU_KEY, "")
+  blu:add(found, bluKey):next(function(key)
     log:print("Added %s as %s", propertyValue, tostring(key))
-    if found.encrypted then
-      UpdateProperty(BLU_KEY, "")
-    end
     showBluFound(blu.found)
     connection:reloadConfig()
     connection:refresh()

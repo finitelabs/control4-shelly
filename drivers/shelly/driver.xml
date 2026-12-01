@@ -126,7 +126,7 @@
         <name>BLU Key</name>
         <type>STRING</type>
         <default/>
-        <description>For a BLU device that encrypts its reports: its key from the Shelly app, typed before picking it in BLU Device.</description>
+        <description>For a BLU device that encrypts its reports: its key from the Shelly app, typed before picking it in BLU Device. Cleared once it is picked.</description>
         <password>true</password>
       </property>
       <property>

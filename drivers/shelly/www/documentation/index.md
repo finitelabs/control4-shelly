@@ -222,7 +222,8 @@ to the Shelly; see [BLU Devices](#blu-devices).
 
 Shows with **BLU Device**. For a BLU device that encrypts its reports, its key
 from the Shelly app, typed before picking the device in **BLU Device**. The
-driver clears it once the device is added and never writes it to the log.
+driver clears it as soon as a device is picked, whether the add works or not,
+and never writes it to the log.
 
 #### Webhook Port
 
