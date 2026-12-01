@@ -23,6 +23,7 @@ require("lib.utils")
 --- @field rssi number|nil
 --- @field battery number|nil
 --- @field packet integer|nil The packet id the Shelly last reported for it.
+--- @field packetAt number|nil When that packet id came, by C4:GetTime(); nil for one read at a sync.
 --- @field sentPacket integer|nil The packet id sent with its last press or turn.
 --- @field buttons table<integer, boolean> The idx of each button it reports.
 --- @field readings table<string, BluReading> By bthomesensor key.
@@ -50,6 +51,10 @@ Blu.NAMESPACE = "blu"
 Blu.SCAN_SECONDS = 30
 local SCAN_GRACE_MS = 5 * ONE_SECOND
 local SCAN_TIMER = "ShellyBluScan"
+
+--- How long before a press its status's packet id may come and still be the press's own. A Shelly can send the status
+--- after the event too; that press goes without one, and the Shelly BLU tells it from another Shelly's by time.
+local PACKET_FRESH_MS = ONE_SECOND
 
 --- The error a Shelly gives for a method it doesn't have.
 local NO_HANDLER = 404
@@ -296,7 +301,9 @@ function Blu:sync(config, status)
     local s = status[key]
     device.rssi = tofinite(tonumber(Select(s, "rssi")))
     device.battery = tofinite(tonumber(Select(s, "battery")))
+    -- A packet read at a sync isn't a press's: none is sent until the next.
     device.packet = tointeger(Select(s, "packet_id"))
+    device.packetAt = nil
     self:_connect(device)
     self:_adopt(device)
     self:_tell(device)
@@ -325,8 +332,9 @@ function Blu:changed(key, status)
   local device = self.devices[key]
   if device then
     local packet = tointeger(status.packet_id)
-    if packet then
+    if packet and packet ~= device.packet then
       device.packet = packet
+      device.packetAt = C4:GetTime()
     end
     local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
     if (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) then
@@ -370,9 +378,19 @@ function Blu:event(event)
   if event.event == "new_objects" then
     self:_knownButtons(device)
   elseif EVENTS[event.event] then
-    -- Events name no packet: the Shelly's status names the last one, which is this press's when it came first.
-    local packet = device.packet ~= device.sentPacket and device.packet or nil
-    device.sentPacket = device.packet
+    -- An event that names no packet takes the status's, only when it came just before and no press had it yet.
+    local packet = tointeger(event.packet_id)
+    if
+      not packet
+      and device.packet ~= device.sentPacket
+      and device.packetAt
+      and C4:GetTime() - device.packetAt <= PACKET_FRESH_MS
+    then
+      packet = device.packet
+    end
+    if packet then
+      device.sentPacket = packet
+    end
     self:_send(device, Protocol.EVENT, {
       event = event.event,
       idx = tointeger(event.idx) or 0,

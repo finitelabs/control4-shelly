@@ -195,6 +195,22 @@ told = {}
 hostB:event({ component = "bthomedevice:205", id = 205, event = "single_push", idx = 0 })
 T.eq("another Shelly's press goes to the same one", #toldTo(9000, Protocol.EVENT), 1)
 T.eq("from that Shelly", Select(toldTo(9000, Protocol.EVENT), 1, "body", "host"), B)
+local now = C4:GetTime()
+ShimSetClock(function()
+  return now
+end)
+hostA:changed("bthomedevice:200", { id = 200, packet_id = 20 })
+now = now + 5000
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 })
+T.eq("a packet from well before the press names none", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), nil)
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0, packet_id = 33 })
+T.eq("an event that names its packet sends that", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), 33)
+hostA:sync(config(), status())
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 })
+T.eq("a packet read at a sync names none", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), nil)
 T.truthy("a BLU device's event is handled here", hostA:event({ component = "bthomedevice:200", event = "x" }))
 T.falsy("an input's event isn't a BLU device's", hostA:event({ component = "input:0", event = "single_push" }))
 

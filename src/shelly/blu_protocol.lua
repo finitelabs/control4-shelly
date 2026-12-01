@@ -37,8 +37,8 @@
 --- @field event string single_push, double_push, triple_push, long_push, long_double_push, long_triple_push,
 --- rotate_left or rotate_right.
 --- @field idx integer The button's idx.
---- @field packet integer|nil The device's packet id the Shelly last reported before the event, when it changed since
---- this Shelly's last event for the device; nil when it did not, or the Shelly gives none.
+--- @field packet integer|nil The press's packet id: the event's own, else the device's status packet id when it came
+--- just before the event and no earlier event had it; nil otherwise.
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
