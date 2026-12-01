@@ -247,7 +247,7 @@ function Blu:refused(body)
   if self.refusals[key] then
     log:warn(
       "BLU device %s can't get a Shelly BLU of its own while Shelly BLU %s, which is BLU device %s, is bound to no"
-        .. " Shelly driver: remove that one if %s is gone, then run Set Up BLU Devices",
+        .. " Shelly driver: remove that one if %s is gone, then run Set Up Connected Devices",
       addr,
       id,
       had,

@@ -200,8 +200,6 @@ do
   local commands = xml:match("<commands>(.-)</commands>") or ""
   for _, name in ipairs({
     "Refresh Device",
-    "Calibrate",
-    "Check for Firmware Update",
     "Update Firmware",
     "Restart Device",
   }) do

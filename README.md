@@ -171,11 +171,12 @@ the device, in the same room, and points each one at its device. Enter
 
 A Shelly with lights (a dimmer, or a color or tunable white controller) gets a
 **Shelly Light** driver for each light, added and bound in the same room. See
-[Set Up Lights](#set-up-lights).
+[Set Up Connected Devices](#set-up-connected-devices).
 
 A Shelly with a cover (a 2PM in its cover mode, for one) gets a **Shelly Shade**
 driver for the cover the same way, and a second one for its slats when slat
-control is on and the cover is calibrated. See [Set Up Shades](#set-up-shades).
+control is on and the cover is calibrated. See
+[Set Up Connected Devices](#set-up-connected-devices).
 
 A BLU Gateway Gen3 with BLU TRVs, or a Gen1 Shelly TRV, gets a **Shelly
 Thermostat** driver for each valve the same way. See
@@ -374,7 +375,7 @@ Lists the modes the Shelly has, at the one it runs in. Picking another puts the
 Shelly in it: the Shelly restarts, and the driver reads it again and sets up its
 connections for the new mode, removing the ones the mode no longer has and
 adding Shelly Lights and Shelly Shades for the new ones (see
-[Set Up Lights](#set-up-lights) and [Set Up Shades](#set-up-shades)).
+[Set Up Connected Devices](#set-up-connected-devices)).
 
 > [!WARNING]
 > A mode change deletes the Shelly's webhooks and schedules, including any made
@@ -422,72 +423,33 @@ so instead.
 Reads the device's full status again, or reconnects if the driver is not
 connected.
 
-### Set Up Lights
+### Set Up Connected Devices
 
-Gives each of the Shelly's lights a Shelly Light driver, bound to its Light
-connection. A connection already bound is left alone. One bound to nothing gets,
-in order: the Shelly Light it was bound to before, a Shelly Light in this room
-bound to nothing, or a new one, added in this room and named after this driver
-and the light. A Shelly with one light gives its Shelly Light this driver's
-name.
+Gives each part of the Shelly its own driver, bound to its connection: a Shelly
+Light for each light, a Shelly Shade for each cover, a Shelly BLU for each BLU
+device and a Shelly Thermostat for each radiator valve. It sets up the lights,
+then the shades, the BLU devices and the thermostats, for whichever of them the
+Shelly has. The Lua tab shows what it did, or that the Shelly has nothing to set
+up.
 
-The driver runs this on its own when it first learns the Shelly's lights, and
-again when they change, such as after a new device mode in the Shelly app. Run
-it by hand after unbinding or deleting a Shelly Light. The Lua tab shows what it
-did. A Shelly Light whose light is gone stays in the project, unbound.
+The driver does this on its own when it first learns the Shelly's parts, and
+again when they change, such as after a new device mode in the Shelly app,
+switching a 2PM to its cover mode, calibrating a cover, **Add BLU Devices** or
+pairing a BLU TRV with a BLU Gateway. Run it by hand after unbinding or deleting
+one of those drivers.
 
-### Set Up Shades
+- **Lights, shades and thermostats:** a connection already bound is left alone.
+  One bound to nothing gets, in order: the driver it was bound to before, one of
+  the same kind in this room bound to nothing, or a new one, added in this room
+  and named after this driver and the part. A Shelly with one light, shade or
+  valve gives its driver this driver's name. A cover gets a second Shelly Shade
+  on its Shade Tilt connection when it has slat control on and is calibrated.
+- **BLU devices:** a device the project already has a Shelly BLU for, as when
+  another Shelly hosts it too, keeps that one, and it is bound to this driver's
+  BLU connection if no Shelly driver is bound to it. A new Shelly BLU is added
+  in this room, named after the device.
 
-Gives each of the Shelly's covers a Shelly Shade driver, bound to its Shade
-connection, and a second one bound to its Shade Tilt connection when the cover
-has slat control on and is calibrated. It picks each Shelly Shade the way
-[Set Up Lights](#set-up-lights) picks a Shelly Light, and names it after this
-driver and the shade; a Shelly with one shade gives it this driver's name.
-
-The driver runs this on its own when it first learns the Shelly's covers, and
-again when they change, such as after switching a 2PM to its cover mode or
-turning slat control on in the Shelly app, or when a cover is calibrated. Run it
-by hand after unbinding or deleting a Shelly Shade. A Shelly Shade whose cover
-is gone stays in the project, unbound.
-
-### Set Up BLU Devices
-
-Gives each of the Shelly's BLU devices a Shelly BLU driver, unless the project
-has one for the device already, as when another Shelly hosts it too: that one is
-kept, and is bound to this driver's BLU connection if no Shelly driver is bound
-to it. A new Shelly BLU is added in this room, named after the device.
-
-The driver runs this on its own when it first learns the Shelly's BLU devices,
-and again when they change, such as after **Add BLU Devices**. Run it by hand
-after deleting a Shelly BLU.
-
-### Set Up Thermostats
-
-Gives each of the Shelly's radiator valves a Shelly Thermostat driver, bound to
-its Thermostat connection. It picks each Shelly Thermostat the way
-[Set Up Lights](#set-up-lights) picks a Shelly Light, and names it after this
-driver and the valve; a Shelly with one valve gives it this driver's name.
-
-The driver runs this on its own when it first learns the Shelly's valves, and
-again when they change, such as after pairing a BLU TRV with a BLU Gateway. Run
-it by hand after unbinding or deleting a Shelly Thermostat. A Shelly Thermostat
-whose valve is gone stays in the project, unbound.
-
-### Calibrate
-
-Has each of the Shelly's covers learn its travel: the motor runs the cover to
-one end and back, and the cover has a position once it is done. A cover that has
-never been calibrated opens, closes and stops, but can't be sent to a level. The
-Shelly Shade's own **Calibrate** action calibrates just its cover.
-
-> [!WARNING]
-> The cover moves end to end while it calibrates. Make sure nothing is in its
-> way.
-
-### Check for Firmware Update
-
-Has the Shelly ask for new firmware now, and shows what it finds in **Firmware
-Update**.
+A driver whose part is gone stays in the project, unbound.
 
 ### Update Firmware
 
@@ -502,15 +464,14 @@ The driver never updates a Shelly unless this action is run.
 
 Restarts the Shelly. The driver reconnects once it is back.
 
-**Refresh Device**, **Calibrate**, **Check for Firmware Update**, **Update
-Firmware** and **Restart Device** can also be run from programming; see
-[Commands](#commands).
+**Refresh Device**, **Update Firmware** and **Restart Device** can also be run
+from programming; see [Commands](#commands).
 
-### Use This Controller for CoIoT
+### Gen1: Use This Controller for Updates
 
-For a Gen1 Shelly: makes this controller the device's CoIoT peer, so it reports
-changes at once. Run **Restart Device** afterwards; the device takes the peer
-only when it restarts. The device then stops multicasting CoIoT, so other
+For a Gen1 Shelly only: makes this controller the device's CoIoT peer, so it
+reports changes at once. Run **Restart Device** afterwards; the device takes the
+peer only when it restarts. The device then stops multicasting CoIoT, so other
 systems reading it, such as home automation hubs, lose its pushed changes. On
 any other Shelly this action does nothing. See [Gen1 Shellys](#gen1-shellys).
 
@@ -565,11 +526,11 @@ variables and events instead (see Programming).
 A Shelly Light connection.
 
 A connection for each light, which a Shelly Light driver binds to (see
-[Set Up Lights](#set-up-lights)). A dimmer channel, a color channel, a color
-channel with white, and a tunable white channel are each one light. On a device
-in its color plus tunable white mode, the color and white channels are one
-light: picking a color lights the color channels, picking a white lights the
-white channels.
+[Set Up Connected Devices](#set-up-connected-devices)). A dimmer channel, a
+color channel, a color channel with white, and a tunable white channel are each
+one light. On a device in its color plus tunable white mode, the color and white
+channels are one light: picking a color lights the color channels, picking a
+white lights the white channels.
 
 On a color channel with white, Control4 drives the color channels only: picking
 a color turns the white channel off. A light lit by its white channel alone,
@@ -585,12 +546,12 @@ A Shelly Shade connection.
 
 A Shade connection for each cover, and a Shade Tilt connection for each cover
 with slat control on that is calibrated, which a Shelly Shade driver binds to
-(see [Set Up Shades](#set-up-shades)). Each is named from the device's name for
-the cover, or Shade 1, Shade 2 and so on when it has none. The Shelly Shade on a
-Shade connection raises and lowers the cover; the one on a Shade Tilt connection
-turns its slats. Turning slat control off, or a cover losing its calibration,
-removes the Shade Tilt connection, since an uncalibrated cover can't turn its
-slats.
+(see [Set Up Connected Devices](#set-up-connected-devices)). Each is named from
+the device's name for the cover, or Shade 1, Shade 2 and so on when it has none.
+The Shelly Shade on a Shade connection raises and lowers the cover; the one on a
+Shade Tilt connection turns its slats. Turning slat control off, or a cover
+losing its calibration, removes the Shade Tilt connection, since an uncalibrated
+cover can't turn its slats.
 
 The Shelly Shade is a Control4 blind, and its own documentation covers it.
 
@@ -600,8 +561,9 @@ A Shelly Thermostat connection.
 
 A connection for each radiator valve, named as the Shelly app names the valve,
 or Thermostat 1, Thermostat 2 and so on when it has none, which a Shelly
-Thermostat driver binds to (see [Set Up Thermostats](#set-up-thermostats)). The
-Shelly Thermostat is a Control4 thermostat, and its own documentation covers it.
+Thermostat driver binds to (see
+[Set Up Connected Devices](#set-up-connected-devices)). The Shelly Thermostat is
+a Control4 thermostat, and its own documentation covers it.
 
 ### BLU device (provider, dynamic)
 
@@ -609,9 +571,9 @@ A Shelly BLU connection.
 
 A connection for each BLU device the Shelly hosts, named as the Shelly app names
 the device, or BLU 1, BLU 2 and so on when it has none, which a Shelly BLU
-driver binds to (see [Set Up BLU Devices](#set-up-blu-devices)). It gives the
-Shelly BLU the device's address. A device on several Shellys is bound on one of
-them; the others report to the same Shelly BLU without a binding.
+driver binds to (see [Set Up Connected Devices](#set-up-connected-devices)). It
+gives the Shelly BLU the device's address. A device on several Shellys is bound
+on one of them; the others report to the same Shelly BLU without a binding.
 
 ### Temperature / Humidity (provider, dynamic)
 
@@ -683,13 +645,13 @@ Key** first. Devices added in the Shelly app show up the same way.
 Each BLU device gets a **Shelly BLU** driver of its own, which has its button
 links, sensor connections, events and variables; the Shelly BLU documentation
 covers them. The driver adds it on its own (see
-[Set Up BLU Devices](#set-up-blu-devices)) and binds it to the device's
-[BLU connection](#blu-device-shelly-blu). A device added to more than one
-Shelly, so each can hear it from where it sits, still has one Shelly BLU: every
-Shelly that hosts the device reports to it, and a press that several of them
-hear is acted on once. Removing a device from a Shelly, or the Shelly's driver,
-leaves its Shelly BLU in the project; it shows offline once no Shelly has the
-device.
+[Set Up Connected Devices](#set-up-connected-devices)) and binds it to the
+device's [BLU connection](#blu-device-shelly-blu). A device added to more than
+one Shelly, so each can hear it from where it sits, still has one Shelly BLU:
+every Shelly that hosts the device reports to it, and a press that several of
+them hear is acted on once. Removing a device from a Shelly, or the Shelly's
+driver, leaves its Shelly BLU in the project; it shows offline once no Shelly
+has the device.
 
 A BLU button can also be linked straight to the Shelly's outputs in the Shelly
 app. The Shelly acts on those links itself, and the driver leaves them alone:
@@ -699,10 +661,11 @@ the same outputs.
 ## Radiator Valves
 
 A BLU TRV paired with a BLU Gateway Gen3, and a Gen1 Shelly TRV, each get a
-**Shelly Thermostat** driver (see [Set Up Thermostats](#set-up-thermostats)). It
-shows the room temperature the valve reads and the target it heats to, takes a
-new target from Navigator or programming, and has the valve's position and
-battery as variables. A BLU TRV is not also given a Shelly BLU.
+**Shelly Thermostat** driver (see
+[Set Up Connected Devices](#set-up-connected-devices)). It shows the room
+temperature the valve reads and the target it heats to, takes a new target from
+Navigator or programming, and has the valve's position and battery as variables.
+A BLU TRV is not also given a Shelly BLU.
 
 A new target can take up to a minute to reach a BLU TRV, which the gateway
 passes it to over Bluetooth. The Shelly Thermostat shows the new target at once
@@ -793,11 +756,11 @@ ways, and reads the device again on each:
   set, which is how it comes, it multicasts these messages, and other systems
   such as home automation hubs may read them. The driver never changes that on
   its own, nor a peer that points at another host. To have the device send to
-  this controller instead, run **Use This Controller for CoIoT**, then **Restart
-  Device** once: the device takes a new peer only when it restarts. The device
-  then stops multicasting, so other systems reading it lose its pushed changes.
-  If the driver's own port changes later, it moves its peer to the new port.
-  **CoIoT Peer** shows where the device sends.
+  this controller instead, run **Gen1: Use This Controller for Updates**, then
+  **Restart Device** once: the device takes a new peer only when it restarts.
+  The device then stops multicasting, so other systems reading it lose its
+  pushed changes. If the driver's own port changes later, it moves its peer to
+  the new port. **CoIoT Peer** shows where the device sends.
 - **Action URLs.** When no CoIoT message arrives within 2 minutes of connecting,
   the driver puts its own URL in each of the device's button and output actions
   that has none, pointing at the controller and carrying the driver's key. When
@@ -831,7 +794,7 @@ so it gets no Temperature connection. Some models add their own parts:
   its alarm. Its alarm actions get the driver's URL like the output actions.
 
 Gen1 lights get a Shelly Light each, as a Gen2 light does (see
-[Set Up Lights](#set-up-lights)):
+[Set Up Connected Devices](#set-up-connected-devices)):
 
 - **RGBW2 in color mode:** one color light. Its level is the device's gain.
 - **RGBW2 in white mode:** four dimmed lights, one per channel.
@@ -1003,8 +966,6 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Turn Output On / Turn Output Off / Toggle Output | Output          | Switches an output, by its number from 1.                           |
 | Turn Output On For                               | Output, Seconds | Turns an output on, then off again after the seconds given.         |
 | Refresh Device                                   |                 | Reads the device again, or reconnects.                              |
-| Calibrate                                        |                 | Has each of the Shelly's covers learn its travel.                   |
-| Check for Firmware Update                        |                 | Has the Shelly look for new firmware now.                           |
 | Update Firmware                                  |                 | Installs the newest firmware on **Firmware Channel**.               |
 | Restart Device                                   |                 | Restarts the Shelly.                                                |
 | Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a Gen1 Gas's valve.                                 |

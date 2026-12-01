@@ -69,9 +69,9 @@ Install this driver on the controller with the **Shelly** driver. The Shelly
 driver adds a Shelly Shade for each of its device's covers and binds it, once it
 first reaches the device, and a second one for the cover's slats when slat
 control is on in the Shelly app and the cover is calibrated; the **Set Up
-Shades** action on the Shelly driver does the same on demand. To set one up by
-hand, add this driver and bind its **Shelly** connection to a **Shade N** or
-**Shade N Tilt** connection of the Shelly driver.
+Connected Devices** action on the Shelly driver does the same on demand. To set
+one up by hand, add this driver and bind its **Shelly** connection to a **Shade
+N** or **Shade N Tilt** connection of the Shelly driver.
 
 Calibrate the cover in the Shelly app, or with [Calibrate](#calibrate), before
 using it. A cover that has not learned its travel opens, closes and stops, and
@@ -217,8 +217,7 @@ Monitoring is Enabled.
 ### Calibrate
 
 Has the cover learn its travel: the motor runs it to one end and back, and the
-cover has a position once it is done. The Shelly driver's own **Calibrate**
-action calibrates every cover on the device at once.
+cover has a position once it is done.
 
 > [!WARNING]
 > The cover moves end to end while it calibrates. Make sure nothing is in its

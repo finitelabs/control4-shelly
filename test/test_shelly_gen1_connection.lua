@@ -419,7 +419,7 @@ do
   T.eq("shown as multicast", h.peerText, "multicast")
 end
 
-T.section("CoIoT: Use This Controller for CoIoT sets the peer, and a datagram reads the device")
+T.section("CoIoT: Gen1: Use This Controller for Updates sets the peer, and a datagram reads the device")
 do
   local h = newHarness({ peer = "192.0.2.1:45001" })
   h.connect("")

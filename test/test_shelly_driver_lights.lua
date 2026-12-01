@@ -1,6 +1,6 @@
 -- Tests for drivers/shelly/driver.lua's lights wiring: a light connection per light on sync, the device's
 -- reports and a lost connection told to it, a Shelly Light's SET sent to the device, and the light setup that runs
--- when the device's lights are first known or change, and on Set Up Lights.
+-- when the device's lights are first known or change, and on Set Up Connected Devices.
 --
 -- Run from the driver root:
 --   make test
@@ -164,8 +164,8 @@ ExecuteCommand("Refresh_Device", {})
 s:reply({ ["light:0"] = { id = 0, output = true }, ["light:1"] = { id = 1, output = false } })
 T.eq("a setup that failed for one runs at the next sync", #setups, 3)
 result = { kept = 2, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} }
-ExecuteCommand("Set_Up_Lights", {})
-T.eq("Set Up Lights runs it on asking", #setups, 4)
+ExecuteCommand("Set_Up_Connected_Devices", {})
+T.eq("Set Up Connected Devices runs it on asking", #setups, 4)
 
 T.section("lights that change while a setup runs")
 local pending
@@ -175,7 +175,7 @@ function companions:setup(needs, options)
   pending = deferred.new()
   return pending
 end
-ExecuteCommand("Set_Up_Lights", {})
+ExecuteCommand("Set_Up_Connected_Devices", {})
 T.eq("a setup starts", #setups, 5)
 s.message(
   s,

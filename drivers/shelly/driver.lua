@@ -1106,45 +1106,38 @@ function groupRemoved(group)
   group.removals = (group.removals or 0) + 1
 end
 
---- Set up a group's companions on asking.
---- @param group table One of GROUPS.
-local function setUpAsked(group)
+--- Set up every group whose device has parts, on asking. Setup also runs on its own after each sync, so this is for
+--- when a companion was removed or bound to something else by hand.
+function EC.Set_Up_Connected_Devices()
+  log:trace("EC.Set_Up_Connected_Devices()")
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
-    log:warn("Not setting up %s: no active license", group.plural)
+    log:warn("Not setting up connected devices: no active license")
     return
   end
   --#endif
-  if not connection:isConnected() and group.parts:signature() == "" then
-    log:print("Connect to the Shelly first, so the driver knows its %s", group.plural)
+  local due = {}
+  for _, group in ipairs(GROUPS) do
+    if group.parts:signature() ~= "" then
+      due[#due + 1] = group
+    end
+  end
+  if #due == 0 then
+    if connection:isConnected() then
+      log:print("This Shelly has nothing to set up")
+    else
+      log:print("Connect to the Shelly first, so the driver knows its parts")
+    end
     return
+  end
+  for _, group in ipairs(due) do
+    group.asked = true
   end
   if companions.running then
-    group.asked = true
-    log:print("A setup is already running; %s will follow", group.plural)
+    log:print("A setup is already running; the connected devices will follow")
     return
   end
-  setUp(group)
-end
-
-function EC.Set_Up_Lights()
-  log:trace("EC.Set_Up_Lights()")
-  setUpAsked(GROUPS[1])
-end
-
-function EC.Set_Up_Shades()
-  log:trace("EC.Set_Up_Shades()")
-  setUpAsked(GROUPS[2])
-end
-
-function EC.Set_Up_BLU_Devices()
-  log:trace("EC.Set_Up_BLU_Devices()")
-  setUpAsked(GROUPS[3])
-end
-
-function EC.Set_Up_Thermostats()
-  log:trace("EC.Set_Up_Thermostats()")
-  setUpAsked(GROUPS[4])
+  setUpDue(false)
 end
 
 --- A Shelly BLU started and asks after its device.
@@ -1169,20 +1162,6 @@ end
 EC[BluProtocol.ADOPT] = function(params)
   log:trace("EC.%s(%s)", BluProtocol.ADOPT, params)
   blu:adopt(BluProtocol.read(params))
-end
-
---- Have each cover learn its travel.
-function EC.Calibrate()
-  log:trace("EC.Calibrate()")
-  --#ifdef DRIVERCENTRAL
-  if not drivercentral:licensed() then
-    log:warn("Not calibrating: no active license")
-    return
-  end
-  --#endif
-  if shades:calibrate() == 0 then
-    log:print("This Shelly has no covers to calibrate")
-  end
 end
 
 function EC.Refresh_Device()
@@ -1211,13 +1190,6 @@ local function canAct(doing)
     return false
   end
   return true
-end
-
-function EC.Check_for_Firmware_Update()
-  log:trace("EC.Check_for_Firmware_Update()")
-  if canAct("checking for firmware") then
-    system:check()
-  end
 end
 
 function EC.Update_Firmware()
@@ -1249,8 +1221,8 @@ end
 
 --- Make this controller the Gen1 device's CoIoT peer. The device then stops multicasting CoIoT, so other systems
 --- reading it lose its pushed changes, and it takes the peer at its next restart.
-function EC.Use_This_Controller_for_CoIoT()
-  log:trace("EC.Use_This_Controller_for_CoIoT()")
+function EC.Gen1_Use_This_Controller_for_Updates()
+  log:trace("EC.Gen1_Use_This_Controller_for_Updates()")
   if persist:get(GEN_PERSIST_KEY) ~= 1 then
     log:print("Not setting a CoIoT peer: only a Gen1 Shelly has one")
     return

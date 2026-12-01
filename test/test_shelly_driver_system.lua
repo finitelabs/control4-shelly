@@ -1,5 +1,5 @@
--- Tests for drivers/shelly/driver.lua's device-wide actions: the firmware offered and its event, Check for Firmware
--- Update and Update Firmware through the device's restart, Restart Device, Device Mode and the
+-- Tests for drivers/shelly/driver.lua's device-wide actions: the firmware offered and its event, Update Firmware
+-- through the device's restart, Restart Device, Device Mode and the
 -- connections rebuilt after a mode change, and Zigbee turning BLU hosting off.
 --
 -- Run from the driver root:
@@ -234,12 +234,6 @@ notify("NotifyStatus", { sys = { uptime = 120 } })
 T.eq("or at the next report", firedCount(3), 1)
 Properties["Firmware Channel"] = "Stable"
 OnPropertyChanged("Firmware Channel")
-
-T.section("Check for Firmware Update")
-ExecuteCommand("Check_for_Firmware_Update", {})
-T.eq("asks the device", lastSent().method, "Shelly.CheckForUpdate")
-s:reply({})
-T.eq("nothing offered is up to date", Properties["Firmware Update"], "Up to date")
 
 T.section("Update Firmware")
 ExecuteCommand("Update_Firmware", {})

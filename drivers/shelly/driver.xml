@@ -332,28 +332,8 @@
         <command>Refresh_Device</command>
       </action>
       <action>
-        <name>Set Up Lights</name>
-        <command>Set_Up_Lights</command>
-      </action>
-      <action>
-        <name>Set Up Shades</name>
-        <command>Set_Up_Shades</command>
-      </action>
-      <action>
-        <name>Set Up BLU Devices</name>
-        <command>Set_Up_BLU_Devices</command>
-      </action>
-      <action>
-        <name>Set Up Thermostats</name>
-        <command>Set_Up_Thermostats</command>
-      </action>
-      <action>
-        <name>Calibrate</name>
-        <command>Calibrate</command>
-      </action>
-      <action>
-        <name>Check for Firmware Update</name>
-        <command>Check_for_Firmware_Update</command>
+        <name>Set Up Connected Devices</name>
+        <command>Set_Up_Connected_Devices</command>
       </action>
       <action>
         <name>Update Firmware</name>
@@ -364,8 +344,8 @@
         <command>Restart_Device</command>
       </action>
       <action>
-        <name>Use This Controller for CoIoT</name>
-        <command>Use_This_Controller_for_CoIoT</command>
+        <name>Gen1: Use This Controller for Updates</name>
+        <command>Gen1_Use_This_Controller_for_Updates</command>
       </action>
       <!-- #ifdef DRIVERCENTRAL -->
       <action>
@@ -443,14 +423,6 @@
       <command>
         <name>Refresh Device</name>
         <description>Refresh NAME</description>
-      </command>
-      <command>
-        <name>Calibrate</name>
-        <description>Calibrate NAME's shades</description>
-      </command>
-      <command>
-        <name>Check for Firmware Update</name>
-        <description>Check NAME for a firmware update</description>
       </command>
       <command>
         <name>Update Firmware</name>

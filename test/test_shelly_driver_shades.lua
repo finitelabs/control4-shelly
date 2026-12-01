@@ -1,7 +1,7 @@
 -- Tests for drivers/shelly/driver.lua's shades wiring: a shade connection per cover and per cover's slats on sync,
 -- the device's reports and a lost connection told to them, a Shelly Shade's commands sent to the device and a refusal
--- told back, Calibrate, and the shade setup that runs when the device's covers are first known or change, after a
--- running light setup, and on Set Up Shades.
+-- told back, a Shelly Shade's Calibrate, and the shade setup that runs when the device's covers are first known or change, after a
+-- running light setup, and on Set Up Connected Devices.
 --
 -- Run from the driver root:
 --   make test
@@ -171,10 +171,9 @@ T.eq("taking a Shelly Shade left in this room", setups[1].options.spares, "room"
 ExecuteCommand("Refresh_Device", {})
 s:reply({ ["cover:0"] = coverStatus(0, { slat_pos = 30 }) })
 T.eq("not again while the shades stay the same", #setups, 1)
-ExecuteCommand("Set_Up_Shades", {})
-T.eq("Set Up Shades runs it on asking", #setups, 2)
-ExecuteCommand("Set_Up_Lights", {})
-T.eq("Set Up Lights finds no lights here", #setups, 2)
+ExecuteCommand("Set_Up_Connected_Devices", {})
+T.eq("Set Up Connected Devices runs it on asking", #setups, 2)
+T.eq("for the shades alone, with no lights here", setups[2].needs[1].file, "shelly_shade.c4z")
 
 T.section("reports and commands")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"state":"opening","target_pos":90}}}')
@@ -201,11 +200,9 @@ command, state, params = told(lift)
 T.eq("and is answered with what it finds", params.change .. " " .. state.level, "answer 55")
 
 T.section("Calibrate")
-ExecuteCommand("Calibrate", {})
-T.eq("calibrates each cover", s.sent[#s.sent].method, "Cover.Calibrate")
-s:reply(nil)
 ReceivedFromProxy(tilt.bindingId, "CALIBRATE", {})
-T.eq("as a Shelly Shade's Calibrate does", s.sent[#s.sent].params, { id = 0 })
+T.eq("a Shelly Shade's Calibrate calibrates its cover", s.sent[#s.sent].method, "Cover.Calibrate")
+T.eq("by its id", s.sent[#s.sent].params, { id = 0 })
 s:reply(nil)
 
 T.section("a setup that fails")
@@ -236,7 +233,7 @@ function companions:setup(needs, options)
   pending = deferred.new()
   return pending
 end
-ExecuteCommand("Set_Up_Shades", {})
+ExecuteCommand("Set_Up_Connected_Devices", {})
 T.eq("a setup starts", #setups, 6)
 configChanged(8)
 config["cover:2"] = { id = 2 }
@@ -262,21 +259,27 @@ print = function(...)
   printed[#printed + 1] = table.concat({ ... }, " ")
   realPrint(...)
 end
-ExecuteCommand("Set_Up_Lights", {})
-T.eq("a light setup starts", #setups, 9)
-ExecuteCommand("Set_Up_Shades", {})
+ExecuteCommand("Set_Up_Connected_Devices", {})
+T.eq("the lights are set up first", #setups, 9)
+T.eq("with the Shelly Light driver", setups[9].needs[1].file, "shelly_light.c4z")
+ExecuteCommand("Set_Up_Connected_Devices", {})
 print = realPrint
-T.eq("the shade setup waits for it", #setups, 9)
+T.eq("asking again while it runs starts nothing", #setups, 9)
 local said = table.concat(printed, "\n")
-T.truthy("saying it will follow", said:find("A setup is already running; shades will follow", 1, true))
-T.falsy("not that shades are being set up", said:find("Shades are already being set up", 1, true))
+T.truthy(
+  "saying the rest will follow",
+  said:find("A setup is already running; the connected devices will follow", 1, true)
+)
 companions.running = false
 pending:resolve(result)
-T.eq("then the shades are set up, though they haven't changed", #setups, 10)
-T.eq("with the Shelly Shade driver", setups[10].needs[1].file, "shelly_shade.c4z")
+T.eq("then the lights again, as asked", setups[10].needs[1].file, "shelly_light.c4z")
 companions.running = false
 pending:resolve(result)
-T.eq("and once only", #setups, 10)
+T.eq("then the shades, though they haven't changed", #setups, 11)
+T.eq("with the Shelly Shade driver", setups[11].needs[1].file, "shelly_shade.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, 11)
 
 T.section("slats on a cover that loses its calibration")
 local tiltBefore = bindings:getDynamicBinding("shade", "cover:0:tilt")
@@ -298,7 +301,7 @@ repeat
   pending:resolve(result)
 until #setups == count
 local before = #setups
-ExecuteCommand("Set_Up_Lights", {})
+ExecuteCommand("Set_Up_Connected_Devices", {})
 T.eq("a light setup starts", #setups, before + 1)
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
@@ -314,9 +317,11 @@ T.eq("and once only", #setups, before + 2)
 tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
 
 T.section("a tilt that goes and comes back while the shade setup runs")
-ExecuteCommand("Set_Up_Shades", {})
+ExecuteCommand("Set_Up_Connected_Devices", {})
+companions.running = false
+pending:resolve(result)
 before = #setups
-T.eq("a shade setup starts", setups[before].needs[1].file, "shelly_shade.c4z")
+T.eq("a shade setup starts after the lights'", setups[before].needs[1].file, "shelly_shade.c4z")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
 T.truthy("the tilt is back", bindings:getDynamicBinding("shade", "cover:0:tilt"))
@@ -329,6 +334,47 @@ companions.running = false
 pending:resolve(result)
 T.eq("and once only", #setups, before + 1)
 tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+
+T.section("Set Up Connected Devices sets up every kind of part the Shelly has")
+-- This Shelly has lights and shades; give it a BLU device and a valve as well, each marked set up already, so only
+-- the action sets them up.
+local persist = require("lib.persist")
+persist:set("ShellyBluSetUp", "shelly_blu.c4z")
+persist:set("ShellyThermostatsSetUp", "shelly_thermostat.c4z")
+local standIns =
+  { [require("shelly.blu")] = "shelly_blu.c4z", [require("shelly.thermostats")] = "shelly_thermostat.c4z" }
+local kept = {}
+for class, file in pairs(standIns) do
+  kept[class] = { signature = class.signature, needs = class.needs }
+  class.signature = function()
+    return file
+  end
+  class.needs = function()
+    return { { file = file, name = file } }
+  end
+end
+before = #setups
+ExecuteCommand("Set_Up_Connected_Devices", {})
+repeat
+  local count = #setups
+  companions.running = false
+  pending:resolve(result)
+until #setups == count
+local files = {}
+for i = before + 1, #setups do
+  files[#files + 1] = setups[i].needs[1].file
+end
+T.eq(
+  "lights, shades, BLU devices and thermostats, in turn and once each",
+  files,
+  { "shelly_light.c4z", "shelly_shade.c4z", "shelly_blu.c4z", "shelly_thermostat.c4z" }
+)
+for class, methods in pairs(kept) do
+  class.signature = methods.signature
+  class.needs = methods.needs
+end
+persist:delete("ShellyBluSetUp")
+persist:delete("ShellyThermostatsSetUp")
 
 T.section("a lost connection")
 proxied = {}

@@ -73,10 +73,10 @@ and programming like any other Control4 thermostat.
 
 Install this driver on the controller with the **Shelly** driver. The Shelly
 driver adds a Shelly Thermostat for each of its device's radiator valves and
-binds it, once it first reaches the device; the **Set Up Thermostats** action on
-the Shelly driver does the same on demand. To set one up by hand, add this
-driver and bind its **Shelly** connection to a **Thermostat N** connection of
-the Shelly driver.
+binds it, once it first reaches the device; the **Set Up Connected Devices**
+action on the Shelly driver does the same on demand. To set one up by hand, add
+this driver and bind its **Shelly** connection to a **Thermostat N** connection
+of the Shelly driver.
 
 **Driver Status** reads `Waiting for thermostat` until the Shelly driver first
 tells it the valve, then `Connected`. While the Shelly can't be reached the
