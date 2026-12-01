@@ -144,6 +144,19 @@ do
   h.conn:stop()
 end
 
+T.section("a device that opens the socket but never answers")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.established(s)
+  T.eq("is asked for its info", s:last().method, "Shelly.GetDeviceInfo")
+  T.truthy("and given the handshake's time to answer", timerPending("Handshake"))
+  ShimFireTimers()
+  T.truthy("then tried again", #h.sockets > 1 or timerPending("Reconnect"))
+  h.conn:stop()
+end
+
 T.section("connect sequence")
 do
   local h = newHarness()

@@ -234,7 +234,7 @@ function Connection:connect()
   self.socket = socket
   socket:SetEstablishedFunction(function()
     if current() then
-      CancelTimer(self.timerPrefix .. "Handshake")
+      -- The handshake timer runs on until the device answers the sync, so one that never answers is tried again.
       self:_sync()
     end
   end)
@@ -383,6 +383,7 @@ function Connection:_sync()
         end
         self.plainTry = false
         self.delay = RECONNECT_FIRST_S
+        CancelTimer(self.timerPrefix .. "Handshake")
         self:_setStatus(STATUS.CONNECTED, true)
         if self.opts.onSync then
           self.opts.onSync(self, true)
