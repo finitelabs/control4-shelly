@@ -244,24 +244,76 @@ function Virtuals:sync(components)
     return a.id < b.id
   end)
 
-  local live, liveVariables, liveEvents = {}, {}, {}
+  -- Every name is settled before any variable changes, so a name is never handed on while its holder still has it.
+  local claimed, wanted = {}, {}
   for _, c in ipairs(valued) do
     local own = ownName(c.config)
-    local name = own or (TYPES[c.kind].label .. " " .. c.id)
-    local variable = own and variableName(own) or ("VIRTUAL_" .. string.upper(c.kind) .. "_" .. c.id)
-    if liveVariables[variable] then
-      variable = variable .. "_" .. c.id
-    end
-    liveVariables[variable] = true
+    c.name = own or (TYPES[c.kind].label .. " " .. c.id)
+    c.base = own and variableName(own) or ("VIRTUAL_" .. string.upper(c.kind) .. "_" .. c.id)
+    wanted[c.key] = c
+  end
+  -- A component that holds its name keeps it.
+  for _, c in ipairs(valued) do
     local item = self.items[c.key]
-    if item and item.variable ~= variable then
+    if item and item.variable == c.base and not claimed[c.base] then
+      claimed[c.base], c.variable = c.key, c.base
+    end
+  end
+  -- One that holds a name with its id on the end keeps that while another holds the plain name.
+  for _, c in ipairs(valued) do
+    local item = self.items[c.key]
+    if not c.variable and item and claimed[c.base] and item.variable ~= c.base then
+      local suffixed = item.variable:sub(1, #c.base + 1) == c.base .. "_"
+      if suffixed and not claimed[item.variable] then
+        claimed[item.variable], c.variable = c.key, item.variable
+      end
+    end
+  end
+  for _, c in ipairs(valued) do
+    if not c.variable then
+      local candidates = { c.base, c.base .. "_" .. c.id, c.base .. "_" .. string.upper(c.kind) .. "_" .. c.id }
+      for _, name in ipairs(candidates) do
+        if not claimed[name] then
+          c.variable = name
+          break
+        end
+      end
+      local n = 2
+      while not c.variable do
+        local name = candidates[3] .. "_" .. n
+        if not claimed[name] then
+          c.variable = name
+        end
+        n = n + 1
+      end
+      claimed[c.variable] = c.key
+    end
+  end
+
+  -- Then every variable that changes hands goes, before any is made, so none keeps another component's type.
+  for key, item in pairs(self.items) do
+    local c = wanted[key]
+    if not c or c.variable ~= item.variable then
       local saved = values:getValue(item.variable)
       if saved and not saved.deleted then
         values:delete(item.variable)
       end
-      item.known = false
+      if c then
+        item.known = false
+      end
     end
-    item = item or { key = c.key, type = c.kind, id = c.id, known = false }
+  end
+  for _, c in ipairs(valued) do
+    local saved = values:getValue(c.variable)
+    if saved and not saved.deleted and saved.varType ~= TYPES[c.kind].varType then
+      values:delete(c.variable)
+    end
+  end
+
+  local live, liveVariables, liveEvents = {}, claimed, {}
+  for _, c in ipairs(valued) do
+    local name, variable = c.name, c.variable
+    local item = self.items[c.key] or { key = c.key, type = c.kind, id = c.id, known = false }
     item.name = name
     item.variable = variable
     item.options = nil

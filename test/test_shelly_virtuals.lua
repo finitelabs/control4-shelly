@@ -23,6 +23,7 @@ function C4:FireEventByID(id)
 end
 
 local events = require("lib.events")
+local values = require("lib.values")
 local Virtuals = require("shelly.virtuals")
 
 -- Every call the module makes, answered by the test as the device.
@@ -31,6 +32,15 @@ local function call(method, params)
   local d = deferred.new()
   calls[#calls + 1] = { method = method, params = params, d = d }
   return d
+end
+
+--- The type the controller has for a variable: 1 text, 2 number, 4 boolean.
+local function typeOf(name)
+  for _, v in pairs(C4:GetDeviceVariables(C4:GetDeviceID())) do
+    if v.name == name then
+      return v.type
+    end
+  end
 end
 
 local function eventOf(key)
@@ -195,5 +205,52 @@ local again = Virtuals:new(call)
 again:sync({})
 T.eq("a saved variable no component gives goes", Variables["VIRTUAL_FRONT_GATE"], nil)
 T.eq("and a saved event", eventOf("boolean:200:changed"), nil)
+
+T.section("names settled before any variable changes")
+do
+  local v = Virtuals:new(call)
+  v:sync({
+    { key = "boolean:300", config = { id = 300, name = "Gate" }, status = { value = false } },
+    { key = "number:301", config = { id = 301, name = "Pump" }, status = { value = 5 } },
+  })
+  v:sync({
+    { key = "boolean:300", config = { id = 300, name = "Pump" }, status = { value = true } },
+    { key = "number:301", config = { id = 301, name = "Pump" }, status = { value = 5 } },
+  })
+  T.eq("a name taken by a rename stays with the one that held it", Variables["VIRTUAL_PUMP"], "5")
+  T.eq("as its type", typeOf("VIRTUAL_PUMP"), "2")
+  T.eq("the renamed one ends in its id", Variables["VIRTUAL_PUMP_300"], "1")
+  T.eq("and its old name goes", Variables["VIRTUAL_GATE"], nil)
+  calls = {}
+  program("VIRTUAL_PUMP", "7")
+  T.eq("the name still sets its holder", Select(calls, 1, "params", "id"), 301)
+
+  v:sync({
+    { key = "boolean:300", config = { id = 300, name = "Pump" }, status = { value = true } },
+    { key = "number:301", config = { id = 301, name = "Pump" }, status = { value = 5 } },
+    { key = "boolean:299", config = { id = 299, name = "Pump" }, status = { value = false } },
+  })
+  T.eq("a lower id added with a held name doesn't take it", Variables["VIRTUAL_PUMP"], "5")
+  T.eq("nor the suffixed one held", Variables["VIRTUAL_PUMP_300"], "1")
+  T.eq("it ends in its own id", Variables["VIRTUAL_PUMP_299"], "0")
+
+  v:sync({
+    { key = "boolean:320", config = { id = 320, name = "A" }, status = { value = true } },
+    { key = "number:320", config = { id = 320, name = "A" }, status = { value = 2 } },
+    { key = "text:320", config = { id = 320, name = "A" }, status = { value = "x" } },
+  })
+  T.eq("of one id across types, one takes the name", typeOf("VIRTUAL_A"), "4")
+  T.eq("the next its id on the end", typeOf("VIRTUAL_A_320"), "2")
+  T.eq("and the next its type and id", Variables["VIRTUAL_A_TEXT_320"], "x")
+end
+
+T.section("a saved variable of another type")
+do
+  values:update("VIRTUAL_DOOR", 4, "NUMBER")
+  local v = Virtuals:new(call)
+  v:sync({ { key = "boolean:340", config = { id = 340, name = "Door" }, status = { value = true } } })
+  T.eq("is made again as the component's type", typeOf("VIRTUAL_DOOR"), "4")
+  T.eq("with its value", Variables["VIRTUAL_DOOR"], "1")
+end
 
 T.finish()
