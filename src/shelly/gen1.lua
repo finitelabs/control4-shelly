@@ -51,7 +51,6 @@ Gen1.PREFIXES = {
   shellydimmer2 = true,
   ["shellyplug-s"] = true,
   ["shellyplug-u1"] = true,
-  shellyplugus = true,
   shellyix3 = true,
   shellyuni = true,
   shellyem = true,
@@ -120,6 +119,9 @@ local BUTTON_TYPES = {
   one_button = true,
   dual_button = true,
   action = true,
+  dual_momentary = true,
+  dual_momentary_on_release = true,
+  dual_action = true,
 }
 
 --- The press kind each push action reports.
@@ -503,6 +505,14 @@ end
 --- @param kind string
 --- @param read fun(entry: table): table|nil
 --- @param out table<string, table>
+--- An add-on sensor reports 999 when it can't read.
+--- @param value any
+--- @return number|nil
+local function addOnReading(value)
+  local n = tofinite(tonumber(value))
+  return n ~= 999 and n or nil
+end
+
 local function addOns(readings, kind, read, out)
   for index, entry in pairs(list(readings)) do
     local n = tointeger(index)
@@ -577,11 +587,11 @@ function Gen1.sensors(status, settings, shelly)
     end
   end
   addOns(status.ext_temperature, "temperature", function(entry)
-    local tC, tF = tofinite(tonumber(entry.tC)), tofinite(tonumber(entry.tF))
+    local tC, tF = addOnReading(entry.tC), addOnReading(entry.tF)
     return tC and { tC = tC, tF = tF } or temperature(tF, "F")
   end, out)
   addOns(status.ext_humidity, "humidity", function(entry)
-    local rh = tofinite(tonumber(entry.hum) or tonumber(entry.value))
+    local rh = addOnReading(entry.hum or entry.value)
     return rh and { rh = rh } or nil
   end, out)
   for i, adc in ipairs(list(status.adcs)) do
@@ -607,8 +617,8 @@ function Gen1.sensors(status, settings, shelly)
   return out
 end
 
---- An energy meter's channels, as Gen2's single-circuit meters: em1:N with its power, reactive power, voltage and power
---- factor, and em1data:N with its energy and returned energy in Wh. A channel whose clamp the device says doesn't read
+--- An energy meter's channels, as Gen2's single-circuit meters: em1:N with its power, reactive power and voltage, and
+--- em1data:N with its energy and returned energy in Wh. A channel whose clamp the device says doesn't read
 --- gives no readings, and keeps its totals.
 --- @param status table /status
 --- @return table<string, table>
@@ -623,7 +633,6 @@ function Gen1.meters(status)
         act_power = valid and tofinite(tonumber(meter.power)) or nil,
         reactive_power = valid and tofinite(tonumber(meter.reactive)) or nil,
         voltage = valid and tofinite(tonumber(meter.voltage)) or nil,
-        pf = valid and tofinite(tonumber(meter.pf)) or nil,
       }
       out["em1data:" .. id] = {
         id = id,
@@ -686,7 +695,7 @@ end
 
 --- The Gen2 events a press of one kind stands for, on input n (from 0).
 --- @param n integer
---- @param kind string S, L, SS or SSS.
+--- @param kind string S, L, SS, SSS, or on an i3 SL (short then long) or LS (long then short).
 --- @return table[] events
 function Gen1.pressEvents(n, kind)
   local out = {}
@@ -832,8 +841,9 @@ end
 --- @param params table|nil
 --- @param shelly table|nil /shelly, which tells how the device's lights are set
 --- @param settings table|nil /settings, which tells the mode they are in
+--- @param status table|nil The device's status by component key, which tells an EM's relay's state.
 --- @return string|nil path The path with its query.
-function Gen1.request(method, params, shelly, settings)
+function Gen1.request(method, params, shelly, settings, status)
   params = list(params)
   local lights = lightsOf(shelly, settings)
   local id = tointeger(params.id) or 0
@@ -843,6 +853,11 @@ function Gen1.request(method, params, shelly, settings)
       { { "turn", params.on and "on" or "off" }, { "timer", tonumber(params.toggle_after) } }
     )
   elseif method == "Switch.Toggle" then
+    if Select(shelly, "type") == "SHEM" then
+      -- An EM's relay takes only on or off, so the toggle is made from its known state.
+      local on = Select(status, "switch:" .. id, "output") == true
+      return Gen1.url("/relay/" .. id, { { "turn", on and "off" or "on" } })
+    end
     return Gen1.url("/relay/" .. id, { { "turn", "toggle" } })
   elseif method == "Cover.Open" then
     return Gen1.url("/roller/" .. id, { { "go", "open" } })

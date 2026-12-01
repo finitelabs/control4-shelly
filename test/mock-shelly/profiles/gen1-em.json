@@ -27,7 +27,6 @@
       {
         "power": 1520.4,
         "reactive": -85.2,
-        "pf": 0.98,
         "voltage": 231.6,
         "is_valid": true,
         "total": 125000.0,
@@ -36,7 +35,6 @@
       {
         "power": 0,
         "reactive": 0,
-        "pf": 0,
         "voltage": 0,
         "is_valid": false,
         "total": 0.0,

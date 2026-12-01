@@ -67,7 +67,6 @@ do
   for _, id in ipairs({
     "shelly1l-AABBCC",
     "shellyplug-u1-AABBCC",
-    "shellyplugus-AABBCC",
     "shellyix3-AABBCC",
     "shellyuni-AABBCC",
     "shellyem-AABBCC",
@@ -84,6 +83,7 @@ do
     "shellyplug-AABBCC",
     "shellyem3-AABBCC",
     "shellytrv-AABBCC",
+    "shellyplugus-AABBCC",
   }) do
     T.falsy(id .. " is not yet", Gen1.supportedId(id))
   end
@@ -517,6 +517,12 @@ do
   T.eq("energy", status["switch:0"].aenergy.total, 2)
   T.eq("input 2 is on", status["input:1"].state, true)
   T.eq("no temperature", status["temperature:0"], nil)
+  for _, kind in ipairs({ "dual_momentary", "dual_momentary_on_release", "dual_action" }) do
+    settings.relays[1].btn1_type, settings.relays[1].btn2_type = kind, kind
+    local dual = Gen1.config(settings, raw, shelly)
+    T.eq(kind .. " is a button", dual["input:0"].type, "button")
+    T.eq("on both inputs", dual["input:1"].type, "button")
+  end
 end
 
 T.section("a device with outputs reports its own temperature, which is no sensor")
@@ -590,6 +596,13 @@ do
     id = 101,
     errors = { "not valid" },
   })
+  raw.ext_temperature["1"] = { hwID = "2871691200000001", tC = 999, tF = 999 }
+  raw.ext_humidity["0"] = { hwID = "000000000000000a", hum = 999 }
+  local unread = Gen1.status(raw, settings, shelly)
+  T.eq("a probe that reads 999 can't read", unread["temperature:101"], { id = 101, errors = { "not valid" } })
+  T.eq("nor a humidity sensor at 999", unread["humidity:100"], { id = 100, errors = { "not valid" } })
+  raw.ext_temperature["1"] = { hwID = "2871691200000001", tC = 999, tF = 70 }
+  T.eq("a 999 Celsius with a real Fahrenheit takes it", Gen1.status(raw, settings, shelly)["temperature:101"].tF, 70)
   T.eq("no add-on, no sensors", Gen1.status({ relays = {} }, settings, shelly)["temperature:100"], nil)
 end
 
@@ -604,7 +617,6 @@ do
         power = 1520.4,
         reactive = -85.2,
         voltage = 231.6,
-        pf = 0.98,
         is_valid = true,
         total = 125000,
         total_returned = 500,
@@ -619,16 +631,29 @@ do
   T.eq("its energy", config["em1data:1"], { id = 1 })
   local status = Gen1.status(raw, settings, shelly)
   T.eq("the relay isn't metered", status["switch:0"].apower, nil)
-  T.eq(
-    "channel 1's readings",
-    status["em1:0"],
-    { id = 0, act_power = 1520.4, reactive_power = -85.2, voltage = 231.6, pf = 0.98 }
-  )
+  T.eq("channel 1's readings", status["em1:0"], { id = 0, act_power = 1520.4, reactive_power = -85.2, voltage = 231.6 })
   T.eq("its energy in Wh", status["em1data:0"], { id = 0, total_act_energy = 125000, total_act_ret_energy = 500 })
   T.eq("a clamp that doesn't read gives no readings", status["em1:1"], { id = 1 })
   T.eq("and keeps its totals", status["em1data:1"].total_act_energy, 3000)
-  raw.emeters[1].pf = nil
-  T.eq("no power factor when the device gives none", Gen1.status(raw, settings, shelly)["em1:0"].pf, nil)
+  raw.emeters[1].pf = 0.98
+  T.eq("no power factor, which its docs don't list", Gen1.status(raw, settings, shelly)["em1:0"].pf, nil)
+  local relayOn = { ["switch:0"] = { id = 0, output = true } }
+  T.eq(
+    "its toggle turns a relay that's on off",
+    Gen1.request("Switch.Toggle", { id = 0 }, shelly, settings, relayOn),
+    "/relay/0?turn=off"
+  )
+  local relayOff = { ["switch:0"] = { id = 0, output = false } }
+  T.eq(
+    "and one that's off on",
+    Gen1.request("Switch.Toggle", { id = 0 }, shelly, settings, relayOff),
+    "/relay/0?turn=on"
+  )
+  T.eq(
+    "another relay still toggles",
+    Gen1.request("Switch.Toggle", { id = 0 }, { type = "SHSW-1" }, settings, relayOn),
+    "/relay/0?turn=toggle"
+  )
 end
 
 T.section("Gas: its alarm, concentration, sensor and valve")

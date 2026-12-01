@@ -580,6 +580,17 @@ do
   T.eq("nothing asked", #h.waiting(), 0)
 end
 
+T.section("an EM's toggle is sent as on or off, from the relay's state")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.24", "")
+  h.answer({ type = "SHEM", mac = "02000000B024", fw = "20200601-000000/v1.7.0@abc" })
+  h.answer({ relays = { {} }, coiot = { enabled = false } })
+  h.answer({ relays = { { ison = true } }, emeters = {} })
+  h.conn:call("Switch.Toggle", { id = 0 })
+  T.eq("on turns off", h.last().url, "http://192.0.2.24/relay/0?turn=off")
+end
+
 T.section("wake reads at once")
 do
   local h = newHarness()

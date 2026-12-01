@@ -449,6 +449,8 @@ async def test_uni_reads_its_analog_input_and_add_on(mock):
     status = await (await client.get("/status")).json()
     assert len(status["relays"]) == 2 and status["adcs"] == [{"voltage": 11.31}]
     assert status["ext_temperature"]["0"]["tC"] == 24.5
+    assert status["ext_temperature"]["1"]["tC"] == 999
+
     await client.post("/_mock/status", json={"status": {"adcs": [{"voltage": 4.2}]}})
     assert (await (await client.get("/status")).json())["adcs"][0]["voltage"] == 4.2
 
@@ -462,7 +464,7 @@ async def test_em_has_one_relay_and_two_channels(mock):
     assert (await client.get("/relay/1")).status == 400
 
 
-async def test_gas_self_test_mute_and_valve(mock):
+async def test_gas_self_test_mute_and_valve(mock, clock):
     inst, client = await mock("gen1-gas")
     status = await (await client.get("/status")).json()
     assert status["gas_sensor"]["alarm_state"] == "none"
@@ -473,7 +475,11 @@ async def test_gas_self_test_mute_and_valve(mock):
     assert (await (await client.get("/self_test")).json()) == {"ok": True}
     status = await (await client.get("/status")).json()
     assert status["gas_sensor"]["alarm_state"] == "test"
+    assert status["gas_sensor"]["self_test_state"] == "running"
     assert status["valves"][0]["state"] == "closed"
+    clock.advance(3)
+    sensor = (await (await client.get("/status")).json())["gas_sensor"]
+    assert sensor["self_test_state"] == "completed" and sensor["alarm_state"] == "none"
     assert (await client.get("/mute")).status == 200 and inst.device.gas_muted is True
     assert (await client.get("/unmute")).status == 200 and inst.device.gas_muted is False
 
