@@ -349,6 +349,49 @@ fail(-103, "Invalid profile")
 T.eq("goes back to the mode it's in", Properties["Device Mode"], "cover")
 T.truthy("saying why", said("Could not change the Shelly to switch mode: Invalid profile"))
 
+T.section("saved settings replayed at startup")
+local function sentSince(marks)
+  local methods = {}
+  for i, sock in ipairs(sockets) do
+    for j = (marks[i] or 0) + 1, #sock.sent do
+      methods[#methods + 1] = sock.sent[j].method
+    end
+  end
+  return methods
+end
+local function noneOf(methods, unwanted)
+  for _, m in ipairs(methods) do
+    if unwanted[m] then
+      return false
+    end
+  end
+  return true
+end
+local marks = {}
+for i, sock in ipairs(sockets) do
+  marks[i] = #sock.sent
+end
+Properties["Device Mode"] = "switch"
+Properties["Firmware Channel"] = "Beta"
+gInitialized = false
+OnDriverLateInit()
+connect(
+  "1.8.0",
+  "cover",
+  COVER_CONFIG,
+  { ["cover:0"] = { id = 0, state = "stopped", current_pos = 0, pos_control = true } }
+)
+local replayed = sentSince(marks)
+T.truthy("the driver connects again", #replayed > 0)
+T.truthy(
+  "a saved Device Mode or Firmware Channel sends no mode change or update",
+  noneOf(replayed, { ["Shelly.SetProfile"] = true, ["Shelly.Update"] = true }),
+  table.concat(replayed, ",")
+)
+T.eq("Device Mode shows the device's mode", Properties["Device Mode"], "cover")
+Properties["Firmware Channel"] = "Stable"
+OnPropertyChanged("Firmware Channel")
+
 T.section("a Shelly with one mode")
 restarted()
 connect("1.8.0", nil, SWITCH_CONFIG, { sys = {} })
