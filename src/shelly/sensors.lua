@@ -535,7 +535,8 @@ function Sensors:sync(config, status)
         end
         if kind == "presencezone" then
           liveVariables["ZONE_" .. number .. "_OBJECTS"] = true
-        elseif kind == "smoke" and type(Select(status, key, "mute")) == "boolean" then
+        elseif kind == "smoke" then
+          -- Kept while the sensor is, though a wake may report the alarm alone.
           liveVariables[smokeMuted(number)] = true
         end
         if item then

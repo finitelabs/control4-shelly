@@ -203,6 +203,8 @@ do
   T.eq("but shows", Variables["SMOKE_MUTED"], "1")
   smoke:changed("smoke:0", { id = 0, alarm = false, mute = false })
   T.truthy("clear air again fires Smoke Cleared", firedOnly("smoke:0:cleared"))
+  smoke:sync({ ["smoke:0"] = { id = 0 } }, { ["smoke:0"] = { id = 0, alarm = true } })
+  T.eq("a status without the mute state keeps SMOKE_MUTED", Variables["SMOKE_MUTED"], "0")
   smoke:sync({}, {})
   T.eq("a smoke sensor gone loses its contact", contact("smoke:0"), nil)
   T.eq("and its mute variable", Variables["SMOKE_MUTED"], nil)
