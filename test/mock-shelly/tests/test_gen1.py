@@ -97,3 +97,96 @@ async def test_basic_auth_rejects_a_wrong_password_or_user(mock):
     for cred in (b"admin:nope", b"root:pw", b"admin:"):
         header = {"Authorization": "Basic " + base64.b64encode(cred).decode()}
         assert (await client.get("/status", headers=header)).status == 401
+
+
+async def test_roller_goes_to_position_and_calibrates(mock):
+    inst, client = await mock("gen1-25")
+    await client.get("/settings?mode=roller")
+    await wait_up(inst)
+    roller = await (await client.get("/roller/0?go=to_pos&roller_pos=40")).json()
+    assert roller["current_pos"] == 40 and roller["last_direction"] == "open"
+    roller = await (await client.get("/roller/0?go=close")).json()
+    assert roller["current_pos"] == 0 and roller["state"] == "stop"
+    assert (await client.get("/roller/0?go=dance")).status == 400
+    inst.device.status_extra["rollers"][0]["positioning"] = False
+    assert (await client.get("/roller/0?go=to_pos&roller_pos=10")).status == 400
+    assert (await client.get("/roller/0/calibrate")).status == 200
+    status = await (await client.get("/status")).json()
+    assert status["rollers"][0]["positioning"] is True
+
+
+async def test_dimmer_light_brightness_and_transition(mock):
+    inst, client = await mock("gen1-dimmer2")
+    light = await (await client.get("/light/0?turn=on&brightness=150&transition=800")).json()
+    assert light["ison"] is True and light["brightness"] == 100 and light["transition"] == 800
+    assert (await client.get("/light/0?turn=up")).status == 400
+    assert (await client.get("/light/3?turn=on")).status == 400
+
+
+async def test_presses_count_on_inputs(mock):
+    inst, client = await mock("gen1-1pm")
+    await client.post("/_mock/press", json={"input": 0, "event": "L"})
+    await client.post("/_mock/press", json={"input": 0, "event": "S"})
+    status = await (await client.get("/status")).json()
+    assert status["inputs"][0] == {"input": 0, "event": "S", "event_cnt": 2}
+
+
+async def test_actions_are_set_by_name_and_index(mock):
+    inst, client = await mock("gen1-plug-s")
+    actions = (await (await client.get("/settings/actions")).json())["actions"]
+    assert actions["out_on_url"] == [{"index": 0, "enabled": False, "urls": []}]
+    url = (
+        "/settings/actions?index=0&name=out_on_url&enabled=true&urls[]=http://192.0.2.1:40001/gen1"
+    )
+    actions = (await (await client.get(url)).json())["actions"]
+    assert actions["out_on_url"][0] == {
+        "index": 0,
+        "enabled": True,
+        "urls": ["http://192.0.2.1:40001/gen1"],
+    }
+    assert (await client.get("/settings/actions?name=nope&index=0")).status == 400
+
+
+async def test_ota_offers_and_updates_with_a_restart(mock):
+    inst, client = await mock("gen1-1pm")
+    new = "20240101-000000/v1.14.1-gabcdef0"
+    await client.post("/_mock/updates", json={"version": new})
+    ota = await (await client.get("/ota")).json()
+    assert ota["has_update"] is True and ota["new_version"] == new
+    status = await (await client.get("/status")).json()
+    assert status["update"]["has_update"] is True
+    await client.get("/ota?update=true")
+    await wait_up(inst)
+    shelly = await (await client.get("/shelly")).json()
+    assert shelly["fw"] == new
+    assert (await (await client.get("/ota")).json())["has_update"] is False
+
+
+async def test_coiot_peer_takes_effect_on_restart_and_reports_changes(mock):
+    received = []
+
+    class Peer(asyncio.DatagramProtocol):
+        def datagram_received(self, data, addr):
+            received.append(data)
+
+    loop = asyncio.get_running_loop()
+    transport, _ = await loop.create_datagram_endpoint(Peer, local_addr=("127.0.0.1", 0))
+    port = transport.get_extra_info("sockname")[1]
+    try:
+        inst, client = await mock("gen1-1pm")
+        settings = await (await client.get(f"/settings?coiot_peer=127.0.0.1:{port}")).json()
+        assert settings["coiot"]["peer"] == f"127.0.0.1:{port}"
+        await client.get("/relay/0?turn=on")
+        await asyncio.sleep(0.05)
+        assert received == []
+        await client.post("/_mock/reboot")
+        await wait_up(inst)
+        await client.get("/relay/0?turn=off")
+        for _ in range(50):
+            if received:
+                break
+            await asyncio.sleep(0.01)
+        assert received and received[0][:2] == bytes([0x50, 0x1E])
+        assert b"\xff{" in received[0]
+    finally:
+        transport.close()

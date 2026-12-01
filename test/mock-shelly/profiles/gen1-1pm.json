@@ -1,0 +1,103 @@
+{
+  "name": "Mock 1PM",
+  "gen": 1,
+  "type": "SHSW-PM",
+  "hostname_prefix": "shelly1pm",
+  "mac": "02000000B005",
+  "ip": "192.0.2.27",
+  "fw": "20230913-112003/v1.14.0-gcb84623",
+  "shelly": {
+    "num_outputs": 1,
+    "num_meters": 1
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "source": "input"
+      }
+    ],
+    "meters": [
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      }
+    ],
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ]
+  },
+  "settings": {
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ]
+  },
+  "actions": {
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

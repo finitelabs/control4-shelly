@@ -66,6 +66,14 @@
         "mac": "02000000A00F",
         "profile": "cover"
       }
+    },
+    {
+      "port": 18116,
+      "profile": "gen1-1pm"
+    },
+    {
+      "port": 18117,
+      "profile": "gen1-plug-s"
     }
   ]
 }
