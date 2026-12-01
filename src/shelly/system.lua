@@ -20,7 +20,6 @@ System.ZIGBEE = "Zigbee"
 
 System.UP_TO_DATE = "Up to date"
 System.UPDATE_TIMER = "ShellyFirmwareUpdate"
--- How long an update may run before the driver stops waiting for it; see the design notes.
 System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
 
 --- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
