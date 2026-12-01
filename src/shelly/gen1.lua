@@ -499,12 +499,6 @@ local function checked(part, entry)
   return entry
 end
 
---- The add-on readings in /status (each a table keyed "0", "1", ...), by the Gen2 kind they read as and the field
---- that holds their value. Gen2 numbers add-on components from 100.
---- @param readings any
---- @param kind string
---- @param read fun(entry: table): table|nil
---- @param out table<string, table>
 --- An add-on sensor reports 999 when it can't read.
 --- @param value any
 --- @return number|nil
@@ -513,13 +507,19 @@ local function addOnReading(value)
   return n ~= 999 and n or nil
 end
 
+--- The add-on readings in /status (each a table keyed "0", "1", ...), by the Gen2 kind they read as and the field
+--- that holds their value. Gen2 numbers add-on components from 100.
+--- @param readings any
+--- @param kind string
+--- @param read fun(entry: table): table|nil
+--- @param out table<string, table>
 local function addOns(readings, kind, read, out)
   for index, entry in pairs(list(readings)) do
     local n = tointeger(index)
     if n and n >= 0 and type(entry) == "table" then
       local value = read(entry)
       local id = 100 + n
-      out[kind .. ":" .. id] = value and value or { errors = { "not valid" } }
+      out[kind .. ":" .. id] = value or { errors = { "not valid" } }
       out[kind .. ":" .. id].id = id
     end
   end

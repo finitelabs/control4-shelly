@@ -477,7 +477,6 @@
         <description>Unmute NAME's gas alarm</description>
       </command>
     </commands>
-
   </config>
   <capabilities/>
   <proxies/>

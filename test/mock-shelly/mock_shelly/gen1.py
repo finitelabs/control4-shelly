@@ -359,10 +359,11 @@ class Gen1Device:
             return
         self.self_test_at = None
         sensor = self.status_extra.get("gas_sensor", {})
-        self.status_extra["gas_sensor"] = dict(sensor, self_test_state="completed", alarm_state="none")
+        self.status_extra["gas_sensor"] = dict(
+            sensor, self_test_state="completed", alarm_state="none"
+        )
 
     def valve(self, idx, query):
-
         """GET /settings/valve/<id>?go=open|close on a Gas. Moves at once. Returns (valve, error)."""
         valves, valve = self._channel("valves", idx)
         if valve is None:
