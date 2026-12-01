@@ -22,6 +22,8 @@ local diagnostics = require("lib.diagnostics")
 local updateSettings = require("lib.update-settings")
 --#endif
 
+gInitialized = false
+
 local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 
 --- Another Shelly BLU with the same address, which the Shelly drivers report to instead of this one.
@@ -141,10 +143,10 @@ end
 
 function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
-  events:restoreEvents()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
+  events:restoreEvents()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end

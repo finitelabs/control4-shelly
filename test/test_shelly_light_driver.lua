@@ -43,20 +43,20 @@ end)
 T.truthy("loads and starts", ok, err)
 local light = Light.made[#Light.made]
 T.eq("disconnected until the Shelly driver speaks", updates["Driver Status"], "Disconnected")
-T.eq("and asks it for the state", lastTo(SHELLY), "REFRESH")
+T.eq("and asks it for the state", lastTo(SHELLY), "REFRESH_STATE")
 
 local function state(over)
   local s = { on = true, brightness = 50, power = 7.06, energy = 1.2346 }
   for k, v in pairs(over or {}) do
     s[k] = v
   end
-  ReceivedFromProxy(SHELLY, "STATE", {
+  ReceivedFromProxy(SHELLY, "UPDATE_STATE", {
     light = SerializeSafe({ kind = "light", color = false }),
     state = SerializeSafe(s),
   })
 end
 
-T.section("STATE")
+T.section("UPDATE_STATE")
 state()
 T.eq("brings the light online", light.online, true)
 T.eq("connected", updates["Driver Status"], "Connected")
@@ -65,11 +65,11 @@ T.eq("its energy in kWh to 0.001", Variables["ENERGY"], "1.235")
 state({ power = false, energy = false })
 T.eq("a light that stops metering loses its power", Variables["POWER"], nil)
 T.eq("and its energy", Variables["ENERGY"], nil)
-ReceivedFromProxy(SHELLY, "STATE", { light = "{", state = "{" })
+ReceivedFromProxy(SHELLY, "UPDATE_STATE", { light = "{", state = "{" })
 T.eq("a STATE it can't read changes nothing", light.online, true)
 
 T.section("losing the Shelly")
-ReceivedFromProxy(SHELLY, "OFFLINE", {})
+ReceivedFromProxy(SHELLY, "UPDATE_DISCONNECT", {})
 T.eq("OFFLINE takes the light offline", light.online, false)
 T.eq("disconnected", updates["Driver Status"], "Disconnected")
 state()
@@ -77,6 +77,6 @@ OBC[SHELLY](SHELLY, "SHELLY_LIGHT", false)
 T.eq("an unbind does too", light.online, false)
 proxied = {}
 OBC[SHELLY](SHELLY, "SHELLY_LIGHT", true)
-T.eq("a bind asks for the state", lastTo(SHELLY), "REFRESH")
+T.eq("a bind asks for the state", lastTo(SHELLY), "REFRESH_STATE")
 
 T.finish()

@@ -2,6 +2,8 @@
 -- is always admin, the realm is the device's auth_domain, the nonce is base64
 -- text and nc an 8-hex-digit string that must strictly increase. Over RPC the
 -- method and URI are the fixed strings dummy_method and dummy_uri.
+-- The formulas are Shelly's published Gen2+ authentication ones; test_shelly_rpc.lua checks them against a
+-- vector computed independently from those formulas, and the mock device verifies the same way.
 
 local Digest = {}
 

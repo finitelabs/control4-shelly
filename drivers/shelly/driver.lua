@@ -1,3 +1,9 @@
+--- Shelly: one Shelly device, Gen1 to Gen4, on the local network. It shows the device's outputs, inputs, sensors and
+--- meters itself, and owns the suite's companions: a Shelly Light or Shelly Shade binds to the light or shade
+--- connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol), and each Shelly BLU, found by
+--- its address, is sent the reports of the BLU devices the Shelly hears (shelly.blu_protocol). In the OSS build it
+--- also updates every driver of the suite.
+
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
 --#endif
@@ -42,6 +48,8 @@ local diagnostics = require("lib.diagnostics")
 local driverFilenames = require("lib.driver-filenames")
 local githubUpdater = require("lib.github-updater")
 --#endif
+
+gInitialized = false
 
 --- Static event ids from driver.xml.
 local EVENT = {
@@ -365,7 +373,7 @@ local function withCallbacks(extra)
   return extra
 end
 
-connection = Link.new({
+connection = Link:new({
   gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" })),
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
@@ -626,10 +634,10 @@ end
 
 function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
-  events:restoreEvents()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
+  events:restoreEvents()
 
   -- Fire OnPropertyChanged once per property to set initial globals. The router runs each
   -- handler in its own xpcall and reports a failure itself, so one property's error doesn't

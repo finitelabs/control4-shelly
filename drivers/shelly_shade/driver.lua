@@ -19,6 +19,8 @@ local diagnostics = require("lib.diagnostics")
 local updateSettings = require("lib.update-settings")
 --#endif
 
+gInitialized = false
+
 local PROXY_BINDING = 5001
 local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 

@@ -130,7 +130,7 @@ function Outputs:_send(item, method, params, expected)
         self:_show(item, item.state)
       end
     end
-    error(err)
+    return reject(err)
   end)
 end
 

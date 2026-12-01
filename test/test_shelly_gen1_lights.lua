@@ -22,7 +22,7 @@ function C4:SendToProxy(idBinding, command, params)
 end
 local function stateTo(id)
   for i = #proxied, 1, -1 do
-    if proxied[i].id == id and proxied[i].command == "STATE" then
+    if proxied[i].id == id and proxied[i].command == "UPDATE_STATE" then
       return DeserializeSafe(proxied[i].params.light), DeserializeSafe(proxied[i].params.state)
     end
   end
@@ -45,7 +45,7 @@ end
 
 local function set(binding, body)
   paths = {}
-  RFP[binding.bindingId](binding.bindingId, "SET", { body = SerializeSafe(body) })
+  RFP[binding.bindingId](binding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe(body) })
   return paths
 end
 
@@ -202,7 +202,7 @@ _, shown = stateTo(strip2.bindingId)
 T.eq("shown in its color", shown and shown.rgb, { 0, 0, 255 })
 refuse = true
 proxied = {}
-RFP[strip2.bindingId](strip2.bindingId, "SET", { body = SerializeSafe({ on = true, rgb = { 255, 0, 0 } }) })
+RFP[strip2.bindingId](strip2.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ on = true, rgb = { 255, 0, 0 } }) })
 answer("/color/0", nil)
 refuse = false
 _, shown = stateTo(strip2.bindingId)
@@ -276,7 +276,7 @@ T.truthy("now a tunable white", globe and not lightBinding("rgbw:0"))
 local globeInfo, globeState = stateTo(globe.bindingId)
 T.eq("with the white mode's range", { globeInfo.minK, globeInfo.maxK }, { 3000, 6500 })
 T.eq("and its white, as the device gives it", globeState.ct, 2900)
-RFP[globe.bindingId](globe.bindingId, "SET", { body = SerializeSafe({ on = true, ct = 2700 }) })
+RFP[globe.bindingId](globe.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ on = true, ct = 2700 }) })
 T.eq(
   "a white is kept to that range, in white mode",
   answer("/light/0", {}).url,

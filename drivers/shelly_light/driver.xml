@@ -171,6 +171,7 @@
           <classname>LIGHT_V2</classname>
         </class>
       </classes>
+      <hidden>True</hidden>
     </connection>
     <connection>
       <id>5002</id>

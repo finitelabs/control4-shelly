@@ -130,7 +130,7 @@ T.section("connections")
 local light0 = bindings:getDynamicBinding("light", "light:0")
 T.truthy("a light connection for the dimmer", light0)
 T.eq("named Light 1", light0 and light0.displayName, "Light 1")
-T.eq("its state told on sync", lastTo(light0.bindingId), "STATE")
+T.eq("its state told on sync", lastTo(light0.bindingId), "UPDATE_STATE")
 
 T.section("light setup")
 T.eq("runs once the lights are known", #setups, 1)
@@ -143,9 +143,9 @@ T.eq("not again while the lights stay the same", #setups, 1)
 T.section("reports and commands")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"light:0":{"id":0,"brightness":75}}}')
 local last = proxied[#proxied]
-T.eq("a report reaches the light", last.id == light0.bindingId and last.command, "STATE")
+T.eq("a report reaches the light", last.id == light0.bindingId and last.command, "UPDATE_STATE")
 T.eq("with the merged status", DeserializeSafe(last.params.state).brightness, 75)
-ReceivedFromProxy(light0.bindingId, "SET", { body = SerializeSafe({ on = true, brightness = 20 }) })
+ReceivedFromProxy(light0.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ on = true, brightness = 20 }) })
 T.eq("a SET goes to the device as Light.Set", s.sent[#s.sent].method, "Light.Set")
 T.eq("for its component", s.sent[#s.sent].params, { id = 0, on = true, brightness = 20 })
 
@@ -194,6 +194,6 @@ pending:resolve(result)
 T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)
-T.eq("each light is told", lastTo(light0.bindingId), "OFFLINE")
+T.eq("each light is told", lastTo(light0.bindingId), "UPDATE_DISCONNECT")
 
 T.finish()

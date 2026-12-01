@@ -36,7 +36,7 @@ local function cmd(over)
 end
 
 T.section("facts")
-local dimmer = Adapter.new(5002)
+local dimmer = Adapter:new(5002)
 local device = dimmer:declare({ kind = "light", color = false })
 T.eq("a dimmer dims, in whole percent", { device.dims, device.levelSteps }, { true, 100 })
 T.eq("with no color or whites", { device.color, device.cct }, { false, nil })
@@ -44,10 +44,10 @@ T.eq("and fades itself", device.fade.kind, "device")
 T.eq("as long as the proxy asks, with no limit given", device.fade.maxMs, nil)
 T.eq(
   "a Gen1 light's fades are capped at its limit",
-  Adapter.new(5002):declare({ kind = "light", maxFadeMs = 5000 }).fade.maxMs,
+  Adapter:new(5002):declare({ kind = "light", maxFadeMs = 5000 }).fade.maxMs,
   5000
 )
-local strip = Adapter.new(5002)
+local strip = Adapter:new(5002)
 device = strip:declare({ kind = "rgbcct", color = true, minK = 2700, maxK = 6500 })
 T.eq("a strip has color and its Kelvin range", { device.color, device.cct }, { true, { minK = 2700, maxK = 6500 } })
 
@@ -73,7 +73,7 @@ end
 proxied = {}
 dimmer:send(cmd({ level = 0.25, transitionMs = 1500 }))
 local command, body = sent()
-T.eq("a level goes as SET", command, "SET")
+T.eq("a level goes as SET", command, "ENTITY_COMMAND")
 T.eq("in percent, over its time in seconds", body, { on = true, brightness = 25, seconds = 1.5 })
 dimmer:send(cmd({ on = false, level = 0.25 }))
 _, body = sent()
@@ -92,6 +92,6 @@ proxied = {}
 strip:send(cmd({ setsLevel = false, setsColor = false }))
 T.eq("a command that sets nothing sends nothing", #proxied, 0)
 strip:refresh()
-T.eq("refresh asks for the state", proxied[#proxied].command, "REFRESH")
+T.eq("refresh asks for the state", proxied[#proxied].command, "REFRESH_STATE")
 
 T.finish()

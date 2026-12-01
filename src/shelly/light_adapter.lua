@@ -17,8 +17,8 @@ Adapter.__index = Adapter
 
 --- @param binding integer The connection to the Shelly driver.
 --- @return ShellyLightAdapter
-function Adapter.new(binding)
-  return setmetatable({ binding = binding, info = nil }, Adapter)
+function Adapter:new(binding)
+  return setmetatable({ binding = binding, info = nil }, self)
 end
 
 --- Take the light's facts, and give them in the library's terms.

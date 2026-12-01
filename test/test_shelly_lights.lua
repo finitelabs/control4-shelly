@@ -41,7 +41,7 @@ local function lastTo(id)
 end
 local function stateTo(id)
   local last = lastTo(id)
-  if not last or last.command ~= "STATE" then
+  if not last or last.command ~= "UPDATE_STATE" then
     return nil, nil
   end
   return DeserializeSafe(last.params.light), DeserializeSafe(last.params.state)
@@ -167,10 +167,10 @@ local before = #proxied
 lights:changed("switch:0", { output = true })
 T.eq("another component tells no light", #proxied, before)
 
-T.section("SET")
+T.section("ENTITY_COMMAND")
 local function setOn(binding, body)
   calls = {}
-  RFP[binding.bindingId](binding.bindingId, "SET", { body = SerializeSafe(body) })
+  RFP[binding.bindingId](binding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe(body) })
   return calls
 end
 local sent = setOn(dimmer, { on = true, brightness = 49.6, seconds = 2 })
@@ -210,18 +210,18 @@ T.section("refused and offline")
 refuse = true
 proxied = {}
 setOn(dimmer, { on = true })
-T.eq("a refused call tells the light where it still is", lastTo(dimmer.bindingId).command, "STATE")
+T.eq("a refused call tells the light where it still is", lastTo(dimmer.bindingId).command, "UPDATE_STATE")
 refuse = false
 isConnected = false
 proxied = {}
 sent = setOn(dimmer, { on = true })
 T.eq("nothing is sent while the device is away", #sent, 0)
-T.eq("and the light is told it can't be reached", lastTo(dimmer.bindingId).command, "OFFLINE")
-RFP[dimmer.bindingId](dimmer.bindingId, "REFRESH", {})
-T.eq("a REFRESH while away says so too", lastTo(dimmer.bindingId).command, "OFFLINE")
+T.eq("and the light is told it can't be reached", lastTo(dimmer.bindingId).command, "UPDATE_DISCONNECT")
+RFP[dimmer.bindingId](dimmer.bindingId, "REFRESH_STATE", {})
+T.eq("a REFRESH while away says so too", lastTo(dimmer.bindingId).command, "UPDATE_DISCONNECT")
 isConnected = true
-RFP[dimmer.bindingId](dimmer.bindingId, "REFRESH", {})
-T.eq("and is answered with the state once back", lastTo(dimmer.bindingId).command, "STATE")
+RFP[dimmer.bindingId](dimmer.bindingId, "REFRESH_STATE", {})
+T.eq("and is answered with the state once back", lastTo(dimmer.bindingId).command, "UPDATE_STATE")
 proxied = {}
 lights:lost()
 T.eq("a lost connection tells every light", #proxied, 3)
@@ -244,7 +244,7 @@ lights:sync({ ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } }, {
   ["light:1"] = lightStatus(1),
 })
 T.eq("a light the device lost loses its connection", bindings:getDynamicBinding("light", "rgbcct:0"), nil)
-T.eq("and its Shelly Light is told", lastTo(strip.bindingId).command, "OFFLINE")
+T.eq("and its Shelly Light is told", lastTo(strip.bindingId).command, "UPDATE_DISCONNECT")
 T.eq("the signature follows", lights:signature(), "light:0,light:1")
 T.eq("a Shelly Light for each light now", #lights:needs("Porch"), 2)
 local lone = Lights:new(function() end)

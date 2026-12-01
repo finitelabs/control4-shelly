@@ -36,7 +36,7 @@ end
 
 local function harness()
   local h = { gen2 = fake("gen2"), gen1 = fake("gen1"), probes = {}, gens = {} }
-  h.link = Link.new({
+  h.link = Link:new({
     gen2 = h.gen2,
     gen1 = h.gen1,
     timerPrefix = "L",

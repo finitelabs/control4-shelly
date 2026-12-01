@@ -2,12 +2,12 @@
 --- Shelly driver owns the device and speaks Shelly's RPC; the Shelly Light owns the Control4 light and speaks this.
 ---
 --- Shelly driver to Shelly Light, each table serialized:
----   STATE   { light = ShellyLightInfo, state = ShellyLightState } The light's facts and where it is now: at each
----           sync, after each change the device reports, and in answer to REFRESH.
----   OFFLINE {} The device can't be reached, or no longer has this light.
+---   UPDATE_STATE      { light = ShellyLightInfo, state = ShellyLightState } The light's facts and where it is now: at
+---                     each sync, after each change the device reports, and in answer to REFRESH_STATE.
+---   UPDATE_DISCONNECT {} The device can't be reached, or no longer has this light.
 --- Shelly Light to Shelly driver:
----   SET     { body = ShellyLightSet } Put the light somewhere.
----   REFRESH {} Send STATE now, when the device is reached.
+---   ENTITY_COMMAND    { body = ShellyLightSet } Put the light somewhere.
+---   REFRESH_STATE     {} Send UPDATE_STATE now, when the device is reached.
 
 --- @class ShellyLightInfo
 --- @field kind ShellyLightKind
@@ -41,10 +41,10 @@
 local LightProtocol = {}
 
 LightProtocol.CLASS = "SHELLY_LIGHT"
-LightProtocol.STATE = "STATE"
-LightProtocol.OFFLINE = "OFFLINE"
-LightProtocol.SET = "SET"
-LightProtocol.REFRESH = "REFRESH"
+LightProtocol.STATE = "UPDATE_STATE"
+LightProtocol.OFFLINE = "UPDATE_DISCONNECT"
+LightProtocol.SET = "ENTITY_COMMAND"
+LightProtocol.REFRESH = "REFRESH_STATE"
 
 --- The Shelly Light's driver file, which the Shelly driver adds for each light.
 LightProtocol.FILE = "shelly_light.c4z"

@@ -28,18 +28,18 @@ local Https = require("shelly.https")
 local NULL = RpcClient.NULL
 
 --- Seconds between reconnects, doubling up to the cap.
-local RECONNECT_FIRST = 5
-local RECONNECT_CAP = 300
+local RECONNECT_FIRST_S = 5
+local RECONNECT_CAP_S = 300
 
 --- Failed wss attempts in a row before one plain try, for a unit updated or replaced by one that takes plain
 --- connections. With the backoff above that is about 35 seconds, longer than a Shelly takes to reboot.
 local WSS_TRIES_BEFORE_PLAIN = 3
 
 --- Seconds to wait for the WebSocket upgrade before giving up on an attempt.
-local HANDSHAKE_TIMEOUT = 15
+local HANDSHAKE_TIMEOUT_S = 15
 
 --- Seconds to wait after the device answers 429 to too many failed logins.
-local LOCKOUT_WAIT = 60
+local LOCKOUT_WAIT_S = 60
 
 --- @enum ConnectionStatus
 local STATUS = {
@@ -127,7 +127,7 @@ function Connection:new(opts)
   instance.closing = false
   instance.connectAfterClose = false
   instance.generation = 0
-  instance.delay = RECONNECT_FIRST
+  instance.delay = RECONNECT_FIRST_S
   instance.sleepy = false
   instance.rpc = RpcClient:new({
     src = opts.src,
@@ -190,7 +190,7 @@ function Connection:configure(host, password, tlsPort)
   self.tlsPort = tonumber(tlsPort)
   self.wssFailures = 0
   self.plainTry = false
-  self.delay = RECONNECT_FIRST
+  self.delay = RECONNECT_FIRST_S
   self:connect()
 end
 
@@ -255,7 +255,7 @@ function Connection:connect()
   socket:SetOfflineFunction(dropped)
   socket:SetClosedByRemoteFunction(dropped)
   self:_setStatus(STATUS.CONNECTING, false)
-  SetTimer(self.timerPrefix .. "Handshake", HANDSHAKE_TIMEOUT * ONE_SECOND, function()
+  SetTimer(self.timerPrefix .. "Handshake", HANDSHAKE_TIMEOUT_S * ONE_SECOND, function()
     if current() then
       self:_handshakeTimedOut(socket)
     end
@@ -281,7 +281,7 @@ function Connection:_redirectedToHttps(socket)
   self.tlsPort = port
   self.plainTry = false
   self.wssFailures = 0
-  self.delay = RECONNECT_FIRST
+  self.delay = RECONNECT_FIRST_S
   self:connect()
   return true
 end
@@ -300,7 +300,7 @@ end
 function Connection:_scheduleReconnect()
   if self.sleepy then
     CancelTimer(self.timerPrefix .. "Reconnect")
-    self.delay = RECONNECT_FIRST
+    self.delay = RECONNECT_FIRST_S
     self:_setStatus(STATUS.SLEEPING, false)
     return
   end
@@ -317,7 +317,7 @@ function Connection:_scheduleReconnect()
     end
   end
   local wait = self.delay
-  self.delay = math.min(self.delay * 2, RECONNECT_CAP)
+  self.delay = math.min(self.delay * 2, RECONNECT_CAP_S)
   -- Armed before the status goes out, so a connect from the status callback cancels it.
   SetTimer(self.timerPrefix .. "Reconnect", wait * ONE_SECOND, function()
     self:connect()
@@ -339,8 +339,8 @@ function Connection:_failed(err)
   end
   if err.code == 429 then
     self:stop()
-    self:_setStatus(string.format(STATUS.LOCKED_OUT, LOCKOUT_WAIT), false)
-    SetTimer(self.timerPrefix .. "Reconnect", LOCKOUT_WAIT * ONE_SECOND, function()
+    self:_setStatus(string.format(STATUS.LOCKED_OUT, LOCKOUT_WAIT_S), false)
+    SetTimer(self.timerPrefix .. "Reconnect", LOCKOUT_WAIT_S * ONE_SECOND, function()
       self:connect()
     end)
     return
@@ -381,7 +381,7 @@ function Connection:_sync()
           self.tlsPort = nil
         end
         self.plainTry = false
-        self.delay = RECONNECT_FIRST
+        self.delay = RECONNECT_FIRST_S
         self:_setStatus(STATUS.CONNECTED, true)
         if self.opts.onSync then
           self.opts.onSync(self, true)
