@@ -1,0 +1,70 @@
+{
+  "name": "Mock Button1",
+  "gen": 1,
+  "type": "SHBTN-2",
+  "hostname_prefix": "shellybutton1",
+  "mac": "02000000B012",
+  "ip": "192.0.2.42",
+  "battery": true,
+  "status": {
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ],
+    "bat": {
+      "value": 64,
+      "voltage": 3.9
+    },
+    "charger": false,
+    "act_reasons": [
+      "poweron"
+    ]
+  },
+  "settings": {
+    "device": {
+      "sleep_mode": true
+    },
+    "sleep_mode": {
+      "period": 12,
+      "unit": "h"
+    },
+    "inputs": [
+      {
+        "name": null
+      }
+    ]
+  },
+  "actions": {
+    "shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "double_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "triple_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

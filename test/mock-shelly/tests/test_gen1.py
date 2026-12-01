@@ -1,8 +1,10 @@
 import asyncio
 import base64
+from urllib.parse import quote
 
 import aiohttp
 import pytest
+from aiohttp import web
 from yarl import URL
 
 from conftest import wait_up
@@ -289,3 +291,90 @@ async def test_duo_rgbw_has_color_and_white_modes(mock):
     light = (await (await client.get("/status")).json())["lights"][0]
     assert (light["mode"], light["temp"], light["brightness"]) == ("white", 5000, 70)
     assert (await client.get("/light/0?red=5")).status == 400
+
+
+@pytest.fixture
+async def receiver(aiohttp_server):
+    """The driver's listener: every call the device makes, as path and query."""
+    got = []
+
+    async def hook(request):
+        got.append(request.path_qs)
+        return web.Response(text="OK")
+
+    app = web.Application()
+    app.router.add_get("/gen1", hook)
+    server = await aiohttp_server(app)
+    return {"base": f"http://127.0.0.1:{server.port}/gen1", "got": got}
+
+
+async def set_action(client, name, url):
+    query = f"index=0&name={name}&enabled=true&urls[]={quote(url, safe='')}"
+    assert (await client.get(URL("/settings/actions?" + query, encoded=True))).status == 200
+
+
+async def calls(receiver, n):
+    for _ in range(100):
+        if len(receiver["got"]) >= n:
+            return receiver["got"]
+        await asyncio.sleep(0.01)
+    return receiver["got"]
+
+
+async def test_ht_sleeps_and_reports_its_readings_on_waking(mock, receiver):
+    inst, client = await mock("gen1-ht")
+    settings = await (await client.get("/settings")).json()
+    assert settings["device"]["sleep_mode"] is True
+    assert settings["device"]["hostname"] == "shellyht-02000000B010"
+    await set_action(client, "report_url", receiver["base"] + "?k=ab&u=C&a=report_url")
+    await set_action(client, "temp_over_url", "http://192.0.2.9/theirs")
+    await client.post("/_mock/sleep")
+    for path in ("/status", "/settings"):
+        with pytest.raises(aiohttp.ClientError):
+            await client.get(path)
+    body = {"status": {"tmp": {"tC": 19.5, "tF": 67.1}, "hum": {"value": 60}}, "awake_ms": 50}
+    await client.post("/_mock/wake", json=body)
+    assert await calls(receiver, 1) == [
+        "/gen1?k=ab&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000B010"
+    ]
+
+
+async def test_report_readings_follow_the_unit_after_a_question_mark_of_their_own(mock, receiver):
+    inst, client = await mock("gen1-flood", settings={"sensors": {"temperature_unit": "F"}})
+    await set_action(client, "report_url", receiver["base"])
+    await client.post("/_mock/wake", json={"status": {"flood": True}, "awake_ms": 20})
+    await calls(receiver, 1)
+    await set_action(client, "report_url", receiver["base"] + "?k=ab")
+    await client.post("/_mock/wake", json={"awake_ms": 20})
+    query = "temp=68.90&flood=1&batV=2.95&id=shellyflood-02000000B011"
+    assert await calls(receiver, 2) == ["/gen1?" + query, "/gen1?k=ab?" + query]
+
+
+async def test_named_actions_called_and_disabled_ones_not(mock, receiver):
+    inst, client = await mock("gen1-dw2")
+    await set_action(client, "open_url", receiver["base"] + "?a=open_url")
+    body = {"status": {"sensor": {"state": "open"}}, "actions": ["open_url", "close_url"]}
+    await client.post("/_mock/wake", json={**body, "awake_ms": 20})
+    assert await calls(receiver, 2) == ["/gen1?a=open_url"]
+
+
+async def test_button_wakes_on_a_press_and_calls_its_push_action(mock, receiver):
+    inst, client = await mock("gen1-button1")
+    await set_action(client, "double_shortpush_url", receiver["base"] + "?a=double_shortpush_url")
+    await client.post("/_mock/sleep")
+    await client.post("/_mock/wake", json={"press": "SS", "awake_ms": 200})
+    assert await calls(receiver, 1) == ["/gen1?a=double_shortpush_url"]
+    status = await (await client.get("/status")).json()
+    assert status["inputs"][0] == {"input": 0, "event": "SS", "event_cnt": 1}
+
+
+async def test_motion_stays_awake_and_acts_on_motion(mock, receiver):
+    inst, client = await mock("gen1-motion")
+    await set_action(client, "motion_on", receiver["base"] + "?a=motion_on")
+    body = {"status": {"sensor": {"motion": True}}, "actions": ["motion_on"]}
+    assert (await client.post("/_mock/act", json=body)).status == 200
+    assert receiver["got"] == ["/gen1?a=motion_on"]
+    status = await (await client.get("/status")).json()
+    assert status["sensor"]["motion"] is True
+    state = await (await client.get("/_mock/state")).json()
+    assert state["webhook_log"][0]["status"] == 200

@@ -36,8 +36,75 @@
     "sensor_error": 0
   },
   "settings": {
+    "device": {
+      "sleep_mode": true
+    },
+    "sleep_mode": {
+      "period": 12,
+      "unit": "h"
+    },
+    "sensors": {
+      "temperature_unit": "C"
+    },
     "dark_threshold": 100,
-    "twilight_threshold": 300,
-    "report_url": null
+    "twilight_threshold": 300
+  },
+  "actions": {
+    "report_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "open_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "close_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "vibration_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "dark_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "twilight_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "temp_over_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "temp_under_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
   }
 }

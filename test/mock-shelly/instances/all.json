@@ -86,6 +86,22 @@
     {
       "port": 18120,
       "profile": "gen1-duo-rgbw"
+    },
+    {
+      "port": 18121,
+      "profile": "gen1-ht"
+    },
+    {
+      "port": 18122,
+      "profile": "gen1-flood"
+    },
+    {
+      "port": 18123,
+      "profile": "gen1-button1"
+    },
+    {
+      "port": 18124,
+      "profile": "gen1-motion"
     }
   ]
 }

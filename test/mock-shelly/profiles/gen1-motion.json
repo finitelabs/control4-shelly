@@ -1,0 +1,86 @@
+{
+  "name": "Mock Motion",
+  "gen": 1,
+  "type": "SHMOS-01",
+  "hostname_prefix": "shellymotionsensor",
+  "mac": "02000000B013",
+  "ip": "192.0.2.43",
+  "status": {
+    "sensor": {
+      "motion": false,
+      "vibration": false,
+      "timestamp": 0,
+      "active": true,
+      "is_valid": true
+    },
+    "lux": {
+      "value": 120,
+      "illumination": "twilight",
+      "is_valid": true
+    },
+    "bat": {
+      "value": 95,
+      "voltage": 4.1
+    },
+    "charger": false
+  },
+  "settings": {
+    "device": {
+      "sleep_mode": false
+    },
+    "sensors": {
+      "temperature_unit": "C"
+    }
+  },
+  "actions": {
+    "motion_on": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "motion_off": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "tamper_alarm_on": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "tamper_alarm_off": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "dark_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "twilight_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "bright_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

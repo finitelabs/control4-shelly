@@ -1,0 +1,77 @@
+{
+  "name": "Mock Flood",
+  "gen": 1,
+  "type": "SHWT-1",
+  "hostname_prefix": "shellyflood",
+  "mac": "02000000B011",
+  "ip": "192.0.2.41",
+  "battery": true,
+  "status": {
+    "tmp": {
+      "value": 20.5,
+      "units": "C",
+      "tC": 20.5,
+      "tF": 68.9,
+      "is_valid": true
+    },
+    "flood": false,
+    "bat": {
+      "value": 88,
+      "voltage": 2.95
+    },
+    "act_reasons": [
+      "poweron"
+    ],
+    "sensor_error": 0
+  },
+  "settings": {
+    "device": {
+      "sleep_mode": true
+    },
+    "sleep_mode": {
+      "period": 12,
+      "unit": "h"
+    },
+    "sensors": {
+      "temperature_threshold": 1,
+      "temperature_unit": "C"
+    }
+  },
+  "actions": {
+    "report_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "flood_detected_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "flood_gone_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "temp_over_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "temp_under_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

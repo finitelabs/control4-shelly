@@ -31,7 +31,9 @@ ACTIONS = {
     "blu": "{key, event?, idx?, status?} a BLU device's next packet: its packet_id, then any press",
     "full_status": "{} sends NotifyFullStatus to subscribed clients",
     "sleep": "{} puts a battery device to sleep: it drops and refuses connections",
-    "wake": "{status?, events?, awake_ms?} wakes it, reports, then sleeps again",
+    "wake": "{status?, events?, awake_ms?} wakes it, reports, then sleeps again"
+    " (Gen1: {status?, actions?, press?}: calls each action's URLs, report_url when none is named)",
+    "act": "{actions, status?} a Gen1 device that stays awake, as a Motion, calls these actions' URLs",
     "profile": "{name} changes the Gen2+ profile, as the app would, with a reboot",
     "mode": "{mode} changes the Gen1 mode, with a reboot",
     "password": "{password} sets the device password; null turns auth off",
@@ -524,6 +526,12 @@ class Instance:
         if self.gen1:
             if body.get("status"):
                 d.set_status(body["status"])
+            names = list(body.get("actions") or [])
+            if body.get("press"):
+                d.press(0, body["press"])
+                names.append(d.PUSH_ACTIONS[body["press"]])
+            d.act(names or ["report_url"])
+            await self.send_webhooks()
         else:
             ws_cfg = d.components["ws"]["config"]
             if ws_cfg.get("enable") and ws_cfg.get("server"):
@@ -560,7 +568,7 @@ class Instance:
             "clients": [{"src": c.src, "subscribed": c.subscribed} for c in self.clients],
         }
         if self.gen1:
-            out.update({"mode": d.mode, "auth": d.auth_enabled})
+            out.update({"mode": d.mode, "auth": d.auth_enabled, "webhook_log": d.webhook_log})
         else:
             out.update(
                 {
@@ -619,6 +627,11 @@ class Instance:
                 d.offer(body)
             elif action == "updates" and self.gen1:
                 d.offer(body.get("version"), body.get("beta"))
+            elif action == "act" and self.gen1:
+                if body.get("status"):
+                    d.set_status(body["status"])
+                d.act(body["actions"])
+                await self.send_webhooks()
             elif action == "press" and self.gen1:
                 d.press(int(body.get("input", 0)), body.get("event", "S"))
             elif action == "ota_error" and not self.gen1:
