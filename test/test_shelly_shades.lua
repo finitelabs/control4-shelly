@@ -53,11 +53,17 @@ local calls = {}
 local refuse = false
 local isConnected = true
 local answer = nil
+--- Reads left unanswered until the test answers them, while set.
+local held = nil
 local function newShades()
   return Shades:new(function(method, params)
     calls[#calls + 1] = { method = method, params = params }
     if refuse then
       return deferred.new():reject({ code = -109, message = "Cover position is unknown; calibrate first" })
+    end
+    if method == "Cover.GetStatus" and held then
+      held[#held + 1] = deferred.new()
+      return held[#held]
     end
     return deferred.new():resolve(method == "Cover.GetStatus" and answer or nil)
   end, function()
@@ -251,6 +257,15 @@ T.eq("reads the cover", lastCall(), { method = "Cover.GetStatus", params = { id 
 _, state, params = toldTo(lift.bindingId)
 T.eq("and tells what it finds, as the answer", params.change .. " " .. tostring(state.level), "answer 65")
 T.eq("and keeps it for the tilt too", Shades.state(shades.items["cover:0:tilt"]).level, 20)
+
+T.section("a read answered after a newer status")
+held = {}
+ReceivedFromProxy(lift.bindingId, "REFRESH_STATE", {})
+shades:changed("cover:0", coverStatus({ current_pos = 80, slat_pos = 20 }))
+held[1]:resolve(coverStatus({ current_pos = 65, slat_pos = 20 }))
+held = nil
+_, state = toldTo(lift.bindingId)
+T.eq("keeps the newer position", state.level, 80)
 
 T.section("calibrate")
 ReceivedFromProxy(tilt.bindingId, "CALIBRATE", {})
