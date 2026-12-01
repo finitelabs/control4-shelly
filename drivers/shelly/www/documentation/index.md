@@ -193,10 +193,10 @@ makes it this driver's device. The list is filled when the driver starts with
 **IP Address** blank, each time **Find and Add Shellys** runs, and each time the
 driver looks for its device while the device is offline.
 
-Gen1 relays, dimmers, plugs, RGBW2s and bulbs are listed like any other Shelly;
-see [Gen1 Shellys](#gen1-shellys). Other Gen1 models are listed with
-`Gen1 not yet supported`. This version of the driver doesn't connect to them, so
-picking one changes nothing.
+Gen1 relays, dimmers, plugs, RGBW2s, bulbs and battery sensors are listed like
+any other Shelly; see [Gen1 Shellys](#gen1-shellys). Other Gen1 models are
+listed with `Gen1 not yet supported`. This version of the driver doesn't connect
+to them, so picking one changes nothing.
 
 #### IP Address
 
@@ -259,7 +259,7 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
   waits for it to report; see [Battery Shellys](#battery-shellys).
-- `This Gen1 Shelly (SHDW-2) isn't supported`: a Gen1 model this version of the
+- `This Gen1 Shelly (SHIX3-1) isn't supported`: a Gen1 model this version of the
   driver doesn't connect to answers at **IP Address**.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
   Shelly took the address. The driver stops talking to it and looks for its own
@@ -545,6 +545,16 @@ nothing until it reads again.
 A contact sensor connection for each flood sensor, Opened while it detects water
 and Closed while it is dry. A second flood sensor is Flood 2.
 
+### Door/Window (contact sensor)
+
+A contact sensor connection for a Gen1 Door/Window 2, Opened while the door or
+window is open and Closed while it is shut.
+
+### Motion (contact sensor)
+
+A contact sensor connection for a Gen1 Motion, Opened while it detects motion
+and Closed once it no longer does.
+
 ### Zone N (contact sensor)
 
 A contact sensor connection for each presence zone, numbered from 1, Opened
@@ -613,12 +623,13 @@ Device** while it is awake, so the driver can point them at the new one.
 
 The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 2.5 (in
 relay or roller mode), Dimmer 2, Plug S, RGBW2 (in color or white mode), Duo,
-Duo RGBW and Vintage. Each gets the same connections, variables and events as a
-Gen2 device with the same outputs, inputs, cover or light. Pick one in
-**Device** or type its **IP Address**; the driver asks the device which
-generation it is, and asks again if a device of the other generation later
-answers at that address. If its login name isn't `admin`, enter it in
-**Username**.
+Duo RGBW and Vintage, and the battery sensors H&T, Flood, Door/Window 2, Button1
+and Motion (see [Gen1 Battery Shellys](#gen1-battery-shellys)). Each gets the
+same connections, variables and events as a Gen2 device with the same outputs,
+inputs, cover or light. Pick one in **Device** or type its **IP Address**; the
+driver asks the device which generation it is, and asks again if a device of the
+other generation later answers at that address. If its login name isn't `admin`,
+enter it in **Username**.
 
 A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
 ways, and reads the device again on each:
@@ -667,6 +678,49 @@ light effect started in the Shelly app isn't shown.
 
 **Encrypted Connection** stays `No`: Gen1 Shellys have none.
 
+### Gen1 Battery Shellys
+
+The H&T, Flood, Door/Window 2 and Button1 sleep between reports, so the driver
+can read them only while they are awake. They get:
+
+- **H&T:** Temperature and Humidity connections and variables.
+- **Flood:** a Flood connection, Flood Detected and Flood Cleared, and
+  Temperature.
+- **Door/Window 2:** a Door/Window connection, Door/Window Opened and
+  Door/Window Closed, Temperature, and **ILLUMINANCE**.
+- **Button1:** an Input 1 Button link and the Input 1 press events: single,
+  double, triple and long.
+
+Each shows **BATTERY** and fires Battery Low as a Gen2 battery Shelly does (see
+[Battery Shellys](#battery-shellys)), and shows `Sleeping` in **Connection
+Status** while asleep, keeping its last readings across restarts.
+
+To add one, wake it first: press its button (on the Door/Window 2, open or close
+it; on the H&T, open the case and press the button inside), then pick it in
+**Device** or type its **IP Address** while it is awake. The driver reads it,
+listens on **Webhook Port**, and points each of its report and sensor actions
+that has no other URL at the controller: **report_url** on the H&T and Flood,
+**open_url** and **close_url** on the Door/Window 2, **flood_detected_url** and
+**flood_gone_url** on the Flood, and the four push actions on the Button1. Each
+URL carries the driver's key and names its action. An action with a URL set by
+an installer or another system is left as it is, and a report without the
+driver's key is refused.
+
+When the device wakes and calls one of these URLs, the driver takes the readings
+the call carries, fires its events, and reads the device while it may still be
+awake. A Button1 press told by its action fires once, not again when the next
+read counts it. If the controller's address or **Webhook Port** changes, wake
+the device again so the driver can move its URLs. The driver never sets the
+CoIoT peer of a battery Shelly unless **Use This Controller for CoIoT** runs.
+
+The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
+connection, Motion Detected and Motion Cleared, **ILLUMINANCE** and **BATTERY**,
+and its **motion_on** and **motion_off** actions pointed at the controller.
+
+Not shown yet: the Door/Window 2's tilt and vibration, the Motion's tamper and
+vibration alarms, the Motion 2's temperature, and the first Door/Window
+(SHDW-1).
+
 # <span style="color:#4594D1">Programming</span>
 
 ## Events
@@ -714,6 +768,14 @@ firing either.
 ### Flood Detected / Flood Cleared
 
 Fire when a flood sensor detects water, and when it is dry again.
+
+### Door/Window Opened / Door/Window Closed
+
+Fire when a Gen1 Door/Window 2 opens, and when it closes.
+
+### Motion Detected / Motion Cleared
+
+Fire when a Gen1 Motion detects motion, and when it no longer does.
 
 ### Zone N Occupied / Zone N Vacant
 

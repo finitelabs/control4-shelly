@@ -86,6 +86,12 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added Gen1 lights: the RGBW2 in color and white modes, the Duo, the Duo RGBW
   and the Vintage, each with a Shelly Light, and Device Mode between color and
   white.
+- Added Gen1 battery sensors: the H&T, Flood, Door/Window 2 and Button1, read
+  when they wake and call the driver's action URLs, with Sleeping while they
+  sleep, and the Motion. They get the same temperature, humidity, flood and
+  battery connections, variables and events as a Gen2 sensor, a Door/Window
+  connection and events for the Door/Window 2, a Motion connection and events
+  for the Motion, and button presses for the Button1.
 - Added the Username property, for a Gen1 Shelly whose login name was changed.
 - Added the Use This Controller for CoIoT action and the CoIoT Peer property for
   a Gen1 Shelly. The driver never takes a device off CoIoT multicast on its own,
