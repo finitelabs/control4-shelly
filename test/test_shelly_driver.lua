@@ -190,6 +190,23 @@ for d, class in pairs({ shelly_light = "SHELLY_LIGHT", shelly_shade = "SHELLY_SH
   T.eq(d, shown, "False")
 end
 
+T.section("programmable device actions")
+do
+  local commands = xml:match("<commands>(.-)</commands>") or ""
+  for _, name in ipairs({
+    "Refresh Device",
+    "Calibrate",
+    "Check for Firmware Update",
+    "Update Firmware",
+    "Restart Device",
+  }) do
+    T.contains(name .. " can be programmed", commands, "<name>" .. name .. "</name>")
+    T.eq("and runs the action's handler", type(EC[name:gsub(" ", "_")]), "function")
+  end
+  local shade = assert(io.open(root .. "/drivers/shelly_shade/driver.xml")):read("*a")
+  T.contains("a Shelly Shade's Calibrate too", shade:match("<commands>(.-)</commands>") or "", "<name>Calibrate</name>")
+end
+
 T.section("device connection addresses at init")
 T.eq("clears every one left set by the last run", #cleared, 100)
 T.eq("from 6100", cleared[1], 6100)

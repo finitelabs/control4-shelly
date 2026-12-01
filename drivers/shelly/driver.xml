@@ -424,6 +424,26 @@
           </param>
         </params>
       </command>
+      <command>
+        <name>Refresh Device</name>
+        <description>Refresh NAME</description>
+      </command>
+      <command>
+        <name>Calibrate</name>
+        <description>Calibrate NAME's shades</description>
+      </command>
+      <command>
+        <name>Check for Firmware Update</name>
+        <description>Check NAME for a firmware update</description>
+      </command>
+      <command>
+        <name>Update Firmware</name>
+        <description>Update NAME's firmware</description>
+      </command>
+      <command>
+        <name>Restart Device</name>
+        <description>Restart NAME</description>
+      </command>
     </commands>
   </config>
   <capabilities/>

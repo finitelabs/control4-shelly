@@ -119,7 +119,12 @@
         <description>Yes if Open closes the shade; Level Only if just the level is backwards.</description>
       </property>
     </properties>
-    <commands/>
+    <commands>
+      <command>
+        <name>Calibrate</name>
+        <description>Calibrate NAME</description>
+      </command>
+    </commands>
     <actions>
       <action>
         <name>Calibrate</name>
