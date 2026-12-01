@@ -145,6 +145,9 @@ calls = {}
 program("VIRTUAL_MODE", "party")
 T.eq("a value that isn't an option isn't sent", #calls, 0)
 T.eq("and goes back", Variables["VIRTUAL_MODE"], "home")
+program("VIRTUAL_MODE", "")
+T.eq("an empty enum clears it, sent as null", Select(calls, 1, "params", "value"), require("shelly.rpc").NULL)
+calls = {}
 program("VIRTUAL_SAVINGS", "lots")
 T.eq("a number that isn't one isn't sent", #calls, 0)
 T.eq("and goes back", Variables["VIRTUAL_SAVINGS"], "40")

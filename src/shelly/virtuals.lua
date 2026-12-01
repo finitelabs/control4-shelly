@@ -16,6 +16,7 @@ local log = require("lib.logging")
 local events = require("lib.events")
 local programming = require("shelly.programming")
 local values = require("lib.values")
+local NULL = require("shelly.rpc").NULL
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -208,7 +209,11 @@ function Virtuals:_set(item, text)
   local kind = TYPES[item.type]
   local value = kind.read(text)
   if item.type == "enum" and value == "" then
-    value = nil
+    -- An empty enum is sent as JSON null, which clears its value.
+    if item.known and item.value == nil then
+      return
+    end
+    value = NULL
   end
   if item.known and value == item.value then
     return
@@ -218,7 +223,7 @@ function Virtuals:_set(item, text)
     self:_revert(item)
     return
   end
-  if item.type == "enum" then
+  if item.type == "enum" and value ~= NULL then
     local allowed = false
     for _, option in ipairs(item.options or {}) do
       if option == value then
