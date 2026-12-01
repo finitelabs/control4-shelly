@@ -67,3 +67,12 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   level and rotation. Every Shelly that hosts the device reports to its one
   Shelly BLU, a press heard by several is acted on once, and Last Host shows
   which Shelly heard it last.
+- Added firmware updates: the Firmware Update and Firmware Channel properties,
+  the Check for Firmware Update and Update Firmware actions, and the Firmware
+  Update Available event. The driver updates a Shelly only when Update Firmware
+  runs.
+- Added the Restart Device and Identify Device actions.
+- Added the Device Mode property, which puts a Shelly with modes, such as a 2PM
+  or a 3EM, in another mode and sets up its connections for it.
+- Added the Zigbee property for a Shelly that can run Zigbee, which hosts no BLU
+  devices while it does.
