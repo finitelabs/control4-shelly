@@ -9,7 +9,6 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
-require("shelly_quiet_http")
 local JSON = require("JSON")
 
 -- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
@@ -162,7 +161,6 @@ OnDriverDestroyed()
 T.truthy("removing the driver closes the socket", live.deleted)
 T.falsy("and stops the reconnects", Timer["ShellyReconnect"] ~= nil)
 
--- Last: firing every timer also ends Debug Mode's trace window.
 T.section("updates in the OSS build")
 ExecuteCommand("Update_Drivers", {})
 T.eq(
@@ -172,7 +170,7 @@ T.eq(
 )
 T.eq("forced", updaterCalls[1] and updaterCalls[1].force, true)
 Properties["Automatic Updates"] = "On"
-ShimFireTimers()
+ShimFireTimers("UpdateCheck")
 T.eq("and with Automatic Updates on, the check runs on its own", #updaterCalls, 2)
 T.eq("unforced", updaterCalls[2] and updaterCalls[2].force, nil)
 

@@ -9,7 +9,6 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
-require("shelly_quiet_http")
 local cloud = require("dc_cloud")
 cloud.answer = { AC = 1, AS = "License Activated" }
 local JSON = require("JSON")
