@@ -25,7 +25,8 @@ This driver connects Control4 to a Shelly device on the local network. It keeps
 a live connection to the device, so changes made from the Shelly app or the
 device itself show up at once. A battery Shelly, which sleeps between reports,
 reports to the driver when it wakes instead; see
-[Battery Shellys](#battery-shellys).
+[Battery Shellys](#battery-shellys). A Gen1 Shelly keeps no connection open; see
+[Gen1 Shellys](#gen1-shellys).
 
 # <span style="color:#4594D1">Index</span>
 
@@ -42,6 +43,7 @@ reports to the driver when it wakes instead; see
   - [Driver Actions](#driver-actions)
   - [Connections](#connections)
   - [Battery Shellys](#battery-shellys)
+  - [Gen1 Shellys](#gen1-shellys)
   - [BLU Devices](#blu-devices)
 - [Programming](#programming)
   - [Events](#events)
@@ -191,8 +193,10 @@ makes it this driver's device. The list is filled when the driver starts with
 **IP Address** blank, each time **Find and Add Shellys** runs, and each time the
 driver looks for its device while the device is offline.
 
-Gen1 Shellys are listed with `Gen1 not yet supported`. This version of the
-driver doesn't connect to them, so picking one changes nothing.
+Gen1 relays, dimmers and plugs are listed like any other Shelly; see
+[Gen1 Shellys](#gen1-shellys). Other Gen1 models are listed with
+`Gen1 not yet supported`. This version of the driver doesn't connect to them, so
+picking one changes nothing.
 
 #### IP Address
 
@@ -206,6 +210,11 @@ moves **IP Address** to the address it answers at now.
 
 A typed address also makes the driver try an unencrypted connection first again;
 see **Encrypted Connection**.
+
+#### Username
+
+Shows only for a Gen1 Shelly. The login name set with its password: `admin`
+unless it was changed on the device's web page.
 
 #### Password
 
@@ -250,6 +259,8 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
   waits for it to report; see [Battery Shellys](#battery-shellys).
+- `This Gen1 Shelly (SHDW-2) isn't supported`: a Gen1 model this version of the
+  driver doesn't connect to answers at **IP Address**.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
   Shelly took the address. The driver stops talking to it and looks for its own
   device on the network.
@@ -581,6 +592,36 @@ driver sets **IP Address** to it and connects there. An **IP Address** that
 holds a host name is kept. If the controller's address changes, the device's
 webhooks still point at the old one: press the device's button, then **Refresh
 Device** while it is awake, so the driver can point them at the new one.
+
+## Gen1 Shellys
+
+The driver connects to these Gen1 models: Shelly 1, 1PM and 1L, Shelly 2 and 2.5
+(in relay or roller mode), Dimmer and Dimmer 2, Plug, Plug S and Plug US, i3,
+and Uni. Each gets the same connections, variables and events as a Gen2 device
+with the same outputs, inputs, cover or light. Pick one in **Device** or type
+its **IP Address**; the driver asks the device which generation it is. If its
+login name isn't `admin`, enter it in **Username**.
+
+A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
+ways, and reads the device again on each:
+
+- **CoIoT.** A Gen1 Shelly sends a short message on every change to its CoIoT
+  peer. When the device has no peer set, the driver sets this controller as the
+  peer, on a port of the driver's own. The device takes a new peer the next time
+  it restarts, so run **Restart Device** once after adding it for changes to
+  show at once. A peer set on the device's web page is left as it is.
+- **Action URLs.** When no CoIoT message arrives within 2 minutes of connecting,
+  the driver puts its own URL in each of the device's button and output actions
+  that has none, pointing at the controller and carrying the driver's key. An
+  action with any URL in it, set by an installer or another system, is left as
+  it is. Firmware older than 1.8.0 has no action URLs.
+- **Reading the device** every 30 seconds, and every second while a cover moves.
+
+A Gen1 input's presses are read from the device's count of them, so a single,
+double, triple and long press each fire their event once the device reports the
+press. Holding a button fires Long Pressed on release, not while held.
+
+**Encrypted Connection** stays `No`: Gen1 Shellys have none.
 
 # <span style="color:#4594D1">Programming</span>
 
