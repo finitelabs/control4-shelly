@@ -1,0 +1,80 @@
+{
+  "name": "Mock Duo RGBW",
+  "gen": 1,
+  "type": "SHCB-1",
+  "hostname_prefix": "shellycolorbulb",
+  "mac": "02000000B00A",
+  "ip": "192.0.2.32",
+  "temp_range": [
+    3000,
+    6500
+  ],
+  "mode": "color",
+  "shelly": {
+    "num_outputs": 1,
+    "num_meters": 1
+  },
+  "settings": {
+    "lights": [
+      {
+        "name": null,
+        "default_state": "last",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ]
+  },
+  "status": {
+    "meters": [
+      {
+        "power": 0.0,
+        "is_valid": true,
+        "total": 0
+      }
+    ]
+  },
+  "modes": {
+    "color": {
+      "status": {
+        "lights": [
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "color",
+            "red": 255,
+            "green": 255,
+            "blue": 255,
+            "white": 0,
+            "gain": 100,
+            "temp": 3000,
+            "brightness": 100,
+            "effect": 0,
+            "transition": 0
+          }
+        ]
+      }
+    },
+    "white": {
+      "status": {
+        "lights": [
+          {
+            "ison": false,
+            "source": "input",
+            "has_timer": false,
+            "mode": "white",
+            "red": 255,
+            "green": 255,
+            "blue": 255,
+            "white": 0,
+            "gain": 100,
+            "temp": 3000,
+            "brightness": 100,
+            "effect": 0,
+            "transition": 0
+          }
+        ]
+      }
+    }
+  }
+}

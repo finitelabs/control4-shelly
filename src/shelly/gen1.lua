@@ -1,5 +1,5 @@
 --- A Gen1 Shelly speaks HTTP, not RPC. This turns what a Gen1 device reports into the Gen2 shapes the rest of the driver
---- reads (switch:N, cover:0, light:N, input:N, wifi, sys), and the Gen2 calls the driver makes into Gen1 requests.
+--- reads (switch:N, cover:0, light:N, rgbw:0, cct:0, input:N, wifi, sys), and the Gen2 calls the driver makes into Gen1 requests.
 ---
 --- A Gen1 device has no button events: each input counts its presses and keeps the last one's kind (S, L, SS, SSS).
 --- A change in the count is turned into the events a Gen2 input sends.
@@ -16,6 +16,10 @@ Gen1.MODELS = {
   ["SHSW-25"] = "Shelly25",
   ["SHDM-2"] = "ShellyDimmer2",
   ["SHPLG-S"] = "ShellyPlugS",
+  ["SHRGBW2"] = "ShellyRGBW2",
+  ["SHCB-1"] = "ShellyColorBulb",
+  ["SHBDUO-1"] = "ShellyBulbDuo",
+  ["SHVIN-1"] = "ShellyVintage",
 }
 
 --- The host name prefixes of the same models, as mDNS shows them before the device is asked.
@@ -25,7 +29,47 @@ Gen1.PREFIXES = {
   shellyswitch25 = true,
   shellydimmer2 = true,
   ["shellyplug-s"] = true,
+  shellyrgbw2 = true,
+  shellycolorbulb = true,
+  shellybulbduo = true,
+  shellyvintage = true,
 }
+
+--- How each model's lights read and are set, by mode where it has modes: the Gen2 kind they read as, the path that
+--- sets them, and the whites a tunable white takes in Kelvin. A model not here has dimmed lights at /light/N.
+local LIGHTS = {
+  SHRGBW2 = {
+    color = { kind = "rgbw", path = "/color/", single = true },
+    white = { kind = "light", path = "/white/" },
+  },
+  ["SHCB-1"] = {
+    color = { kind = "rgbw", path = "/light/", single = true, mode = "color" },
+    white = { kind = "cct", path = "/light/", range = { 3000, 6500 }, single = true, mode = "white" },
+  },
+  ["SHBDUO-1"] = { kind = "cct", path = "/light/", range = { 2700, 6500 } },
+}
+local DIMMED = { kind = "light", path = "/light/" }
+
+--- The modes of models whose /settings may not list them.
+local MODES = {
+  SHRGBW2 = { "color", "white" },
+  ["SHCB-1"] = { "color", "white" },
+}
+
+--- How a device's lights read and are set in its current mode.
+--- @param shelly table|nil /shelly
+--- @param settings table|nil /settings
+--- @return { kind: string, path: string, range: integer[]|nil, single: boolean|nil, mode: string|nil }
+local function lightsOf(shelly, settings)
+  local entry = LIGHTS[Select(shelly, "type")]
+  if not entry then
+    return DIMMED
+  end
+  if entry.kind then
+    return entry
+  end
+  return entry[Select(settings, "mode")] or DIMMED
+end
 
 --- The firmware that has /settings/actions, where action URLs are set.
 Gen1.ACTIONS_FIRMWARE = "1.8.0"
@@ -129,6 +173,58 @@ function Gen1.updates(update)
   return out
 end
 
+--- The mode a light-mode device's reading shows its lights in, when that isn't the mode its settings say: the device
+--- changed mode without the driver, or hasn't restarted into the one it was given. Nil when they agree.
+--- @param shelly table|nil /shelly
+--- @param settings table|nil /settings
+--- @param status table|nil /status
+--- @return string|nil mode
+function Gen1.otherMode(shelly, settings, status)
+  if not MODES[Select(shelly, "type")] then
+    return nil
+  end
+  local said, shown = Select(settings, "mode"), Select(status, "lights", 1, "mode")
+  if type(said) == "string" and type(shown) == "string" and said ~= shown then
+    return shown
+  end
+  return nil
+end
+
+--- A reading without its lights, for one taken in another mode than the settings', whose lights can't be read.
+--- @param status table /status
+--- @return table
+function Gen1.withoutLights(status)
+  local out = {}
+  for k, v in pairs(list(status)) do
+    if k ~= "lights" and k ~= "meters" then
+      out[k] = v
+    end
+  end
+  return out
+end
+
+--- The modes a device can be put in, its current one first; empty for a device without modes.
+--- @param shelly table
+--- @param settings table
+--- @return string[]
+local function modesOf(shelly, settings)
+  local mode = Select(settings, "mode")
+  if type(mode) ~= "string" then
+    return {}
+  end
+  local out = { mode }
+  local others = list(Select(settings, "alt_modes"))
+  if #others == 0 then
+    others = MODES[Select(shelly, "type")] or {}
+  end
+  for _, other in ipairs(others) do
+    if tostring(other) ~= mode then
+      out[#out + 1] = tostring(other)
+    end
+  end
+  return out
+end
+
 --- The device's identity, as Shelly.GetDeviceInfo gives it.
 --- @param shelly table /shelly
 --- @param settings table /settings
@@ -147,7 +243,7 @@ function Gen1.info(shelly, settings)
     name = type(settings.name) == "string" and settings.name or nil,
   }
   -- Only a device with more than one mode has a profile, as on Gen2.
-  if type(settings.mode) == "string" and #list(settings.alt_modes) > 0 then
+  if #modesOf(shelly, settings) > 1 then
     info.profile = settings.mode
   end
   return info
@@ -180,9 +276,11 @@ end
 --- The device's components and their settings, as Shelly.GetConfig gives them.
 --- @param settings table /settings
 --- @param status table /status, which tells how many inputs there are
+--- @param shelly table|nil /shelly, which tells what kind of lights there are
 --- @return table<string, table> config
-function Gen1.config(settings, status)
+function Gen1.config(settings, status, shelly)
   settings, status = list(settings), list(status)
+  local lights = lightsOf(shelly, settings)
   local config = { sys = { device = { name = ownName(settings.name) } } }
   if rollerMode(settings) then
     for i, _ in ipairs(list(settings.rollers)) do
@@ -194,7 +292,11 @@ function Gen1.config(settings, status)
     end
   end
   for i, light in ipairs(list(settings.lights)) do
-    config["light:" .. (i - 1)] = { id = i - 1, name = ownName(Select(light, "name")) }
+    if lights.single and i > 1 then
+      break
+    end
+    config[lights.kind .. ":" .. (i - 1)] =
+      { id = i - 1, name = ownName(Select(light, "name")), ct_range = lights.range }
   end
   for i, input in ipairs(list(status.inputs)) do
     if type(input) == "table" then
@@ -279,10 +381,14 @@ function Gen1.status(status, settings, shelly)
       end
     end
   end
+  local lights = lightsOf(shelly, settings)
   for i, light in ipairs(list(status.lights)) do
+    if lights.single and i > 1 then
+      break
+    end
     if type(light) == "table" then
       local watts, wh = metered(status, shelly, i)
-      out["light:" .. (i - 1)] = {
+      local entry = {
         id = i - 1,
         output = light.ison == true,
         brightness = tonumber(light.brightness),
@@ -290,6 +396,16 @@ function Gen1.status(status, settings, shelly)
         apower = watts,
         aenergy = wh and { total = wh } or nil,
       }
+      if lights.kind == "rgbw" then
+        -- In color the level is the gain; brightness is the white mode's.
+        local r, g, b = tonumber(light.red), tonumber(light.green), tonumber(light.blue)
+        entry.brightness = tonumber(light.gain)
+        entry.rgb = r and g and b and { r, g, b } or nil
+        entry.white = tonumber(light.white)
+      elseif lights.kind == "cct" then
+        entry.ct = tointeger(light.temp)
+      end
+      out[lights.kind .. ":" .. (i - 1)] = entry
     end
   end
   for i, input in ipairs(list(status.inputs)) do
@@ -345,22 +461,34 @@ function Gen1.url(path, pairs_)
   return #parts > 0 and (path .. "?" .. table.concat(parts, "&")) or path
 end
 
---- The longest fade a Gen1 dimmer takes; it refuses a longer one.
+--- The longest fade a Gen1 light takes; it refuses a longer one.
 Gen1.MAX_TRANSITION_MS = 5000
 
 --- @param seconds any
---- @return integer|nil ms Clamped to what a Gen1 dimmer takes.
+--- @return integer|nil ms Clamped to what a Gen1 light takes.
 local function ms(seconds)
   local s = tonumber(seconds)
   return s and s > 0 and math.min(Gen1.MAX_TRANSITION_MS, math.floor(s * 1000 + 0.5)) or nil
 end
 
+--- @param value any
+--- @param lo integer
+--- @param hi integer
+--- @return integer|nil
+local function clamp(value, lo, hi)
+  local n = tonumber(value)
+  return n and math.max(lo, math.min(hi, math.floor(n + 0.5))) or nil
+end
+
 --- The Gen1 request for a Gen2 call, or nil when Gen1 has none.
 --- @param method string
 --- @param params table|nil
+--- @param shelly table|nil /shelly, which tells how the device's lights are set
+--- @param settings table|nil /settings, which tells the mode they are in
 --- @return string|nil path The path with its query.
-function Gen1.request(method, params)
+function Gen1.request(method, params, shelly, settings)
   params = list(params)
+  local lights = lightsOf(shelly, settings)
   local id = tointeger(params.id) or 0
   if method == "Switch.Set" then
     return Gen1.url(
@@ -381,10 +509,31 @@ function Gen1.request(method, params)
     return "/roller/" .. id .. "/calibrate"
   elseif method == "Cover.GetStatus" then
     return "/roller/" .. id
-  elseif method == "Light.Set" then
-    return Gen1.url("/light/" .. id, {
+  elseif method == "Light.Set" and lights.kind == "light" then
+    return Gen1.url(lights.path .. id, {
       { "turn", params.on and "on" or "off" },
-      { "brightness", tointeger(params.brightness) },
+      { "brightness", clamp(params.brightness, 0, 100) },
+      { "transition", ms(params.transition_duration) },
+    })
+  elseif method == "RGBW.Set" and lights.kind == "rgbw" then
+    local rgb = list(params.rgb)
+    return Gen1.url(lights.path .. id, {
+      { "turn", params.on and "on" or "off" },
+      { "mode", lights.mode },
+      { "red", clamp(rgb[1], 0, 255) },
+      { "green", clamp(rgb[2], 0, 255) },
+      { "blue", clamp(rgb[3], 0, 255) },
+      { "white", clamp(params.white, 0, 255) },
+      { "gain", clamp(params.brightness, 0, 100) },
+      { "transition", ms(params.transition_duration) },
+    })
+  elseif method == "CCT.Set" and lights.kind == "cct" then
+    local range = lights.range or {}
+    return Gen1.url(lights.path .. id, {
+      { "turn", params.on and "on" or "off" },
+      { "mode", lights.mode },
+      { "brightness", clamp(params.brightness, 0, 100) },
+      { "temp", range[1] and clamp(params.ct, range[1], range[2]) or nil },
       { "transition", ms(params.transition_duration) },
     })
   elseif method == "Shelly.Reboot" then
@@ -443,14 +592,12 @@ end
 
 --- The modes a device can be put in, as Shelly.ListProfiles gives them.
 --- @param settings table
+--- @param shelly table|nil
 --- @return table result
-function Gen1.profiles(settings)
+function Gen1.profiles(settings, shelly)
   local profiles = {}
-  if type(Select(settings, "mode")) == "string" then
-    profiles[settings.mode] = {}
-    for _, mode in ipairs(list(settings.alt_modes)) do
-      profiles[tostring(mode)] = {}
-    end
+  for _, mode in ipairs(modesOf(shelly, settings)) do
+    profiles[mode] = {}
   end
   return { profiles = profiles }
 end

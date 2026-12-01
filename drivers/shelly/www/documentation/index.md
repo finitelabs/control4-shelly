@@ -193,8 +193,8 @@ makes it this driver's device. The list is filled when the driver starts with
 **IP Address** blank, each time **Find and Add Shellys** runs, and each time the
 driver looks for its device while the device is offline.
 
-Gen1 relays, dimmers and plugs are listed like any other Shelly; see
-[Gen1 Shellys](#gen1-shellys). Other Gen1 models are listed with
+Gen1 relays, dimmers, plugs, RGBW2s and bulbs are listed like any other Shelly;
+see [Gen1 Shellys](#gen1-shellys). Other Gen1 models are listed with
 `Gen1 not yet supported`. This version of the driver doesn't connect to them, so
 picking one changes nothing.
 
@@ -320,11 +320,12 @@ Displays the device's hardware address.
 #### Device Mode
 
 Shows only on a Shelly with more than one mode, such as a 2PM, which runs as two
-switches or as one cover, or a 3EM, which meters three phases or three single
-circuits. Lists the modes the Shelly has, at the one it runs in. Picking another
-puts the Shelly in it: the Shelly restarts, and the driver reads it again and
-sets up its connections for the new mode, removing the ones the mode no longer
-has and adding Shelly Lights and Shelly Shades for the new ones (see
+switches or as one cover, a 3EM, which meters three phases or three single
+circuits, or a Gen1 RGBW2, which runs as one color light or four dimmed ones.
+Lists the modes the Shelly has, at the one it runs in. Picking another puts the
+Shelly in it: the Shelly restarts, and the driver reads it again and sets up its
+connections for the new mode, removing the ones the mode no longer has and
+adding Shelly Lights and Shelly Shades for the new ones (see
 [Set Up Lights](#set-up-lights) and [Set Up Shades](#set-up-shades)).
 
 > [!WARNING]
@@ -611,12 +612,13 @@ Device** while it is awake, so the driver can point them at the new one.
 ## Gen1 Shellys
 
 The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 2.5 (in
-relay or roller mode), Dimmer 2 and Plug S. Each gets the same connections,
-variables and events as a Gen2 device with the same outputs, inputs, cover or
-light. Pick one in **Device** or type its **IP Address**; the driver asks the
-device which generation it is, and asks again if a device of the other
-generation later answers at that address. If its login name isn't `admin`, enter
-it in **Username**.
+relay or roller mode), Dimmer 2, Plug S, RGBW2 (in color or white mode), Duo,
+Duo RGBW and Vintage. Each gets the same connections, variables and events as a
+Gen2 device with the same outputs, inputs, cover or light. Pick one in
+**Device** or type its **IP Address**; the driver asks the device which
+generation it is, and asks again if a device of the other generation later
+answers at that address. If its login name isn't `admin`, enter it in
+**Username**.
 
 A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
 ways, and reads the device again on each:
@@ -644,6 +646,24 @@ ways, and reads the device again on each:
 A Gen1 input's presses are read from the device's count of them, so a single,
 double, triple and long press each fire their event once the device reports the
 press. Holding a button fires Long Pressed on release, not while held.
+
+Gen1 lights get a Shelly Light each, as a Gen2 light does (see
+[Set Up Lights](#set-up-lights)):
+
+- **RGBW2 in color mode:** one color light. Its level is the device's gain.
+- **RGBW2 in white mode:** four dimmed lights, one per channel.
+- **Duo:** a tunable white from 2700 K to 6500 K.
+- **Duo RGBW:** a color light in color mode, and a tunable white from 3000 K to
+  6500 K in white mode.
+- **Vintage:** a dimmed light.
+
+On a color light, setting a color turns its white channel off. If the device's
+mode is changed in the Shelly app, the driver reads its settings again and swaps
+its Shelly Lights to match.
+
+**Device Mode** switches the RGBW2 and the Duo RGBW between color and white.
+Gen1 lights fade for at most 5 seconds; a longer fade is cut to 5 seconds. A
+light effect started in the Shelly app isn't shown.
 
 **Encrypted Connection** stays `No`: Gen1 Shellys have none.
 

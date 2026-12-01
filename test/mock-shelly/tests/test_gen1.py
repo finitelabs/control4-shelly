@@ -225,3 +225,67 @@ async def test_coiot_packet_options_walk_to_the_payload(mock):
         pos += length
     assert number == 3420
     assert packet[pos + 1 :] == inst.device.coiot_payload()
+
+
+async def test_rgbw2_color_takes_its_channels_and_gain(mock):
+    inst, client = await mock("gen1-rgbw2")
+    resp = await client.get(
+        "/color/0?turn=on&red=10&green=20&blue=30&white=0&gain=55&transition=2000"
+    )
+    assert resp.status == 200
+    light = (await (await client.get("/status")).json())["lights"][0]
+    assert (light["ison"], light["red"], light["green"], light["blue"], light["gain"]) == (
+        True,
+        10,
+        20,
+        30,
+        55,
+    )
+    for bad in ("red=256", "gain=101", "white=-1", "transition=5001"):
+        assert (await client.get(f"/color/0?{bad}")).status == 400, bad
+    assert (await client.get("/white/0?turn=on")).status == 400
+
+
+async def test_rgbw2_white_sets_each_channel(mock):
+    inst, client = await mock("gen1-rgbw2")
+    await client.post("/_mock/mode", json={"mode": "white"})
+    await wait_up(inst)
+    assert (await client.get("/white/2?turn=on&brightness=40")).status == 200
+    lights = (await (await client.get("/status")).json())["lights"]
+    assert (lights[2]["ison"], lights[2]["brightness"]) == (True, 40)
+    assert lights[0]["ison"] is False
+    assert (await client.get("/color/0?red=1")).status == 400
+    assert (await client.get("/white/0?red=1")).status == 400
+
+
+async def test_duo_takes_a_white_in_its_range(mock):
+    inst, client = await mock("gen1-duo")
+    assert (await (await client.get("/shelly")).json())["type"] == "SHBDUO-1"
+    assert (await client.get("/light/0?turn=on&brightness=30&temp=4000")).status == 200
+    light = (await (await client.get("/status")).json())["lights"][0]
+    assert (light["ison"], light["brightness"], light["temp"]) == (True, 30, 4000)
+    assert (await client.get("/light/0?temp=2600")).status == 400
+    assert (await client.get("/light/0?temp=6600")).status == 400
+    assert (await client.get("/light/0?red=1")).status == 400
+
+
+async def test_vintage_dims_and_has_no_white(mock):
+    inst, client = await mock("gen1-vintage")
+    assert (await client.get("/light/0?turn=on&brightness=20")).status == 200
+    assert (await (await client.get("/status")).json())["lights"][0]["brightness"] == 20
+    assert (await client.get("/light/0?temp=3000")).status == 400
+
+
+async def test_duo_rgbw_has_color_and_white_modes(mock):
+    inst, client = await mock("gen1-duo-rgbw")
+    settings = await (await client.get("/settings")).json()
+    assert settings["mode"] == "color" and settings["alt_modes"] == ["white"]
+    assert (await client.get("/light/0?turn=on&red=5&green=6&blue=7&gain=50")).status == 200
+    assert (await client.get("/light/0?temp=2900")).status == 400
+    resp = await client.get("/settings?mode=white")
+    assert (await resp.json())["mode"] == "white"
+    await wait_up(inst)
+    assert (await client.get("/light/0?turn=on&temp=5000&brightness=70")).status == 200
+    light = (await (await client.get("/status")).json())["lights"][0]
+    assert (light["mode"], light["temp"], light["brightness"]) == ("white", 5000, 70)
+    assert (await client.get("/light/0?red=5")).status == 400
