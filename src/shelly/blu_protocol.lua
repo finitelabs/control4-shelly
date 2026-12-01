@@ -1,6 +1,6 @@
 --- What the Shelly driver and a Shelly BLU say to each other. A Shelly BLU is one BLU (Bluetooth) device, keyed by its
 --- Bluetooth address; any Shelly that hosts the device reports it, so one Shelly BLU can hear from several Shelly
---- drivers. Every Shelly driver that hosts the device sends to its Shelly BLU by device id (C4:SendToDevice), found
+--- drivers. Every Shelly driver that hosts the device sends to its Shelly BLU by device id (SendToDevice), found
 --- through the ADDRESS variable each Shelly BLU keeps. The Shelly driver that set the Shelly BLU up is also bound to it
 --- (class SHELLY_BLU), which gives it its address. Every message is one parameter, body, a serialized table.
 ---
@@ -74,7 +74,7 @@ BluProtocol.ADDRESS_VARIABLE = "ADDRESS"
 --- @param command string
 --- @param body table
 function BluProtocol.send(device, command, body)
-  C4:SendToDevice(device, command, { body = SerializeSafe(body) })
+  SendToDevice(device, command, { body = SerializeSafe(body) })
 end
 
 --- @param params table|nil

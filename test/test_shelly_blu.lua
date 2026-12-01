@@ -23,9 +23,16 @@ local Blu = require("shelly.blu")
 local Protocol = require("shelly.blu_protocol")
 
 -- What each Shelly BLU was told, by device id.
-local told = {}
+local told, sends = {}, 0
 function C4:SendToDevice(id, command, params)
+  sends = sends + 1
   told[#told + 1] = { to = id, command = command, body = DeserializeSafe(params.body) }
+end
+-- Counts the sends that go through the driver's traced wrapper.
+local wrapped, wrapper = 0, SendToDevice
+function SendToDevice(...)
+  wrapped = wrapped + 1
+  return wrapper(...)
 end
 local function toldTo(id, command)
   local out = {}
@@ -360,4 +367,7 @@ ShimFireTimers()
 T.eq("ends on the driver's own timer", late and #late, 0)
 
 print = realPrint
+T.section("sends")
+T.eq("every message goes through the traced send", wrapped, sends)
+
 T.finish()
