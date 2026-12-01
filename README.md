@@ -537,7 +537,9 @@ to sleep doesn't fire it.
 Fires when the Shelly offers firmware newer than it runs, on the channel
 **Firmware Channel** picks, that it didn't offer before. An offer the driver
 finds when it starts doesn't fire it, and neither does changing **Firmware
-Channel**.
+Channel**. **Check for Firmware Update** and **Update Firmware** both ask the
+Shelly for new firmware first, so either can fire it; with **Update Firmware**
+it fires just before the update starts.
 
 ### Output N On / Output N Off
 
