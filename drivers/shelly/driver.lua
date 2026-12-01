@@ -384,6 +384,8 @@ connection = Link.new({
   onStatus = callbacks.onStatus,
   onGen = function(gen)
     persist:set(GEN_PERSIST_KEY, gen)
+    -- A Gen1 light fades for at most 5 s, which its Shelly Light offers and times its ramps by.
+    lights.maxFadeMs = gen == 1 and Gen1.MAX_TRANSITION_MS or nil
     showGen1()
     if gen ~= 1 then
       battery:serve(false)

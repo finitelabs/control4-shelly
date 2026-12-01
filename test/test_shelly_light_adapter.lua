@@ -41,6 +41,12 @@ local device = dimmer:declare({ kind = "light", color = false })
 T.eq("a dimmer dims, in whole percent", { device.dims, device.levelSteps }, { true, 100 })
 T.eq("with no color or whites", { device.color, device.cct }, { false, nil })
 T.eq("and fades itself", device.fade.kind, "device")
+T.eq("as long as the proxy asks, with no limit given", device.fade.maxMs, nil)
+T.eq(
+  "a Gen1 light's fades are capped at its limit",
+  Adapter.new(5002):declare({ kind = "light", maxFadeMs = 5000 }).fade.maxMs,
+  5000
+)
 local strip = Adapter.new(5002)
 device = strip:declare({ kind = "rgbcct", color = true, minK = 2700, maxK = 6500 })
 T.eq("a strip has color and its Kelvin range", { device.color, device.cct }, { true, { minK = 2700, maxK = 6500 } })

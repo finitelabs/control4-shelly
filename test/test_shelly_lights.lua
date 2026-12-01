@@ -121,6 +121,12 @@ T.truthy("each told its state on sync", info and state)
 T.eq("a dimmer has no color", info.color or info.minK or false, false)
 T.eq("its on and brightness", { state.on, state.brightness }, { true, 40 })
 T.eq("its power and energy in kWh", { state.power, state.energy }, { 12.5, 1.5 })
+T.eq("and no fade limit on a device without one", info.maxFadeMs, nil)
+lights.maxFadeMs = 5000
+lights:tell(lights.items["light:0"])
+local limited = stateTo(dimmer.bindingId)
+T.eq("a Gen1 device's limit goes with it", limited and limited.maxFadeMs, 5000)
+lights.maxFadeMs = nil
 info, state = stateTo(strip.bindingId)
 T.eq("the strip shows color and whites", { info.color, info.minK, info.maxK }, { true, 3000, 6000 })
 T.eq("lit in color, from its color part", { state.on, state.brightness, state.rgb and state.rgb[1] }, { true, 80, 255 })

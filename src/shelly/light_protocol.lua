@@ -14,6 +14,7 @@
 --- @field color boolean It shows full color.
 --- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
 --- @field maxK integer|nil Its coolest white in Kelvin.
+--- @field maxFadeMs integer|nil The longest fade the device runs, on one that has a limit below the proxy's.
 
 --- @class ShellyLightState
 --- @field on boolean

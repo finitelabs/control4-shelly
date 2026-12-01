@@ -126,14 +126,16 @@ local function whiteRange(item)
 end
 
 --- @param item ShellyLightItem
+--- @param maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
 --- @return ShellyLightInfo
-function Lights.info(item)
+function Lights.info(item, maxFadeMs)
   local minK, maxK = whiteRange(item)
   return {
     kind = item.kind,
     color = item.kind == "rgb" or item.kind == "rgbw" or item.kind == "rgbcct",
     minK = minK,
     maxK = maxK,
+    maxFadeMs = maxFadeMs,
   }
 end
 
@@ -253,7 +255,7 @@ function Lights:tell(item)
     return
   end
   SendToProxy(item.bindingId, Protocol.STATE, {
-    light = SerializeSafe(Lights.info(item)),
+    light = SerializeSafe(Lights.info(item, self.maxFadeMs)),
     state = SerializeSafe(state),
   }, "NOTIFY")
 end

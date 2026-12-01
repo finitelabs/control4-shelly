@@ -33,7 +33,7 @@ function Adapter:declare(info)
     cct = minK and maxK and { minK = minK, maxK = maxK } or nil,
     colorWhileOff = "send",
     levelSteps = LEVEL_STEPS,
-    fade = { kind = "device", curve = "linear" },
+    fade = { kind = "device", curve = "linear", maxMs = tointeger(info.maxFadeMs) },
   }
 end
 
