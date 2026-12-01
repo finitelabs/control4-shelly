@@ -1,0 +1,100 @@
+{
+  "name": "Mock EM",
+  "gen": 1,
+  "type": "SHEM",
+  "hostname_prefix": "shellyem",
+  "mac": "02000000B024",
+  "ip": "192.0.2.54",
+  "fw": "20230913-112003/v1.14.0-gcb84623",
+  "shelly": {
+    "num_outputs": 1,
+    "num_emeters": 2
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "source": "http",
+        "is_valid": true
+      }
+    ],
+    "emeters": [
+      {
+        "power": 1520.4,
+        "reactive": -85.2,
+        "pf": 0.98,
+        "voltage": 231.6,
+        "is_valid": true,
+        "total": 125000.0,
+        "total_returned": 500.0
+      },
+      {
+        "power": 0,
+        "reactive": 0,
+        "pf": 0,
+        "voltage": 0,
+        "is_valid": false,
+        "total": 0.0,
+        "total_returned": 0.0
+      }
+    ]
+  },
+  "settings": {
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ],
+    "emeters": [
+      {
+        "appliance_type": "General",
+        "ctraf_type": 50,
+        "max_power": 0
+      },
+      {
+        "appliance_type": "General",
+        "ctraf_type": 50,
+        "max_power": 0
+      }
+    ]
+  },
+  "actions": {
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "over_power_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "under_power_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

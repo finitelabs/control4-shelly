@@ -39,6 +39,7 @@ class Gen1Device:
         if profile.get("password") is not None:
             self.set_password(profile["password"])
         self.asleep = False
+        self.gas_muted = False
         self.boot_at = clock()
         self.reboot_requests = []
         self.next_mode = None
@@ -334,11 +335,47 @@ class Gen1Device:
         self._changed()
         return light, None
 
+    def gas(self, command):
+        """GET /self_test, /mute or /unmute on a Gas. A self-test runs at once and ends as the device says one that
+        passed does, with the test alarm. Returns ({"ok": true}, error)."""
+        status = self.status()
+        sensor = status.get("gas_sensor")
+        if sensor is None:
+            return None, "No gas sensor"
+        if command == "self_test":
+            self.status_extra["gas_sensor"] = dict(
+                sensor, self_test_state="completed", alarm_state="test"
+            )
+            self._changed()
+        elif command in ("mute", "unmute"):
+            self.gas_muted = command == "mute"
+        return {"ok": True}, None
+
+    def valve(self, idx, query):
+        """GET /settings/valve/<id>?go=open|close on a Gas. Moves at once. Returns (valve, error)."""
+        valves, valve = self._channel("valves", idx)
+        if valve is None:
+            return None, f"Bad valve index {idx}"
+        go = query.get("go")
+        if go is None:
+            return valve, None
+        if go not in ("open", "close"):
+            return None, f"Bad go '{go}'"
+        if valve.get("state") == "not_connected":
+            return None, "Valve not connected"
+        valve["state"] = "opened" if go == "open" else "closed"
+        self.status_extra["valves"] = valves
+        self._changed()
+        return valve, None
+
     def press(self, idx, event):
-        """A press on input idx: S, L, SS or SSS, counted as the device counts them."""
+        """A press on input idx: S, L, SS, SSS, or on an i3 SL or LS, counted as the device counts them."""
+
         inputs = copy.deepcopy(self.status().get("inputs") or [])
         inputs[idx]["event"] = event
         inputs[idx]["event_cnt"] = inputs[idx].get("event_cnt", 0) + 1
+        if "last_sequence" in inputs[idx]:
+            inputs[idx]["last_sequence"] = event
         self.status_extra["inputs"] = inputs
         self._changed()
 

@@ -2,7 +2,8 @@
 ---
 --- - switch: a CONTACT_SENSOR connection, Closed while the input is on.
 --- - button: a BUTTON_LINK connection that taps and holds as a keypad button does (DO_PUSH then DO_CLICK, or
----   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events.
+---   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events,
+---   and Short Then Long Pressed and Long Then Short Pressed on a button the device tells those of.
 --- - count: a COUNTER_N variable with the device's total count.
 --- - analog: an INPUT_N_PERCENT variable with the device's reading in percent.
 ---
@@ -61,6 +62,12 @@ local BUTTON_EVENTS = {
   { key = "long", name = "Long Pressed", says = "is held" },
 }
 
+--- The events of a button that also tells a short press then a long one, and a long then a short.
+local COMBO_EVENTS = {
+  { key = "short_long", name = "Short Then Long Pressed", says = "is pressed, then held" },
+  { key = "long_short", name = "Long Then Short Pressed", says = "is held, then pressed" },
+}
+
 --- @param key string
 --- @return integer|nil id
 local function idOf(key)
@@ -117,8 +124,9 @@ end
 --- @param key string
 --- @param name string The events' name.
 --- @param linkName string The connection's name.
+--- @param combos boolean Whether the button tells a short press then a long one, and a long then a short.
 --- @return ShellyButton|nil
-function Inputs:_addButton(key, name, linkName)
+function Inputs:_addButton(key, name, linkName, combos)
   local binding =
     bindings:getOrAddDynamicBinding(Inputs.BUTTON_NAMESPACE, key, "CONTROL", false, linkName, "BUTTON_LINK")
   if not binding then
@@ -136,6 +144,18 @@ function Inputs:_addButton(key, name, linkName)
       name .. " " .. e.name,
       "When " .. name .. " " .. e.says
     )
+  end
+  for _, e in ipairs(COMBO_EVENTS) do
+    if combos then
+      events:getOrAddEvent(
+        Inputs.EVENTS_NAMESPACE,
+        key .. ":" .. e.key,
+        name .. " " .. e.name,
+        "When " .. name .. " " .. e.says
+      )
+    elseif Select(events:getEvents(), Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key) then
+      programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
+    end
   end
   return item
 end
@@ -197,6 +217,11 @@ function Inputs:_removeButton(key)
   for _, e in ipairs(BUTTON_EVENTS) do
     programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
   end
+  for _, e in ipairs(COMBO_EVENTS) do
+    if Select(events:getEvents(), Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key) then
+      programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
+    end
+  end
   self.buttons[key] = nil
 end
 
@@ -215,7 +240,7 @@ function Inputs:sync(config, status)
         self:_addContact(key, name)
       elseif cfg.type == "button" then
         buttons[key] = true
-        self:_addButton(key, name, own or (name .. " Button"))
+        self:_addButton(key, name, own or (name .. " Button"), cfg.combos == true)
       end
       local kind = READINGS[cfg.type]
       local variable = kind and string.format(kind.variable, id + 1) or nil
@@ -336,6 +361,10 @@ function Inputs:event(event)
     fire("double")
   elseif what == "triple_push" then
     fire("triple")
+  elseif what == "short_long_push" then
+    fire("short_long")
+  elseif what == "long_short_push" then
+    fire("long_short")
   end
 end
 

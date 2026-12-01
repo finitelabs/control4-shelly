@@ -102,6 +102,30 @@
     {
       "port": 18124,
       "profile": "gen1-motion"
+    },
+    {
+      "port": 18125,
+      "profile": "gen1-i3"
+    },
+    {
+      "port": 18126,
+      "profile": "gen1-plug-us"
+    },
+    {
+      "port": 18127,
+      "profile": "gen1-1l"
+    },
+    {
+      "port": 18128,
+      "profile": "gen1-uni"
+    },
+    {
+      "port": 18129,
+      "profile": "gen1-em"
+    },
+    {
+      "port": 18130,
+      "profile": "gen1-gas"
     }
   ]
 }

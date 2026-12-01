@@ -143,4 +143,30 @@ do
   T.eq("without its energy, which it doesn't give", shown("CHANNEL_1_ENERGY"), nil)
 end
 
+T.section("a channel that reports reactive power")
+do
+  local gen1 = Meters:new()
+  local channel = { id = 0, act_power = 1520.44, reactive_power = -85.24, voltage = 231.6 }
+  gen1:sync({}, { ["em1:0"] = channel })
+  T.eq("reactive power", shown("CHANNEL_1_REACTIVE_POWER"), "-85.2")
+  T.eq("power", shown("CHANNEL_1_POWER"), "1520.4")
+  gen1:sync({}, { ["em1:0"] = em1(0, 5.0) })
+  T.eq("one that doesn't has none", shown("CHANNEL_1_REACTIVE_POWER"), nil)
+end
+
+T.section("an analog input's voltage")
+do
+  local analog = Meters:new()
+  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 11.314 } })
+  T.eq("the first add-on input is 1", shown("ANALOG_1_VOLTAGE"), "11.31")
+  analog:changed("voltmeter:100", { id = 100, voltage = 3.3 })
+  T.eq("a new reading", shown("ANALOG_1_VOLTAGE"), "3.3")
+  analog:changed("voltmeter:100", { id = 100 })
+  T.eq("one with no reading goes", shown("ANALOG_1_VOLTAGE"), nil)
+  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 1 }, ["voltmeter:101"] = { id = 101, voltage = 2 } })
+  T.eq("the second is 2", shown("ANALOG_2_VOLTAGE"), "2")
+  Meters:new():sync({}, {})
+  T.eq("after a restart without it, it goes", shown("ANALOG_2_VOLTAGE"), nil)
+end
+
 T.finish()

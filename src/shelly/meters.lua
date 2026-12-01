@@ -7,8 +7,10 @@
 --- - emdata:N, that meter's energy in kWh: METER_PHASE_P_ENERGY and METER_PHASE_P_RETURNED_ENERGY for each phase, then
 ---   METER_TOTAL_ENERGY and METER_TOTAL_RETURNED_ENERGY.
 --- - em1:N, a single-circuit meter: CHANNEL_N_POWER, CHANNEL_N_APPARENT_POWER, CHANNEL_N_VOLTAGE, CHANNEL_N_CURRENT,
----   CHANNEL_N_POWER_FACTOR and CHANNEL_N_FREQUENCY, where N is its id plus 1.
+---   CHANNEL_N_POWER_FACTOR and CHANNEL_N_FREQUENCY, where N is its id plus 1, and CHANNEL_N_REACTIVE_POWER (var) on a
+---   meter that reports it.
 --- - em1data:N, that channel's energy in kWh: CHANNEL_N_ENERGY and CHANNEL_N_RETURNED_ENERGY.
+--- - voltmeter:N, an analog input's voltage: ANALOG_N_VOLTAGE (V), where N counts add-on inputs from 100 as 1.
 ---
 --- A second three-phase meter's variables start METER_2_, and so on. Each variable is set only when its rounded value
 --- changes. One whose reading the device stops giving, as it does for a reading it can't take, is removed, and so is
@@ -35,6 +37,7 @@ local INSTANT = {
   { field = "current", suffix = "CURRENT", format = "%.3f" },
   { field = "pf", suffix = "POWER_FACTOR", format = "%.2f" },
   { field = "freq", suffix = "FREQUENCY", format = "%.1f" },
+  { field = "reactive_power", suffix = "REACTIVE_POWER", format = "%.1f" },
 }
 
 --- A three-phase meter's totals and neutral.
@@ -103,6 +106,10 @@ local KINDS = {
       { name = prefix .. "RETURNED_ENERGY", field = "total_act_ret_energy", scale = 1000 },
     }
   end,
+  voltmeter = function(id)
+    local n = id >= 100 and id - 99 or id + 1
+    return { { name = string.format("ANALOG_%d_VOLTAGE", n), field = "voltage", format = "%.2f" } }
+  end,
 }
 
 --- The variables a metering component can give, or nil for a component that isn't one.
@@ -121,7 +128,7 @@ end
 --- @param name string
 --- @return boolean
 local function ours(name)
-  return name:match("^METER_") ~= nil or name:match("^CHANNEL_%d+_") ~= nil
+  return name:match("^METER_") ~= nil or name:match("^CHANNEL_%d+_") ~= nil or name:match("^ANALOG_%d+_VOLTAGE$") ~= nil
 end
 
 --- @param variable table

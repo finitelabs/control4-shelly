@@ -58,23 +58,36 @@ do
   T.truthy("a found 2.5 is supported", Gen1.supportedId("shellyswitch25-02000000B001"))
   T.truthy("a found Plug S is supported", Gen1.supportedId("shellyplug-s-AABBCC"))
   T.truthy("a found Door/Window 2 is", Gen1.supportedId("shellydw2-AABBCC"))
-  T.falsy("a found i3 is not yet", Gen1.supportedId("shellyix3-AABBCC"))
   for _, model in ipairs({ "SHSW-1", "SHSW-PM", "SHSW-25", "SHDM-2", "SHPLG-S" }) do
     T.truthy(model .. " is supported", Gen1.supported(model))
   end
-  for _, model in ipairs({ "SHSW-L", "SHSW-21", "SHDM-1", "SHPLG-1", "SHPLG2-1", "SHPLG-U1", "SHIX3-1", "SHUNI-1" }) do
-    T.falsy(model .. " is not yet, as it is untested", Gen1.supported(model))
+  for _, model in ipairs({ "SHSW-L", "SHPLG-U1", "SHIX3-1", "SHUNI-1", "SHEM", "SHGS-1" }) do
+    T.truthy(model .. " is supported", Gen1.supported(model))
   end
   for _, id in ipairs({
     "shelly1l-AABBCC",
+    "shellyplug-u1-AABBCC",
+    "shellyplugus-AABBCC",
+    "shellyix3-AABBCC",
+    "shellyuni-AABBCC",
+    "shellyem-AABBCC",
+    "shellygas-AABBCC",
+  }) do
+    T.truthy("a found " .. id .. " is", Gen1.supportedId(id))
+  end
+  for _, model in ipairs({ "SHSW-21", "SHDM-1", "SHPLG-1", "SHPLG2-1", "SHEM-3", "SHTRV-01", "SHSM-01" }) do
+    T.falsy(model .. " is not yet, as it is untested", Gen1.supported(model))
+  end
+  for _, id in ipairs({
     "shellyswitch-AABBCC",
     "shellydimmer-AABBCC",
     "shellyplug-AABBCC",
-    "shellyix3-AABBCC",
-    "shellyuni-AABBCC",
+    "shellyem3-AABBCC",
+    "shellytrv-AABBCC",
   }) do
     T.falsy(id .. " is not yet", Gen1.supportedId(id))
   end
+
   T.truthy("a found Dimmer 2 is", Gen1.supportedId("shellydimmer2-AABBCC"))
 end
 
@@ -436,6 +449,221 @@ do
   T.eq("a triple", names(Gen1.events(before, after("SSS", 4))), { "input:0 triple_push" })
   T.eq("the first reading is taken in silence", Gen1.events(nil, after("S", 9)), {})
   T.eq("a count reset by a restart with no press says nothing", Gen1.events(before, after("", 0)), {})
+end
+
+T.section("i3: three inputs, with a short then long press and a long then short")
+do
+  local shelly = { type = "SHIX3-1", mac = "02000000B010", fw = "x/v1.14.0" }
+  local settings = {
+    device = { hostname = "shellyix3-02000000B010" },
+    inputs = {
+      { name = "Door", btn_type = "momentary" },
+      { name = nil, btn_type = "toggle" },
+      { name = nil, btn_type = "momentary" },
+    },
+  }
+  local raw = {
+    inputs = {
+      { input = 0, event = "", event_cnt = 4, last_sequence = "S" },
+      { input = 1, event = "", event_cnt = 0, last_sequence = "" },
+      { input = 0, event = "", event_cnt = 0, last_sequence = "" },
+    },
+    temperature_status = "Normal",
+  }
+  local config = Gen1.config(settings, raw, shelly)
+  T.eq("a button tells its combinations", config["input:0"], { id = 0, name = "Door", type = "button", combos = true })
+  T.eq("a switch input doesn't", config["input:1"], { id = 1, type = "switch" })
+  T.eq("the third is a button", config["input:2"].type, "button")
+  T.eq("no outputs", config["switch:0"], nil)
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("its inputs read", status["input:1"], { id = 1, state = true })
+  local function press(kind)
+    local after = { inputs = { { event = kind, event_cnt = 5 }, raw.inputs[2], raw.inputs[3] } }
+    local out = {}
+    for _, e in ipairs(Gen1.events(raw, after)) do
+      out[#out + 1] = e.component .. " " .. e.event
+    end
+    return out
+  end
+  T.eq("a short then long press", press("SL"), { "input:0 short_long_push" })
+  T.eq("a long then short press", press("LS"), { "input:0 long_short_push" })
+  local other = Gen1.config({ relays = { { btn_type = "momentary" } } }, { inputs = { { input = 0 } } }, SHELLY_25)
+  T.eq("another model's button doesn't", other["input:0"].combos, nil)
+end
+
+T.section("1L: one relay, two inputs set on the relay")
+do
+  local shelly = { type = "SHSW-L", mac = "02000000B011", fw = "x/v1.14.0", num_meters = 1 }
+  local settings = {
+    device = { hostname = "shelly1l-02000000B011" },
+    mode = "relay",
+    relays = { { name = "Porch", btn1_type = "momentary", btn2_type = "toggle" } },
+  }
+  local raw = {
+    relays = { { ison = true, source = "input" } },
+    meters = { { power = 7.5, total = 120, is_valid = true } },
+    inputs = { { input = 0, event = "", event_cnt = 0 }, { input = 1, event = "", event_cnt = 0 } },
+    temperature = 41.2,
+    tmp = { tC = 41.2, tF = 106.2, is_valid = true },
+  }
+  local config = Gen1.config(settings, raw, shelly)
+  T.eq("its relay", config["switch:0"], { id = 0, name = "Porch" })
+  T.eq("input 1 takes btn1_type", config["input:0"].type, "button")
+  T.eq("input 2 takes btn2_type", config["input:1"].type, "switch")
+  T.eq("its own temperature is no sensor", config["temperature:0"], nil)
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("on", status["switch:0"].output, true)
+  T.eq("power", status["switch:0"].apower, 7.5)
+  T.eq("energy", status["switch:0"].aenergy.total, 2)
+  T.eq("input 2 is on", status["input:1"].state, true)
+  T.eq("no temperature", status["temperature:0"], nil)
+end
+
+T.section("a device with outputs reports its own temperature, which is no sensor")
+do
+  local raw = {
+    relays = { { ison = false } },
+    meters = { { power = 0, total = 0, is_valid = true } },
+    tmp = { tC = 38.5, tF = 101.3, is_valid = true },
+  }
+  local plug = { type = "SHPLG-S", mac = "02000000B006", num_meters = 1 }
+  T.eq("no Plug S temperature", Gen1.status(raw, { relays = { {} } }, plug)["temperature:0"], nil)
+  T.eq("nor in its config", Gen1.config({ relays = { {} } }, raw, plug)["temperature:0"], nil)
+  local ht = Gen1.status({ tmp = { tC = 21.5, tF = 70.7, is_valid = true } }, {}, { type = "SHHT-1" })
+  T.eq("an H&T's is the room's", ht["temperature:0"], { id = 0, tC = 21.5, tF = 70.7 })
+end
+
+T.section("Plug US: one metered relay")
+do
+  local shelly = { type = "SHPLG-U1", mac = "02000000B012", fw = "x/v1.14.0", num_meters = 1 }
+  local raw = {
+    relays = { { ison = true, source = "button" } },
+    meters = { { power = 60.2, total = 6000, is_valid = true } },
+    tmp = { tC = 30, tF = 86, is_valid = true },
+  }
+  local settings = { relays = { { name = "Lamp" } } }
+  T.eq("the app name", Gen1.info(shelly, settings).app, "ShellyPlugUS")
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("power", status["switch:0"].apower, 60.2)
+  T.eq("energy", status["switch:0"].aenergy.total, 100)
+  T.eq("no temperature", status["temperature:0"], nil)
+end
+
+T.section("Uni: two relays, two inputs, its analog input and add-on sensors")
+do
+  local shelly = { type = "SHUNI-1", mac = "02000000B013", fw = "x/v1.14.0" }
+  local settings = {
+    device = { hostname = "shellyuni-02000000B013" },
+    relays = { { name = "Gate", btn_type = "momentary" }, { name = nil, btn_type = "detached" } },
+    adcs = { { range = 30 } },
+    ext_sensors = { temperature_unit = "C" },
+  }
+  local raw = {
+    relays = { { ison = false, source = "http", is_valid = true }, { ison = true, source = "cloud", is_valid = true } },
+    inputs = { { input = 0, event = "S", event_cnt = 2 }, { input = 1, event = "", event_cnt = 0 } },
+    adcs = { { voltage = 11.31 } },
+    ext_temperature = {
+      ["0"] = { hwID = "287169120c0000d7", tC = 24.5, tF = 76.1 },
+      ["1"] = { hwID = "2871691200000001", tC = 18.25, tF = 64.85 },
+    },
+    ext_humidity = { ["0"] = { hwID = "000000000000000a", hum = 45.5 } },
+  }
+  local config = Gen1.config(settings, raw, shelly)
+  T.eq("relay 1", config["switch:0"], { id = 0, name = "Gate" })
+  T.eq("relay 2", config["switch:1"], { id = 1 })
+  T.eq("input 1 takes its relay's button", config["input:0"].type, "button")
+  T.eq("a detached input reads as a switch", config["input:1"].type, "switch")
+  T.eq("add-on temperatures from 100", config["temperature:100"], { id = 100 })
+  T.eq("the second", config["temperature:101"], { id = 101 })
+  T.eq("add-on humidity", config["humidity:100"], { id = 100 })
+  T.eq("the analog input", config["voltmeter:100"], { id = 100 })
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("relay 2 on", status["switch:1"].output, true)
+  T.eq("no power on its relays", status["switch:0"].apower, nil)
+  T.eq("a probe's reading", status["temperature:100"], { id = 100, tC = 24.5, tF = 76.1 })
+  T.eq("the other probe's", status["temperature:101"].tC, 18.25)
+  T.eq("humidity", status["humidity:100"], { id = 100, rh = 45.5 })
+  T.eq("volts", status["voltmeter:100"], { id = 100, voltage = 11.31 })
+  T.eq("no temperature:0", status["temperature:0"], nil)
+  raw.ext_temperature["1"] = { hwID = "2871691200000001" }
+  T.eq("a probe without a reading can't read", Gen1.status(raw, settings, shelly)["temperature:101"], {
+    id = 101,
+    errors = { "not valid" },
+  })
+  T.eq("no add-on, no sensors", Gen1.status({ relays = {} }, settings, shelly)["temperature:100"], nil)
+end
+
+T.section("EM: its relay and two metered channels")
+do
+  local shelly = { type = "SHEM", mac = "02000000B014", fw = "x/v1.14.0" }
+  local settings = { relays = { { name = "Contactor" } }, emeters = { {}, {} } }
+  local raw = {
+    relays = { { ison = true, source = "http", is_valid = true } },
+    emeters = {
+      {
+        power = 1520.4,
+        reactive = -85.2,
+        voltage = 231.6,
+        pf = 0.98,
+        is_valid = true,
+        total = 125000,
+        total_returned = 500,
+      },
+      { power = 0, reactive = 0, voltage = 0, is_valid = false, total = 3000, total_returned = 0 },
+    },
+  }
+  local config = Gen1.config(settings, raw, shelly)
+  T.eq("one relay", config["switch:0"], { id = 0, name = "Contactor" })
+  T.eq("no second relay", config["switch:1"], nil)
+  T.eq("channel 1", config["em1:0"], { id = 0 })
+  T.eq("its energy", config["em1data:1"], { id = 1 })
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("the relay isn't metered", status["switch:0"].apower, nil)
+  T.eq(
+    "channel 1's readings",
+    status["em1:0"],
+    { id = 0, act_power = 1520.4, reactive_power = -85.2, voltage = 231.6, pf = 0.98 }
+  )
+  T.eq("its energy in Wh", status["em1data:0"], { id = 0, total_act_energy = 125000, total_act_ret_energy = 500 })
+  T.eq("a clamp that doesn't read gives no readings", status["em1:1"], { id = 1 })
+  T.eq("and keeps its totals", status["em1data:1"].total_act_energy, 3000)
+  raw.emeters[1].pf = nil
+  T.eq("no power factor when the device gives none", Gen1.status(raw, settings, shelly)["em1:0"].pf, nil)
+end
+
+T.section("Gas: its alarm, concentration, sensor and valve")
+do
+  local shelly = { type = "SHGS-1", mac = "02000000B015", fw = "x/v1.14.0" }
+  local raw = {
+    gas_sensor = { sensor_state = "normal", self_test_state = "completed", alarm_state = "none" },
+    concentration = { ppm = 100, is_valid = true },
+    valves = { { state = "closed" } },
+  }
+  local config = Gen1.config({}, raw, shelly)
+  T.eq("a gas sensor", config["gas:0"], { id = 0 })
+  T.eq("a valve", config["valve:0"], { id = 0 })
+  local status = Gen1.status(raw, {}, shelly)
+  T.eq("the sensor", status["gas:0"], {
+    id = 0,
+    alarm_state = "none",
+    sensor_state = "normal",
+    self_test_state = "completed",
+    ppm = 100,
+  })
+  T.eq("the valve", status["valve:0"], { id = 0, state = "closed" })
+  raw.concentration = { ppm = 0, is_valid = false }
+  T.eq("an invalid concentration is none", Gen1.status(raw, {}, shelly)["gas:0"].ppm, nil)
+  raw.concentration = { ppm = -1, is_valid = true }
+  T.eq("nor is -1", Gen1.status(raw, {}, shelly)["gas:0"].ppm, nil)
+  T.eq("no gas sensor elsewhere", Gen1.status(relayStatus(), relaySettings(), SHELLY_25)["gas:0"], nil)
+  T.eq("open the valve", Gen1.request("Valve.Open", { id = 0 }), "/settings/valve/0?go=open")
+  T.eq("close it", Gen1.request("Valve.Close", { id = 0 }), "/settings/valve/0?go=close")
+  T.eq("self-test", Gen1.request("Gas.SelfTest", {}), "/self_test")
+  T.eq("mute", Gen1.request("Gas.Mute", {}), "/mute")
+  T.eq("unmute", Gen1.request("Gas.Unmute", {}), "/unmute")
+  T.eq("a heavy alarm's call", Gen1.report({ a = "alarm_heavy_url" }), { ["gas:0"] = { alarm_state = "heavy" } })
+  T.eq("the alarm's end", Gen1.report({ a = "alarm_off_url" }), { ["gas:0"] = { alarm_state = "none" } })
+  T.truthy("its alarm actions are set", Gen1.REPORT_ACTIONS.alarm_mild_url)
 end
 
 T.finish()

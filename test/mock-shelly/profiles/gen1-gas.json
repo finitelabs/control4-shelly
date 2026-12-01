@@ -1,0 +1,52 @@
+{
+  "name": "Mock Gas",
+  "gen": 1,
+  "type": "SHGS-1",
+  "hostname_prefix": "shellygas",
+  "mac": "02000000B025",
+  "ip": "192.0.2.55",
+  "fw": "20230913-112003/v1.14.0-gcb84623",
+  "shelly": {},
+  "status": {
+    "gas_sensor": {
+      "sensor_state": "normal",
+      "self_test_state": "completed",
+      "alarm_state": "none"
+    },
+    "concentration": {
+      "ppm": 0,
+      "is_valid": true
+    },
+    "valves": [
+      {
+        "state": "not_connected"
+      }
+    ]
+  },
+  "settings": {
+    "set_volume": 11
+  },
+  "actions": {
+    "alarm_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "alarm_mild_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "alarm_heavy_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

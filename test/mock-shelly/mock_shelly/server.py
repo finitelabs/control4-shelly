@@ -42,7 +42,7 @@ ACTIONS = {
     "reboot": "{} reboots the device",
     "updates": "{stable?: {version}, beta?: {version}} sets the firmware the update server offers"
     " (Gen1: {version, beta?}, full firmware ids, seen 2 s after /ota/check)",
-    "press": "{input, event} a Gen1 press on an input: S, L, SS or SSS",
+    "press": "{input, event} a Gen1 press on an input: S, L, SS or SSS, or on an i3 SL or LS",
     "ota_error": "{msg} makes the next update fail with this message; null clears it",
     "drop": "{} closes every WebSocket client",
 }
@@ -134,6 +134,10 @@ class Instance:
             r.add_route("GET", "/ota/check", self.gen1_ota_check)
             r.add_route("GET", "/settings/actions", self.gen1_actions)
             r.add_route("GET", "/reboot", self.gen1_reboot)
+            r.add_route("GET", "/self_test", self.gen1_gas)
+            r.add_route("GET", "/mute", self.gen1_gas)
+            r.add_route("GET", "/unmute", self.gen1_gas)
+            r.add_route("GET", "/settings/valve/{id:\\d+}", self.gen1_valve)
         else:
             r.add_route("GET", "/rpc", self.rpc_get)
             r.add_route("POST", "/rpc", self.rpc_post)
@@ -466,7 +470,22 @@ class Instance:
         except OSError as e:
             log.warning("coiot: %s", e)
 
+    async def gen1_gas(self, request):
+        self.basic_auth(request)
+        out, err = self.device.gas(request.path.strip("/"))
+        if err:
+            raise web.HTTPNotFound(text=err)
+        return web.json_response(out)
+
+    async def gen1_valve(self, request):
+        self.basic_auth(request)
+        valve, err = self.device.valve(int(request.match_info["id"]), request.query)
+        if err:
+            raise web.HTTPBadRequest(text=err)
+        return web.json_response(valve)
+
     async def gen1_reboot(self, request):
+
         self.basic_auth(request)
         self.device.reboot_requests.append({})
         self.after_call()
