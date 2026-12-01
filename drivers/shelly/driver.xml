@@ -141,7 +141,7 @@
       <property>
         <name>Device</name>
         <type>DYNAMIC_LIST</type>
-        <description>Pick a Shelly found on the network to set IP Address. The driver then follows it by its MAC address when its IP address changes.</description>
+        <description>Pick a Shelly found on the network to use.</description>
       </property>
       <property>
         <name>IP Address</name>
@@ -165,20 +165,20 @@
       <property>
         <name>BLU Device</name>
         <type>DYNAMIC_LIST</type>
-        <description>After Add BLU Devices: pick a BLU device the Shelly found to add it. It then gets a Shelly BLU of its own, where its buttons and readings show.</description>
+        <description>Pick a BLU device the Shelly found to add it.</description>
       </property>
       <property>
         <name>BLU Key</name>
         <type>STRING</type>
         <default/>
-        <description>For a BLU device that encrypts its reports: its key from the Shelly app, typed before picking it in BLU Device. Cleared once it is picked.</description>
+        <description>An encrypted BLU device's key, from the Shelly app.</description>
         <password>true</password>
       </property>
       <property>
         <name>Webhook Port</name>
         <type>STRING</type>
         <default/>
-        <description>For a battery Shelly: the port on the controller its webhooks call. The driver picks one; change it if another service uses that port.</description>
+        <description>The controller port a battery Shelly calls; change it only on a clash.</description>
       </property>
       <property>
         <name>Connection Status</name>
@@ -213,14 +213,14 @@
           <item>Beta</item>
         </items>
         <default>Stable</default>
-        <description>The firmware Update Firmware installs. Beta takes a beta when one is newer, otherwise stable.</description>
+        <description>The firmware Update Firmware installs.</description>
       </property>
       <property>
         <name>CoIoT Peer</name>
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>For a Gen1 Shelly: where it sends CoIoT changes. multicast is the default, which other systems may read.</description>
+        <description>Where a Gen1 Shelly sends its CoIoT updates.</description>
       </property>
       <property>
         <name>Encrypted Connection</name>
@@ -243,7 +243,7 @@
       <property>
         <name>Device Mode</name>
         <type>DYNAMIC_LIST</type>
-        <description>For a Shelly with modes, such as switch or cover: picking one restarts the Shelly in it, which deletes its webhooks and schedules. The driver then sets up its connections again.</description>
+        <description>The Shelly's mode; changing it restarts the Shelly.</description>
       </property>
       <property>
         <name>Zigbee</name>
@@ -258,7 +258,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts above which output 1 counts as in use and fires its In Use event. 0 uses the Idle level.</description>
+        <description>Watts above which output 1 counts as in use; 0 uses the Idle level.</description>
       </property>
       <property>
         <name>Output 1 Idle Level</name>
@@ -266,7 +266,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts below which output 1 counts as idle and fires its Idle event. 0 uses the In Use level.</description>
+        <description>Watts below which output 1 counts as idle; 0 uses the In Use level.</description>
       </property>
       <property>
         <name>Output 2 In Use Level</name>
@@ -274,7 +274,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts above which output 2 counts as in use and fires its In Use event. 0 uses the Idle level.</description>
+        <description>Watts above which output 2 counts as in use; 0 uses the Idle level.</description>
       </property>
       <property>
         <name>Output 2 Idle Level</name>
@@ -282,7 +282,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts below which output 2 counts as idle and fires its Idle event. 0 uses the In Use level.</description>
+        <description>Watts below which output 2 counts as idle; 0 uses the In Use level.</description>
       </property>
       <property>
         <name>Output 3 In Use Level</name>
@@ -290,7 +290,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts above which output 3 counts as in use and fires its In Use event. 0 uses the Idle level.</description>
+        <description>Watts above which output 3 counts as in use; 0 uses the Idle level.</description>
       </property>
       <property>
         <name>Output 3 Idle Level</name>
@@ -298,7 +298,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts below which output 3 counts as idle and fires its Idle event. 0 uses the In Use level.</description>
+        <description>Watts below which output 3 counts as idle; 0 uses the In Use level.</description>
       </property>
       <property>
         <name>Output 4 In Use Level</name>
@@ -306,7 +306,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts above which output 4 counts as in use and fires its In Use event. 0 uses the Idle level.</description>
+        <description>Watts above which output 4 counts as in use; 0 uses the Idle level.</description>
       </property>
       <property>
         <name>Output 4 Idle Level</name>
@@ -314,7 +314,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Power in watts below which output 4 counts as idle and fires its Idle event. 0 uses the In Use level.</description>
+        <description>Watts below which output 4 counts as idle; 0 uses the In Use level.</description>
       </property>
     </properties>
     <actions>
