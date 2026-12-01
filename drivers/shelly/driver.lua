@@ -390,7 +390,7 @@ battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
-  onOther = function(path, params)
+  onOther = function(path, params, address)
     if path ~= Gen1Connection.ACTION_PATH then
       return false
     end
@@ -398,6 +398,8 @@ battery = Battery:new({
     if persist:get(GEN_PERSIST_KEY) == 1 then
       connection.gen1:report(params)
     end
+    -- A device that sleeps can't be looked for on the network, so a call with the driver's key tells where it is.
+    battery:follow(address)
     connection:wake()
     return true
   end,

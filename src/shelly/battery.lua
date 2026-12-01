@@ -335,8 +335,19 @@ function Battery:allowed(params)
   return type(params) == "table" and params.k == self:key()
 end
 
---- A webhook arrived from the device. One from an address other than the device's IP address follows it there; a
+--- A call with the driver's key from an address other than the device's IP address follows the device there; a
 --- device given by host name is left to its name.
+--- @param address string Where the call came from.
+function Battery:follow(address)
+  local current = self.opts.deviceAddress()
+  local byAddress = current == "" or current:match("^%d+%.%d+%.%d+%.%d+$")
+  if address ~= "" and address ~= current and byAddress then
+    log:info("The Shelly reports from %s now; following it", address)
+    self.opts.follow(address)
+  end
+end
+
+--- A webhook arrived from the device, which follows it to a new address.
 --- @param path string
 --- @param params table<string, string>
 --- @param address string Where it came from.
@@ -345,12 +356,7 @@ function Battery:request(path, params, address)
   if path ~= Wake.PATH then
     return self.opts.onOther ~= nil and self.opts.onOther(path, params, address) == true
   end
-  local current = self.opts.deviceAddress()
-  local byAddress = current == "" or current:match("^%d+%.%d+%.%d+%.%d+$")
-  if address ~= "" and address ~= current and byAddress then
-    log:info("The Shelly reports from %s now; following it", address)
-    self.opts.follow(address)
-  end
+  self:follow(address)
   local report = Wake.parse(params)
   if not report then
     log:debug("Ignored a webhook the driver doesn't read: %s.%s", tostring(params.c), tostring(params.e))

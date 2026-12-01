@@ -163,9 +163,10 @@ end
 
 --- A call of the driver's action URL, as the device makes it: its readings after a ? of its own.
 local nextHandle = 100
-local function call(query)
+local function call(query, from)
   nextHandle = nextHandle + 1
-  OnServerDataIn(nextHandle, "GET /gen1?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n", "192.0.2.40", "4000")
+  local request = "GET /gen1?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+  OnServerDataIn(nextHandle, request, from or "192.0.2.40", "4000")
   return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
 end
 
@@ -259,6 +260,31 @@ do
   T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
   T.eq("which tells no reading", Variables["TEMPERATURE_C"], nil)
   T.eq("the humidity still read", Variables["HUMIDITY"], "58")
+end
+
+T.section("a sleeping device that moved")
+do
+  ShimFireTimers()
+  settle()
+  T.eq("a call with the wrong key moves nothing", call("k=wrong&u=C&a=report_url", "192.0.2.66"), "403")
+  T.eq("still at its address", Properties["IP Address"], "192.0.2.40")
+  local before = #requests
+  T.eq(
+    "a call with the driver's key from a new address",
+    call("k=" .. KEY .. "&u=C&a=report_url?hum=50", "192.0.2.41"),
+    "200"
+  )
+  T.eq("moves IP Address there", Properties["IP Address"], "192.0.2.41")
+  local wakeRead = requests[#requests]
+  T.truthy(
+    "and the wake read goes there",
+    #requests > before and wakeRead.url:find("//192.0.2.41/", 1, true),
+    wakeRead.url
+  )
+  for i = before + 1, #requests do
+    T.excludes("not to the old address", requests[i].url, "192.0.2.40")
+  end
+  settle()
 end
 
 T.finish()
