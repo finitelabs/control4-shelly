@@ -360,11 +360,14 @@ function Gen1.url(path, pairs_)
   return #parts > 0 and (path .. "?" .. table.concat(parts, "&")) or path
 end
 
+--- The longest fade a Gen1 dimmer takes; it refuses a longer one.
+Gen1.MAX_TRANSITION_MS = 5000
+
 --- @param seconds any
---- @return integer|nil
+--- @return integer|nil ms Clamped to what a Gen1 dimmer takes.
 local function ms(seconds)
   local s = tonumber(seconds)
-  return s and s > 0 and math.floor(s * 1000 + 0.5) or nil
+  return s and s > 0 and math.min(Gen1.MAX_TRANSITION_MS, math.floor(s * 1000 + 0.5)) or nil
 end
 
 --- The Gen1 request for a Gen2 call, or nil when Gen1 has none.

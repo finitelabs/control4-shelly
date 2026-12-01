@@ -155,6 +155,11 @@ do
     "/light/0?turn=on&brightness=40&transition=1500"
   )
   T.eq("light off", Gen1.request("Light.Set", { id = 0, on = false }), "/light/0?turn=off")
+  T.eq(
+    "a fade longer than a Gen1 dimmer takes is cut to its longest",
+    Gen1.request("Light.Set", { id = 0, on = true, transition_duration = 60 }),
+    "/light/0?turn=on&transition=5000"
+  )
   T.eq("restart", Gen1.request("Shelly.Reboot"), "/reboot")
   T.eq("mode", Gen1.request("Shelly.SetProfile", { name = "roller" }), "/settings?mode=roller")
   T.eq("update", Gen1.request("Shelly.Update", { stage = "stable" }), "/ota?update=true")

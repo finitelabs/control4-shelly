@@ -121,6 +121,7 @@ async def test_dimmer_light_brightness_and_transition(mock):
     light = await (await client.get("/light/0?turn=on&brightness=150&transition=800")).json()
     assert light["ison"] is True and light["brightness"] == 100 and light["transition"] == 800
     assert (await client.get("/light/0?turn=up")).status == 400
+    assert (await client.get("/light/0?turn=on&transition=5001")).status == 400
     assert (await client.get("/light/3?turn=on")).status == 400
 
 

@@ -224,9 +224,12 @@ class Gen1Device:
                 return None, "Bad brightness"
         if "transition" in query:
             try:
-                light["transition"] = max(0, min(5000, int(query["transition"])))
+                transition = int(query["transition"])
             except ValueError:
                 return None, "Bad transition"
+            if not 0 <= transition <= 5000:
+                return None, "Bad transition"
+            light["transition"] = transition
         light["source"] = "http"
         self.status_extra["lights"] = lights
         self._changed()
