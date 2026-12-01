@@ -5,7 +5,8 @@
 ---   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events,
 ---   and Short Then Long Pressed and Long Then Short Pressed on a button the device tells those of.
 --- - count: a COUNTER_N variable with the device's total count and COUNTER_N_FREQUENCY with its pulse rate in Hz, plus
----   COUNTER_N_VALUE with the device's own scaling of the total where one is set on it, and a Count Changed event when the total rises (a reset fires nothing).
+---   COUNTER_N_VALUE with the device's own scaling of the total where one is set on it, and a Count Changed event
+---   when the total rises (a reset fires nothing).
 --- - analog: an INPUT_N_PERCENT variable with the device's reading in percent, plus INPUT_N_VALUE with the device's
 ---   own scaling of it where one is set on it, and a Changed event.
 ---
