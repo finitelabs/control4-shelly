@@ -1,0 +1,65 @@
+{
+  "name": "Mock 1PM Mini Gen3 with virtual components",
+  "gen": 3,
+  "model": "S3SW-001P8EU",
+  "app": "Mini1PMG3",
+  "id_prefix": "shelly1pmminig3",
+  "mac": "02000000A00C",
+  "ip": "192.0.2.57",
+  "components": {
+    "switch:0": {},
+    "input:0": {},
+    "boolean:200": {
+      "config": {
+        "name": "Away"
+      }
+    },
+    "number:201": {
+      "config": {
+        "name": "Setpoint",
+        "min": 5,
+        "max": 30,
+        "default_value": 21
+      },
+      "status": {
+        "value": 21
+      }
+    },
+    "text:202": {
+      "config": {
+        "name": "Message"
+      }
+    },
+    "enum:203": {
+      "config": {
+        "name": "Mode",
+        "options": [
+          "away",
+          "home",
+          "night"
+        ],
+        "default_value": "home"
+      },
+      "status": {
+        "value": "home"
+      }
+    },
+    "button:204": {
+      "config": {
+        "name": "Doorbell"
+      }
+    },
+    "group:205": {
+      "config": {
+        "name": "Panel"
+      },
+      "status": {
+        "value": [
+          "boolean:200",
+          "number:201"
+        ]
+      }
+    },
+    "ble": {}
+  }
+}

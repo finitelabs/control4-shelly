@@ -39,6 +39,9 @@ local function newHarness(opts)
     onLost = function()
       h.lost = h.lost + 1
     end,
+    onComponents = opts.components and function(conn)
+      h.components = conn.components
+    end or nil,
     newSocket = function(url)
       if opts.poolFull then
         error("no free network binding")
@@ -88,6 +91,10 @@ function FakeSocket:last()
 end
 function FakeSocket:reply(result)
   self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
+end
+--- Answer a request that isn't the newest.
+function FakeSocket:replyTo(frame, result)
+  self.message(self, JSON:encode({ id = frame.id, src = "dev", result = result }))
 end
 function FakeSocket:fail(code, message)
   self.message(self, JSON:encode({ id = self:last().id, src = "dev", error = { code = code, message = message } }))
@@ -542,6 +549,73 @@ do
   h.conn:setSleepy(true)
   T.eq("shows Sleeping once known", h.status(), Connection.STATUS.SLEEPING)
   T.falsy("and stops retrying", timerPending("Reconnect"))
+end
+
+T.section("dynamic components")
+do
+  local h = newHarness({ components = true })
+  h.conn:configure("192.0.2.17", "")
+  sync(h)
+  local s = h.socket()
+  T.eq("after a full read, the dynamic components are asked", s:last().method, "Shelly.GetComponents")
+  T.eq("only the dynamic ones", s:last().params.dynamic_only, true)
+  T.eq("with config and status", table.concat(s:last().params.include, ","), "config,status")
+  T.eq("from the first", s:last().params.offset, 0)
+  s:reply({
+    components = { { key = "boolean:200", config = { id = 200, name = "Gate" }, status = { value = true } } },
+    offset = 0,
+    total = 2,
+  })
+  T.eq("a page short of the total asks the next", s:last().params.offset, 1)
+  T.eq("and hands nothing on yet", h.components, nil)
+  s:reply({
+    components = { { key = "button:201", config = { id = 201 }, status = {} } },
+    offset = 1,
+    total = 2,
+  })
+  T.eq("the last page hands them all on", #(h.components or {}), 2)
+  T.eq("in order", Select(h.components, 2, "key"), "button:201")
+  T.eq("their status joins the rest", Select(h.conn.status, "boolean:200", "value"), true)
+  local asked = #s.sent
+  h.conn:loadComponents()
+  T.eq("asked again", #s.sent, asked + 1)
+  s:fail(-114, "Method Shelly.GetComponents failed: No handler")
+  T.eq("a device with none answers an error, and is left connected", h.conn:isConnected(), true)
+  h.conn:setSleepy(true)
+  h.conn:loadComponents()
+  T.eq("a device that sleeps isn't asked", #s.sent, asked + 1)
+end
+do
+  local h = newHarness({ components = true })
+  h.conn:configure("192.0.2.19", "")
+  sync(h)
+  local s = h.socket()
+  local older = s:last()
+  h.conn:loadComponents()
+  local newer = s:last()
+  s:replyTo(newer, { components = { { key = "number:200", config = { id = 200 } } }, offset = 0, total = 1 })
+  s:replyTo(older, { components = {}, offset = 0, total = 0 })
+  T.eq("an older load that ends last doesn't win", Select(h.components, 1, "key"), "number:200")
+
+  h.conn:reloadConfig()
+  T.eq("a settings change reads the config", s:last().method, "Shelly.GetConfig")
+  s:reply({})
+  T.eq("then the components", s:last().method, "Shelly.GetComponents")
+  s:reply({ components = {}, offset = 0, total = 0 })
+  h.conn:refresh()
+  s:reply({})
+  T.eq("a refresh reads them too", s:last().method, "Shelly.GetComponents")
+  s:reply({ components = {}, offset = 0, total = 0 })
+  s.offline(s)
+  ShimFireTimers()
+  sync(h)
+  T.eq("a reconnect reads them again", h.socket():last().method, "Shelly.GetComponents")
+end
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.18", "")
+  sync(h)
+  T.eq("a connection with no use for them doesn't ask", h.socket():last().method, "Shelly.GetStatus")
 end
 
 T.finish()

@@ -39,6 +39,7 @@ reports to the driver when it wakes instead; see
   - [Driver Actions](#driver-actions)
   - [Connections](#connections)
   - [Battery Shellys](#battery-shellys)
+  - [Virtual Components](#virtual-components)
   - [Gen1 Shellys](#gen1-shellys)
   - [BLU Devices](#blu-devices)
 - [Programming](#programming)
@@ -113,6 +114,7 @@ Each companion driver has its own documentation in Composer Pro.
 | ------------------------------------------------------------------------------ | --------- |
 | Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors | ✅        |
 | Gen2 and later battery sensors                                                 | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                  | ✅        |
 | Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM         | ✅        |
 | Gen1 RGBW2, Duo, Duo RGBW and Vintage                                          | ✅        |
 | Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                        | ✅        |
@@ -524,7 +526,7 @@ of that button: a tap as a tap, a long press as a hold until release.
 
 Changing an input's type in the Shelly app swaps its connection for the new
 type's. Count and analog inputs get no connection; their readings go to
-variables instead.
+variables and events instead (see Programming).
 
 ### Light N (provider, dynamic)
 
@@ -589,6 +591,13 @@ A contact sensor connection.
 
 A contact sensor connection for each flood sensor, Opened while it detects water
 and Closed while it is dry. A second flood sensor is Flood 2.
+
+### Smoke (provider, dynamic)
+
+A contact sensor connection.
+
+A contact sensor connection for a Plus Smoke, Opened while it detects smoke and
+Closed once it no longer does. A second smoke sensor is Smoke 2.
 
 ### Door/Window (provider, dynamic)
 
@@ -676,6 +685,36 @@ driver sets **IP Address** to it and connects there. An **IP Address** that
 holds a host name is kept. If the controller's address changes, the device's
 webhooks still point at the old one: press the device's button, then **Refresh
 Device** while it is awake, so the driver can point them at the new one.
+
+The Plus Smoke is a battery Shelly too. Its alarm and the alarm clearing each
+come as a webhook. **Mute Smoke Alarm** reaches it only while it is awake, such
+as while it sounds.
+
+## Virtual Components
+
+A Gen2 Pro, Gen3 or Gen4 Shelly can hold virtual components, made in the Shelly
+app or by a script. The driver reads them when it connects, and again whenever
+the device says one was added or removed:
+
+- a boolean, number, text or enum component gets a variable named `VIRTUAL_` and
+  its name in capitals, with each run of other characters as one `_`, such as
+  `VIRTUAL_GATE_STATUS` for "Gate status". One with no name is `VIRTUAL_` and
+  its type and ID, such as `VIRTUAL_TEXT_201`. Of two names that come out the
+  same, the lower ID keeps it and the other ends in its ID;
+- setting that variable from programming sets the component on the Shelly. A
+  value the Shelly refuses, a number that isn't one, or a text that isn't one of
+  an enum's options puts the variable back. Setting an enum's variable to empty
+  clears its value. Until the driver has read the Shelly after a restart, a
+  value set from programming is logged and put back;
+- each fires `{Name} Changed` when its value changes, from any source;
+- a button component fires `{Name} Pressed`, `Double Pressed`, `Triple Pressed`
+  and `Long Pressed`, and **Press Virtual Button** presses it;
+- a group only arranges the others in the Shelly app, so it gets nothing.
+
+Renaming a component gives it a variable of the new name in place of the old
+one; its events keep their place in programming. A name another component
+already has stays with that one. A battery Shelly isn't asked for virtual
+components.
 
 ## Gen1 Shellys
 
@@ -808,25 +847,30 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 
 <div style="font-size: small">
 
-| Event                                      | Description                                                                                                                                                                    |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Connected                                  | Fires when the driver connects to the Shelly, at start and after every reconnect, including each time a battery Shelly wakes.                                                  |
-| Lost Connection                            | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                     |
-| Firmware Update Available                  | Fires when the Shelly offers firmware newer than it runs, on **Firmware Channel**, that it didn't offer before. An offer already there when the driver starts doesn't fire it. |
-| Output `{N}` On / Off                      | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                              |
-| Input `{N}` Pressed / Released             | Fires when a Button input goes down, and when it comes up.                                                                                                                     |
-| Input `{N}` Double / Triple / Long Pressed | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press.                              |
-| Output `{N}` In Use / Idle                 | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level.                                                                     |
-| Flood Detected / Flood Cleared             | Fires when a flood sensor detects water, and when it is dry again.                                                                                                             |
-| Door/Window Opened / Door/Window Closed    | Fires when a Gen1 Door/Window 2 opens, and when it closes.                                                                                                                     |
-| Motion Detected / Motion Cleared           | Fires when a Gen1 Motion detects motion, and when it no longer does.                                                                                                           |
-| Zone `{N}` Occupied / Zone `{N}` Vacant    | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                |
-| Input `{N}` Short Then Long Pressed        | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                       |
-| Input `{N}` Long Then Short Pressed        | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                       |
-| Gas Detected / Gas Cleared                 | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                            |
-| Gas Heavy Leak                             | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                    |
-| Gas Self-Test Passed / Gas Sensor Fault    | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                              |
-| Battery Low                                | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                   |
+| Event                                             | Description                                                                                                                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connected                                         | Fires when the driver connects to the Shelly, at start and after every reconnect, including each time a battery Shelly wakes.                                                  |
+| Lost Connection                                   | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                     |
+| Firmware Update Available                         | Fires when the Shelly offers firmware newer than it runs, on **Firmware Channel**, that it didn't offer before. An offer already there when the driver starts doesn't fire it. |
+| Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                              |
+| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up.                                                                                                                     |
+| Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press.                              |
+| Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level.                                                                     |
+| Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                             |
+| Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window 2 opens, and when it closes.                                                                                                                     |
+| Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion detects motion, and when it no longer does.                                                                                                           |
+| Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                |
+| Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                       |
+| Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                       |
+| Gas Detected / Gas Cleared                        | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                            |
+| Gas Heavy Leak                                    | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                    |
+| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                              |
+| Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke detects smoke, and when it no longer does.                                                                                                             |
+| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                       |
+| Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                           |
+| `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes.                                                                                                  |
+| `{Name}` Pressed / Double / Triple / Long Pressed | Fires when a virtual button component is pressed, from the Shelly app, a script or **Press Virtual Button**.                                                                   |
+| Battery Low                                       | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                   |
 
 </div>
 
@@ -851,36 +895,40 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 
 <div style="font-size: small">
 
-| Variable                                                          | Type    | Description                                                                             |
-| ----------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `OUTPUT_{N}_STATE`                                                | Boolean | Whether output N is on.                                                                 |
-| `OUTPUT_{N}_POWER` / `_VOLTAGE` / `_CURRENT`                      | Number  | Watts to 0.1 W, volts and amps, for an output that meters power.                        |
-| `OUTPUT_{N}_ENERGY` / `_RETURNED_ENERGY`                          | Number  | Energy used, and returned to the grid where measured, in kWh.                           |
-| `OUTPUT_{N}_IN_USE`                                               | Boolean | Whether output N is in use by its levels; absent while both levels are 0.               |
-| `COUNTER_{N}`                                                     | Number  | The total count of an input set to Count.                                               |
-| `INPUT_{N}_PERCENT`                                               | Number  | The reading of an input set to Analog, in percent.                                      |
-| `TEMPERATURE_C` / `TEMPERATURE_F`                                 | Number  | The temperature to 0.1°. A second sensor's are `TEMPERATURE_2_C` and `TEMPERATURE_2_F`. |
-| `HUMIDITY`                                                        | Number  | Relative humidity to 0.1%. A second sensor's is `HUMIDITY_2`.                           |
-| `ILLUMINANCE`                                                     | Number  | The light level in lux.                                                                 |
-| `ZONE_{N}_OBJECTS`                                                | Number  | The number of people in presence zone N.                                                |
-| `BATTERY`                                                         | Number  | The battery's charge in percent.                                                        |
-| `SIGNAL`                                                          | Number  | The Wi-Fi signal in dBm.                                                                |
-| `METER_PHASE_{P}_POWER` / `_APPARENT_POWER`                       | Number  | Active power in W and apparent power in VA of phase P, to 0.1.                          |
-| `METER_PHASE_{P}_VOLTAGE` / `_CURRENT`                            | Number  | Volts to 0.1 V and amps to 0.001 A of phase P.                                          |
-| `METER_PHASE_{P}_POWER_FACTOR` / `_FREQUENCY`                     | Number  | Power factor to 0.01 and frequency to 0.1 Hz of phase P.                                |
-| `METER_PHASE_{P}_ENERGY` / `_RETURNED_ENERGY`                     | Number  | Energy phase P has used and returned, in kWh.                                           |
-| `METER_TOTAL_POWER` / `_APPARENT_POWER` / `_CURRENT`              | Number  | The three phases together.                                                              |
-| `METER_NEUTRAL_CURRENT`                                           | Number  | The current on the neutral, for a meter that measures it.                               |
-| `METER_TOTAL_ENERGY` / `_RETURNED_ENERGY`                         | Number  | Energy all three phases have used and returned, in kWh.                                 |
-| `CHANNEL_{N}_POWER` / `_APPARENT_POWER` / `_VOLTAGE` / `_CURRENT` | Number  | A single-circuit meter's channel N, rounded as for a phase.                             |
-| `CHANNEL_{N}_POWER_FACTOR` / `_FREQUENCY`                         | Number  | Power factor and frequency of channel N.                                                |
-| `CHANNEL_{N}_ENERGY` / `_RETURNED_ENERGY`                         | Number  | Energy channel N has used and returned, in kWh.                                         |
-| `CHANNEL_{N}_REACTIVE_POWER`                                      | Number  | Reactive power of channel N to 0.1, in the unit a Gen1 EM reports (its docs say W).     |
-| `ANALOG_{N}_VOLTAGE`                                              | Number  | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                              |
-| `GAS_ALARM`                                                       | String  | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                 |
-| `GAS_CONCENTRATION`                                               | Number  | The gas concentration in ppm, while the device says it is valid.                        |
-| `GAS_SENSOR` / `GAS_SELF_TEST`                                    | String  | The gas sensor's state (warmup, normal, fault) and its self-test's.                     |
-| `GAS_VALVE`                                                       | String  | The gas valve's state, such as opened, closed or not_connected.                         |
+| Variable                                                          | Type                      | Description                                                                                    |
+| ----------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `OUTPUT_{N}_STATE`                                                | Boolean                   | Whether output N is on.                                                                        |
+| `OUTPUT_{N}_POWER` / `_VOLTAGE` / `_CURRENT`                      | Number                    | Watts to 0.1 W, volts and amps, for an output that meters power.                               |
+| `OUTPUT_{N}_ENERGY` / `_RETURNED_ENERGY`                          | Number                    | Energy used, and returned to the grid where measured, in kWh.                                  |
+| `OUTPUT_{N}_IN_USE`                                               | Boolean                   | Whether output N is in use by its levels; absent while both levels are 0.                      |
+| `COUNTER_{N}`                                                     | Number                    | The total count of an input set to Count.                                                      |
+| `INPUT_{N}_PERCENT`                                               | Number                    | The reading of an input set to Analog, in percent.                                             |
+| `COUNTER_{N}_VALUE` / `INPUT_{N}_VALUE`                           | Number                    | A Count or Analog input's reading in the unit set in the Shelly app, where its scaling is set. |
+| `COUNTER_{N}_FREQUENCY`                                           | Number                    | The pulse rate of an input set to Count, in Hz.                                                |
+| `SMOKE_MUTED`                                                     | Boolean                   | Whether a Plus Smoke's alarm is muted. A second sensor's is `SMOKE_2_MUTED`.                   |
+| `VIRTUAL_{NAME}`                                                  | Boolean, Number or String | A virtual component's value; set it to set the component (see Virtual Components).             |
+| `TEMPERATURE_C` / `TEMPERATURE_F`                                 | Number                    | The temperature to 0.1°. A second sensor's are `TEMPERATURE_2_C` and `TEMPERATURE_2_F`.        |
+| `HUMIDITY`                                                        | Number                    | Relative humidity to 0.1%. A second sensor's is `HUMIDITY_2`.                                  |
+| `ILLUMINANCE`                                                     | Number                    | The light level in lux.                                                                        |
+| `ZONE_{N}_OBJECTS`                                                | Number                    | The number of people in presence zone N.                                                       |
+| `BATTERY`                                                         | Number                    | The battery's charge in percent.                                                               |
+| `SIGNAL`                                                          | Number                    | The Wi-Fi signal in dBm.                                                                       |
+| `METER_PHASE_{P}_POWER` / `_APPARENT_POWER`                       | Number                    | Active power in W and apparent power in VA of phase P, to 0.1.                                 |
+| `METER_PHASE_{P}_VOLTAGE` / `_CURRENT`                            | Number                    | Volts to 0.1 V and amps to 0.001 A of phase P.                                                 |
+| `METER_PHASE_{P}_POWER_FACTOR` / `_FREQUENCY`                     | Number                    | Power factor to 0.01 and frequency to 0.1 Hz of phase P.                                       |
+| `METER_PHASE_{P}_ENERGY` / `_RETURNED_ENERGY`                     | Number                    | Energy phase P has used and returned, in kWh.                                                  |
+| `METER_TOTAL_POWER` / `_APPARENT_POWER` / `_CURRENT`              | Number                    | The three phases together.                                                                     |
+| `METER_NEUTRAL_CURRENT`                                           | Number                    | The current on the neutral, for a meter that measures it.                                      |
+| `METER_TOTAL_ENERGY` / `_RETURNED_ENERGY`                         | Number                    | Energy all three phases have used and returned, in kWh.                                        |
+| `CHANNEL_{N}_POWER` / `_APPARENT_POWER` / `_VOLTAGE` / `_CURRENT` | Number                    | A single-circuit meter's channel N, rounded as for a phase.                                    |
+| `CHANNEL_{N}_POWER_FACTOR` / `_FREQUENCY`                         | Number                    | Power factor and frequency of channel N.                                                       |
+| `CHANNEL_{N}_ENERGY` / `_RETURNED_ENERGY`                         | Number                    | Energy channel N has used and returned, in kWh.                                                |
+| `CHANNEL_{N}_REACTIVE_POWER`                                      | Number                    | Reactive power of channel N to 0.1, in the unit a Gen1 EM reports (its docs say W).            |
+| `ANALOG_{N}_VOLTAGE`                                              | Number                    | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                                     |
+| `GAS_ALARM`                                                       | String                    | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                        |
+| `GAS_CONCENTRATION`                                               | Number                    | The gas concentration in ppm, while the device says it is valid.                               |
+| `GAS_SENSOR` / `GAS_SELF_TEST`                                    | String                    | The gas sensor's state (warmup, normal, fault) and its self-test's.                            |
+| `GAS_VALVE`                                                       | String                    | The gas valve's state, such as opened, closed or not_connected.                                |
 
 </div>
 
@@ -893,20 +941,20 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 
 <div style="font-size: small">
 
-| Command                                          | Parameters      | Description                                                 |
-| ------------------------------------------------ | --------------- | ----------------------------------------------------------- |
-| Turn Output On / Turn Output Off / Toggle Output | Output          | Switches an output, by its number from 1.                   |
-| Turn Output On For                               | Output, Seconds | Turns an output on, then off again after the seconds given. |
-| Refresh Device                                   |                 | Reads the device again, or reconnects.                      |
-| Calibrate                                        |                 | Has each of the Shelly's covers learn its travel.           |
-| Check for Firmware Update                        |                 | Has the Shelly look for new firmware now.                   |
-| Update Firmware                                  |                 | Installs the newest firmware on **Firmware Channel**.       |
-| Restart Device                                   |                 | Restarts the Shelly.                                        |
-| Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a Gen1 Gas's valve.                         |
-| Start Gas Self Test                              |                 | Starts a Gen1 Gas's sensor self-test.                       |
-
-| Mute Gas Alarm / Unmute Gas Alarm | | Mutes or unmutes a Gen1 Gas's sounding
-alarm. |
+| Command                                          | Parameters      | Description                                                         |
+| ------------------------------------------------ | --------------- | ------------------------------------------------------------------- |
+| Turn Output On / Turn Output Off / Toggle Output | Output          | Switches an output, by its number from 1.                           |
+| Turn Output On For                               | Output, Seconds | Turns an output on, then off again after the seconds given.         |
+| Refresh Device                                   |                 | Reads the device again, or reconnects.                              |
+| Calibrate                                        |                 | Has each of the Shelly's covers learn its travel.                   |
+| Check for Firmware Update                        |                 | Has the Shelly look for new firmware now.                           |
+| Update Firmware                                  |                 | Installs the newest firmware on **Firmware Channel**.               |
+| Restart Device                                   |                 | Restarts the Shelly.                                                |
+| Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a Gen1 Gas's valve.                                 |
+| Start Gas Self Test                              |                 | Starts a Gen1 Gas's sensor self-test.                               |
+| Mute Gas Alarm / Unmute Gas Alarm                |                 | Mutes or unmutes a Gen1 Gas's sounding alarm.                       |
+| Mute Smoke Alarm                                 |                 | Mutes a Plus Smoke's alarm while it sounds.                         |
+| Press Virtual Button                             | Button, Press   | Presses a virtual button component: Single, Double, Triple or Long. |
 
 </div>
 
@@ -971,6 +1019,13 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Gen1 Gas, with a Gas contact connection, its alarm, concentration,
   sensor, self-test and valve as variables, gas events, and commands for its
   valve, self-test and alarm.
+- Added the Plus Smoke, with a Smoke contact connection, Smoke Detected and
+  Smoke Cleared, its mute state as a variable, and a Mute Smoke Alarm command.
+- Added events for inputs set to Count and Analog, with their pulse rate and
+  their readings in the unit set in the Shelly app as variables.
+- Added virtual components: a variable for each boolean, number, text and enum
+  that programming can set, a Changed event for each, press events for virtual
+  buttons, and a Press Virtual Button command.
 
 ### Fixed
 

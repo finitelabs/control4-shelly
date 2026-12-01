@@ -177,6 +177,39 @@ fired = {}
 flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
 T.eq("a sync with no change fires nothing", #fired, 0)
 
+T.section("smoke")
+do
+  local smoke = Sensors:new()
+  fired = {}
+  sent = {}
+  smoke:sync({ ["smoke:0"] = { id = 0, name = nil } }, { ["smoke:0"] = { id = 0, alarm = false, mute = false } })
+  local sm = contact("smoke:0")
+  shim = ShimDynamicBindings()
+  T.truthy("a contact for a smoke sensor", sm)
+  T.eq("a CONTACT_SENSOR", shim[sm.bindingId].class, "CONTACT_SENSOR")
+  T.eq("named Smoke", shim[sm.bindingId].name, "Smoke")
+  T.eq("clear air shows as STATE_CLOSED first", commandsTo(sm.bindingId), "STATE_CLOSED/NOTIFY")
+  T.eq("its mute state goes to SMOKE_MUTED", Variables["SMOKE_MUTED"], "0")
+  T.eq("Smoke Detected named", Select(eventOf("smoke:0:detected"), "name"), "Smoke Detected")
+  T.eq("Smoke Cleared named", Select(eventOf("smoke:0:cleared"), "name"), "Smoke Cleared")
+  T.eq("the first sync fires nothing", #fired, 0)
+  sent = {}
+  smoke:changed("smoke:0", { id = 0, alarm = true, mute = false })
+  T.eq("smoke is OPENED", commandsTo(sm.bindingId), "OPENED/NOTIFY")
+  T.truthy("and fires Smoke Detected", firedOnly("smoke:0:detected"))
+  fired = {}
+  smoke:changed("smoke:0", { id = 0, alarm = true, mute = true })
+  T.eq("a mute fires nothing", #fired, 0)
+  T.eq("but shows", Variables["SMOKE_MUTED"], "1")
+  smoke:changed("smoke:0", { id = 0, alarm = false, mute = false })
+  T.truthy("clear air again fires Smoke Cleared", firedOnly("smoke:0:cleared"))
+  smoke:sync({ ["smoke:0"] = { id = 0 } }, { ["smoke:0"] = { id = 0, alarm = true } })
+  T.eq("a status without the mute state keeps SMOKE_MUTED", Variables["SMOKE_MUTED"], "0")
+  smoke:sync({}, {})
+  T.eq("a smoke sensor gone loses its contact", contact("smoke:0"), nil)
+  T.eq("and its mute variable", Variables["SMOKE_MUTED"], nil)
+end
+
 T.section("a door or window contact and a motion sensor")
 local dw = Sensors:new()
 fired = {}

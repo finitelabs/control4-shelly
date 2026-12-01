@@ -252,6 +252,14 @@ function methods:reloadConfig()
   self.active:reloadConfig()
 end
 
+--- Read the device's dynamic components again, when the connection in use has them.
+function methods:loadComponents()
+  local active = self.active
+  if active.loadComponents then
+    active:loadComponents()
+  end
+end
+
 --- Whether the device sleeps, told to both connections: it may be known before its generation is.
 function methods:setSleepy(sleepy)
   self.gen2:setSleepy(sleepy)

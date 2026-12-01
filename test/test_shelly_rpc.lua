@@ -87,6 +87,20 @@ do
   client:handleMessage(JSON:encode({ id = 99, result = {} }))
   T.eq("stray frames leave nothing pending", next(client.pending), nil)
 end
+do
+  local texts = {}
+  local client = RpcClient:new({
+    src = "c4-test",
+    send = function(text)
+      texts[#texts + 1] = text
+    end,
+    password = function()
+      return ""
+    end,
+  })
+  client:call("Enum.Set", { id = 200, value = RpcClient.NULL })
+  T.truthy("NULL goes as a JSON null", texts[1]:find('"value":null', 1, true))
+end
 
 T.section("challenge")
 do

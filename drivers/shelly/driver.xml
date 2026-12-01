@@ -476,6 +476,30 @@
         <name>Unmute Gas Alarm</name>
         <description>Unmute NAME's gas alarm</description>
       </command>
+      <command>
+        <name>Mute Smoke Alarm</name>
+        <description>Mute NAME's smoke alarm</description>
+      </command>
+      <command>
+        <name>Press Virtual Button</name>
+        <description>Press NAME's virtual button PARAM1: PARAM2</description>
+        <params>
+          <param>
+            <name>Button</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>Press</name>
+            <type>LIST</type>
+            <items>
+              <item>Single</item>
+              <item>Double</item>
+              <item>Triple</item>
+              <item>Long</item>
+            </items>
+          </param>
+        </params>
+      </command>
     </commands>
   </config>
   <capabilities/>

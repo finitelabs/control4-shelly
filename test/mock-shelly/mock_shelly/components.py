@@ -182,6 +182,44 @@ def _flood(i):
     return config, {"id": i, "alarm": False, "mute": False}
 
 
+def _smoke(i):
+    return {"id": i, "name": None}, {"id": i, "alarm": False, "mute": False}
+
+
+def _virtual(default):
+    def make(i):
+        config = {"id": i, "name": None, "meta": None, "persisted": False, "default_value": default}
+        return config, {"value": default, "source": "init", "last_update_ts": 0}
+
+    return make
+
+
+def _number(i):
+    config, status = _virtual(0)(i)
+    config.update({"min": -999999999999999, "max": 999999999999999})
+    return config, status
+
+
+def _text(i):
+    config, status = _virtual("")(i)
+    config["max_len"] = 255
+    return config, status
+
+
+def _enum(i):
+    config, status = _virtual(None)(i)
+    config["options"] = []
+    return config, status
+
+
+def _button(i):
+    return {"id": i, "name": None, "meta": None}, {}
+
+
+def _group(i):
+    return {"id": i, "name": None, "meta": None}, {"value": []}
+
+
 def _voltmeter(i):
     return {"id": i, "name": None, "report_thr": 0.1}, {"id": i, "voltage": 0.0}
 
@@ -237,6 +275,13 @@ TYPES = {
     "humidity": _humidity,
     "devicepower": _devicepower,
     "flood": _flood,
+    "smoke": _smoke,
+    "boolean": _virtual(False),
+    "number": _number,
+    "text": _text,
+    "enum": _enum,
+    "button": _button,
+    "group": _group,
     "voltmeter": _voltmeter,
     "illuminance": _illuminance,
     "presence": _presence,
@@ -246,6 +291,8 @@ TYPES = {
 }
 
 METERED = ("switch", "cover", "light", "rgb", "rgbw", "cct")
+# Dynamic components: made by the user, ids from 200 (DynamicComponents).
+DYNAMIC = ("boolean", "number", "text", "enum", "button", "group")
 METER_KEYS = ("apower", "voltage", "current", "aenergy", "temperature")
 
 

@@ -3,6 +3,8 @@
 --- - temperature:N: a TEMPERATURE_VALUE connection and TEMPERATURE_C and TEMPERATURE_F variables.
 --- - humidity:N: a HUMIDITY_VALUE connection and a HUMIDITY variable.
 --- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, and Flood Detected and Flood Cleared events.
+--- - smoke:N: a CONTACT_SENSOR connection, Opened while it detects smoke, Smoke Detected and Smoke Cleared events, and a
+---   SMOKE_MUTED variable, true while its alarm is muted.
 --- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
 ---   events, and a ZONE_N_OBJECTS variable with the number of people in it.
 --- - window:N: a CONTACT_SENSOR connection, Opened while the door or window is open, and Opened and Closed events.
@@ -123,6 +125,15 @@ local CONTACTS = {
     on = { key = "detected", name = "Detected", says = "detects water" },
     off = { key = "cleared", name = "Cleared", says = "is dry again" },
   },
+  smoke = {
+    name = "Smoke",
+    numberedAlways = false,
+    detected = function(status)
+      return status.alarm
+    end,
+    on = { key = "detected", name = "Detected", says = "detects smoke" },
+    off = { key = "cleared", name = "Cleared", says = "no longer detects smoke" },
+  },
   presencezone = {
     name = "Zone",
     numberedAlways = true,
@@ -161,6 +172,8 @@ local OWNED = {
   "^ILLUMINANCE$",
   "^ILLUMINANCE_%d+$",
   "^ZONE_%d+_OBJECTS$",
+  "^SMOKE_MUTED$",
+  "^SMOKE_%d+_MUTED$",
   "^BATTERY$",
   "^SIGNAL$",
 }
@@ -209,6 +222,12 @@ end
 --- @return string
 local function numbered(plain, number, always)
   return (always or number > 1) and (plain .. " " .. number) or plain
+end
+
+--- @param number integer
+--- @return string
+local function smokeMuted(number)
+  return number == 1 and "SMOKE_MUTED" or ("SMOKE_" .. number .. "_MUTED")
 end
 
 --- @return ShellySensors sensors
@@ -411,6 +430,9 @@ function Sensors:_reportContact(item, status)
       events:fire(Sensors.EVENTS_NAMESPACE, item.key .. ":" .. (detected and spec.on.key or spec.off.key))
     end
   end
+  if item.kind == "smoke" and type(status.mute) == "boolean" then
+    values:update(smokeMuted(item.number), status.mute, "BOOL")
+  end
   if item.kind == "presencezone" then
     local count = tointeger(status.num_objects)
     if count then
@@ -513,6 +535,9 @@ function Sensors:sync(config, status)
         end
         if kind == "presencezone" then
           liveVariables["ZONE_" .. number .. "_OBJECTS"] = true
+        elseif kind == "smoke" then
+          -- Kept while the sensor is, though a wake may report the alarm alone.
+          liveVariables[smokeMuted(number)] = true
         end
         if item then
           self:_reportContact(item, status[key])

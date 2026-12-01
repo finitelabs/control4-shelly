@@ -82,7 +82,7 @@ function RpcClient:_sendFrame(call)
     frame.auth = Digest.answer(self.challenge, password, self.nc, Digest.newCnonce())
   end
   log:ultra("RpcClient: send %s (id %s)", call.method, call.id)
-  self.send(JSON:encode(frame))
+  self.send(JSON:encode(frame, nil, { null = NULL }))
 end
 
 --- Call a method on the device.

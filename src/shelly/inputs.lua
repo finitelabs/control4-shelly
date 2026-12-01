@@ -4,8 +4,14 @@
 --- - button: a BUTTON_LINK connection that taps and holds as a keypad button does (DO_PUSH then DO_CLICK, or
 ---   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events,
 ---   and Short Then Long Pressed and Long Then Short Pressed on a button the device tells those of.
---- - count: a COUNTER_N variable with the device's total count.
---- - analog: an INPUT_N_PERCENT variable with the device's reading in percent.
+--- - count: a COUNTER_N variable with the device's total count and COUNTER_N_FREQUENCY with its pulse rate in Hz, plus
+---   COUNTER_N_VALUE with the device's own scaling of the total where one is set on it, and a Count Changed event
+---   when the total rises (a reset fires nothing).
+--- - analog: an INPUT_N_PERCENT variable with the device's reading in percent, plus INPUT_N_VALUE with the device's
+---   own scaling of it where one is set on it, and a Changed event.
+---
+--- A count or analog input's event fires when the device reports a new total or reading, which it does once the change
+--- passes the report threshold set on it. The first reading after the driver loads is no change, so it fires nothing.
 ---
 --- Connections and events are keyed by component, so they stay put when the device's name for an input changes. An
 --- input whose type changes loses the old type's connection and gets the new one's.
@@ -36,8 +42,12 @@ require("lib.utils")
 
 --- @class ShellyReading
 --- @field key string Its component key, input:N.
+--- @field type string count or analog.
+--- @field number integer Its number, from 1.
+--- @field name string Its event's name: the device's, or Input N+1.
 --- @field variable string Its variable: COUNTER_N for a count input, INPUT_N_PERCENT for an analog one.
 --- @field field fun(status: table): number|nil Its value in the component's status.
+--- @field value number|nil Its last value shown; nil until the device says.
 
 --- @class ShellyInputs
 --- @field contacts table<string, ShellyContact> The switch inputs, by component key.
@@ -169,28 +179,86 @@ function Inputs:restore()
   end
 end
 
---- Each reading input type: its variable's name and where its value is in the status.
+--- Each reading input type: its variable's name and where its value is in the status, its other variables and its
+--- event.
 local READINGS = {
   count = {
     variable = "COUNTER_%d",
     field = function(status)
       return tonumber(Select(status, "counts", "total"))
     end,
+    extras = {
+      {
+        variable = "COUNTER_%d_VALUE",
+        field = function(status)
+          return tonumber(Select(status, "counts", "xtotal"))
+        end,
+      },
+      {
+        variable = "COUNTER_%d_FREQUENCY",
+        field = function(status)
+          return tonumber(status.freq)
+        end,
+      },
+    },
+    event = {
+      key = "count",
+      name = "Count Changed",
+      says = "counts more pulses, not when its count resets",
+      rises = true,
+    },
   },
   analog = {
     variable = "INPUT_%d_PERCENT",
     field = function(status)
       return tonumber(status.percent)
     end,
+    extras = {
+      {
+        variable = "INPUT_%d_VALUE",
+        field = function(status)
+          return tonumber(status.xpercent)
+        end,
+      },
+    },
+    event = { key = "changed", name = "Changed", says = "reads a new level" },
   },
 }
 
+--- Each reading event's key suffix, so a type change drops the old type's.
+local READING_EVENTS = { "count", "changed" }
+
+--- Show a reading input's values; a new value fires its event.
 --- @param item ShellyReading
 --- @param status table|nil
 function Inputs:_reportReading(item, status)
-  local value = type(status) == "table" and item.field(status) or nil
-  if value then
-    values:update(item.variable, value, "NUMBER")
+  if type(status) ~= "table" then
+    return
+  end
+  local kind = READINGS[item.type]
+  for _, extra in ipairs(kind.extras) do
+    local value = tofinite(extra.field(status))
+    if value then
+      values:update(string.format(extra.variable, item.number), value, "NUMBER")
+    end
+  end
+  local value = tofinite(item.field(status))
+  if not value then
+    return
+  end
+  values:update(item.variable, value, "NUMBER")
+  local before = item.value
+  item.value = value
+  if before ~= nil and (kind.event.rises and value > before or not kind.event.rises and value ~= before) then
+    events:fire(Inputs.EVENTS_NAMESPACE, item.key .. ":" .. kind.event.key)
+  end
+end
+
+--- @param name string
+local function deleteIfSet(name)
+  local saved = values:getValue(name)
+  if saved and not saved.deleted then
+    values:delete(name)
   end
 end
 
@@ -198,8 +266,16 @@ end
 function Inputs:_removeReading(key)
   local item = self.readings[key]
   if item then
-    values:delete(item.variable)
+    deleteIfSet(item.variable)
+    for _, extra in ipairs(READINGS[item.type].extras) do
+      deleteIfSet(string.format(extra.variable, item.number))
+    end
     self.readings[key] = nil
+  end
+  for _, suffix in ipairs(READING_EVENTS) do
+    if Select(events:getEvents(), Inputs.EVENTS_NAMESPACE, key .. ":" .. suffix) then
+      programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. suffix)
+    end
   end
 end
 
@@ -243,15 +319,32 @@ function Inputs:sync(config, status)
         self:_addButton(key, name, own or (name .. " Button"), cfg.combos == true)
       end
       local kind = READINGS[cfg.type]
-      local variable = kind and string.format(kind.variable, id + 1) or nil
       local was = self.readings[key]
-      if was and was.variable ~= variable then
+      if was and was.type ~= cfg.type then
         self:_removeReading(key)
+        was = nil
       end
-      if kind and variable then
-        local item = { key = key, variable = variable, field = kind.field }
+      if kind then
+        local item = was or { key = key, type = cfg.type }
+        item.number = id + 1
+        item.name = name
+        item.variable = string.format(kind.variable, id + 1)
+        item.field = kind.field
         self.readings[key] = item
-        self:_reportReading(item, status and status[key])
+        events:getOrAddEvent(
+          Inputs.EVENTS_NAMESPACE,
+          key .. ":" .. kind.event.key,
+          name .. " " .. kind.event.name,
+          "When " .. name .. " " .. kind.event.says
+        )
+        local current = Select(status, key)
+        for _, extra in ipairs(kind.extras) do
+          -- A scaling the device no longer has, or a rate it no longer gives, leaves no variable behind.
+          if type(current) == "table" and not tofinite(extra.field(current)) then
+            deleteIfSet(string.format(extra.variable, id + 1))
+          end
+        end
+        self:_reportReading(item, current)
       end
     end
   end
@@ -260,15 +353,29 @@ function Inputs:sync(config, status)
       self:_removeReading(key)
     end
   end
-  -- Saved variables outlive a restart, while self.readings starts empty, so drop any reading variable no input now gives
+  -- Saved variables and events outlive a restart, while self.readings starts empty, so drop any no input now gives
   local live = {}
   for _, item in pairs(self.readings) do
     live[item.variable] = true
+    for _, extra in ipairs(READINGS[item.type].extras) do
+      live[string.format(extra.variable, item.number)] = true
+    end
   end
   for name, value in pairs(values:getValues()) do
-    local reading = name:match("^COUNTER_%d+$") or name:match("^INPUT_%d+_PERCENT$")
+    local reading = name:match("^COUNTER_%d+$")
+      or name:match("^COUNTER_%d+_VALUE$")
+      or name:match("^COUNTER_%d+_FREQUENCY$")
+      or name:match("^INPUT_%d+_PERCENT$")
+      or name:match("^INPUT_%d+_VALUE$")
     if reading and not live[name] and not Select(value, "deleted") then
       values:delete(name)
+    end
+  end
+  for eventKey, _ in pairs(Select(events:getEvents(), Inputs.EVENTS_NAMESPACE) or {}) do
+    local component, suffix = eventKey:match("^(input:%d+):(%a+)$")
+    local item = component and self.readings[component]
+    if (suffix == "count" or suffix == "changed") and not (item and READINGS[item.type].event.key == suffix) then
+      programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
     end
   end
   for key, _ in pairs(bindings:getDynamicBindings(Inputs.CONTACT_NAMESPACE)) do

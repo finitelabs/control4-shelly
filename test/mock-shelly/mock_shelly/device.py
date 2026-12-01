@@ -2,8 +2,8 @@
 
 Transport-free: the server feeds it frames and carries what it emits. Behavior follows
 https://shelly-api-docs.shelly.cloud/gen2/: the Shelly, Sys, Webhook, Switch, Cover, Light,
-RGB, RGBW, CCT, BTHome and BTHomeDevice pages, General/Notifications and
-General/SleepManagementForBatteryDevices.
+RGB, RGBW, CCT, Smoke, BTHome and BTHomeDevice pages, DynamicComponents/Virtual,
+General/Notifications and General/SleepManagementForBatteryDevices.
 """
 
 import copy
@@ -310,9 +310,12 @@ class Device:
         include = params.get("include") or []
         keys = params.get("keys")
         offset = int(params.get("offset", 0))
+        dynamic_only = params.get("dynamic_only") is True
         out = []
         for key in self.components:
             if keys is not None and key not in keys:
+                continue
+            if dynamic_only and not self.is_dynamic(key):
                 continue
             item = {"key": key}
             if "status" in include:
@@ -326,6 +329,33 @@ class Device:
             "offset": offset,
             "total": len(out),
         }
+
+    def is_dynamic(self, key):
+        kind, idx = components.split_key(key)
+        return kind in components.DYNAMIC and idx is not None and idx >= 200
+
+    def add_component(self, key, spec=None):
+        """A dynamic component made in the app or by a script, as Sys reports one."""
+        if not self.is_dynamic(key):
+            raise RpcError(INVALID_ARGUMENT, f"{key} is not a dynamic component")
+        self.components[key] = components.make(key, spec or {})
+        self.cfg_rev += 1
+        self.emit_event(
+            "sys",
+            "component_added",
+            {"target": key, "restart_required": False, "cfg_rev": self.cfg_rev},
+        )
+
+    def remove_component(self, key):
+        if not self.is_dynamic(key) or key not in self.components:
+            raise RpcError(NOT_FOUND, f"Component {key} not found!")
+        del self.components[key]
+        self.cfg_rev += 1
+        self.emit_event(
+            "sys",
+            "component_removed",
+            {"target": key, "restart_required": False, "cfg_rev": self.cfg_rev},
+        )
 
     def list_profiles(self, params, source):
         if not self.profiles:
@@ -832,6 +862,52 @@ class Device:
             self.emit_event(key, event, {"idx": idx, "channel": 0})
         return packet
 
+    # ---- Smoke and virtual components ---------------------------------------------------------
+
+    def smoke_mute(self, params, source):
+        key = self.need(params, "smoke")
+        self.set_status(key, {"mute": True})
+        return None
+
+    def _virtual_set(self, kind, params, source):
+        key = self.need(params, kind)
+        if "value" not in params:
+            raise RpcError(INVALID_ARGUMENT, "Missing required argument 'value'!")
+        value = params["value"]
+        config = self.components[key]["config"]
+        if kind == "boolean" and not isinstance(value, bool):
+            raise RpcError(INVALID_ARGUMENT, "value must be a boolean")
+        if kind == "number":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise RpcError(INVALID_ARGUMENT, "value must be a number")
+            if not config["min"] <= value <= config["max"]:
+                raise RpcError(INVALID_ARGUMENT, "value out of range")
+        if kind == "text":
+            if not isinstance(value, str):
+                raise RpcError(INVALID_ARGUMENT, "value must be a string")
+            if len(value) > config["max_len"]:
+                raise RpcError(INVALID_ARGUMENT, "value too long")
+        if kind == "enum" and value is not None and value not in config["options"]:
+            raise RpcError(INVALID_ARGUMENT, "value must be one of the options")
+        changed = self.set_status(
+            key, {"value": value, "source": source, "last_update_ts": int(self.wall())}
+        )
+        if "value" in changed:
+            self.fire_hooks(
+                f"{kind}.change", self.components[key]["config"]["id"], {"value": value}
+            )
+        return None
+
+    def button_trigger(self, params, source):
+        key = self.need(params, "button")
+        event = params.get("event")
+        if event not in ("single_push", "double_push", "triple_push", "long_push"):
+            raise RpcError(
+                INVALID_ARGUMENT, "event must be single_push, double_push, triple_push or long_push"
+            )
+        self.emit_event(key, event)
+        return None
+
     def bthome_known_objects(self, params, source):
         """The device's sensors, plus what the profile says it reports without one."""
         key = self.need(params, "bthomedevice")
@@ -882,4 +958,10 @@ class Device:
         "BTHome.AddDevice": bthome_add,
         "BTHome.DeleteDevice": bthome_delete,
         "BTHomeDevice.GetKnownObjects": bthome_known_objects,
+        "Smoke.Mute": smoke_mute,
+        "Boolean.Set": lambda self, p, s: self._virtual_set("boolean", p, s),
+        "Number.Set": lambda self, p, s: self._virtual_set("number", p, s),
+        "Text.Set": lambda self, p, s: self._virtual_set("text", p, s),
+        "Enum.Set": lambda self, p, s: self._virtual_set("enum", p, s),
+        "Button.Trigger": button_trigger,
     }

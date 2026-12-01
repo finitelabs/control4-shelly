@@ -58,6 +58,7 @@ local STATUS = {
 --- @field info table|nil Shelly.GetDeviceInfo's result.
 --- @field config table Shelly.GetConfig's result.
 --- @field status table<string, table> Current status by component key.
+--- @field components table[] The device's dynamic components, as Shelly.GetComponents lists them, once read.
 --- @field connected boolean Whether the device answered the last full sync.
 --- @field tlsPort integer|nil The port the device takes encrypted connections on, once it pointed there.
 --- @field opts table The callbacks and settings the connection was created with.
@@ -101,7 +102,7 @@ end
 Connection.merge = merge
 
 --- Create a connection.
---- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
+--- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onComponents?: fun(conn: ShellyConnection), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
 --- @return ShellyConnection connection A new connection.
 function Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -117,6 +118,7 @@ function Connection:new(opts)
   instance.info = nil
   instance.config = {}
   instance.status = {}
+  instance.components = {}
   instance.connected = false
   instance.tlsPort = nil
   instance.secure = false
@@ -388,6 +390,7 @@ function Connection:_sync()
         if self.opts.onSync then
           self.opts.onSync(self, true)
         end
+        self:loadComponents()
       end, onFail)
     end, onFail)
   end, onFail)
@@ -406,6 +409,7 @@ function Connection:refresh()
       if self.opts.onSync then
         self.opts.onSync(self, false)
       end
+      self:loadComponents()
     end
   end, function(err)
     if generation == self.generation then
@@ -442,11 +446,58 @@ function Connection:reloadConfig()
       if self.opts.onSync then
         self.opts.onSync(self, false)
       end
+      self:loadComponents()
     end
     return nil
   end, function(err)
     if generation == self.generation then
       log:warn("Could not read the Shelly's settings again: %s", tostring(err and err.message))
+    end
+    return nil
+  end)
+end
+
+--- Read the device's dynamic components, such as the virtual ones made in its app, a page at a time, then hand them to
+--- onComponents. Their status joins the rest. A device that sleeps isn't asked, so it can go back to sleep, and one
+--- whose firmware has no dynamic components answers with an error, which leaves them unread.
+function Connection:loadComponents()
+  if not self.opts.onComponents or self.sleepy or not self:isConnected() then
+    return
+  end
+  local generation = self.generation
+  -- A newer load, after a component is added while this one runs, wins over this one.
+  self.componentLoads = (self.componentLoads or 0) + 1
+  local load = self.componentLoads
+  local found = {}
+  local function page(offset)
+    local params = { offset = offset, dynamic_only = true, include = { "config", "status" } }
+    return self.rpc:call("Shelly.GetComponents", params):next(function(result)
+      if generation ~= self.generation or load ~= self.componentLoads then
+        return nil
+      end
+      local list = Select(result, "components")
+      list = type(list) == "table" and list or {}
+      for _, component in ipairs(list) do
+        if type(component) == "table" and type(component.key) == "string" then
+          found[#found + 1] = component
+          if type(component.status) == "table" then
+            self.status[component.key] = RpcClient.stripNulls(component.status)
+          end
+        end
+      end
+      local total = tointeger(Select(result, "total"))
+      local after = (tointeger(Select(result, "offset")) or offset) + #list
+      if total and #list > 0 and after < total then
+        return page(after)
+      end
+      self.components = found
+      self.opts.onComponents(self)
+      return nil
+    end)
+  end
+  page(0):next(nil, function(err)
+    if generation == self.generation then
+      log:debug("Could not read the Shelly's dynamic components: %s", tostring(Select(err, "message")))
     end
     return nil
   end)

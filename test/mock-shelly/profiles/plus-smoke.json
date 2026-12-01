@@ -1,0 +1,15 @@
+{
+  "name": "Mock Plus Smoke",
+  "gen": 2,
+  "model": "SNSN-0031Z",
+  "app": "PlusSmoke",
+  "id_prefix": "shellyplussmoke",
+  "mac": "02000000A00B",
+  "ip": "192.0.2.56",
+  "battery": true,
+  "components": {
+    "smoke:0": {},
+    "devicepower:0": {},
+    "ble": {}
+  }
+}

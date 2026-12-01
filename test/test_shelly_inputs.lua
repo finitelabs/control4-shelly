@@ -280,6 +280,62 @@ T.eq("and gets a counter", Variables["COUNTER_4"], "5")
 inputs:sync({ ["input:0"] = { id = 0, type = "switch" }, ["input:2"] = { id = 2, type = "switch" } }, {})
 T.eq("a missing input loses its variable", Variables["COUNTER_4"], nil)
 
+T.section("count and analog values, rates and events")
+do
+  local readings = Inputs:new()
+  readings:sync({
+    ["input:0"] = { id = 0, type = "count", name = "Meter" },
+    ["input:1"] = { id = 1, type = "analog" },
+  }, {
+    ["input:0"] = { id = 0, counts = { total = 100, xtotal = 10.0 }, freq = 2.5 },
+    ["input:1"] = { id = 1, percent = 20, xpercent = 1.5 },
+  })
+  T.eq("a count input's scaled total goes to COUNTER_N_VALUE", Variables["COUNTER_1_VALUE"], "10")
+  T.eq("its rate goes to COUNTER_N_FREQUENCY", Variables["COUNTER_1_FREQUENCY"], "2.5")
+  T.eq("an analog input's scaled reading goes to INPUT_N_VALUE", Variables["INPUT_2_VALUE"], "1.5")
+  T.eq("a count input's event takes its name", eventOf("input:0:count").name, "Meter Count Changed")
+  T.eq("an analog input's event", eventOf("input:1:changed").name, "Input 2 Changed")
+  fired = {}
+  T.eq("the first reading fires nothing", #fired, 0)
+  readings:changed("input:0", { id = 0, counts = { total = 101, xtotal = 10.1 }, freq = 2.5 })
+  T.eq("a new total fires Count Changed", fired[1], eventOf("input:0:count").eventId)
+  T.eq("and shows its scaling", Variables["COUNTER_1_VALUE"], "10.1")
+  readings:changed("input:0", { id = 0, counts = { total = 101, xtotal = 10.1 }, freq = 3 })
+  T.eq("a new rate alone fires nothing", #fired, 1)
+  T.eq("but shows", Variables["COUNTER_1_FREQUENCY"], "3")
+  readings:changed("input:0", { id = 0, counts = { total = 0, xtotal = 0 }, freq = 3 })
+  T.eq("a count reset fires nothing", #fired, 1)
+  T.eq("but shows", Variables["COUNTER_1"], "0")
+  readings:changed("input:1", { id = 1, percent = 25, xpercent = 1.9 })
+  T.eq("a new reading fires Changed", fired[2], eventOf("input:1:changed").eventId)
+  readings:changed("input:1", { id = 1, percent = 25, xpercent = 1.9 })
+  T.eq("the same reading fires nothing", #fired, 2)
+  readings:sync({
+    ["input:0"] = { id = 0, type = "count", name = "Meter" },
+    ["input:1"] = { id = 1, type = "analog" },
+  }, {
+    ["input:0"] = { id = 0, counts = { total = 101 }, freq = 3 },
+    ["input:1"] = { id = 1, percent = 25 },
+  })
+  T.eq("a scaling taken off the device loses its variable", Variables["COUNTER_1_VALUE"], nil)
+  T.eq("and an analog one", Variables["INPUT_2_VALUE"], nil)
+  T.eq("the rest stay", Variables["COUNTER_1_FREQUENCY"], "3")
+  readings:sync({
+    ["input:0"] = { id = 0, type = "switch", name = "Meter" },
+    ["input:1"] = { id = 1, type = "count" },
+  }, {
+    ["input:0"] = { id = 0, state = false },
+    ["input:1"] = { id = 1, counts = { total = 0 }, freq = 0 },
+  })
+  T.eq("a count input turned switch loses its event", eventOf("input:0:count"), nil)
+  T.eq("and its rate", Variables["COUNTER_1_FREQUENCY"], nil)
+  T.eq("an analog input turned count loses Changed", eventOf("input:1:changed"), nil)
+  T.eq("and gets Count Changed", eventOf("input:1:count").name, "Input 2 Count Changed")
+  Inputs:new():sync({ ["input:0"] = { id = 0, type = "switch" }, ["input:1"] = { id = 1, type = "switch" } }, {})
+  T.eq("after a restart, a count input turned switch loses Count Changed", eventOf("input:1:count"), nil)
+  T.eq("and its rate", Variables["COUNTER_2_FREQUENCY"], nil)
+end
+
 T.section("restore")
 local again = Inputs:new()
 again:restore()
