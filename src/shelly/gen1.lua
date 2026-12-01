@@ -13,33 +13,18 @@ local Gen1 = {}
 Gen1.MODELS = {
   ["SHSW-1"] = "Shelly1",
   ["SHSW-PM"] = "Shelly1PM",
-  ["SHSW-L"] = "Shelly1L",
-  ["SHSW-21"] = "Shelly2",
   ["SHSW-25"] = "Shelly25",
-  ["SHDM-1"] = "ShellyDimmer",
   ["SHDM-2"] = "ShellyDimmer2",
-  ["SHPLG-1"] = "ShellyPlug",
-  ["SHPLG2-1"] = "ShellyPlug",
   ["SHPLG-S"] = "ShellyPlugS",
-  ["SHPLG-U1"] = "ShellyPlugUS",
-  ["SHIX3-1"] = "Shellyi3",
-  ["SHUNI-1"] = "ShellyUni",
 }
 
 --- The host name prefixes of the same models, as mDNS shows them before the device is asked.
 Gen1.PREFIXES = {
   shelly1 = true,
   shelly1pm = true,
-  shelly1l = true,
-  shellyswitch = true,
   shellyswitch25 = true,
-  shellydimmer = true,
   shellydimmer2 = true,
-  shellyplug = true,
   ["shellyplug-s"] = true,
-  ["shellyplug-u1"] = true,
-  shellyix3 = true,
-  shellyuni = true,
 }
 
 --- The firmware that has /settings/actions, where action URLs are set.

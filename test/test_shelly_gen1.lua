@@ -50,6 +50,23 @@ do
   T.truthy("a found 2.5 is supported", Gen1.supportedId("shellyswitch25-02000000B001"))
   T.truthy("a found Plug S is supported", Gen1.supportedId("shellyplug-s-AABBCC"))
   T.falsy("a found door sensor is not yet", Gen1.supportedId("shellydw2-AABBCC"))
+  for _, model in ipairs({ "SHSW-1", "SHSW-PM", "SHSW-25", "SHDM-2", "SHPLG-S" }) do
+    T.truthy(model .. " is supported", Gen1.supported(model))
+  end
+  for _, model in ipairs({ "SHSW-L", "SHSW-21", "SHDM-1", "SHPLG-1", "SHPLG2-1", "SHPLG-U1", "SHIX3-1", "SHUNI-1" }) do
+    T.falsy(model .. " is not yet, as it is untested", Gen1.supported(model))
+  end
+  for _, id in ipairs({
+    "shelly1l-AABBCC",
+    "shellyswitch-AABBCC",
+    "shellydimmer-AABBCC",
+    "shellyplug-AABBCC",
+    "shellyix3-AABBCC",
+    "shellyuni-AABBCC",
+  }) do
+    T.falsy(id .. " is not yet", Gen1.supportedId(id))
+  end
+  T.truthy("a found Dimmer 2 is", Gen1.supportedId("shellydimmer2-AABBCC"))
 end
 
 T.section("info")
