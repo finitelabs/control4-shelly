@@ -335,6 +335,32 @@ s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
 T.truthy("an add that fails says why", said("Too many devices"))
 T.eq("and clears the key too", shown["BLU Key"], "")
 
+T.section("a Shelly BLU that is another device's")
+ShimSetDevices({
+  [COMPANION] = {
+    deviceName = "Hall",
+    driverFileName = Protocol.FILE,
+    variables = { ["1001"] = { name = Protocol.ADDRESS_VARIABLE, value = HALL } },
+  },
+  [600] = { deviceName = "Garage Shelly", driverFileName = Protocol.HOST_FILE },
+  [C4:GetDeviceID()] = { deviceName = "Hall Shelly", driverFileName = Protocol.HOST_FILE },
+})
+told, printed = {}, {}
+local refusal = { body = SerializeSafe({ addr = DOOR, had = "02:00:00:00:b0:09", device = 9100 }) }
+local asked = #setups
+ExecuteCommand(Protocol.REFUSED, refusal)
+T.eq("asks every Shelly driver to bind it", #toldTo(600, Protocol.ADOPT), 1)
+T.eq("for its device", Select(toldTo(600, Protocol.ADOPT), 1, "addr"), "02:00:00:00:b0:09")
+T.eq("this one too", #toldTo(C4:GetDeviceID(), Protocol.ADOPT), 1)
+T.eq("and sets up nothing yet", #setups, asked)
+ShimFireTimers()
+T.eq("sets the BLU devices up again soon after", #setups, asked + 1)
+T.eq("for the device left without one", Select(setups[#setups], "needs", 1, "binding"), door.bindingId)
+ExecuteCommand(Protocol.REFUSED, refusal)
+ShimFireTimers()
+T.eq("the same refusal again sets nothing up", #setups, asked + 1)
+T.truthy("and says what to do", said("then run Set Up BLU Devices"))
+
 T.section("restart")
 do
   OBC[hall.bindingId] = nil

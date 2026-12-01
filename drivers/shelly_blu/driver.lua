@@ -246,7 +246,24 @@ RFP[SHELLY_BINDING] = function(idBinding, strCommand, tParams)
   if not body then
     return
   end
-  if device:assign(body.addr) then
+  local changed, refused = device:assign(body.addr)
+  if refused then
+    -- Its Shelly driver reused a connection another BLU device had: stay this device and let go of that one.
+    log:warn(
+      "Bound to the connection for BLU device %s, but this is %s; letting go of it",
+      tostring(body.addr),
+      device.addr
+    )
+    C4:Unbind(tointeger(C4:GetDeviceID()), SHELLY_BINDING)
+    local host = tointeger(body.host)
+    if host then
+      Protocol.send(host, Protocol.REFUSED, {
+        addr = string.lower(tostring(body.addr)),
+        had = device.addr,
+        device = tointeger(C4:GetDeviceID()),
+      })
+    end
+  elseif changed then
     log:print("This is the BLU device %s", device.addr)
     showAddress()
     askHosts()

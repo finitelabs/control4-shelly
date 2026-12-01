@@ -77,6 +77,9 @@ Shellys at once can add, says so in **Driver Status** within a minute and acts
 on nothing: remove it. If the first one is removed instead, the second takes
 over.
 
+A Shelly BLU never changes device. Bound to another device's connection on a
+Shelly driver, it lets that connection go and stays its own device's; the Shelly
+driver then sets that device up with a Shelly BLU of its own.
 
 ## Driver Properties
 

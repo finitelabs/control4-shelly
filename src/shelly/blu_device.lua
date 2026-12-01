@@ -157,15 +157,6 @@ local KINDS = {
   },
 }
 
---- The variables a device can have, so a restart can drop one it no longer has.
-local function ownVariable(name)
-  return name == "BATTERY"
-    or name:match("^TEMPERATURE_%d*_?[CF]$")
-    or name:match("^HUMIDITY")
-    or name:match("^ILLUMINANCE")
-    or name:match("^ROTATION")
-end
-
 --- @param onStatus fun(online: boolean) Told when the first Shelly has the device, and when the last lets it go.
 --- @param onHost fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it.
 --- @return ShellyBluDevice
@@ -580,39 +571,22 @@ function BluDevice:_save()
   persist:set(STATE_KEY, state)
 end
 
---- Take the address this device is, from the Shelly driver bound to it.
+--- Take the address this device is, from the Shelly driver bound to it. One that is already another device keeps it,
+--- with its connections and programming: a Shelly driver can reuse a connection another BLU device had.
 --- @param addr string
 --- @return boolean changed
+--- @return boolean refused Whether this is another device already.
 function BluDevice:assign(addr)
   addr = type(addr) == "string" and addr ~= "" and addr:lower() or nil
   if not addr or addr == self.addr then
-    return false
+    return false, false
   end
   if self.addr then
-    log:warn("Now the BLU device %s, not %s; dropping what %s had", addr, self.addr, self.addr)
-    for key in pairs(self.sensors) do
-      bindings:deleteBinding(
-        KINDS[self.sensors[key].kind].contact and BluDevice.CONTACT_NAMESPACE or BluDevice.MEASUREMENT_NAMESPACE,
-        key
-      )
-    end
-    bindings:deleteAllBindings(BluDevice.BUTTON_NAMESPACE)
-    for key in pairs(Select(events:getEvents(), BluDevice.EVENTS_NAMESPACE) or {}) do
-      events:deleteEvent(BluDevice.EVENTS_NAMESPACE, key)
-    end
-    for name, value in pairs(values:getValues()) do
-      if ownVariable(name) and not Select(value, "deleted") then
-        values:delete(name)
-      end
-    end
-    self.buttons, self.sensors, self.battery, self.batteryLow, self.recent = {}, {}, nil, nil, {}
-    for host in pairs(self.hosts) do
-      self:gone({ host = host })
-    end
+    return false, true
   end
   self.addr = addr
   self:_save()
-  return true
+  return true, false
 end
 
 --- Bring back the address, connections and states from before a restart.

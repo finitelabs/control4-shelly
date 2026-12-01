@@ -242,6 +242,15 @@ hostB:sync({ ["bthomedevice:205"] = { id = 205, addr = HALL, name = "Hall" } }, 
 T.eq("another Shelly with the device binds it", C4:GetBoundProviderDevice(9000, Protocol.CONSUMER_BINDING), B)
 T.eq("and goes on reporting it", #toldTo(9000, Protocol.STATE), 1)
 
+T.section("another Shelly driver asks it to bind its Shelly BLU")
+C4:Unbind(9000, Protocol.CONSUMER_BINDING)
+hostB:adopt({ addr = HALL })
+T.eq("bound, as it had the device", C4:GetBoundProviderDevice(9000, Protocol.CONSUMER_BINDING), B)
+C4:Unbind(9000, Protocol.CONSUMER_BINDING)
+hostB:adopt({ addr = DOOR })
+T.eq("not for a device it doesn't have", C4:GetBoundProviderDevice(9000, Protocol.CONSUMER_BINDING), 0)
+hostB:adopt({ addr = HALL })
+
 T.section("a device gone from the Shelly")
 told = {}
 local fewer = config()

@@ -42,6 +42,7 @@ require("lib.utils")
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
 --- @field scanning boolean Whether a scan runs.
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
+--- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
 local Blu = {}
 Blu.__index = Blu
 
@@ -104,6 +105,7 @@ function Blu:new(call, host)
   instance.found = {}
   instance.scanning = false
   instance.links = nil
+  instance.refusals = {}
   return instance
 end
 
@@ -214,6 +216,47 @@ function Blu:_adopt(device)
   end
   log:info("%s's Shelly BLU (%s) is bound to no Shelly driver; binding it to this one", device.name, id)
   Bind(self.host, device.bindingId, id, Protocol.CONSUMER_BINDING, Protocol.CLASS)
+end
+
+--- Another Shelly driver let a device's connection go to a new device: bind the Shelly BLU it had here, when this
+--- Shelly has the device, so no setup takes that one for another device.
+--- @param body table|nil
+function Blu:adopt(body)
+  local addr = addrOf(Select(body, "addr"))
+  for _, device in pairs(self.devices) do
+    if device.addr == addr then
+      self:_adopt(device)
+    end
+  end
+end
+
+--- A Shelly BLU this driver bound to a device's connection is another device's already, and let go of it. Every Shelly
+--- driver that has that one's device is asked to bind it, so the next setup adds the device a Shelly BLU of its own.
+--- @param body table|nil
+--- @return boolean again Whether to set up again; false the second time the same Shelly BLU refuses the same device.
+function Blu:refused(body)
+  local addr, had, id = addrOf(Select(body, "addr")), addrOf(Select(body, "had")), tointeger(Select(body, "device"))
+  if not addr or not had or not id then
+    return false
+  end
+  for host in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
+    Protocol.send(tointeger(host), Protocol.ADOPT, { addr = had })
+  end
+  local key = addr .. ">" .. id
+  if self.refusals[key] then
+    log:warn(
+      "BLU device %s can't get a Shelly BLU of its own while Shelly BLU %s, which is BLU device %s, is bound to no"
+        .. " Shelly driver: remove that one if %s is gone, then run Set Up BLU Devices",
+      addr,
+      id,
+      had,
+      had
+    )
+    return false
+  end
+  self.refusals[key] = true
+  log:info("Shelly BLU %s is BLU device %s, not %s; setting up %s again", id, had, addr, addr)
+  return true
 end
 
 -- Sync ---------------------------------------------------------------------------------------------------------------

@@ -234,6 +234,33 @@ now = now + 200
 press(HOST_B, 21)
 T.eq("each with its own packet, both act", firedCount("button:0:pressed"), 2)
 
+T.section("bound to another device's connection")
+local unbound = {}
+local realUnbind = C4.Unbind
+function C4:Unbind(consumer, binding)
+  unbound[#unbound + 1] = consumer .. ":" .. binding
+  return realUnbind(self, consumer, binding)
+end
+devices = {}
+ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
+  body = SerializeSafe({ addr = "7C:C6:B6:00:00:02", host = HOST_B, name = "Porch" }),
+})
+T.eq("keeps its own address", Properties["Bluetooth Address"], ADDR)
+T.eq("and ADDRESS", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
+T.eq("lets the connection go", table.concat(unbound, ","), ME .. ":" .. Protocol.CONSUMER_BINDING)
+local refusal = devices[1]
+T.eq(
+  "and tells that Shelly driver",
+  refusal and (refusal.to .. " " .. refusal.command),
+  HOST_B .. " " .. Protocol.REFUSED
+)
+T.eq("which device it asked for", Select(refusal, "body", "addr"), "7c:c6:b6:00:00:02")
+T.eq("which this one is", Select(refusal, "body", "had"), ADDR)
+T.eq("and which Shelly BLU", Select(refusal, "body", "device"), ME)
+C4.Unbind = realUnbind
+state(HOST_A)
+T.eq("still its device's", shown["Driver Status"], "Online")
+
 local DUPLICATE = {
   deviceName = "Hall",
   driverFileName = Protocol.FILE,

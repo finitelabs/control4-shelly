@@ -12,6 +12,11 @@
 ---   BLU_GONE    {} This Shelly no longer has the device, can't be reached, or its driver was removed.
 --- Shelly BLU to Shelly driver:
 ---   REFRESH_STATE {} Over the binding: send BLU_ASSIGN.
+---   BLU_REFUSED { addr, had, device } By device id, to the Shelly driver whose BLU_ASSIGN named addr while the Shelly
+---               BLU is already `had`: it let go of the connection, and keeps had's.
+--- Shelly driver to Shelly driver:
+---   BLU_ADOPT   { addr } By device id, to every Shelly driver: one that has addr binds its Shelly BLU when that is
+---               bound to none.
 ---   BLU_REFRESH { addr, device } To every Shelly driver, by device id, after a start: each one that has the device
 ---               sends BLU_STATE to `device`.
 
@@ -52,6 +57,8 @@ BluProtocol.EVENT = "BLU_EVENT"
 BluProtocol.GONE = "BLU_GONE"
 BluProtocol.REFRESH = "REFRESH_STATE"
 BluProtocol.ASK = "BLU_REFRESH"
+BluProtocol.REFUSED = "BLU_REFUSED"
+BluProtocol.ADOPT = "BLU_ADOPT"
 
 --- The Shelly BLU's driver file, and the Shelly driver's, which a Shelly BLU asks after a start.
 BluProtocol.FILE = "shelly_blu.c4z"

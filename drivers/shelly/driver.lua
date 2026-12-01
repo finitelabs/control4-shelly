@@ -827,6 +827,24 @@ EC[BluProtocol.ASK] = function(params)
   blu:ask(BluProtocol.read(params))
 end
 
+--- A Shelly BLU let go of a device's connection, being another device's: set the BLU devices up again soon, after the
+--- Shelly driver that has that device binds it.
+EC[BluProtocol.REFUSED] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.REFUSED, params)
+  if blu:refused(BluProtocol.read(params)) then
+    SetTimer("ShellyBluRetry", 5 * ONE_SECOND, function()
+      GROUPS[3].asked = true
+      setUpDue(false)
+    end)
+  end
+end
+
+--- Another Shelly driver asks this one to bind its Shelly BLU for a device.
+EC[BluProtocol.ADOPT] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.ADOPT, params)
+  blu:adopt(BluProtocol.read(params))
+end
+
 --- Have each cover learn its travel.
 function EC.Calibrate()
   log:trace("EC.Calibrate()")
