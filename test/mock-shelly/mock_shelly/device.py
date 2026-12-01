@@ -2,7 +2,7 @@
 
 Transport-free: the server feeds it frames and carries what it emits. Behavior follows
 https://shelly-api-docs.shelly.cloud/gen2/: the Shelly, Sys, Webhook, Switch, Cover, Light,
-RGB, RGBW, CCT, BTHome and BTHomeDevice pages, General/Notifications and
+RGB, RGBW, CCT, Smoke, BTHome and BTHomeDevice pages, General/Notifications and
 General/SleepManagementForBatteryDevices.
 """
 
@@ -832,6 +832,13 @@ class Device:
             self.emit_event(key, event, {"idx": idx, "channel": 0})
         return packet
 
+    # ---- Smoke ---------------------------------------------------------------------
+
+    def smoke_mute(self, params, source):
+        key = self.need(params, "smoke")
+        self.set_status(key, {"mute": True})
+        return None
+
     def bthome_known_objects(self, params, source):
         """The device's sensors, plus what the profile says it reports without one."""
         key = self.need(params, "bthomedevice")
@@ -882,4 +889,5 @@ class Device:
         "BTHome.AddDevice": bthome_add,
         "BTHome.DeleteDevice": bthome_delete,
         "BTHomeDevice.GetKnownObjects": bthome_known_objects,
+        "Smoke.Mute": smoke_mute,
     }

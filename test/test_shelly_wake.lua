@@ -55,6 +55,10 @@ do
   T.eq("flood alarm and alarm off", #flood, 2)
   T.eq("alarm", flood[1].event, "flood.alarm")
   T.eq("alarm off", flood[2].event, "flood.alarm_off")
+  local smoke = Wake.wanted({ ["smoke:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE, KEY)
+  T.eq("smoke alarm and alarm off", #smoke, 2)
+  T.eq("smoke alarm", smoke[1].event, "smoke.alarm")
+  T.eq("smoke alarm off", smoke[2].event, "smoke.alarm_off")
   for _, hook in ipairs(Wake.wanted(HT_STATUS, OWNER, BASE, KEY)) do
     T.truthy("within the URL limit: " .. hook.name, #hook.url <= Wake.URL_LIMIT)
   end
@@ -171,6 +175,8 @@ do
   local flood = Wake.parse(Wake.decodeQuery("c=flood:0&e=alarm"))
   T.eq("an alarm sets the state", flood.patch.alarm, true)
   T.eq("alarm off clears it", Wake.parse(Wake.decodeQuery("c=flood:0&e=alarm_off")).patch.alarm, false)
+  T.eq("a smoke alarm sets its state", Wake.parse(Wake.decodeQuery("c=smoke:0&e=alarm")).patch.alarm, true)
+  T.eq("and alarm off clears it", Wake.parse(Wake.decodeQuery("c=smoke:0&e=alarm_off")).patch.alarm, false)
 
   local unfilled = Wake.parse(Wake.decodeQuery("c=humidity:0&e=change&rh=${ev.rh}"))
   T.eq("an unfilled token is dropped", unfilled.patch, nil)

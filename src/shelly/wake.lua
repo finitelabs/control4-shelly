@@ -30,6 +30,10 @@ local EVENTS = {
     { event = "alarm", status = { alarm = true } },
     { event = "alarm_off", status = { alarm = false } },
   },
+  smoke = {
+    { event = "alarm", status = { alarm = true } },
+    { event = "alarm_off", status = { alarm = false } },
+  },
 }
 
 local Wake = {}

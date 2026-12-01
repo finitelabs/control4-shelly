@@ -476,6 +476,10 @@
         <name>Unmute Gas Alarm</name>
         <description>Unmute NAME's gas alarm</description>
       </command>
+      <command>
+        <name>Mute Smoke Alarm</name>
+        <description>Mute NAME's smoke alarm</description>
+      </command>
     </commands>
   </config>
   <capabilities/>

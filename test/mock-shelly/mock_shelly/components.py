@@ -182,6 +182,10 @@ def _flood(i):
     return config, {"id": i, "alarm": False, "mute": False}
 
 
+def _smoke(i):
+    return {"id": i, "name": None}, {"id": i, "alarm": False, "mute": False}
+
+
 def _voltmeter(i):
     return {"id": i, "name": None, "report_thr": 0.1}, {"id": i, "voltage": 0.0}
 
@@ -237,6 +241,7 @@ TYPES = {
     "humidity": _humidity,
     "devicepower": _devicepower,
     "flood": _flood,
+    "smoke": _smoke,
     "voltmeter": _voltmeter,
     "illuminance": _illuminance,
     "presence": _presence,

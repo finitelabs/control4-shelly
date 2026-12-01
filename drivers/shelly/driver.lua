@@ -1312,6 +1312,30 @@ function EC.Start_Gas_Self_Test()
   gasCall("starting the gas self-test", "Gas.SelfTest")
 end
 
+function EC.Mute_Smoke_Alarm()
+  log:trace("EC.Mute_Smoke_Alarm()")
+  if not canAct("muting the smoke alarm") then
+    return
+  end
+  local ids = {}
+  for key, _ in pairs(Select(connection, "status") or {}) do
+    local id = tointeger(key:match("^smoke:(%d+)$"))
+    if id then
+      ids[#ids + 1] = id
+    end
+  end
+  if #ids == 0 then
+    log:warn("Not muting the smoke alarm: this Shelly has no smoke sensor")
+    return
+  end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    connection:call("Smoke.Mute", { id = id }):next(nil, function(err)
+      log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
+    end)
+  end
+end
+
 function EC.Mute_Gas_Alarm()
   log:trace("EC.Mute_Gas_Alarm()")
   gasCall("muting the gas alarm", "Gas.Mute")

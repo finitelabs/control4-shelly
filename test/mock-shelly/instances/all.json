@@ -126,6 +126,10 @@
     {
       "port": 18130,
       "profile": "gen1-gas"
+    },
+    {
+      "port": 18131,
+      "profile": "plus-smoke"
     }
   ]
 }
