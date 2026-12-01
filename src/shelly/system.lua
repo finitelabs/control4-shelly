@@ -62,6 +62,11 @@ local function messageOf(err)
   return tostring(Select(err, "message") or err)
 end
 
+--- The connection dropped before the device answered: not a refusal, as the device may be restarting to do it.
+local function lost(err)
+  return Select(err, "code") == -1 and Select(err, "message") == "disconnected"
+end
+
 --- @param call fun(method: string, params: table|nil): table A promise of the device's answer.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
 --- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
@@ -315,6 +320,10 @@ function System:update()
     self.failed = false
     self:_show()
     return self.call("Shelly.Update", { stage = stage }):next(nil, function(err)
+      if lost(err) then
+        log:info("The connection dropped before the Shelly answered the update; the reconnect will tell")
+        return
+      end
       self:_endUpdate()
       self.progress = "Update failed: " .. messageOf(err)
       self.failed = true
@@ -386,6 +395,10 @@ function System:setMode(name)
   )
   self.changingTo = name
   return self.modes.set(self.call, name):next(nil, function(err)
+    if lost(err) then
+      log:info("The connection dropped before the Shelly answered the mode change; the reconnect will tell")
+      return
+    end
     self.changingTo = nil
     log:warn("Could not change the Shelly to %s mode: %s", name, messageOf(err))
     UpdateProperty(System.DEVICE_MODE, self.mode)

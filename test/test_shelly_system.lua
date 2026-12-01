@@ -1,5 +1,5 @@
 -- Tests for src/shelly/system.lua: which firmware Update Firmware would take, when an offer is news, update events
--- told apart from others, one update at a time, a restart told from a reconnect, and a mode change that isn't one.
+-- told apart from others, one update at a time, a restart told from a reconnect, a reply lost to a disconnect, and a mode change that isn't one.
 --
 -- Run from the driver root:
 --   make test
@@ -125,6 +125,49 @@ do
   u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 4 } }, true)
   ShimFireTimers()
   T.eq("a finished update stops the timeout", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
+end
+
+T.section("a reply lost to a disconnect")
+do
+  local DROPPED = { code = -1, message = "disconnected" }
+  local u = System:new(function(method)
+    if method == "Shelly.Update" then
+      return deferred.new():reject(DROPPED)
+    end
+    return deferred.new():resolve({ stable = { version = "1.7.0" } })
+  end, function() end)
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 100 } }, true)
+  u:update()
+  T.eq("isn't an update refused", u.failed, false)
+  T.eq("which is still waited on", u.updatingTo, "1.7.0")
+  T.eq("and still shown", shown[System.FIRMWARE_UPDATE], "Updating to 1.7.0")
+  u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 2 } }, true)
+  T.eq("the reconnect decides", u.updatingTo, nil)
+  T.eq("here, that it took", u.failed, false)
+  ShimFireTimers()
+
+  local m = System:new(function(method)
+    if method == "Shelly.SetProfile" then
+      return deferred.new():reject(DROPPED)
+    end
+    return deferred.new():resolve({ profiles = { switch = {}, cover = {} } })
+  end, function() end)
+  m:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
+  m:setMode("cover")
+  T.eq("nor a mode change refused", m.changingTo, "cover")
+  m:sync({ ver = "1.6.0", profile = "cover" }, {}, {}, true)
+  T.eq("which the reconnect settles", m.changingTo, nil)
+  T.eq("in the new mode", m.mode, "cover")
+
+  local refused = System:new(function(method)
+    if method == "Shelly.Update" then
+      return deferred.new():reject({ code = -1, message = "not connected" })
+    end
+    return deferred.new():resolve({ stable = { version = "1.7.0" } })
+  end, function() end)
+  refused:sync({ ver = "1.6.0" }, {}, {}, true)
+  refused:update()
+  T.eq("a call never sent still fails", refused.failed, true)
 end
 
 T.section("modes")
