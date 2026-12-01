@@ -1,0 +1,399 @@
+-- Tests for src/shelly/gen1_connection.lua: the read on connect, Basic auth, commands as Gen1
+-- requests, changes and presses found by reading /status again, CoIoT, the action URLs that
+-- stand in when no CoIoT arrives, and reconnecting.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_gen1_connection.lua
+
+local T = require("testlib")
+require("c4_shim")
+require("drivers-common-public.global.timer")
+
+local deferred = require("deferred")
+local Connection = require("shelly.connection")
+local Gen1Connection = require("shelly.gen1_connection")
+
+local SHELLY =
+  { type = "SHSW-25", mac = "02000000B001", auth = true, fw = "20230913-112003/v1.14.0-gcb84623", num_meters = 2 }
+
+local function settings(peer)
+  return {
+    device = { hostname = "shellyswitch25-02000000B001" },
+    mode = "relay",
+    alt_modes = { "roller" },
+    relays = { { name = "Ceiling", btn_type = "momentary" }, { btn_type = "toggle" } },
+    coiot = { enabled = true, peer = peer or "" },
+  }
+end
+
+local function status(on, count)
+  return {
+    relays = { { ison = on == true }, { ison = false } },
+    meters = { { power = on and 10 or 0, total = 0 }, { power = 0, total = 0 } },
+    inputs = { { input = 0, event = "S", event_cnt = count or 0 }, { input = 0, event = "", event_cnt = 0 } },
+    wifi_sta = { ip = "192.0.2.21", rssi = -50 },
+    uptime = 10,
+  }
+end
+
+local function newHarness(opts)
+  opts = opts or {}
+  local h = { requests = {}, statuses = {}, syncs = {}, changes = {}, events = {}, lost = 0 }
+  h.conn = Gen1Connection:new({
+    timerPrefix = "G1",
+    onStatus = function(text, connected)
+      h.statuses[#h.statuses + 1] = { text = text, connected = connected }
+    end,
+    onSync = function(_, connected)
+      h.syncs[#h.syncs + 1] = connected
+    end,
+    onChange = function(key, value)
+      h.changes[#h.changes + 1] = { key = key, value = value }
+    end,
+    onEvent = function(event)
+      h.events[#h.events + 1] = event
+    end,
+    onLost = function()
+      h.lost = h.lost + 1
+    end,
+    coiotPeer = function()
+      return opts.peer
+    end,
+    actionUrl = function()
+      return opts.actionUrl
+    end,
+    get = function(url, headers)
+      local d = deferred.new()
+      h.requests[#h.requests + 1] = { url = url, headers = headers, d = d }
+      return d
+    end,
+  })
+  function h.status()
+    return h.statuses[#h.statuses].text
+  end
+  function h.last()
+    return h.requests[#h.requests]
+  end
+  --- Answer the oldest request still waiting.
+  function h.answer(body, code)
+    for _, r in ipairs(h.requests) do
+      if not r.done then
+        r.done = true
+        if code and code ~= 200 then
+          r.d:reject({ code = code, error = "HTTP " .. code })
+        else
+          r.d:resolve({ code = 200, body = body })
+        end
+        return r
+      end
+    end
+    error("no request waiting")
+  end
+  function h.waiting()
+    local out = {}
+    for _, r in ipairs(h.requests) do
+      if not r.done then
+        out[#out + 1] = r.url
+      end
+    end
+    return out
+  end
+  function h.connect(peer)
+    h.conn:configure("192.0.2.21", opts.password or "", opts.username)
+    h.answer(SHELLY)
+    h.answer(settings(peer))
+    h.answer(status(false, 0))
+  end
+  return h
+end
+
+local function timerPending(name)
+  return Timer["G1" .. name] ~= nil
+end
+
+T.section("connect reads /shelly, /settings and /status")
+do
+  local h = newHarness({ password = "pw" })
+  h.conn:configure("192.0.2.21", "pw", "")
+  T.eq("connecting", h.status(), Connection.STATUS.CONNECTING)
+  local first = h.answer(SHELLY)
+  T.eq("/shelly first", first.url, "http://192.0.2.21/shelly")
+  T.eq("without the login, which it never needs", first.headers.Authorization, nil)
+  local second = h.answer(settings())
+  T.eq("then /settings", second.url, "http://192.0.2.21/settings")
+  T.eq("with Basic auth as admin", second.headers.Authorization, "Basic " .. C4:Base64Encode("admin:pw"))
+  h.answer(status(true))
+  T.eq("connected", h.status(), Connection.STATUS.CONNECTED)
+  T.eq("synced as a fresh connection", h.syncs[1], true)
+  T.eq("info", h.conn.info.app, "Shelly25")
+  T.eq("config by component", h.conn.config["switch:0"].name, "Ceiling")
+  T.eq("status by component", h.conn.status["switch:0"].output, true)
+  T.truthy("polling", timerPending("Poll"))
+end
+
+T.section("a changed login name is sent")
+do
+  local h = newHarness({ password = "pw" })
+  h.conn:configure("192.0.2.21", "pw", "owner")
+  h.answer(SHELLY)
+  T.eq("as owner", h.last().headers.Authorization, "Basic " .. C4:Base64Encode("owner:pw"))
+end
+
+T.section("a model the driver doesn't connect to")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.30", "")
+  h.answer({ type = "SHDW-2", mac = "02000000B009" })
+  T.eq("says so", h.status(), string.format(Gen1Connection.UNSUPPORTED, "SHDW-2"))
+  T.eq("and reads no more", #h.requests, 1)
+  T.falsy("nor retries", timerPending("Reconnect"))
+end
+
+T.section("a login refused stops the retries")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.21", "")
+  h.answer(SHELLY)
+  h.answer(nil, 401)
+  T.eq("password required", h.status(), Connection.STATUS.PASSWORD_REQUIRED)
+  T.falsy("no retry", timerPending("Reconnect"))
+  local w = newHarness({ password = "bad" })
+  w.conn:configure("192.0.2.21", "bad")
+  w.answer(SHELLY)
+  w.answer(nil, 401)
+  T.eq("password incorrect", w.status(), Connection.STATUS.PASSWORD_INCORRECT)
+end
+
+T.section("no answer retries, further apart each time")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.21", "")
+  h.answer(nil, 0)
+  T.eq("offline for 5", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+  ShimFireTimers()
+  h.answer(nil, 0)
+  T.eq("then 10", h.status(), string.format(Connection.STATUS.OFFLINE, 10))
+end
+
+T.section("a poll that finds a change tells it, and a press")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  h.changes = {}
+  h.conn:read()
+  h.answer(status(true, 1))
+  local keys = {}
+  for _, c in ipairs(h.changes) do
+    keys[#keys + 1] = c.key
+  end
+  table.sort(keys)
+  T.eq("only what changed", keys, { "switch:0" })
+  T.eq("the new state", h.conn.status["switch:0"].output, true)
+  T.eq("the press as a click", { h.events[1].event, h.events[2].event }, { "btn_down", "btn_up" })
+  T.eq("on its input", h.events[1].component, "input:0")
+  h.changes, h.events = {}, {}
+  h.conn:read()
+  h.answer(status(true, 1))
+  T.eq("the same reading tells nothing", #h.changes, 0)
+  T.eq("and no press", #h.events, 0)
+end
+
+T.section("a connection lost while reading")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  h.conn:read()
+  h.answer(nil, 0)
+  T.eq("is lost", h.lost, 1)
+  T.falsy("not connected", h.conn:isConnected())
+  T.eq("and retried", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
+end
+
+T.section("commands")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  local done
+  h.conn:call("Switch.Set", { id = 1, on = true, toggle_after = 5 }):next(function()
+    done = true
+  end)
+  T.eq("as a Gen1 request", h.last().url, "http://192.0.2.21/relay/1?turn=on&timer=5")
+  h.answer({ ison = true })
+  T.truthy("resolves", done)
+  T.eq("then /status is read", h.last().url, "http://192.0.2.21/status")
+  h.answer(status(false))
+  local refused
+  h.conn:call("RGB.Set", { id = 0 }):next(nil, function(err)
+    refused = err
+  end)
+  T.contains("one Gen1 has none is refused", refused and refused.message, "RGB.Set")
+  local profiles
+  h.conn:call("Shelly.ListProfiles"):next(function(result)
+    profiles = result
+  end)
+  T.truthy("modes from /settings", profiles and profiles.profiles.roller)
+  local offered
+  h.conn:call("Shelly.CheckForUpdate"):next(function(result)
+    offered = result
+  end)
+  T.eq("an update check asks the device to look", h.last().url, "http://192.0.2.21/ota/check")
+  h.answer({ status = "idle" })
+  T.eq("then reads what it found", h.last().url, "http://192.0.2.21/ota")
+  h.answer({ has_update = true, new_version = "x/v1.14.1-g1", old_version = SHELLY.fw })
+  T.eq("as Gen2's offer", offered, { stable = { version = "1.14.1" } })
+  local cover
+  h.conn:call("Cover.GetStatus", { id = 0 }):next(function(result)
+    cover = result
+  end)
+  h.answer({ state = "open", positioning = true, current_pos = 30 })
+  T.eq("a roller read as a cover", cover and cover.state, "opening")
+  local failed
+  h.conn:call("Switch.Set", { id = 0, on = true }):next(nil, function(err)
+    failed = err
+  end)
+  h.answer(nil, 500)
+  T.eq("a refusal rejects with its code", failed and failed.code, 500)
+  T.truthy("and keeps the connection", h.conn:isConnected())
+  h.conn:stop()
+  local closed
+  h.conn:call("Switch.Set", { id = 0, on = true }):next(nil, function(err)
+    closed = err
+  end)
+  T.eq("not connected", closed and closed.code, -1)
+end
+
+T.section("a moving cover is read every second")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.21", "")
+  h.answer(SHELLY)
+  local s = settings()
+  s.mode = "roller"
+  s.rollers = { { button_type = "toggle" } }
+  h.answer(s)
+  local raw = status(false)
+  raw.rollers = { { state = "open", positioning = true, current_pos = 10 } }
+  h.answer(raw)
+  T.eq("opening", h.conn.status["cover:0"].state, "opening")
+  local scheduled = {}
+  local saved = SetTimer
+  SetTimer = function(name, ms, f)
+    scheduled[name] = ms
+    return saved(name, ms, f)
+  end
+  h.conn:read()
+  h.answer(raw)
+  T.eq("every second while it moves", scheduled["G1Poll"], Gen1Connection.MOVING_POLL_MS)
+  raw.rollers[1].state = "stop"
+  h.conn:read()
+  h.answer(raw)
+  T.eq("and back to the slow poll when it stops", scheduled["G1Poll"], Gen1Connection.POLL_MS)
+  SetTimer = saved
+end
+
+T.section("CoIoT: the driver becomes the peer of a device with none")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.connect("")
+  T.eq("sets itself as the peer", h.last().url, "http://192.0.2.21/settings?coiot_peer=192.0.2.1%3A45001")
+  h.answer(settings("192.0.2.1:45001"))
+  T.truthy("waits for a datagram", timerPending("CoIoT"))
+  local before = #h.requests
+  h.conn:coiot('\80\30\0\0\255{"G":[[0,112,1]]}', "192.0.2.21")
+  T.eq("a datagram reads /status", h.last().url, "http://192.0.2.21/status")
+  T.eq("once", #h.requests, before + 1)
+  T.falsy("and no action URLs are needed", timerPending("CoIoT"))
+  h.answer(status(true))
+  h.conn:coiot('\80\30\0\1\255{"G":[[0,112,1]]}', "192.0.2.21")
+  T.eq("the same report again reads nothing", #h.requests, before + 1)
+  h.conn:coiot('\80\30\0\2\255{"G":[[0,112,0]]}', "192.0.2.99")
+  T.eq("another device's is not this one's", #h.requests, before + 1)
+end
+
+T.section("CoIoT: a peer the installer set is left alone")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  local before
+  h.conn:configure("192.0.2.21", "")
+  h.answer(SHELLY)
+  h.answer(settings("192.0.2.50:5683"))
+  h.answer(status(false))
+  before = #h.requests
+  T.eq("no setting sent", before, 3)
+end
+
+T.section("no CoIoT: action URLs fill only the empty actions")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001", actionUrl = "http://192.0.2.1:40001/gen1?k=abc" })
+  h.connect("192.0.2.1:45001")
+  ShimFireTimers()
+  -- The poll fires too; answer requests in order.
+  local urls = h.waiting()
+  T.contains("reads the actions", table.concat(urls, " "), "/settings/actions")
+  for _, r in ipairs(h.requests) do
+    if not r.done and r.url:find("/status$") then
+      r.done = true
+      r.d:resolve({ code = 200, body = status(false) })
+    end
+  end
+  for _, r in ipairs(h.requests) do
+    if not r.done and r.url:find("/settings/actions$") then
+      r.done = true
+      r.d:resolve({
+        code = 200,
+        body = {
+          actions = {
+            btn_on_url = { { index = 0, enabled = false, urls = {} }, { index = 1, enabled = false, urls = { "" } } },
+            shortpush_url = { { index = 0, enabled = true, urls = { "http://installer/scene" } } },
+            out_on_url = { { index = 0, enabled = false, urls = {} } },
+            overpower_url = { { index = 0, enabled = false, urls = {} } },
+          },
+        },
+      })
+    end
+  end
+  local set = {}
+  for _ = 1, 10 do
+    local w = h.waiting()
+    if #w == 0 then
+      break
+    end
+    set[#set + 1] = w[1]:match("name=([%w_]+)") .. ":" .. w[1]:match("index=(%d+)")
+    T.contains("each with the driver's URL", w[1], "urls%5B%5D=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc")
+    h.answer({})
+  end
+  T.eq("the empty button and output actions", set, { "btn_on_url:0", "btn_on_url:1", "out_on_url:0" })
+end
+
+T.section("no action URLs on firmware without them")
+do
+  local h = newHarness({ actionUrl = "http://192.0.2.1:40001/gen1?k=abc" })
+  h.conn:configure("192.0.2.21", "")
+  h.answer({ type = "SHSW-1", mac = "02000000B003", fw = "20200601-000000/v1.7.0@abc" })
+  h.answer({ coiot = { enabled = false } })
+  h.answer(status(false))
+  local result
+  h.conn:setUpActions():next(function(n)
+    result = n
+  end)
+  T.eq("none set", result, 0)
+  T.eq("nothing asked", #h.waiting(), 0)
+end
+
+T.section("wake reads at once")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  local before = #h.requests
+  h.conn:wake()
+  T.eq("reads /status", h.last().url, "http://192.0.2.21/status")
+  T.eq("once", #h.requests, before + 1)
+  h.conn:wake()
+  T.eq("a wake while reading waits for it", #h.requests, before + 1)
+  h.answer(status(false))
+  T.eq("then reads again", #h.requests, before + 2)
+end
+
+T.finish()
