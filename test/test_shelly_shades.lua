@@ -21,7 +21,9 @@ local function consumerType(path, class)
   local xml = f:read("*a")
   f:close()
   for conn in xml:gmatch("<connection>(.-)</connection>") do
-    if conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true) then
+    if
+      conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true)
+    then
       return ({ ["1"] = "CONTROL", ["2"] = "PROXY" })[conn:match("<type>(%d+)</type>")]
     end
   end
