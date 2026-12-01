@@ -157,7 +157,7 @@ do
 end
 
 local function newHarness(actionUrl)
-  local h = { requests = {}, statuses = {}, changes = {}, events = {} }
+  local h = { requests = {}, statuses = {}, changes = {}, events = {}, lost = 0 }
   h.conn = Gen1Connection:new({
     timerPrefix = "B1",
     onStatus = function(text)
@@ -169,6 +169,9 @@ local function newHarness(actionUrl)
     end,
     onChange = function(key, value)
       h.changes[key] = value
+    end,
+    onLost = function()
+      h.lost = h.lost + 1
     end,
     onEvent = function(event)
       h.events[#h.events + 1] = event.event
@@ -251,6 +254,28 @@ do
   h.answer("/status$", { mac = "02000000FFFF", tmp = HT.status.tmp })
   T.truthy("another device answering is asked who it is", h.waiting()[1]:find("/shelly$"))
   h.answer("/shelly$", nil, 0)
+end
+
+T.section("a Motion that drops off Wi-Fi goes Offline, as a powered Shelly does")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.44", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B013", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  T.eq("connected", h.status(), Connection.STATUS.CONNECTED)
+  T.falsy("not taken for a sleeping device", h.conn.sleepy)
+  for i = 1, 2 do
+    h.conn:read()
+    h.answer("/status$", nil, 0)
+    T.eq("still connected after " .. i .. " failed reads", h.status(), Connection.STATUS.CONNECTED)
+  end
+  h.conn:read()
+  h.answer("/status$", nil, 0)
+  T.truthy("Offline after the third", h.status():find("^Offline"), h.status())
+  T.eq("with Lost Connection once", h.lost, 1)
+  T.truthy("and a retry", Timer["B1Reconnect"])
+  h.conn:stop()
 end
 
 T.section("at a restart, a device known to sleep shows Sleeping, not Offline")
