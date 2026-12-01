@@ -1,8 +1,8 @@
 --- Shelly: one Shelly device, Gen1 to Gen4, on the local network. It shows the device's outputs, inputs, sensors and
---- meters itself, and owns the suite's companions: a Shelly Light or Shelly Shade binds to the light or shade
---- connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol), and each Shelly BLU, found by
---- its address, is sent the reports of the BLU devices the Shelly hears (shelly.blu_protocol). In the OSS build it
---- also updates every driver of the suite.
+--- meters itself, and owns the suite's companions: a Shelly Light, Shelly Shade or Shelly Thermostat binds to the
+--- light, shade or valve connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol,
+--- shelly.thermostat_protocol), and each Shelly BLU, found by its address, is sent the reports of the BLU devices the
+--- Shelly hears (shelly.blu_protocol). In the OSS build it also updates every driver of the suite.
 
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
@@ -38,6 +38,7 @@ local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
+local Thermostats = require("shelly.thermostats")
 local System = require("shelly.system")
 local Virtuals = require("shelly.virtuals")
 local updateSettings = require("lib.update-settings")
@@ -61,10 +62,11 @@ local EVENT = {
   FIRMWARE_UPDATE_AVAILABLE = 3,
 }
 
---- Persist keys for the lights and shades the last full setup of each gave a companion, as their signature() gave them.
+--- Persist keys for the lights, shades, thermostats and BLU devices the last full setup of each gave a companion, as their signature() gave them.
 local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
 local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
 local BLU_SET_UP_KEY = "ShellyBluSetUp"
+local THERMOSTATS_SET_UP_KEY = "ShellyThermostatsSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
@@ -208,6 +210,7 @@ end
 local connection
 local setUpDue
 local shadesRemoved
+local thermostatsRemoved
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -221,6 +224,11 @@ end, function()
   return connection:isConnected()
 end)
 local shades = Shades:new(function(method, params)
+  return connection:call(method, params)
+end, function()
+  return connection:isConnected()
+end)
+local thermostats = Thermostats:new(function(method, params)
   return connection:call(method, params)
 end, function()
   return connection:isConnected()
@@ -298,6 +306,9 @@ local callbacks = {
     if shades:sync(conn.config, conn.status) then
       shadesRemoved()
     end
+    if thermostats:sync(conn.config, conn.status) then
+      thermostatsRemoved()
+    end
     setUpDue(true)
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
@@ -318,6 +329,7 @@ local callbacks = {
     blu:changed(key, status)
     lights:changed(key, status)
     virtuals:changed(key, status)
+    thermostats:changed(key, status)
     if shades:changed(key, status) then
       if shades:sync(connection.config, connection.status) then
         shadesRemoved()
@@ -343,6 +355,7 @@ local callbacks = {
     blu:lost()
     lights:lost()
     shades:lost()
+    thermostats:lost()
     if not gWrongDevice and not battery.battery then
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
@@ -637,6 +650,7 @@ function OnDriverInit()
   showBluProperties(next(bindings:getDynamicBindings(Blu.NAMESPACE)) ~= nil)
   lights:restore()
   shades:restore()
+  thermostats:restore()
   power:hideLevels()
   battery:restore()
   showGen1()
@@ -1003,6 +1017,13 @@ local GROUPS = {
     Plural = "BLU devices",
     spares = false,
   },
+  {
+    parts = thermostats,
+    key = THERMOSTATS_SET_UP_KEY,
+    noun = "thermostat",
+    plural = "thermostats",
+    Plural = "Thermostats",
+  },
 }
 
 --- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one. One
@@ -1076,6 +1097,12 @@ function shadesRemoved()
   GROUPS[2].tried = nil
 end
 
+--- A thermostat connection went with its binding, so the thermostats need a setup even if the same one comes back.
+function thermostatsRemoved()
+  persist:delete(THERMOSTATS_SET_UP_KEY)
+  GROUPS[4].tried = nil
+end
+
 --- Set up a group's companions on asking.
 --- @param group table One of GROUPS.
 local function setUpAsked(group)
@@ -1110,6 +1137,11 @@ end
 function EC.Set_Up_BLU_Devices()
   log:trace("EC.Set_Up_BLU_Devices()")
   setUpAsked(GROUPS[3])
+end
+
+function EC.Set_Up_Thermostats()
+  log:trace("EC.Set_Up_Thermostats()")
+  setUpAsked(GROUPS[4])
 end
 
 --- A Shelly BLU started and asks after its device.

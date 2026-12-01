@@ -74,7 +74,7 @@ do
   }) do
     T.truthy("a found " .. id .. " is", Gen1.supportedId(id))
   end
-  for _, model in ipairs({ "SHSW-21", "SHDM-1", "SHPLG-1", "SHPLG2-1", "SHEM-3", "SHTRV-01", "SHSM-01" }) do
+  for _, model in ipairs({ "SHSW-21", "SHDM-1", "SHPLG-1", "SHPLG2-1", "SHEM-3", "SHSM-01" }) do
     T.falsy(model .. " is not yet, as it is untested", Gen1.supported(model))
   end
   for _, id in ipairs({
@@ -82,13 +82,14 @@ do
     "shellydimmer-AABBCC",
     "shellyplug-AABBCC",
     "shellyem3-AABBCC",
-    "shellytrv-AABBCC",
     "shellyplugus-AABBCC",
   }) do
     T.falsy(id .. " is not yet", Gen1.supportedId(id))
   end
 
   T.truthy("a found Dimmer 2 is", Gen1.supportedId("shellydimmer2-AABBCC"))
+  T.truthy("the TRV is", Gen1.supported("SHTRV-01"))
+  T.truthy("a found TRV is", Gen1.supportedId("shellytrv-AABBCC"))
 end
 
 T.section("info")
@@ -689,6 +690,68 @@ do
   T.eq("a heavy alarm's call", Gen1.report({ a = "alarm_heavy_url" }), { ["gas:0"] = { alarm_state = "heavy" } })
   T.eq("the alarm's end", Gen1.report({ a = "alarm_off_url" }), { ["gas:0"] = { alarm_state = "none" } })
   T.truthy("its alarm actions are set", Gen1.REPORT_ACTIONS.alarm_mild_url)
+end
+
+T.section("TRV: its valve as a thermostat")
+do
+  local shelly = { type = "SHTRV-01", mac = "02000000C001" }
+  local settings = { name = "Den", device = { type = "SHTRV-01" }, thermostats = { { boost_minutes = 30 } } }
+  local raw = {
+    thermostats = {
+      {
+        pos = 23,
+        target_t = { enabled = true, value = 21.5, units = "C" },
+        tmp = { value = 19.4, units = "C", is_valid = true },
+        schedule = false,
+        boost_minutes = 0,
+        window_open = false,
+      },
+    },
+    calibrated = true,
+    bat = { value = 87, voltage = 3.9 },
+    charger = false,
+  }
+  local status = Gen1.status(raw, settings, shelly)
+  T.eq("its valve", status["trv:0"], {
+    id = 0,
+    current_C = 19.4,
+    target_C = 21.5,
+    pos = 23,
+    battery = 87,
+    boost_minutes = 0,
+    errors = {},
+  })
+  T.eq("is in its config", Gen1.config(settings, raw, shelly)["trv:0"], { id = 0 })
+  T.eq("its battery as well", status["devicepower:0"].battery.percent, 87)
+  T.eq("which stays reachable: the TRV doesn't sleep", status["devicepower:0"].external.present, true)
+  T.eq("no room temperature of its own", status["temperature:0"], nil)
+
+  raw.calibrated = false
+  raw.thermostats[1].pos = -100
+  raw.thermostats[1].tmp.is_valid = false
+  local trv = Gen1.status(raw, settings, shelly)["trv:0"]
+  T.eq("an uncalibrated valve has no position", trv.pos, nil)
+  T.eq("and says so", trv.errors, { "not_calibrated" })
+  T.eq("a reading the device calls invalid is none", trv.current_C, nil)
+  T.eq("a device with no thermostat has none", Gen1.status({ relays = {} }, relaySettings(), SHELLY_25)["trv:0"], nil)
+
+  local function request(method, params)
+    return Gen1.request(method, params, shelly, settings, status)
+  end
+  T.eq("a target", request("TRV.SetTarget", { id = 0, target_C = 22.5 }), "/settings/thermostats/0?target_t=22.5")
+  T.eq(
+    "is kept to what it takes",
+    request("TRV.SetTarget", { id = 0, target_C = 40 }),
+    "/settings/thermostats/0?target_t=31"
+  )
+  T.eq("a boost in minutes", request("TRV.SetBoost", { id = 0, duration = 600 }), "/thermostats/0?boost_minutes=10")
+  T.eq(
+    "a part minute is a whole one",
+    request("TRV.SetBoost", { id = 0, duration = 61 }),
+    "/thermostats/0?boost_minutes=2"
+  )
+  T.eq("its own default without one", request("TRV.SetBoost", { id = 0 }), "/thermostats/0?boost_minutes=30")
+  T.eq("stopping it", request("TRV.ClearBoost", { id = 0 }), "/thermostats/0?boost_minutes=0")
 end
 
 T.finish()

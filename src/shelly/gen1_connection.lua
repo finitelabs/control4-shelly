@@ -592,6 +592,10 @@ function Gen1Connection:call(method, params)
     return self:_get("/roller/" .. id):next(function(roller)
       return Gen1.cover(roller, id)
     end)
+  elseif method == "TRV.GetStatus" then
+    return self:_get("/status"):next(function(status)
+      return Gen1.trv(status)
+    end)
   end
   local path = Gen1.request(method, params, self.shelly, self.settings, self.status)
   if not path then

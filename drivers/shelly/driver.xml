@@ -344,6 +344,10 @@
         <command>Set_Up_BLU_Devices</command>
       </action>
       <action>
+        <name>Set Up Thermostats</name>
+        <command>Set_Up_Thermostats</command>
+      </action>
+      <action>
         <name>Calibrate</name>
         <command>Calibrate</command>
       </action>

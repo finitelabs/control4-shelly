@@ -177,7 +177,12 @@ T.eq("and with Automatic Updates on, the check runs on its own", #updaterCalls, 
 T.eq("unforced", updaterCalls[2] and updaterCalls[2].force, nil)
 
 T.section("each companion's connection to the Shelly shows in Composer")
-for d, class in pairs({ shelly_light = "SHELLY_LIGHT", shelly_shade = "SHELLY_SHADE", shelly_blu = "SHELLY_BLU" }) do
+for d, class in pairs({
+  shelly_light = "SHELLY_LIGHT",
+  shelly_shade = "SHELLY_SHADE",
+  shelly_blu = "SHELLY_BLU",
+  shelly_thermostat = "SHELLY_THERMOSTAT",
+}) do
   local dx = assert(io.open(root .. "/drivers/" .. d .. "/driver.xml")):read("*a")
   local shown
   for conn in dx:gmatch("<connection>(.-)</connection>") do
@@ -205,6 +210,14 @@ do
   end
   local shade = assert(io.open(root .. "/drivers/shelly_shade/driver.xml")):read("*a")
   T.contains("a Shelly Shade's Calibrate too", shade:match("<commands>(.-)</commands>") or "", "<name>Calibrate</name>")
+  local thermostat = assert(io.open(root .. "/drivers/shelly_thermostat/driver.xml")):read("*a")
+  for _, name in ipairs({ "Start Boost", "Stop Boost" }) do
+    T.contains(
+      "a Shelly Thermostat's " .. name,
+      thermostat:match("<commands>(.-)</commands>") or "",
+      "<name>" .. name .. "</name>"
+    )
+  end
 end
 
 T.section("a conditional for the connection")
@@ -230,7 +243,7 @@ T.eq("from 6100", cleared[1], 6100)
 T.eq("to 6199", cleared[100], 6199)
 
 T.section("Cloud Monitoring in every driver of the suite")
-for _, d in ipairs({ "shelly", "shelly_light", "shelly_shade", "shelly_blu" }) do
+for _, d in ipairs({ "shelly", "shelly_light", "shelly_shade", "shelly_blu", "shelly_thermostat" }) do
   local dx = assert(io.open(root .. "/drivers/" .. d .. "/driver.xml")):read("*a")
   local dl = assert(io.open(root .. "/drivers/" .. d .. "/driver.lua")):read("*a")
   T.contains(d .. " offers Cloud Monitoring", dx, "<name>Cloud Monitoring</name>")

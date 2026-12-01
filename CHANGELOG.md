@@ -56,6 +56,9 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added virtual components: a variable for each boolean, number, text and enum
   that programming can set, a Changed event for each, press events for virtual
   buttons, and a Press Virtual Button command.
+- Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and
+  the Gen1 TRV, with the room temperature, the heat setpoint, valve position and
+  battery, and Start Boost and Stop Boost commands.
 
 ### Fixed
 

@@ -1,0 +1,275 @@
+-- Tests for src/shelly/thermostats.lua: a SHELLY_THERMOSTAT connection per radiator valve, a BLU TRV's on its
+-- gateway and a Gen1 TRV's on itself, the state each is told from its status, the calls a Shelly Thermostat's
+-- commands make, a refused call and a device not connected, the connections kept across a restart, and the Shelly
+-- Thermostat each valve needs.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_thermostats.lua
+
+local T = require("testlib")
+require("c4_shim")
+
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local Thermostats = require("shelly.thermostats")
+
+-- Composer binds only connections of the same type: 1 is CONTROL, 2 is PROXY.
+local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
+local function consumerType(path, class)
+  local f = assert(io.open(here .. path, "r"))
+  local xml = f:read("*a")
+  f:close()
+  for conn in xml:gmatch("<connection>(.-)</connection>") do
+    if
+      conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true)
+    then
+      return ({ ["1"] = "CONTROL", ["2"] = "PROXY" })[conn:match("<type>(%d+)</type>")]
+    end
+  end
+end
+
+local proxied = {}
+function C4:SendToProxy(idBinding, command, params)
+  proxied[#proxied + 1] = { id = idBinding, command = command, params = params }
+end
+local function lastTo(id)
+  for i = #proxied, 1, -1 do
+    if proxied[i].id == id then
+      return proxied[i]
+    end
+  end
+end
+--- What a valve was last told: its info, state and the message's other params; nil for a disconnect.
+local function toldTo(id)
+  local last = lastTo(id)
+  if not last or last.command ~= "UPDATE_STATE" then
+    return nil, nil, last and last.command
+  end
+  return DeserializeSafe(last.params.entity), DeserializeSafe(last.params.state), last.params
+end
+
+local calls = {}
+local refuse = false
+local isConnected = true
+local answer = nil
+--- Reads left unanswered until the test answers them, while set.
+local held = nil
+local function newThermostats()
+  return Thermostats:new(function(method, params)
+    calls[#calls + 1] = { method = method, params = params }
+    if refuse then
+      return deferred.new():reject({ code = -1, message = "Deadline exceeded" })
+    end
+    local read = method == "BluTrv.GetStatus" or method == "TRV.GetStatus"
+    if read and held then
+      held[#held + 1] = deferred.new()
+      return held[#held]
+    end
+    return deferred.new():resolve(read and answer or nil)
+  end, function()
+    return isConnected
+  end)
+end
+local thermostats = newThermostats()
+
+local function lastCall()
+  return calls[#calls]
+end
+
+-- A BLU TRV as its gateway's BluTrv.GetStatus gives it.
+local function bluStatus(over)
+  local status = {
+    id = 200,
+    target_C = 21,
+    current_C = 19.5,
+    pos = 40,
+    errors = {},
+    rssi = -60,
+    battery = 90,
+    packet_id = 12,
+    last_updated_ts = 1736161958,
+    key = false,
+    paired = true,
+    rpc = true,
+    rsv = 4,
+    fw_ver = "v1.0.0",
+  }
+  for k, v in pairs(over or {}) do
+    status[k] = v
+  end
+  return status
+end
+
+local config = {
+  ["blutrv:200"] = { id = 200, addr = "28:68:47:f0:2a:b9", trv = "bthomedevice:200" },
+  ["blutrv:201"] = { id = 201, addr = "28:68:47:f0:2a:ba", name = "Bedroom", trv = "bthomedevice:201" },
+  ["bthomedevice:200"] = { id = 200, addr = "28:68:47:f0:2a:b9" },
+  ["switch:0"] = { id = 0 },
+}
+
+T.section("which valves a device has")
+T.eq("a BLU TRV on its gateway, named or numbered", Thermostats.found(config), {
+  { key = "blutrv:200", name = "Thermostat 1" },
+  { key = "blutrv:201", name = "Bedroom" },
+})
+T.eq("a Gen1 TRV's own", Thermostats.found({ ["trv:0"] = { id = 0 } }), { { key = "trv:0", name = "Thermostat 1" } })
+T.eq("none on a device without", Thermostats.found({ ["switch:0"] = { id = 0 } }), {})
+T.eq("the BTHome devices that are TRVs", Thermostats.trvDevices(config), {
+  ["bthomedevice:200"] = true,
+  ["bthomedevice:201"] = true,
+})
+
+T.section("sync")
+config["blutrv:201"] = nil
+thermostats:sync(config, { ["blutrv:200"] = bluStatus() })
+local den = bindings:getDynamicBinding("thermostat", "blutrv:200")
+T.truthy("a connection for the valve", den)
+T.eq("of class SHELLY_THERMOSTAT", den and den.class, "SHELLY_THERMOSTAT")
+T.eq(
+  "of the type the Shelly Thermostat's connection takes",
+  den and den.type,
+  consumerType("../drivers/shelly_thermostat/driver.xml", "SHELLY_THERMOSTAT")
+)
+T.eq("named Thermostat 1", den and den.displayName, "Thermostat 1")
+T.eq("none for a switch", bindings:getDynamicBinding("thermostat", "switch:0"), nil)
+
+local info, state, params = toldTo(den.bindingId)
+T.eq("its Shelly Thermostat is told the limits a BLU TRV takes", info, { minC = 4, maxC = 30, boostKnown = false })
+T.eq("and its readings", state, { currentC = 19.5, targetC = 21, valve = 40, battery = 90, errors = {} })
+T.eq("as a snapshot", params.change, "snapshot")
+
+T.section("the device's reports")
+thermostats:changed("blutrv:200", bluStatus({ target_C = 22, errors = { "not_mounted", 7 } }))
+info, state, params = toldTo(den.bindingId)
+T.eq("a new target is told", state.targetC, 22)
+T.eq("with the errors the device names", state.errors, { "not_mounted" })
+T.eq("as a report", params.change, "report")
+proxied = {}
+thermostats:changed("switch:0", { id = 0, output = true })
+T.eq("another component's change tells nothing", #proxied, 0)
+
+T.section("commands")
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 23.46, id = 1 }) })
+T.eq("a target goes through the gateway to the valve", lastCall(), {
+  method = "BluTrv.Call",
+  params = { id = 200, method = "TRV.SetTarget", params = { id = 0, target_C = 23.5 } },
+})
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 45, id = 2 }) })
+T.eq("kept to what the valve takes", lastCall().params.params.target_C, 30)
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "boost", minutes = 15, id = 3 }) })
+T.eq(
+  "a boost, in seconds",
+  lastCall().params,
+  { id = 200, method = "TRV.SetBoost", params = { id = 0, duration = 900 } }
+)
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "boost", id = 4 }) })
+T.eq("for the valve's own time without minutes", lastCall().params.params, { id = 0 })
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "stop_boost", id = 5 }) })
+T.eq("stopping it", lastCall().params, { id = 200, method = "TRV.ClearBoost", params = { id = 0 } })
+
+T.section("a refused command")
+refuse = true
+proxied = {}
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 18, id = 9 }) })
+info, state, params = toldTo(den.bindingId)
+T.eq("is told as refused, naming the command", params and params.refused, 9)
+T.eq("as an answer", params and params.change, "answer")
+T.eq("with the valve's readings as they were", state and state.targetC, 22)
+refuse = false
+local before = #calls
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "dance", id = 10 }) })
+T.eq("one it can't carry out sends nothing", #calls, before)
+info, state, params = toldTo(den.bindingId)
+T.eq("and is told refused", params and params.refused, 10)
+
+T.section("a device not connected")
+isConnected = false
+before = #calls
+proxied = {}
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 18, id = 11 }) })
+T.eq("sends nothing", #calls, before)
+T.eq("and tells its Shelly Thermostat it can't be reached", lastTo(den.bindingId).command, "UPDATE_DISCONNECT")
+isConnected = true
+
+T.section("a read")
+answer = bluStatus({ target_C = 20 })
+ReceivedFromProxy(den.bindingId, "REFRESH_STATE", {})
+T.eq("asks the gateway for the valve", lastCall(), { method = "BluTrv.GetStatus", params = { id = 200 } })
+info, state, params = toldTo(den.bindingId)
+T.eq("and tells what it read", state.targetC, 20)
+T.eq("as an answer", params.change, "answer")
+
+T.section("a read answered after a newer status")
+held = {}
+ReceivedFromProxy(den.bindingId, "REFRESH_STATE", {})
+thermostats:changed("blutrv:200", bluStatus({ target_C = 24 }))
+held[1]:resolve(bluStatus({ target_C = 20 }))
+held = nil
+info, state = toldTo(den.bindingId)
+T.eq("keeps the newer", state.targetC, 24)
+
+T.section("a bind")
+proxied = {}
+OBC[den.bindingId](den.bindingId, "SHELLY_THERMOSTAT", true)
+T.eq("tells the bound Shelly Thermostat the valve", lastTo(den.bindingId).params.change, "snapshot")
+
+T.section("a lost connection")
+proxied = {}
+thermostats:lost()
+T.eq("tells every Shelly Thermostat", lastTo(den.bindingId).command, "UPDATE_DISCONNECT")
+
+T.section("a restart")
+local denId = den.bindingId
+RFP[denId] = nil
+thermostats = newThermostats()
+thermostats:restore()
+T.eq("the valves come back from the saved connections", thermostats:signature(), "blutrv:200")
+T.eq("on the same connection", thermostats.items["blutrv:200"].bindingId, denId)
+ReceivedFromProxy(denId, "REFRESH_STATE", {})
+T.eq("taking their Shelly Thermostats' messages before the device is reached", lastCall().method, "BluTrv.GetStatus")
+
+T.section("what each valve needs")
+config["blutrv:201"] = { id = 201, addr = "28:68:47:f0:2a:ba", name = "Bedroom", trv = "bthomedevice:201" }
+thermostats:sync(config, { ["blutrv:200"] = bluStatus(), ["blutrv:201"] = bluStatus({ id = 201 }) })
+local needs = thermostats:needs("Gateway")
+T.eq("a Shelly Thermostat per valve", #needs, 2)
+T.eq("bound to its connection", needs[1].binding, denId)
+T.eq("from the Shelly Thermostat driver", needs[1].file, "shelly_thermostat.c4z")
+T.eq("on its Shelly connection", needs[1].consumer .. " " .. needs[1].class, "5002 SHELLY_THERMOSTAT")
+T.eq("named after this driver and the valve", needs[2].name, "Gateway Bedroom")
+
+T.section("a valve the device no longer has")
+config["blutrv:201"] = nil
+T.truthy("is removed, which needs a setup", thermostats:sync(config, { ["blutrv:200"] = bluStatus() }))
+T.eq("its connection goes", bindings:getDynamicBinding("thermostat", "blutrv:201"), nil)
+T.eq("and one valve is named as this driver", thermostats:needs("Gateway")[1].name, "Gateway")
+T.falsy("a sync that loses none says so", thermostats:sync(config, { ["blutrv:200"] = bluStatus() }))
+
+T.section("a Gen1 TRV")
+local gen1 = newThermostats()
+local trvStatus = { id = 0, current_C = 18, target_C = 21, pos = 10, battery = 70, boost_minutes = 5, errors = {} }
+gen1:sync({ ["trv:0"] = { id = 0 } }, { ["trv:0"] = trvStatus })
+local trv = bindings:getDynamicBinding("thermostat", "trv:0")
+info, state = toldTo(trv.bindingId)
+T.eq("takes what a Gen1 TRV takes, and says whether it boosts", info, { minC = 4, maxC = 31, boostKnown = true })
+T.eq("boosting while minutes are left", state.boosting, true)
+gen1:changed("trv:0", { id = 0, boost_minutes = 0, errors = { "not_calibrated" } })
+info, state = toldTo(trv.bindingId)
+T.eq("not once none are", state.boosting, false)
+T.eq("and no valve position while uncalibrated", state.valve, nil)
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 31, id = 1 }) })
+T.eq("its calls go to the device itself", lastCall(), { method = "TRV.SetTarget", params = { id = 0, target_C = 31 } })
+ReceivedFromProxy(trv.bindingId, "REFRESH_STATE", {})
+T.eq("as its reads do", lastCall(), { method = "TRV.GetStatus", params = { id = 0 } })
+
+T.section("a connected valve that hasn't reported")
+local quiet = newThermostats()
+proxied = {}
+quiet:sync({ ["trv:1"] = { id = 1 } }, {})
+local q = bindings:getDynamicBinding("thermostat", "trv:1")
+info, state = toldTo(q.bindingId)
+T.eq("is told with no readings, not offline", state, { errors = {} })
+
+T.finish()

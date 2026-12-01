@@ -40,6 +40,7 @@ reports to the driver when it wakes instead; see
   - [Shelly](#shelly-1)
   - [Shelly Light](#shelly-light)
   - [Shelly Shade](#shelly-shade)
+  - [Shelly Thermostat](#shelly-thermostat)
   - [Shelly BLU](#shelly-blu)
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
@@ -58,6 +59,7 @@ reports to the driver when it wakes instead; see
   - [Virtual Components](#virtual-components)
   - [Gen1 Shellys](#gen1-shellys)
   - [BLU Devices](#blu-devices)
+  - [Radiator Valves](#radiator-valves)
 - [Programming](#programming)
   - [Events](#events)
   - [Conditionals](#conditionals)
@@ -95,8 +97,8 @@ One Shelly device on the local network, Gen1 to Gen4. Add one per Shelly.
 - Temperature, humidity, flood, door/window, motion, gas and presence readings
 - Battery Shellys that sleep between reports
 - Firmware checks and updates, device modes and restarts from Composer
-- Adds and binds a Shelly Light, Shelly Shade or Shelly BLU for each light,
-  cover or BLU device
+- Adds and binds a Shelly Light, Shelly Shade, Shelly Thermostat or Shelly BLU
+  for each light, cover, radiator valve or BLU device
 
 ## Shelly Light
 
@@ -118,6 +120,16 @@ One cover of a Shelly, or its slats.
 - Open, close, stop and set a level
 - Slat tilt as its own shade
 - Calibration from Composer or programming
+
+## Shelly Thermostat
+
+One radiator valve: a BLU TRV on a BLU Gateway Gen3, or a Gen1 Shelly TRV.
+
+**Key features:**
+
+- Room temperature and heat setpoint, in Celsius or Fahrenheit
+- Valve position and battery as variables
+- Boost from programming
 
 ## Shelly BLU
 
@@ -141,8 +153,11 @@ Each companion driver has its own documentation in Composer Pro.
 | Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM         | ✅        |
 | Gen1 RGBW2, Duo, Duo RGBW and Vintage                                          | ✅        |
 | Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                        | ✅        |
+| Gen1 TRV                                                                       | ✅        |
 | Other Gen1 models                                                              | ❌        |
 | BLU devices, through a Shelly that can host them                               | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                            | ✅        |
+| The Wall Display's thermostat                                                  | ❌        |
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -169,7 +184,8 @@ documentation for setting it up.
 1. Download the latest `control4-shelly.zip` from DriverCentral.
 
 1. Extract and install the `.c4z` driver files: `shelly.c4z`,
-   `shelly_light.c4z`, `shelly_shade.c4z` and `shelly_blu.c4z`.
+   `shelly_light.c4z`, `shelly_shade.c4z`, `shelly_thermostat.c4z` and
+   `shelly_blu.c4z`.
 
 1. Use the "Search" tab in Composer Pro to find the Shelly driver and add it to
    your project.
@@ -191,16 +207,17 @@ documentation for setting it up.
    [GitHub](https://github.com/finitelabs/control4-shelly/releases/latest).
 
 1. Extract and install the `.c4z` driver files: `shelly.c4z`,
-   `shelly_light.c4z`, `shelly_shade.c4z` and `shelly_blu.c4z`.
+   `shelly_light.c4z`, `shelly_shade.c4z`, `shelly_thermostat.c4z` and
+   `shelly_blu.c4z`.
 
 1. Use the "Search" tab in Composer Pro to find the Shelly driver and add it to
    your project.
 
 <!-- #endif -->
 
-Install the Shelly Light, Shelly Shade and Shelly BLU drivers too, even if you
-add none yourself: the Shelly driver adds them when its Shelly has lights,
-covers or BLU devices.
+Install the Shelly Light, Shelly Shade, Shelly Thermostat and Shelly BLU drivers
+too, even if you add none yourself: the Shelly driver adds them when its Shelly
+has lights, covers, radiator valves or BLU devices.
 
 ## Adding a Shelly
 
@@ -224,6 +241,10 @@ A Shelly with lights (a dimmer, or a color or tunable white controller) gets a
 A Shelly with a cover (a 2PM in its cover mode, for one) gets a **Shelly Shade**
 driver for the cover the same way, and a second one for its slats when slat
 control is on and the cover is calibrated. See [Set Up Shades](#set-up-shades).
+
+A BLU Gateway Gen3 with BLU TRVs, or a Gen1 Shelly TRV, gets a **Shelly
+Thermostat** driver for each valve the same way. See
+[Radiator Valves](#radiator-valves).
 
 The driver finds its Shelly again when the router gives it a new IP address. A
 reservation still keeps another device from taking the Shelly's address.
@@ -563,6 +584,18 @@ The driver runs this on its own when it first learns the Shelly's BLU devices,
 and again when they change, such as after **Add BLU Devices**. Run it by hand
 after deleting a Shelly BLU.
 
+### Set Up Thermostats
+
+Gives each of the Shelly's radiator valves a Shelly Thermostat driver, bound to
+its Thermostat connection. It picks each Shelly Thermostat the way
+[Set Up Lights](#set-up-lights) picks a Shelly Light, and names it after this
+driver and the valve; a Shelly with one valve gives it this driver's name.
+
+The driver runs this on its own when it first learns the Shelly's valves, and
+again when they change, such as after pairing a BLU TRV with a BLU Gateway. Run
+it by hand after unbinding or deleting a Shelly Thermostat. A Shelly Thermostat
+whose valve is gone stays in the project, unbound.
+
 ### Calibrate
 
 Has each of the Shelly's covers learn its travel: the motor runs the cover to
@@ -697,6 +730,15 @@ slats.
 
 The Shelly Shade is a Control4 blind, and its own documentation covers it.
 
+### Thermostat N (provider, dynamic)
+
+A Shelly Thermostat connection.
+
+A connection for each radiator valve, named as the Shelly app names the valve,
+or Thermostat 1, Thermostat 2 and so on when it has none, which a Shelly
+Thermostat driver binds to (see [Set Up Thermostats](#set-up-thermostats)). The
+Shelly Thermostat is a Control4 thermostat, and its own documentation covers it.
+
 ### BLU device (provider, dynamic)
 
 A Shelly BLU connection.
@@ -790,6 +832,21 @@ app. The Shelly acts on those links itself, and the driver leaves them alone:
 the Lua tab says how many there are, since they can work against programming on
 the same outputs.
 
+## Radiator Valves
+
+A BLU TRV paired with a BLU Gateway Gen3, and a Gen1 Shelly TRV, each get a
+**Shelly Thermostat** driver (see [Set Up Thermostats](#set-up-thermostats)). It
+shows the room temperature the valve reads and the target it heats to, takes a
+new target from Navigator or programming, and has the valve's position and
+battery as variables. A BLU TRV is not also given a Shelly BLU.
+
+A new target can take up to a minute to reach a BLU TRV, which the gateway
+passes it to over Bluetooth. The Shelly Thermostat shows the new target at once
+and holds it until the valve reports it.
+
+A valve only heats, so Heat is its one mode, and it has no Off: the lowest
+target it takes is 4 °C. The Wall Display's thermostat is not supported.
+
 ## Battery Shellys
 
 A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between reports
@@ -855,8 +912,8 @@ components.
 
 The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 1L,
 Shelly 2.5 (in relay or roller mode), Dimmer 2, Plug S, Plug US, i3, Uni, EM,
-RGBW2 (in color or white mode), Duo, Duo RGBW, Vintage and Gas, and the battery
-sensors H&T, Flood, Door/Window 2, Button1 and Motion (see
+RGBW2 (in color or white mode), Duo, Duo RGBW, Vintage, Gas and TRV, and the
+battery sensors H&T, Flood, Door/Window 2, Button1 and Motion (see
 [Gen1 Battery Shellys](#gen1-battery-shellys)). Each gets the same connections,
 variables and events as a Gen2 device with the same outputs, inputs, cover or
 light. Pick one in **Device** or type its **IP Address**; the driver asks the
