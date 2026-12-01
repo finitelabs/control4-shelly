@@ -33,6 +33,7 @@ local companions = require("lib.companions")
 local Inputs = require("shelly.inputs")
 local Lights = require("shelly.lights")
 local Meters = require("shelly.meters")
+local Gas = require("shelly.gas")
 local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
@@ -227,6 +228,7 @@ local blu = Blu:new(function(method, params)
   return connection:call(method, params)
 end)
 local meters = Meters:new()
+local gas = Gas:new()
 local system = System:new(function(method, params)
   return connection:call(method, params)
 end, function()
@@ -278,6 +280,7 @@ local callbacks = {
     inputs:sync(conn.config, conn.status)
     power:sync(conn.config, conn.status)
     meters:sync(conn.config, conn.status)
+    gas:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
     blu:sync(conn.config, conn.status)
     showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
@@ -300,6 +303,7 @@ local callbacks = {
     inputs:changed(key, status)
     power:changed(key, status)
     meters:changed(key, status)
+    gas:changed(key, status)
     sensors:changed(key, status)
     blu:changed(key, status)
     lights:changed(key, status)
@@ -611,6 +615,7 @@ function OnDriverInit()
   outputs:restore()
   inputs:restore()
   sensors:restore()
+  gas:restore()
   blu:restore()
   showBluProperties(next(bindings:getDynamicBindings(Blu.NAMESPACE)) ~= nil)
   lights:restore()
@@ -1274,6 +1279,47 @@ function EC.Turn_Output_On_For(params)
   if item then
     outputs:set(item, true, tonumber(params.Seconds))
   end
+end
+
+--- Make a gas sensor call, when the driver may act and the Shelly has a gas sensor.
+--- @param doing string What the call does, for the log.
+--- @param method string
+local function gasCall(doing, method)
+  if not canAct(doing) then
+    return
+  end
+  if not gas.present then
+    log:warn("Not %s: this Shelly has no gas sensor", doing)
+    return
+  end
+  connection:call(method, { id = 0 }):next(nil, function(err)
+    log:warn("Could not finish %s: %s", doing, tostring(Select(err, "message")))
+  end)
+end
+
+function EC.Open_Gas_Valve()
+  log:trace("EC.Open_Gas_Valve()")
+  gasCall("opening the gas valve", "Valve.Open")
+end
+
+function EC.Close_Gas_Valve()
+  log:trace("EC.Close_Gas_Valve()")
+  gasCall("closing the gas valve", "Valve.Close")
+end
+
+function EC.Start_Gas_Self_Test()
+  log:trace("EC.Start_Gas_Self_Test()")
+  gasCall("starting the gas self-test", "Gas.SelfTest")
+end
+
+function EC.Mute_Gas_Alarm()
+  log:trace("EC.Mute_Gas_Alarm()")
+  gasCall("muting the gas alarm", "Gas.Mute")
+end
+
+function EC.Unmute_Gas_Alarm()
+  log:trace("EC.Unmute_Gas_Alarm()")
+  gasCall("unmuting the gas alarm", "Gas.Unmute")
 end
 
 function OPC.Log_Mode(propertyValue)

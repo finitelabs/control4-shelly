@@ -1,0 +1,211 @@
+--- The Shelly's gas sensor (gas:0) and its valve (valve:0):
+---
+--- - a Gas CONTACT_SENSOR connection, Opened while the sensor says there is a mild or heavy leak;
+--- - GAS_ALARM (none, mild, heavy, test or unknown), GAS_CONCENTRATION (ppm, while the device says it is valid),
+---   GAS_SENSOR (warmup, normal, fault or unknown) and GAS_SELF_TEST (not_completed, completed, running or pending)
+---   variables, and GAS_VALVE (closed, opened, closing, opening, checking, failure, not_connected or unknown) where the
+---   device reports a valve;
+--- - Gas Detected, Gas Heavy Leak, Gas Cleared, Gas Self-Test Passed and Gas Sensor Fault events, fired on a change the
+---   driver sees. The first state after the driver loads is no change, so it fires nothing.
+---
+--- The valve is opened and closed, the self-test started and the alarm muted with the driver's commands.
+
+local log = require("lib.logging")
+local bindings = require("lib.bindings")
+local events = require("lib.events")
+local programming = require("shelly.programming")
+local values = require("lib.values")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class ShellyGas
+--- @field bindingId integer|nil The Gas connection.
+--- @field detected boolean|nil Whether a leak shows, as last told; nil until the device says.
+--- @field alarm string|nil The alarm state last seen.
+--- @field sensor string|nil The sensor state last seen.
+--- @field present boolean Whether the device has a gas sensor, as last synced.
+local Gas = {}
+Gas.__index = Gas
+
+Gas.NAMESPACE = "gas"
+Gas.KEY = "gas:0"
+Gas.VALVE_KEY = "valve:0"
+
+local LEAKS = { mild = true, heavy = true }
+
+--- Each event: its key, name and what its description says.
+local EVENTS = {
+  { key = "detected", name = "Gas Detected", says = "detects gas" },
+  { key = "heavy", name = "Gas Heavy Leak", says = "detects a heavy gas leak" },
+  { key = "cleared", name = "Gas Cleared", says = "no longer detects gas" },
+  { key = "test", name = "Gas Self-Test Passed", says = "passes its self-test" },
+  { key = "fault", name = "Gas Sensor Fault", says = "reports a sensor fault" },
+}
+
+local VARIABLES = { "GAS_ALARM", "GAS_CONCENTRATION", "GAS_SENSOR", "GAS_SELF_TEST" }
+
+--- @return ShellyGas gas
+function Gas:new()
+  local instance = setmetatable({}, self)
+  instance.present = false
+  return instance
+end
+
+--- @param detected boolean
+--- @param first boolean
+function Gas:_tell(detected, first)
+  if self.bindingId then
+    SendToProxy(self.bindingId, (first and "STATE_" or "") .. (detected and "OPENED" or "CLOSED"), {}, "NOTIFY")
+  end
+end
+
+function Gas:_add()
+  local binding = bindings:getOrAddDynamicBinding(Gas.NAMESPACE, Gas.KEY, "PROXY", true, "Gas", "CONTACT_SENSOR")
+  if not binding then
+    log:warn("Gas: could not add its contact connection")
+    return
+  end
+  self.bindingId = binding.bindingId
+  OBC[binding.bindingId] = function(_, _, bound)
+    if toboolean(bound) and self.detected ~= nil then
+      self:_tell(self.detected, true)
+    end
+  end
+end
+
+--- Keep the Gas connection from before, until the device is reached.
+function Gas:restore()
+  if bindings:getDynamicBinding(Gas.NAMESPACE, Gas.KEY) then
+    self:_add()
+  end
+end
+
+--- @param event string
+function Gas:_fire(event)
+  events:fire(Gas.NAMESPACE, Gas.KEY .. ":" .. event)
+end
+
+--- Show the sensor's reading; a change of state fires its events.
+--- @param status table
+function Gas:_report(status)
+  local alarm, sensor = status.alarm_state, status.sensor_state
+  if type(alarm) == "string" then
+    values:update("GAS_ALARM", alarm, "STRING")
+  end
+  if type(sensor) == "string" then
+    values:update("GAS_SENSOR", sensor, "STRING")
+  end
+  if type(status.self_test_state) == "string" then
+    values:update("GAS_SELF_TEST", status.self_test_state, "STRING")
+  end
+  local ppm = tofinite(tonumber(status.ppm))
+  if ppm then
+    values:update("GAS_CONCENTRATION", ppm, "NUMBER")
+  else
+    local saved = values:getValue("GAS_CONCENTRATION")
+    if saved and not saved.deleted then
+      values:delete("GAS_CONCENTRATION")
+    end
+  end
+
+  local before, beforeSensor = self.alarm, self.sensor
+  local first = before == nil
+  if type(alarm) == "string" then
+    self.alarm = alarm
+  end
+  if type(sensor) == "string" then
+    self.sensor = sensor
+  end
+  -- unknown says nothing of a leak, so the contact keeps what it showed.
+  local detected = LEAKS[alarm] == true
+  if type(alarm) == "string" and alarm ~= "unknown" and detected ~= self.detected then
+    local firstTell = self.detected == nil
+    self.detected = detected
+    self:_tell(detected, firstTell)
+  end
+  if not first and alarm ~= before then
+    if LEAKS[alarm] and not LEAKS[before] then
+      log:info("Gas: %s leak detected", alarm)
+      self:_fire("detected")
+    end
+    if alarm == "heavy" then
+      self:_fire("heavy")
+    elseif alarm == "none" and LEAKS[before] then
+      log:info("Gas: cleared")
+      self:_fire("cleared")
+    elseif alarm == "test" then
+      self:_fire("test")
+    end
+  end
+  if beforeSensor ~= nil and sensor == "fault" and beforeSensor ~= "fault" then
+    log:warn("Gas: the sensor reports a fault")
+    self:_fire("fault")
+  end
+end
+
+--- @param status table|nil
+local function reportValve(status)
+  local state = Select(status, "state")
+  if type(state) == "string" then
+    values:update("GAS_VALVE", state, "STRING")
+  end
+end
+
+--- @param name string
+local function deleteIfSet(name)
+  local saved = values:getValue(name)
+  if saved and not saved.deleted then
+    values:delete(name)
+  end
+end
+
+--- Match the gas sensor and valve to the device's components, then show their readings.
+--- @param config table<string, table> Shelly.GetConfig's result.
+--- @param status table<string, table> The device's status by component key.
+function Gas:sync(config, status)
+  status = type(status) == "table" and status or {}
+  self.present = Select(config, Gas.KEY) ~= nil or status[Gas.KEY] ~= nil
+  if self.present then
+    self:_add()
+    for _, e in ipairs(EVENTS) do
+      events:getOrAddEvent(Gas.NAMESPACE, Gas.KEY .. ":" .. e.key, e.name, "When the gas sensor " .. e.says)
+    end
+    if type(status[Gas.KEY]) == "table" then
+      self:_report(status[Gas.KEY])
+    end
+  else
+    if bindings:getDynamicBinding(Gas.NAMESPACE, Gas.KEY) then
+      log:info("The Shelly has no gas sensor; removing its connection")
+      bindings:deleteBinding(Gas.NAMESPACE, Gas.KEY)
+    end
+    self.bindingId, self.detected, self.alarm, self.sensor = nil, nil, nil, nil
+    for key, _ in pairs(Select(events:getEvents(), Gas.NAMESPACE) or {}) do
+      programming.dropEvent(Gas.NAMESPACE, key)
+    end
+    for _, name in ipairs(VARIABLES) do
+      deleteIfSet(name)
+    end
+  end
+  if status[Gas.VALVE_KEY] ~= nil then
+    reportValve(status[Gas.VALVE_KEY])
+  else
+    deleteIfSet("GAS_VALVE")
+  end
+end
+
+--- Show a component's new status, when it is the gas sensor's or its valve's.
+--- @param key string
+--- @param status table|nil
+function Gas:changed(key, status)
+  if type(status) ~= "table" then
+    return
+  end
+  if key == Gas.KEY and self.present then
+    self:_report(status)
+  elseif key == Gas.VALVE_KEY then
+    reportValve(status)
+  end
+end
+
+return Gas
