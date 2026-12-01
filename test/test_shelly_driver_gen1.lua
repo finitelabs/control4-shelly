@@ -194,6 +194,12 @@ OnServerDataIn(1, '\80\30\0\0\255{"G":[[0,1101,1]]}', "192.0.2.21", "5683", "she
 T.truthy("a datagram reads /status", waiting("/status$"))
 answer("/status$", status(true, 1))
 T.eq("a press reaches the button link", lastTo(button.bindingId), "DO_CLICK")
+OnServerDataIn(1, '\80\30\0\1\255{"G":[[0,1101,0]]}', "192.0.2.21", tostring(udp.port), nil)
+T.truthy("with no identifier, by the listener's port", waiting("/status$"))
+answer("/status$", status(true, 1))
+OnServerDataIn(1, '\80\30\0\2\255{"G":[[0,1101,1]]}', "192.0.2.21", "5683", nil)
+T.truthy("or the device's CoIoT port", waiting("/status$"))
+answer("/status$", status(true, 1))
 
 T.section("an action URL")
 local function hook(k)

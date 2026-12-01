@@ -59,6 +59,8 @@ local COIOT_LISTENER = "shelly-coiot"
 local COIOT_BASE_PORT = 45000
 local COIOT_PORT_SPAN = 1000
 local COIOT_PORT_TRIES = 5
+--- The port a Gen1 device sends CoIoT from.
+local COIOT_DEVICE_PORT = 5683
 local gCoiotPort = nil
 local closeCoiot
 
@@ -683,8 +685,21 @@ function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
   battery.listener:connection(nHandle, strStatus)
 end
 
+--- Whether data arrived on the CoIoT listener. A controller that passes no identifier gives the port; whether that is
+--- the listener's or the device's own CoIoT port, 5683, a webhook's HTTP request is never CoIoT.
+--- @return boolean
+local function isCoiot(data, port, identifier)
+  if identifier ~= nil then
+    return identifier == COIOT_LISTENER
+  end
+  port = tointeger(port)
+  return gCoiotPort ~= nil
+    and (port == gCoiotPort or port == COIOT_DEVICE_PORT)
+    and not tostring(data or ""):match("^%u+ ")
+end
+
 function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
-  if identifier == COIOT_LISTENER then
+  if isCoiot(strData, strPort, identifier) then
     connection.gen1:coiot(strData, strClientAddress)
     return
   end
