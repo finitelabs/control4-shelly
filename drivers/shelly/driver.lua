@@ -16,6 +16,9 @@ local BluProtocol = require("shelly.blu_protocol")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
+local Gen1 = require("shelly.gen1")
+local Gen1Connection = require("shelly.gen1_connection")
+local Link = require("shelly.link")
 local companions = require("lib.companions")
 local Inputs = require("shelly.inputs")
 local Lights = require("shelly.lights")
@@ -47,6 +50,21 @@ local BLU_SET_UP_KEY = "ShellyBluSetUp"
 local MAC_PERSIST_KEY = "ShellyMac"
 --- The port the device took encrypted connections on, for a unit that accepts only those.
 local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
+--- The device's generation, once known: 1 for Gen1, which the driver reads over HTTP.
+local GEN_PERSIST_KEY = "ShellyGen"
+
+--- Where a Gen1 device's CoIoT datagrams arrive: a UDP port of this driver's own, the first free one from
+--- COIOT_BASE_PORT plus the driver's id modulo COIOT_PORT_SPAN, so drivers on one controller don't collide.
+local COIOT_LISTENER = "shelly-coiot"
+local COIOT_BASE_PORT = 45000
+local COIOT_PORT_SPAN = 1000
+local COIOT_PORT_TRIES = 5
+local gCoiotPort = nil
+
+--- Show Username only for a Gen1 device, the one generation whose login name can change.
+local function showUsername()
+  SetPropertyVisible("Username", persist:get(GEN_PERSIST_KEY) == 1)
+end
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
@@ -196,9 +214,7 @@ local power = Power:new(function()
 end)
 local battery
 
-connection = Connection:new({
-  src = "c4-shelly-" .. C4:GetDeviceID(),
-  timerPrefix = "Shelly",
+local callbacks = {
   onStatus = function(text, connected)
     if text == Connection.STATUS.SLEEPING and battery.failure then
       text = battery.failure
@@ -227,6 +243,11 @@ connection = Connection:new({
     end
     -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
     keepTlsPort(conn.tlsPort)
+    local gen = tointeger(Select(conn.info, "gen"))
+    if gen and gen ~= persist:get(GEN_PERSIST_KEY) then
+      persist:set(GEN_PERSIST_KEY, gen)
+      showUsername()
+    end
     showDevice(conn)
     showSignal(conn.status.wifi)
     system:sync(conn.info, conn.config, conn.status, connected)
@@ -283,6 +304,62 @@ connection = Connection:new({
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
   end,
+}
+
+--- The CoIoT peer a Gen1 device should send to: this controller, on the driver's own UDP port.
+--- @return string|nil peer As 192.0.2.1:45123, or nil when no port could be opened.
+local function coiotPeer()
+  if not gCoiotPort then
+    local first = COIOT_BASE_PORT + (tointeger(C4:GetDeviceID()) or 0) % COIOT_PORT_SPAN
+    for port = first, first + COIOT_PORT_TRIES - 1 do
+      local ok, err = C4:CreateServer(port, "", true, COIOT_LISTENER)
+      if ok then
+        gCoiotPort = port
+        break
+      end
+      log:debug("No CoIoT listener on port %d: %s", port, tostring(err))
+    end
+    if not gCoiotPort then
+      log:warn(
+        "Could not listen for CoIoT; the Gen1 Shelly is read every %d seconds",
+        Gen1Connection.POLL_MS / ONE_SECOND
+      )
+      return nil
+    end
+  end
+  return string.format("%s:%d", C4:GetControllerNetworkAddress(), gCoiotPort)
+end
+
+--- @param extra table
+--- @return table
+local function withCallbacks(extra)
+  for k, v in pairs(callbacks) do
+    extra[k] = v
+  end
+  return extra
+end
+
+connection = Link.new({
+  gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" })),
+  gen1 = Gen1Connection:new(withCallbacks({
+    timerPrefix = "ShellyGen1",
+    coiotPeer = coiotPeer,
+    actionUrl = function()
+      if not battery:serve(true) then
+        return nil
+      end
+      return battery:base() .. Gen1Connection.ACTION_PATH .. "?k=" .. battery:key()
+    end,
+  })),
+  timerPrefix = "Shelly",
+  onStatus = callbacks.onStatus,
+  onGen = function(gen)
+    persist:set(GEN_PERSIST_KEY, gen)
+    showUsername()
+    if gen ~= 1 then
+      battery:serve(false)
+    end
+  end,
 })
 
 battery = Battery:new({
@@ -292,6 +369,13 @@ battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
+  onOther = function(path)
+    if path ~= Gen1Connection.ACTION_PATH then
+      return false
+    end
+    connection:wake()
+    return true
+  end,
   follow = function(address)
     -- A host name in IP Address is the installer's, and is kept.
     local ip = ipAddress()
@@ -312,14 +396,20 @@ function connectDevice()
   end
   --#endif
   gWrongDevice = false
-  connection:configure(Properties["IP Address"], Properties["Password"], persist:get(TLS_PORT_PERSIST_KEY))
+  connection:configure(
+    Properties["IP Address"],
+    Properties["Password"],
+    persist:get(TLS_PORT_PERSIST_KEY),
+    tointeger(persist:get(GEN_PERSIST_KEY)),
+    Properties["Username"]
+  )
 end
 
 --- @param device ShellyFound
 --- @return string
 local function deviceItem(device)
   local item = string.format("%s (%s)", device.name or gNames[device.key] or device.id, device.ip)
-  if device.gen < 2 then
+  if device.gen < 2 and not Gen1.supportedId(device.id) then
     item = item .. " Gen1 not yet supported"
   end
   -- Composer splits the list at commas.
@@ -359,6 +449,7 @@ local function follow(found)
         -- How it answers where it is now, as the search saw it; a plain try that's redirected finds it otherwise.
         keepTlsPort(device.tlsPort or (device.port == 443 and 443 or nil))
       end
+      persist:set(GEN_PERSIST_KEY, device.gen)
       if device.ip ~= ip then
         log:info("The Shelly answers at %s now; following it", device.ip)
         UpdateProperty("IP Address", device.ip)
@@ -443,6 +534,7 @@ function OnDriverInit()
   shades:restore()
   power:hideLevels()
   battery:restore()
+  showUsername()
   -- Shown once the device is read, on one that has modes or Zigbee.
   SetPropertyVisible(System.DEVICE_MODE, false)
   SetPropertyVisible(System.ZIGBEE, false)
@@ -526,6 +618,7 @@ function OPC.IP_Address(propertyValue)
   if gInitialized then
     persist:delete(MAC_PERSIST_KEY)
     persist:delete(TLS_PORT_PERSIST_KEY)
+    persist:delete(GEN_PERSIST_KEY)
     gLost = false
     stopFollowing()
     connectDevice()
@@ -543,8 +636,8 @@ function OPC.Device(propertyValue)
   if not device then
     return
   end
-  if device.gen < 2 then
-    log:warn("%s is a Gen1 Shelly, which this driver doesn't connect to yet", propertyValue)
+  if device.gen < 2 and not Gen1.supportedId(device.id) then
+    log:warn("%s is a Gen1 Shelly this driver doesn't connect to yet", propertyValue)
     return
   end
   log:info("Using the Shelly %s", propertyValue)
@@ -554,6 +647,8 @@ function OPC.Device(propertyValue)
     persist:delete(MAC_PERSIST_KEY)
   end
   keepTlsPort(device.tlsPort)
+  persist:set(GEN_PERSIST_KEY, device.gen)
+  showUsername()
   gLost = false
   stopFollowing()
   UpdateProperty("IP Address", device.ip)
@@ -574,8 +669,19 @@ function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
   battery.listener:connection(nHandle, strStatus)
 end
 
-function OnServerDataIn(nHandle, strData, strClientAddress)
+function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
+  if identifier == COIOT_LISTENER then
+    connection.gen1:coiot(strData, strClientAddress)
+    return
+  end
   battery.listener:data(nHandle, strData, strClientAddress)
+end
+
+function OPC.Username(propertyValue)
+  log:trace("OPC.Username('%s')", propertyValue)
+  if gInitialized then
+    connectDevice()
+  end
 end
 
 OPC.suppressDebug["Password"] = true

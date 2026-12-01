@@ -116,6 +116,12 @@
         <description>Set by Device, or type the address of a Shelly the search can't see.</description>
       </property>
       <property>
+        <name>Username</name>
+        <type>STRING</type>
+        <default>admin</default>
+        <description>For a Gen1 Shelly: the login name set with its password, admin unless it was changed.</description>
+      </property>
+      <property>
         <name>Password</name>
         <type>STRING</type>
         <default/>

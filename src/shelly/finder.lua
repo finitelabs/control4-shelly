@@ -2,8 +2,8 @@
 ---
 --- A device counts as in the project when a Shelly driver shows its MAC Address or has its IP
 --- Address. Each new driver goes in the room given, named from the device, and gets the device's
---- IP Address. Adds run one at a time, spaced so Director keeps up. Gen1 devices are left out
---- until the driver connects to them.
+--- IP Address. Adds run one at a time, spaced so Director keeps up. A Gen1 model the driver doesn't
+--- connect to yet is left out.
 
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
@@ -11,6 +11,7 @@ require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
 local Discovery = require("shelly.discovery")
+local Gen1 = require("shelly.gen1")
 
 --- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5000
@@ -57,7 +58,7 @@ function Finder.known(file)
   return known
 end
 
---- The Gen2 and later devices found that no Shelly driver is set up for.
+--- The devices found that the driver connects to and no Shelly driver is set up for.
 --- @param found ShellyFound[] What a search found.
 --- @param known ShellyKnown[] The Shelly drivers in the project.
 --- @return ShellyFound[] missing In the order found.
@@ -73,7 +74,8 @@ function Finder.missing(found, known)
   end
   local missing = {}
   for _, device in ipairs(found) do
-    if device.gen >= 2 and not (device.mac and macs[device.mac]) and not ips[device.ip] then
+    local supported = device.gen >= 2 or Gen1.supportedId(device.id)
+    if supported and not (device.mac and macs[device.mac]) and not ips[device.ip] then
       missing[#missing + 1] = device
     end
   end

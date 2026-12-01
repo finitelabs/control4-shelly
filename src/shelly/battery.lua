@@ -42,7 +42,8 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field busy boolean Whether setting them is under way.
 --- @field failure string|nil What Connection Status shows while no port could be opened.
 --- @field listener ShellyListener
---- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string) }
+--- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
+--- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onOther?: fun(path: string, params: table, address: string): boolean }
 local Battery = {}
 Battery.__index = Battery
 
@@ -194,9 +195,24 @@ function Battery:_apply(battery)
     end
   else
     self.failure = nil
-    self.listener:stop()
+    if not self.serving then
+      self.listener:stop()
+    end
     self:_setOldPorts({})
   end
+end
+
+--- Keep the listener open for a device that doesn't sleep, as for a Gen1 device's action URLs.
+--- @param on boolean
+--- @return boolean open Whether the listener is open.
+function Battery:serve(on)
+  self.serving = on == true
+  if self.serving and self.listener.port == 0 then
+    self:_listen(self:port())
+  elseif not self.serving and not self.battery then
+    self.listener:stop()
+  end
+  return self.listener.port ~= 0
 end
 
 --- @private
@@ -317,7 +333,7 @@ end
 --- @return boolean handled Whether the path is the driver's.
 function Battery:request(path, params, address)
   if path ~= Wake.PATH then
-    return false
+    return self.opts.onOther ~= nil and self.opts.onOther(path, params, address) == true
   end
   local current = self.opts.deviceAddress()
   local byAddress = current == "" or current:match("^%d+%.%d+%.%d+%.%d+$")
