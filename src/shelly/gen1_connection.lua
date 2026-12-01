@@ -39,6 +39,9 @@ Gen1Connection.__index = Gen1Connection
 Gen1Connection.POLL_MS = 30 * ONE_SECOND
 Gen1Connection.MOVING_POLL_MS = ONE_SECOND
 
+--- Reads of /status in a row that may fail before the device counts as lost; one Wi-Fi hiccup isn't.
+Gen1Connection.READ_FAILURES = 3
+
 --- How long to wait for a CoIoT datagram before setting action URLs.
 Gen1Connection.COIOT_WAIT_MS = 2 * ONE_MINUTE
 
@@ -86,6 +89,7 @@ function Gen1Connection:new(opts)
   instance.delay = RECONNECT_FIRST
   instance.reading = false
   instance.readAgain = false
+  instance.readFailures = 0
   instance.coiotPayload = nil
   instance.coiotHeard = false
   return instance
@@ -223,6 +227,7 @@ function Gen1Connection:connect()
         self.status = Gen1.status(raw, settings, shelly)
         self.raw = raw
         self.connected = true
+        self.readFailures = 0
         self.delay = RECONNECT_FIRST
         self.coiotHeard = false
         self:_setStatus(STATUS.CONNECTED, true)
@@ -327,6 +332,7 @@ function Gen1Connection:read()
       return
     end
     self.reading = false
+    self.readFailures = 0
     self:_take(raw)
     if self.readAgain then
       self.readAgain = false
@@ -335,9 +341,17 @@ function Gen1Connection:read()
       self:_schedulePoll()
     end
   end, function(err)
-    if generation == self.generation then
-      self:_failed(err)
+    if generation ~= self.generation then
+      return
     end
+    self.readFailures = self.readFailures + 1
+    if Select(err, "code") ~= 401 and self.readFailures < Gen1Connection.READ_FAILURES then
+      log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
+      self.reading, self.readAgain = false, false
+      self:_schedulePoll()
+      return
+    end
+    self:_failed(err)
   end)
 end
 
