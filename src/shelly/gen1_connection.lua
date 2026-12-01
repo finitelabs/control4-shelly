@@ -66,6 +66,7 @@ Gen1Connection.ACTION_PATH = "/gen1"
 --- @field raw table|nil /status as last read.
 --- @field settings table /settings as last read.
 --- @field shelly table /shelly as last read.
+--- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, actionUrl?: fun(): string|nil }
@@ -208,6 +209,16 @@ function Gen1Connection:connect()
   end
   self:_get("/shelly", true):next(function(shelly)
     if not current() then
+      return
+    end
+    if tointeger(shelly.gen) or type(shelly.type) ~= "string" then
+      -- Not a Gen1 answer: another device, or a Gen2+ one, may answer at the address now.
+      log:info("%s gave no Gen1 answer to /shelly; asking it its generation again", self.host)
+      self:_drop()
+      self:_setStatus(STATUS.CONNECTING, false)
+      if self.onRefused then
+        self.onRefused()
+      end
       return
     end
     if not Gen1.supported(shelly.type) then

@@ -174,6 +174,26 @@ do
   T.falsy("nor retries", timerPending("Reconnect"))
 end
 
+T.section("an answer that isn't Gen1 asks the device its generation again")
+do
+  for _, case in ipairs({
+    { "a Gen2+ device", { id = "shellyplus1-02000000c0de", gen = 2, mac = "02000000C0DE" } },
+    { "one with no type", { mac = "02000000C0DE" } },
+    { "a page that isn't JSON", "<html>not a Shelly</html>" },
+  }) do
+    local h = newHarness()
+    local refused = 0
+    h.conn.onRefused = function()
+      refused = refused + 1
+    end
+    h.conn:configure("192.0.2.21", "")
+    h.answer(case[2])
+    T.eq(case[1] .. ": asked again", refused, 1)
+    T.neq(case[1] .. ": not shown as unsupported", h.status():find("supported"), 1)
+    T.eq(case[1] .. ": nothing more read", #h.requests, 1)
+  end
+end
+
 T.section("a login refused stops the retries")
 do
   local h = newHarness()

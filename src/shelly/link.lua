@@ -31,6 +31,9 @@ local Link = {}
 
 Link.STATUS = STATUS
 
+--- Failed connects in a row of the saved generation's connection before the device is asked its generation again.
+Link.FAILURES_BEFORE_PROBE = 3
+
 local methods = {}
 
 Link.__index = function(self, key)
@@ -56,6 +59,7 @@ function Link.new(opts)
     _tlsPort = nil,
     probeDelay = PROBE_FIRST,
     probing = 0,
+    failures = 0,
   }
   instance.probe = opts.probe
     or function(host)
@@ -68,7 +72,21 @@ function Link.new(opts)
         return type(body) == "table" and body or {}
       end)
     end
-  return setmetatable(instance, Link)
+  setmetatable(instance, Link)
+  for _, conn in ipairs({ opts.gen2, opts.gen1 }) do
+    local connOpts = rawget(conn, "opts")
+    if type(connOpts) == "table" and connOpts.onStatus then
+      local inner = connOpts.onStatus
+      connOpts.onStatus = function(text, connected)
+        instance:_watch(conn, tostring(text))
+        inner(text, connected)
+      end
+    end
+  end
+  opts.gen1.onRefused = function()
+    instance:_probe("refused")
+  end
+  return instance
 end
 
 --- The generation a /shelly answer tells: Gen2+ gives it, Gen1 gives none.
@@ -98,19 +116,21 @@ function methods:_use(gen)
 end
 
 --- @private
---- Ask the device its generation, while the Gen2+ connection tries meanwhile. A Gen1 answer moves the driver to Gen1;
---- no answer asks again later, until the device answers either way or the Gen2+ connection gets through.
-function methods:_probe()
+--- Ask the device its generation, and move to the connection for it.
+--- @param why string "unknown": the Gen2+ connection tries meanwhile, and no answer asks again until it gets through.
+---   "failing": the connection for the saved generation keeps failing; no answer leaves it to keep trying.
+---   "refused": the Gen1 connection found no Gen1 device; no answer asks again, as nothing else tries.
+function methods:_probe(why)
   self.probing = self.probing + 1
   local probing = self.probing
   local function retry()
-    if probing ~= self.probing or self.gen2:isConnected() then
+    if probing ~= self.probing or why == "failing" or (why == "unknown" and self.gen2:isConnected()) then
       return
     end
     local wait = self.probeDelay
     self.probeDelay = math.min(self.probeDelay * 2, PROBE_CAP)
     SetTimer(self.opts.timerPrefix .. "Probe", wait * ONE_SECOND, function()
-      self:_probe()
+      self:_probe(why)
     end)
   end
   local ok, asked = pcall(self.probe, self._host)
@@ -129,20 +149,41 @@ function methods:_probe()
       return
     end
     log:info("%s is a Gen%d Shelly", self._host, gen)
+    self.probeDelay = PROBE_FIRST
     if self.opts.onGen then
       self.opts.onGen(gen)
     end
-    if gen == 1 then
-      self:_use(1)
-    else
-      self.gen = gen
+    local wanted = gen == 1 and self.gen1 or self.gen2
+    if wanted ~= self.active or why == "refused" then
+      self:_use(gen == 1 and 1 or 2)
     end
+    self.gen = gen
   end, function(err)
     if probing == self.probing then
       log:debug("No answer from %s to /shelly: %s", self._host, tostring(Select(err, "error") or err))
       retry()
     end
   end)
+end
+
+--- @private
+--- A connection's status: the one in use failing FAILURES_BEFORE_PROBE times in a row asks the device its generation
+--- again, as another device may answer at the address now.
+--- @param conn table
+--- @param text string
+function methods:_watch(conn, text)
+  if conn ~= self.active then
+    return
+  end
+  if text == STATUS.CONNECTED then
+    self.failures = 0
+  elseif text:find("^Offline") then
+    self.failures = self.failures + 1
+    if self.failures >= Link.FAILURES_BEFORE_PROBE then
+      self.failures = 0
+      self:_probe("failing")
+    end
+  end
 end
 
 --- Point the connection at a device and connect.
@@ -157,11 +198,12 @@ function methods:configure(host, password, tlsPort, gen, username)
   self._tlsPort = tlsPort
   self._username = username or ""
   self.probeDelay = PROBE_FIRST
+  self.failures = 0
   self:_cancelProbe()
   self:_use(gen == 1 and 1 or 2)
   if not IsEmpty(self._host) and gen ~= 1 and gen ~= 2 then
     self.gen = nil
-    self:_probe()
+    self:_probe("unknown")
   end
 end
 

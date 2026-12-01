@@ -15,6 +15,10 @@ local Link = require("shelly.link")
 
 local function fake(name)
   local c = { name = name, configured = {}, stopped = 0, connected = false, info = { app = name } }
+  c.opts = { onStatus = function() end }
+  function c:say(text)
+    self.opts.onStatus(text, text == "Connected")
+  end
   function c:configure(...)
     self.configured[#self.configured + 1] = { ... }
   end
@@ -103,6 +107,60 @@ do
   h.link:configure("192.0.2.40", "", nil, 2)
   h.probes[1].d:resolve({ type = "SHSW-1" })
   T.eq("the old answer is ignored", #h.gen1.configured, 0)
+end
+
+T.section("a saved Gen1 connection that finds no Gen1 device asks again, and moves to Gen2")
+do
+  local h = harness()
+  h.link:configure("192.0.2.21", "", nil, 1)
+  T.eq("no probe while the generation is known", #h.probes, 0)
+  h.gen1.onRefused()
+  T.eq("asked", #h.probes, 1)
+  h.probes[1].d:reject({ code = 0 })
+  T.truthy("no answer asks again, as nothing else tries", Timer["LProbe"] ~= nil)
+  ShimFireTimers()
+  h.probes[2].d:resolve({ gen = 2, id = "shellyplus1-02000000c0de" })
+  T.eq("the new generation is told", h.gens, { 2 })
+  T.eq("and Gen2 connects", #h.gen2.configured, 1)
+  T.truthy("Gen1 stopped", h.gen1.stopped > 0)
+end
+
+T.section("a saved Gen2 connection that keeps failing asks again, and moves to Gen1")
+do
+  local h = harness()
+  h.link:configure("192.0.2.21", "", nil, 2)
+  h.gen2:say("Offline, retrying in 5 seconds")
+  h.gen2:say("Connecting")
+  h.gen2:say("Offline, retrying in 10 seconds")
+  T.eq("not after two", #h.probes, 0)
+  h.gen2:say("Offline, retrying in 20 seconds")
+  T.eq("after three in a row", #h.probes, 1)
+  h.probes[1].d:resolve({ type = "SHSW-25" })
+  T.eq("Gen1 is told", h.gens, { 1 })
+  T.eq("and connects", #h.gen1.configured, 1)
+  h.gen2:say("Offline, retrying in 40 seconds")
+  T.eq("the old connection's statuses count for nothing", #h.probes, 1)
+end
+
+T.section("a connect between failures starts the count again, and a failed check isn't retried")
+do
+  local h = harness()
+  h.link:configure("192.0.2.21", "", nil, 2)
+  h.gen2:say("Offline, retrying in 5 seconds")
+  h.gen2:say("Offline, retrying in 10 seconds")
+  h.gen2:say("Connected")
+  h.gen2:say("Offline, retrying in 5 seconds")
+  h.gen2:say("Offline, retrying in 10 seconds")
+  T.eq("no probe", #h.probes, 0)
+  h.gen2:say("Offline, retrying in 20 seconds")
+  h.probes[1].d:reject({ code = 0 })
+  T.falsy("the connection keeps trying on its own", Timer["LProbe"] ~= nil)
+  h.probes[1] = nil
+  h.gen2:say("Offline, retrying in 40 seconds")
+  h.gen2:say("Offline, retrying in 80 seconds")
+  h.gen2:say("Offline, retrying in 160 seconds")
+  h.probes[#h.probes].d:resolve({ gen = 2 })
+  T.eq("the same generation stays", #h.gen2.configured, 1)
 end
 
 T.finish()
