@@ -441,17 +441,17 @@ class Instance:
         return web.json_response({"actions": self.device.actions})
 
     def _coiot(self):
-        """Send a CoIoT datagram (CoAP NON, code 0.30) to the live peer, as the device does on a change."""
+        """Send a CoIoT status datagram to the live peer, as the device does on a change."""
         peer = self.device.coiot_live
         if not peer:
             return
         host, _, port = peer.partition(":")
-        header = bytes([0x50, 0x1E]) + (self.coiot_sent % 65536).to_bytes(2, "big")
-        payload = json.dumps({"G": [[0, 9103, self.coiot_sent]]}).encode()
+        # From 0xFF00, so the message id holds the byte that also marks the payload.
+        mid = (0xFF00 + self.coiot_sent) % 65536
         self.coiot_sent += 1
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-                sock.sendto(header + b"\xff" + payload, (host, int(port or 5683)))
+                sock.sendto(self.device.coiot_packet(mid), (host, int(port or 5683)))
         except OSError as e:
             log.warning("coiot: %s", e)
 

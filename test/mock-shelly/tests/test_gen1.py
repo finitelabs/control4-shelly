@@ -194,6 +194,29 @@ async def test_coiot_peer_takes_effect_on_restart_and_reports_changes(mock):
                 break
             await asyncio.sleep(0.01)
         assert received and received[0][:2] == bytes([0x50, 0x1E])
-        assert b"\xff{" in received[0]
+        assert received[0][2] == 0xFF
+        assert received[0].endswith(inst.device.coiot_payload())
     finally:
         transport.close()
+
+
+async def test_coiot_packet_options_walk_to_the_payload(mock):
+    inst, client = await mock("gen1-25")
+    packet = inst.device.coiot_packet(0xFF07)
+    assert packet[0] >> 6 == 1 and packet[0] & 0x0F == 0
+    pos, number = 4, 0
+    while packet[pos] != 0xFF:
+        delta, length = packet[pos] >> 4, packet[pos] & 0x0F
+        pos += 1
+        if delta == 13:
+            delta, pos = packet[pos] + 13, pos + 1
+        elif delta == 14:
+            delta, pos = int.from_bytes(packet[pos : pos + 2], "big") + 269, pos + 2
+        if length == 13:
+            length, pos = packet[pos] + 13, pos + 1
+        number += delta
+        if number == 3332:
+            assert packet[pos : pos + length] == b"SHSW-25#02000000B001#2"
+        pos += length
+    assert number == 3420
+    assert packet[pos + 1 :] == inst.device.coiot_payload()

@@ -9,6 +9,7 @@ next restart; once set, each status change is sent there as a CoIoT datagram.
 
 import base64
 import copy
+import json
 import time
 from urllib.parse import unquote_plus
 
@@ -159,6 +160,45 @@ class Gen1Device:
             self.status_extra["relays"] = relays
             self._changed()
         return relay, None
+
+    def coiot_payload(self):
+        """The status part of a CoIoT report: each channel's state, as G triples."""
+        status = self.status()
+        g = []
+        for i, relay in enumerate(status.get("relays") or []):
+            g.append([i, 1101, int(relay.get("ison", False))])
+        for i, roller in enumerate(status.get("rollers") or []):
+            g.append([i, 1103, roller.get("current_pos", -1)])
+        for i, light in enumerate(status.get("lights") or []):
+            g.append([i, 1101, int(light.get("ison", False))])
+            g.append([i, 5101, light.get("brightness", 0)])
+        for i, inp in enumerate(status.get("inputs") or []):
+            g.append([i, 2101, inp.get("input", 0)])
+            g.append([i, 2103, inp.get("event_cnt", 0)])
+        return json.dumps({"G": g}, separators=(",", ":")).encode()
+
+    def coiot_packet(self, mid):
+        """A CoAP NON with code 0.30, as a Gen1 device sends: options 3332 (its id), 3412 (validity) and
+        3420 (serial), then 0xFF and the payload."""
+
+        def option(delta, value):
+            def nib(n):
+                if n < 13:
+                    return n, b""
+                if n < 269:
+                    return 13, bytes([n - 13])
+                return 14, (n - 269).to_bytes(2, "big")
+
+            d, dx = nib(delta)
+            n, nx = nib(len(value))
+            return bytes([(d << 4) | n]) + dx + nx + value
+
+        ident = f"{self.type}#{self.mac}#2".encode()
+        out = bytes([0x50, 0x1E]) + mid.to_bytes(2, "big")
+        out += option(3332, ident)
+        out += option(3412 - 3332, (38400).to_bytes(2, "big"))
+        out += option(3420 - 3412, (mid & 0xFFFF).to_bytes(2, "big"))
+        return out + b"\xff" + self.coiot_payload()
 
     def _changed(self):
         for listener in self.listeners:

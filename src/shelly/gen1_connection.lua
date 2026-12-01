@@ -464,12 +464,15 @@ function Gen1Connection:coiot(data, address)
   if not self.connected or (host:match("^%d+%.%d+%.%d+%.%d+$") and address ~= host) then
     return
   end
+  local payload = Gen1.coapPayload(data)
+  if not payload then
+    return
+  end
   if not self.coiotHeard then
     self.coiotHeard = true
     CancelTimer(self:_timer("CoIoT"))
     log:info("%s reports changes over CoIoT", self.host)
   end
-  local payload = tostring(data or ""):match("\255(.*)$") or tostring(data or "")
   if payload ~= self.coiotPayload then
     self.coiotPayload = payload
     self:read()

@@ -412,6 +412,50 @@ function Gen1.request(method, params)
   return nil
 end
 
+--- The payload of a CoIoT datagram: past the CoAP header, its token and its options, after the 0xFF marker.
+--- @param data any
+--- @return string|nil payload Nil for a datagram that isn't CoAP or carries none.
+function Gen1.coapPayload(data)
+  if type(data) ~= "string" or #data < 4 then
+    return nil
+  end
+  local first = data:byte(1)
+  if math.floor(first / 64) ~= 1 then
+    return nil
+  end
+  local pos = 5 + first % 16
+  -- Each option's delta and length: under 13 as is, 13 and 14 with one or two more bytes, 15 not allowed.
+  local function extended(nibble)
+    if nibble == 13 then
+      local b = data:byte(pos)
+      pos = pos + 1
+      return b and b + 13
+    elseif nibble == 14 then
+      local hi, lo = data:byte(pos, pos + 1)
+      pos = pos + 2
+      return lo and hi * 256 + lo + 269
+    elseif nibble == 15 then
+      return nil
+    end
+    return nibble
+  end
+  while pos <= #data do
+    local byte = data:byte(pos)
+    if byte == 255 then
+      local payload = data:sub(pos + 1)
+      return payload ~= "" and payload or nil
+    end
+    pos = pos + 1
+    local delta = extended(math.floor(byte / 16))
+    local length = delta and extended(byte % 16)
+    if not length then
+      return nil
+    end
+    pos = pos + length
+  end
+  return nil
+end
+
 --- The modes a device can be put in, as Shelly.ListProfiles gives them.
 --- @param settings table
 --- @return table result

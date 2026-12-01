@@ -191,6 +191,17 @@ do
   )
 end
 
+T.section("the payload of a CoIoT datagram")
+do
+  T.eq("past header, token and options", Gen1.coapPayload("\82\30\255\0\170\187\34\255\255\255{}"), "{}")
+  T.eq("an extended option", Gen1.coapPayload("\80\30\0\0\208\1" .. "\255{}"), "{}")
+  T.eq("a long option", Gen1.coapPayload("\80\30\0\0\13\5" .. string.rep("\255", 18) .. "\255{}"), "{}")
+  T.eq("no payload", Gen1.coapPayload("\80\30\0\0"), nil)
+  T.eq("not CoAP version 1", Gen1.coapPayload("\144\30\0\0\255{}"), nil)
+  T.eq("a reserved nibble", Gen1.coapPayload("\80\30\0\0\240\255{}"), nil)
+  T.eq("an option past the end", Gen1.coapPayload("\80\30\0\0\13"), nil)
+end
+
 T.section("presses become button events")
 do
   local before = { inputs = { { event = "S", event_cnt = 3 }, { event = "", event_cnt = 0 } } }

@@ -109,6 +109,21 @@ local function newHarness(opts)
   return h
 end
 
+--- A CoIoT datagram as a Gen1 device sends one: CoAP NON 0.30, a token of tkl bytes, options 3332, 3412 and 3420,
+--- then 0xFF and the payload.
+local function coap(mid, payload, tkl)
+  tkl = tkl or 0
+  local ident = "SHSW-25#02000000B001#2"
+  local out = string.char(0x50 + tkl, 0x1E, math.floor(mid / 256), mid % 256) .. string.rep("\255", tkl)
+  -- 3332: delta 14 (two more bytes, 3332 - 269), length 13 (one more byte, #ident - 13).
+  out = out .. string.char(0xED, math.floor(3063 / 256), 3063 % 256, #ident - 13) .. ident
+  -- 3412: delta 13 (one more byte, 80 - 13), length 2; its value holds 0xFF.
+  out = out .. string.char(0xD2, 67, 0xFF, 0x00)
+  -- 3420: delta 8, length 2.
+  out = out .. string.char(0x82, 0xFF, 0xFF)
+  return out .. "\255" .. payload
+end
+
 local function timerPending(name)
   return Timer["G1" .. name] ~= nil
 end
@@ -301,14 +316,21 @@ do
   h.answer(settings("192.0.2.1:45001"))
   T.truthy("waits for a datagram", timerPending("CoIoT"))
   local before = #h.requests
-  h.conn:coiot('\80\30\0\0\255{"G":[[0,112,1]]}', "192.0.2.21")
+  h.conn:coiot(coap(0xFF00, '{"G":[[0,1101,1]]}'), "192.0.2.21")
   T.eq("a datagram reads /status", h.last().url, "http://192.0.2.21/status")
   T.eq("once", #h.requests, before + 1)
   T.falsy("and no action URLs are needed", timerPending("CoIoT"))
   h.answer(status(true))
-  h.conn:coiot('\80\30\0\1\255{"G":[[0,112,1]]}', "192.0.2.21")
-  T.eq("the same report again reads nothing", #h.requests, before + 1)
-  h.conn:coiot('\80\30\0\2\255{"G":[[0,112,0]]}', "192.0.2.99")
+  h.conn:coiot(coap(0xFF01, '{"G":[[0,1101,1]]}', 2), "192.0.2.21")
+  T.eq("the same report again, with another id, token and serial, reads nothing", #h.requests, before + 1)
+  h.conn:coiot(coap(0xFF02, '{"G":[[0,1101,0]]}'), "192.0.2.21")
+  T.eq("a new one reads", #h.requests, before + 2)
+  h.answer(status(false))
+  h.conn:coiot("\80\30\255", "192.0.2.21")
+  h.conn:coiot("not coap", "192.0.2.21")
+  T.eq("what isn't CoAP reads nothing", #h.requests, before + 2)
+  before = before + 1
+  h.conn:coiot(coap(0xFF03, '{"G":[[0,1101,1]]}'), "192.0.2.99")
   T.eq("another device's is not this one's", #h.requests, before + 1)
 end
 
