@@ -140,6 +140,8 @@ function Gen1Connection:configure(host, password, username)
   self.passwordText = password or ""
   self.username = not IsEmpty(username) and username or "admin"
   self.delay = RECONNECT_FIRST_S
+  -- Another address may be another device, which may list its action URLs in the other form.
+  self.urlObjects = nil
   self:connect()
 end
 
@@ -828,31 +830,87 @@ local function watched(name)
     or name:match("^roller_") ~= nil
 end
 
+--- An action's URLs as { url, int } records. Newer firmware lists each URL as an object with its own time window,
+--- int, as "hhmm-hhmm"; older firmware lists plain strings.
+--- @param urls table
+--- @return table[] records
+local function urlRecords(urls)
+  local out = {}
+  for _, u in ipairs(urls) do
+    if type(u) == "table" then
+      out[#out + 1] = { url = type(u.url) == "string" and u.url or "", int = type(u.int) == "string" and u.int or nil }
+    elseif type(u) == "string" then
+      out[#out + 1] = { url = u }
+    end
+  end
+  return out
+end
+
+--- Whether the device lists its action URLs as objects, so takes them back in that form.
+--- @param actions table /settings/actions' actions.
+--- @return boolean
+local function urlObjects(actions)
+  for _, entries in pairs(actions) do
+    for _, entry in ipairs(type(entries) == "table" and entries or {}) do
+      for _, u in ipairs(type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}) do
+        if type(u) == "table" then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 --- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
 --- A URL that carries the driver's key is the driver's, from an older address or port; any other is someone else's,
---- and stays as it is.
---- @param urls string[]
+--- and stays as it is. Each URL keeps its time window.
+--- @param urls table[] The action's URLs as { url, int } records.
 --- @param url string The driver's URL now.
 --- @param key string The driver's key.
 --- @param fill boolean Whether an empty action gets the driver's URL.
---- @return string[]|nil urls The action's new URLs, or nil to leave it.
+--- @return table[]|nil urls The action's new URLs as records, or nil to leave it.
 local function actionUrls(urls, url, key, fill)
-  local kept, ours, stale = {}, false, false
+  local kept, ours, stale, empty = {}, false, false, nil
   for _, u in ipairs(urls) do
-    if Wake.carries(u, key) then
-      stale = stale or u ~= url
+    if Wake.carries(u.url, key) then
+      stale = stale or u.url ~= url
       if not ours then
-        kept[#kept + 1] = url
+        kept[#kept + 1] = { url = url, int = u.int }
       end
       ours = true
-    elseif not IsEmpty(u) then
+    elseif not IsEmpty(u.url) then
       kept[#kept + 1] = u
+    else
+      empty = empty or u
     end
   end
   if ours then
     return stale and kept or nil
   end
-  return fill and #kept == 0 and { url } or nil
+  -- An empty slot's time window carries over to the driver's URL.
+  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil
+end
+
+--- Whether a set's answer lists the driver's URL in the action. An answer without the actions is taken at its word.
+--- @param answer any The set's answer.
+--- @param a table The action set: { name, index, own }.
+--- @return boolean
+local function landed(answer, a)
+  local actions = Select(answer, "actions")
+  if type(actions) ~= "table" then
+    return true
+  end
+  for _, entry in ipairs(type(actions[a.name]) == "table" and actions[a.name] or {}) do
+    if type(entry) == "table" and (tointeger(entry.index) or 0) == a.index then
+      for _, u in ipairs(urlRecords(type(entry.urls) == "table" and entry.urls or {})) do
+        if u.url == a.own then
+          return true
+        end
+      end
+    end
+  end
+  return false
 end
 
 --- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
@@ -879,7 +937,11 @@ function Gen1Connection:setUpActions(fill)
   local unit = Select(self.settings, "sensors", "temperature_unit") == "F" and "F" or "C"
   return self:_get("/settings/actions"):next(function(body)
     local due = {}
-    for name, entries in pairs(Select(body, "actions") or {}) do
+    local actions = Select(body, "actions") or {}
+    if urlObjects(actions) then
+      self.urlObjects = true
+    end
+    for name, entries in pairs(actions) do
       if type(name) == "string" and watched(name) and type(entries) == "table" then
         -- A sleeping device's URL names its action, so a call tells what happened while the device can't be read;
         -- the device adds its readings after it.
@@ -889,9 +951,9 @@ function Gen1Connection:setUpActions(fill)
         end
         for _, entry in ipairs(entries) do
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local new = actionUrls(urls, own, key, fill == true)
+          local new = actionUrls(urlRecords(urls), own, key, fill == true)
           if new then
-            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new }
+            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new, own = own }
           end
         end
       end
@@ -908,17 +970,45 @@ function Gen1Connection:setUpActions(fill)
         end
         return set
       end
-      local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
-      for _, u in ipairs(a.urls) do
-        query[#query + 1] = { "urls[]", u }
+      local function write(objects)
+        local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
+        for n, u in ipairs(a.urls) do
+          if objects then
+            query[#query + 1] = { "urls[" .. (n - 1) .. "][url]", u.url }
+            query[#query + 1] = { "urls[" .. (n - 1) .. "][int]", u.int or "0000-0000" }
+          else
+            query[#query + 1] = { "urls[]", u.url }
+          end
+        end
+        return self:_get(Gen1.url("/settings/actions", query))
       end
-      return self:_get(Gen1.url("/settings/actions", query)):next(function()
-        set = set + 1
-        return nextOne(i + 1)
-      end, function(err)
+      local function failed(err)
         log:warn("Could not set the Shelly's %s: %s", a.name, tostring(Select(err, "message")))
         return nextOne(i + 1)
-      end)
+      end
+      local function missing()
+        log:warn("The Shelly didn't keep the driver's URL in its %s", a.name)
+        return nextOne(i + 1)
+      end
+      local objects = self.urlObjects == true
+      return write(objects):next(function(answer)
+        if landed(answer, a) then
+          set = set + 1
+          return nextOne(i + 1)
+        end
+        if objects then
+          return missing()
+        end
+        -- Newer firmware lists an empty action as no URLs too, and ignores urls[]: it takes the object form.
+        return write(true):next(function(again)
+          if not landed(again, a) then
+            return missing()
+          end
+          self.urlObjects = true
+          set = set + 1
+          return nextOne(i + 1)
+        end, failed)
+      end, failed)
     end
     return nextOne(1)
   end, function(err)

@@ -200,7 +200,7 @@ local function newHarness(actionUrl)
     end
     return out
   end
-  function h.answer(pattern, body, code)
+  function h.answer(pattern, body, code, optional)
     for _, r in ipairs(h.requests) do
       if not r.done and r.url:find(pattern) then
         r.done = true
@@ -212,7 +212,9 @@ local function newHarness(actionUrl)
         return r
       end
     end
-    error("no request for " .. pattern)
+    if not optional then
+      error("no request for " .. pattern)
+    end
   end
   return h
 end
@@ -458,6 +460,185 @@ do
     "the key still first in the query, before the readings the device adds",
     Wake.carries("http://192.0.2.1:40001/gen1?k=abc&u=F&a=report_url", "abc")
   )
+end
+
+T.section("a device that lists its action URLs as objects takes them back as objects")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.46", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B015", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  -- The read it sends on connecting finds nothing to set.
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  h.answer("/settings/actions$", {
+    actions = {
+      motion_on = { { index = 0, enabled = true, urls = { { url = base, int = "0000-0000" } } } },
+      motion_off = {
+        {
+          index = 0,
+          enabled = true,
+          urls = {
+            { url = "http://installer/log", int = "0000-0000" },
+            { url = "http://192.0.2.9:40001/gen1?k=abc", int = "0800-2000" },
+          },
+        },
+      },
+      tamper_alarm_on = {
+        { index = 0, enabled = true, urls = { { url = "http://installer/siren", int = "0000-0000" } } },
+      },
+      bright_url = { { index = 0, enabled = false, urls = {} } },
+    },
+  })
+  local set = {}
+  for _ = 1, 10 do
+    local w = h.answer("/settings/actions%?", {}, nil, true)
+    if not w then
+      break
+    end
+    set[#set + 1] = w.url
+  end
+  local all = table.concat(set, " ")
+  T.eq("only the driver's moved URL is set", done, 1)
+  T.excludes("the driver's own URL, already right, is not set again", all, "name=motion_on")
+  T.contains("the moved one is set", set[1] or "", "name=motion_off")
+  T.contains("someone else's URL beside it kept first", set[1] or "", "urls[0][url]=http%3A%2F%2Finstaller%2Flog")
+  T.contains("with its time window", set[1] or "", "urls[0][int]=0000-0000")
+  T.contains(
+    "the driver's as an object's url",
+    set[1] or "",
+    "urls[1][url]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc"
+  )
+  T.contains("keeping its time window", set[1] or "", "urls[1][int]=0800-2000")
+  T.excludes("the old address is not kept as well", set[1] or "name=", "192.0.2.9")
+  T.excludes("nor a third URL added", set[1] or "name=", "urls[2]")
+  T.excludes("not as a plain URL", all, "urls[]=")
+  T.excludes("someone else's URL in an object is left alone", all, "tamper_alarm")
+  h.conn:stop()
+end
+
+T.section("an empty action on such a device gets the driver's URL as an object, in the slot's time window")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.47", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B016", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  -- The read it sends on connecting finds nothing to set.
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  h.conn:setUpActions(true)
+  h.answer("/settings/actions$", {
+    actions = {
+      motion_on = { { index = 0, enabled = false, urls = { { url = "", int = "0800-2000" } } } },
+      motion_off = { { index = 0, enabled = false, urls = { { url = "", int = 2000 } } } },
+    },
+  })
+  local off = (h.answer("name=motion_off", {}, nil, true) or {}).url or ""
+  T.contains("a slot's window that isn't text is not sent", off, "urls[0][url]=")
+  T.contains("the whole day instead", off, "urls[0][int]=0000-0000")
+  local w = (h.answer("name=motion_on", {}, nil, true) or {}).url or ""
+  T.contains("the empty one is set", w, "name=motion_on")
+  T.contains("with the driver's URL", w, "urls[0][url]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc")
+  T.contains("in the empty slot's time window", w, "urls[0][int]=0800-2000")
+  h.conn:stop()
+end
+
+T.section("on firmware that takes objects but lists every action empty, the object form is tried and then kept")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local enc = "http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.48", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B017", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  -- The read it sends on connecting finds nothing to set.
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  local function listing(name, urls)
+    return { actions = { [name] = { { index = 0, enabled = true, urls = urls } } } }
+  end
+  h.answer("/settings/actions$", {
+    actions = {
+      motion_on = { { index = 0, enabled = false, urls = {} } },
+      motion_off = { { index = 0, enabled = false, urls = {} } },
+    },
+  })
+  local first = h.answer("name=motion_off", listing("motion_off", {}), nil, true)
+  T.contains("the first write is a plain URL", first and first.url or "", "urls[]=" .. enc)
+  T.eq("which the device ignored, so nothing is counted yet", done, nil)
+  local retry = h.answer("name=motion_off", listing("motion_off", { { url = base, int = "0000-0000" } }), nil, true)
+  T.contains("it is tried again as an object", retry and retry.url or "", "urls[0][url]=" .. enc)
+  T.contains("for the whole day", retry and retry.url or "", "urls[0][int]=0000-0000")
+  local on = h.answer("name=motion_on", listing("motion_on", { { url = base, int = "0000-0000" } }), nil, true)
+  T.contains("the next action goes out as an object at once", on and on.url or "", "urls[0][url]=" .. enc)
+  T.eq("and both count once they're listed", done, 2)
+  T.eq("with nothing left waiting", #h.waiting(), 0)
+  h.conn:stop()
+end
+
+T.section("an action the device doesn't keep in either form is not counted")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.49", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B018", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  local empty = { actions = { motion_on = { { index = 0, enabled = false, urls = {} } } } }
+  h.answer("/settings/actions$", empty)
+  T.truthy("a plain write", h.answer("name=motion_on", empty, nil, true))
+  T.truthy("then an object one", h.answer("urls%[0%]%[url%]", empty, nil, true))
+  T.eq("and none counted", done, 0)
+  T.eq("nor tried a third time", #h.waiting(), 0)
+  h.conn:stop()
+end
+
+T.section("firmware that lists plain URLs still gets plain URLs, someone else's kept beside the driver's")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.50", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B019", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  h.answer("/settings/actions$", {
+    actions = {
+      motion_on = {
+        { index = 0, enabled = true, urls = { "http://installer/log", "http://192.0.2.9:40001/gen1?k=abc" } },
+      },
+    },
+  })
+  local kept = { actions = { motion_on = { { index = 0, enabled = true, urls = { "http://installer/log", base } } } } }
+  local w = (h.answer("name=motion_on", kept, nil, true) or {}).url or ""
+  T.contains(
+    "both go out as plain URLs, in order",
+    w,
+    "urls[]=http%3A%2F%2Finstaller%2Flog&urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc"
+  )
+  T.excludes("not as objects", w, "urls[0]")
+  T.eq("counted once", done, 1)
+  T.eq("with no second write", #h.waiting(), 0)
+  h.conn:stop()
 end
 
 T.finish()

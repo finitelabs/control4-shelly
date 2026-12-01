@@ -15,6 +15,7 @@ URL has a query already.
 import base64
 import copy
 import json
+import re
 import time
 from urllib.parse import quote, unquote_plus
 
@@ -46,6 +47,15 @@ class Gen1Device:
         # The peer the device sends to, which a restart takes from coiot_peer.
         self.coiot_live = self.coiot_peer
         self.actions = copy.deepcopy(profile.get("actions") or {})
+        # Newer firmware lists each action URL as an object with its time window, and takes them back that way.
+        self.url_objects = bool(profile.get("url_objects"))
+        if self.url_objects:
+            for entries in self.actions.values():
+                for entry in entries:
+                    entry["urls"] = [
+                        u if isinstance(u, dict) else {"url": u, "int": "0000-0000"}
+                        for u in entry.get("urls") or []
+                    ]
         self.update = {
             "status": "idle",
             "has_update": False,
@@ -365,7 +375,8 @@ class Gen1Device:
         """GET /settings/actions?index=&name=&enabled=&urls[]=. Returns an error or None.
 
         Names are matched on the raw query, as the device's web server does: only values are
-        percent-decoded, so urls%5B%5D is not urls[].
+        percent-decoded, so urls%5B%5D is not urls[]. A device with url_objects takes
+        urls[N][url]= and urls[N][int]= instead.
         """
         pairs = []
         for part in raw_query.split("&"):
@@ -383,9 +394,20 @@ class Gen1Device:
             entry = self.actions[name][index]
         except (ValueError, IndexError):
             return "Bad index"
+        objects = {}
+        if self.url_objects:
+            for key, value in pairs:
+                m = re.fullmatch(r"urls\[(\d+)\]\[(url|int)\]", key)
+                if m:
+                    url = objects.setdefault(int(m.group(1)), {"url": "", "int": "0000-0000"})
+                    url[m.group(2)] = value
+            if sorted(objects) != list(range(len(objects))):
+                return "Bad urls"
         if "enabled" in query:
             entry["enabled"] = query["enabled"][0] == "true"
-        if "urls[]" in query:
+        if objects:
+            entry["urls"] = [objects[i] for i in sorted(objects)]
+        elif "urls[]" in query and not self.url_objects:
             entry["urls"] = list(query["urls[]"])
         return None
 
@@ -445,6 +467,8 @@ class Gen1Device:
                 if not entry.get("enabled"):
                     continue
                 for url in entry.get("urls") or []:
+                    if isinstance(url, dict):
+                        url = url.get("url")
                     if not url:
                         continue
                     if name == "report_url":
