@@ -549,4 +549,63 @@ do
   h.conn:stop()
 end
 
+T.section("on firmware that takes objects but lists every action empty, the object form is tried and then kept")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local enc = "http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.48", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B017", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  -- The read it sends on connecting finds nothing to set.
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  local function listing(name, urls)
+    return { actions = { [name] = { { index = 0, enabled = true, urls = urls } } } }
+  end
+  h.answer("/settings/actions$", {
+    actions = {
+      motion_on = { { index = 0, enabled = false, urls = {} } },
+      motion_off = { { index = 0, enabled = false, urls = {} } },
+    },
+  })
+  local first = h.answer("name=motion_off", listing("motion_off", {}), nil, true)
+  T.contains("the first write is a plain URL", first and first.url or "", "urls[]=" .. enc)
+  T.eq("which the device ignored, so nothing is counted yet", done, nil)
+  local retry = h.answer("name=motion_off", listing("motion_off", { { url = base, int = "0000-0000" } }), nil, true)
+  T.contains("it is tried again as an object", retry and retry.url or "", "urls[0][url]=" .. enc)
+  T.contains("for the whole day", retry and retry.url or "", "urls[0][int]=0000-0000")
+  local on = h.answer("name=motion_on", listing("motion_on", { { url = base, int = "0000-0000" } }), nil, true)
+  T.contains("the next action goes out as an object at once", on and on.url or "", "urls[0][url]=" .. enc)
+  T.eq("and both count once they're listed", done, 2)
+  T.eq("with nothing left waiting", #h.waiting(), 0)
+  h.conn:stop()
+end
+
+T.section("an action the device doesn't keep in either form is not counted")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.49", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B018", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  local empty = { actions = { motion_on = { { index = 0, enabled = false, urls = {} } } } }
+  h.answer("/settings/actions$", empty)
+  T.truthy("a plain write", h.answer("name=motion_on", empty, nil, true))
+  T.truthy("then an object one", h.answer("urls%[0%]%[url%]", empty, nil, true))
+  T.eq("and none counted", done, 0)
+  T.eq("nor tried a third time", #h.waiting(), 0)
+  h.conn:stop()
+end
+
 T.finish()

@@ -140,6 +140,8 @@ function Gen1Connection:configure(host, password, username)
   self.passwordText = password or ""
   self.username = not IsEmpty(username) and username or "admin"
   self.delay = RECONNECT_FIRST_S
+  -- Another address may be another device, which may list its action URLs in the other form.
+  self.urlObjects = nil
   self:connect()
 end
 
@@ -890,6 +892,27 @@ local function actionUrls(urls, url, key, fill)
   return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil
 end
 
+--- Whether a set's answer lists the driver's URL in the action. An answer without the actions is taken at its word.
+--- @param answer any The set's answer.
+--- @param a table The action set: { name, index, own }.
+--- @return boolean
+local function landed(answer, a)
+  local actions = Select(answer, "actions")
+  if type(actions) ~= "table" then
+    return true
+  end
+  for _, entry in ipairs(type(actions[a.name]) == "table" and actions[a.name] or {}) do
+    if type(entry) == "table" and (tointeger(entry.index) or 0) == a.index then
+      for _, u in ipairs(urlRecords(type(entry.urls) == "table" and entry.urls or {})) do
+        if u.url == a.own then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 --- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
 --- URL now. An action with anyone else's URL keeps it as it is.
 --- @param fill? boolean Whether empty actions get the driver's URL, as when no CoIoT arrives.
@@ -915,7 +938,9 @@ function Gen1Connection:setUpActions(fill)
   return self:_get("/settings/actions"):next(function(body)
     local due = {}
     local actions = Select(body, "actions") or {}
-    local objects = urlObjects(actions)
+    if urlObjects(actions) then
+      self.urlObjects = true
+    end
     for name, entries in pairs(actions) do
       if type(name) == "string" and watched(name) and type(entries) == "table" then
         -- A sleeping device's URL names its action, so a call tells what happened while the device can't be read;
@@ -928,7 +953,7 @@ function Gen1Connection:setUpActions(fill)
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
           local new = actionUrls(urlRecords(urls), own, key, fill == true)
           if new then
-            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new }
+            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new, own = own }
           end
         end
       end
@@ -945,22 +970,45 @@ function Gen1Connection:setUpActions(fill)
         end
         return set
       end
-      local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
-      for i, u in ipairs(a.urls) do
-        if objects then
-          query[#query + 1] = { "urls[" .. (i - 1) .. "][url]", u.url }
-          query[#query + 1] = { "urls[" .. (i - 1) .. "][int]", u.int or "0000-0000" }
-        else
-          query[#query + 1] = { "urls[]", u.url }
+      local function write(objects)
+        local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
+        for n, u in ipairs(a.urls) do
+          if objects then
+            query[#query + 1] = { "urls[" .. (n - 1) .. "][url]", u.url }
+            query[#query + 1] = { "urls[" .. (n - 1) .. "][int]", u.int or "0000-0000" }
+          else
+            query[#query + 1] = { "urls[]", u.url }
+          end
         end
+        return self:_get(Gen1.url("/settings/actions", query))
       end
-      return self:_get(Gen1.url("/settings/actions", query)):next(function()
-        set = set + 1
-        return nextOne(i + 1)
-      end, function(err)
+      local function failed(err)
         log:warn("Could not set the Shelly's %s: %s", a.name, tostring(Select(err, "message")))
         return nextOne(i + 1)
-      end)
+      end
+      local function missing()
+        log:warn("The Shelly didn't keep the driver's URL in its %s", a.name)
+        return nextOne(i + 1)
+      end
+      local objects = self.urlObjects == true
+      return write(objects):next(function(answer)
+        if landed(answer, a) then
+          set = set + 1
+          return nextOne(i + 1)
+        end
+        if objects then
+          return missing()
+        end
+        -- Newer firmware lists an empty action as no URLs too, and ignores urls[]: it takes the object form.
+        return write(true):next(function(again)
+          if not landed(again, a) then
+            return missing()
+          end
+          self.urlObjects = true
+          set = set + 1
+          return nextOne(i + 1)
+        end, failed)
+      end, failed)
     end
     return nextOne(1)
   end, function(err)
