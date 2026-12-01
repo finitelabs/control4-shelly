@@ -334,10 +334,10 @@ Displays the device's installed firmware version.
 
 Displays newer firmware the Shelly offers on the channel **Firmware Channel**
 picks, such as `1.7.0 available` or `Beta 1.8.0-beta1 available`, or
-`Up to date`. The Shelly checks for new firmware once a day on its own; **Check
-for Firmware Update** checks now. While an update runs it shows its progress,
-then `Restarting to finish the update`, and a failed update shows the Shelly's
-reason until the next check or update.
+`Up to date`. The Shelly checks for new firmware once a day on its own, and the
+driver reads the result each time it syncs. While an update runs it shows its
+progress, then `Restarting to finish the update`, and a failed update shows the
+Shelly's reason until the next check or update.
 
 #### Firmware Channel \[ **_Stable_** | Beta \]
 
@@ -347,9 +347,10 @@ offers one newer than its stable firmware, and stable otherwise.
 #### CoIoT Peer (read-only)
 
 Shows only for a Gen1 Shelly. Where it sends CoIoT changes: `multicast` when no
-peer is set, which is how it comes, or the peer's address. After **Use This
-Controller for CoIoT** it shows the new peer followed by `, after a restart`
-until the driver reads the device again; see [Gen1 Shellys](#gen1-shellys).
+peer is set, which is how it comes, or the peer's address. After **Gen1: Use
+This Controller for Updates** it shows the new peer followed by
+`, after a restart` until the driver reads the device again; see
+[Gen1 Shellys](#gen1-shellys).
 
 #### Encrypted Connection (read-only)
 
@@ -849,8 +850,8 @@ awake. A Button1 press told by its action fires once, not again when the read
 counts it. A call with the driver's key from a new address moves **IP Address**
 there, unless it holds a host name. If the controller's address or **Webhook
 Port** changes, wake the device again so the driver can move its URLs. The
-driver never sets the CoIoT peer of a battery Shelly unless **Use This
-Controller for CoIoT** runs.
+driver never sets the CoIoT peer of a battery Shelly unless **Gen1: Use This
+Controller for Updates** runs.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
 connection, Motion Detected and Motion Cleared, `ILLUMINANCE` and `BATTERY`,

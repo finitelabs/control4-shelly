@@ -72,9 +72,9 @@ Navigator, keypads and programming like any other Control4 light.
 
 Install this driver on the controller with the **Shelly** driver. The Shelly
 driver adds a Shelly Light for each of its device's lights and binds it, once it
-first reaches the device; the **Set Up Lights** action on the Shelly driver does
-the same on demand. To set one up by hand, add this driver and bind its
-**Shelly** connection to a **Light N** connection of the Shelly driver.
+first reaches the device; the **Set Up Connected Devices** action on the Shelly
+driver does the same on demand. To set one up by hand, add this driver and bind
+its **Shelly** connection to a **Light N** connection of the Shelly driver.
 
 **Driver Status** reads `Connected` once the Shelly driver has told the light
 where it is. While the Shelly can't be reached the light shows offline in
