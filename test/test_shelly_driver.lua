@@ -86,6 +86,15 @@ local function lastValue(name)
   end
 end
 
+-- The OSS build's updater, faked: each call is counted with the repo it names.
+local updaterCalls = {}
+package.loaded["lib.github-updater"] = {
+  updateAll = function(_, repo, filenames, prerelease, force)
+    updaterCalls[#updaterCalls + 1] = { repo = repo, filenames = filenames, prerelease = prerelease, force = force }
+    return require("deferred").new():resolve({})
+  end,
+}
+
 local ok, err, output = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
   OnDriverInit()
@@ -144,5 +153,28 @@ local live = socket()
 OnDriverDestroyed()
 T.truthy("removing the driver closes the socket", live.deleted)
 T.falsy("and stops the reconnects", Timer["ShellyReconnect"] ~= nil)
+
+-- Last: firing every timer also ends Debug Mode's trace window.
+T.section("updates in the OSS build")
+ExecuteCommand("Update_Drivers", {})
+T.eq(
+  "Update Drivers updates the suite from its repo",
+  updaterCalls[1] and updaterCalls[1].repo,
+  "finitelabs/control4-shelly"
+)
+T.eq("forced", updaterCalls[1] and updaterCalls[1].force, true)
+Properties["Automatic Updates"] = "On"
+ShimFireTimers()
+T.eq("and with Automatic Updates on, the check runs on its own", #updaterCalls, 2)
+T.eq("unforced", updaterCalls[2] and updaterCalls[2].force, nil)
+
+T.section("Cloud Monitoring in every driver of the suite")
+for _, d in ipairs({ "shelly", "shelly_light", "shelly_shade", "shelly_blu" }) do
+  local dx = assert(io.open(root .. "/drivers/" .. d .. "/driver.xml")):read("*a")
+  local dl = assert(io.open(root .. "/drivers/" .. d .. "/driver.lua")):read("*a")
+  T.contains(d .. " offers Cloud Monitoring", dx, "<name>Cloud Monitoring</name>")
+  T.contains(d .. " offers a Diagnostics Snapshot", dx, "<command>DiagnosticsSnapshot</command>")
+  T.contains(d .. " reports its late init", dl, "diagnostics:wrapLateInit(OnDriverLateInit)")
+end
 
 T.finish()

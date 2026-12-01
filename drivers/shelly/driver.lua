@@ -1,3 +1,7 @@
+--#ifndef DRIVERCENTRAL
+DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
+--#endif
+
 require("lib.utils")
 require("drivers-common-public.global.handlers")
 require("drivers-common-public.global.lib")
@@ -28,10 +32,15 @@ local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
 local System = require("shelly.system")
+local updateSettings = require("lib.update-settings")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
-local updateSettings = require("lib.update-settings")
+local diagnostics = require("lib.diagnostics")
+--#endif
+--#ifndef DRIVERCENTRAL
+local driverFilenames = require("lib.driver-filenames")
+local githubUpdater = require("lib.github-updater")
 --#endif
 
 --- Static event ids from driver.xml.
@@ -539,6 +548,38 @@ local function start()
   end
 end
 
+--#ifndef DRIVERCENTRAL
+--- Update every driver the repo builds from GitHub. One Shelly item, the lowest id, checks for the whole project.
+--- @param forceUpdate? boolean Update even when the drivers are up to date.
+function UpdateDrivers(forceUpdate)
+  log:trace("UpdateDrivers(%s)", forceUpdate)
+  githubUpdater
+    :updateAll(DRIVER_GITHUB_REPO, driverFilenames, Properties["Update Channel"] == "Prerelease", forceUpdate)
+    :next(function(updatedDrivers)
+      if not IsEmpty(updatedDrivers) then
+        log:info("Updated driver(s): %s", table.concat(updatedDrivers, ","))
+      else
+        log:info("No driver updates available")
+      end
+    end, function(err)
+      log:error("An error occurred updating drivers: %s", err)
+    end)
+end
+
+--- Whether this is the Shelly item with the lowest id, the one that checks for updates.
+--- @return boolean
+local function isUpdateLeader()
+  local lowest
+  for id, _ in pairs(C4:GetDevicesByC4iName(C4:GetDriverFileName()) or {}) do
+    id = tointeger(id)
+    if id and (lowest == nil or id < lowest) then
+      lowest = id
+    end
+  end
+  return lowest == nil or lowest == C4:GetDeviceID()
+end
+--#endif
+
 function OnDriverInit()
   --#ifdef DRIVERCENTRAL
   drivercentral:startClient()
@@ -589,6 +630,14 @@ function OnDriverLateInit()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end
+  --#ifndef DRIVERCENTRAL
+  SetTimer("UpdateCheck", 30 * ONE_MINUTE, function()
+    if isUpdateLeader() and toboolean(Properties["Automatic Updates"]) then
+      log:info("Checking for driver updates")
+      UpdateDrivers()
+    end
+  end, true)
+  --#endif
   gInitialized = true
   UpdateProperty("Driver Status", "Online")
   --#ifdef DRIVERCENTRAL
@@ -606,6 +655,10 @@ function OnDriverLateInit()
   start()
 end
 
+--#ifdef DRIVERCENTRAL
+OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
+--#endif
+
 function OPC.Driver_Status(propertyValue)
   log:trace("OPC.Driver_Status('%s')", propertyValue)
   if not gInitialized then
@@ -619,7 +672,6 @@ function OPC.Driver_Version(propertyValue)
   C4:UpdateProperty("Driver Version", C4:GetDriverConfigInfo("version"))
 end
 
---#ifdef DRIVERCENTRAL
 function OPC.Automatic_Updates(propertyValue)
   log:trace("OPC.Automatic_Updates('%s')", propertyValue)
   if gInitialized then
@@ -627,15 +679,42 @@ function OPC.Automatic_Updates(propertyValue)
   end
 end
 
+--#ifndef DRIVERCENTRAL
+function OPC.Update_Channel(propertyValue)
+  log:trace("OPC.Update_Channel('%s')", propertyValue)
+  if gInitialized then
+    updateSettings:share("Update Channel", propertyValue)
+  end
+end
+
+function EC.Update_Drivers(_params)
+  log:trace("EC.Update_Drivers()")
+  log:print("Updating drivers")
+  UpdateDrivers(true)
+end
+--#endif
+
 --- An update setting changed on another item.
 function EC.SET_UPDATE_SETTING(params)
   log:trace("EC.SET_UPDATE_SETTING(%s)", params)
   updateSettings:take(params)
 end
 
+--#ifdef DRIVERCENTRAL
 --- Not logged: the value is the code.
 function OPC.Support_Code(propertyValue)
   supportCode:enter(propertyValue)
+end
+
+--- Turns Cloud Monitoring on or off.
+--- @param propertyValue string
+function OPC.Cloud_Monitoring(propertyValue)
+  diagnostics:setEnabled(propertyValue == "Enabled")
+end
+
+--- Prints a diagnostics report, and sends it while Cloud Monitoring is on.
+function EC.DiagnosticsSnapshot()
+  diagnostics:dumpSnapshot()
 end
 --#endif
 

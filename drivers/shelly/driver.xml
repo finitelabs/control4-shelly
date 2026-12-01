@@ -37,18 +37,19 @@
     <script file="driver.lua" jit="1"/>
     <documentation file="www/documentation/index.html"/>
     <properties>
-      <!-- #ifdef DRIVERCENTRAL -->
       <property>
         <name>Cloud Settings</name>
         <type>LABEL</type>
         <default>Cloud Settings</default>
       </property>
+      <!-- #ifdef DRIVERCENTRAL -->
       <property>
         <name>Cloud Status</name>
         <default/>
         <type>STRING</type>
         <readonly>true</readonly>
       </property>
+      <!-- #endif -->
       <property>
         <name>Automatic Updates</name>
         <type>LIST</type>
@@ -57,6 +58,16 @@
           <item>On</item>
         </items>
         <default>On</default>
+      </property>
+      <!-- #ifndef DRIVERCENTRAL -->
+      <property>
+        <name>Update Channel</name>
+        <type>LIST</type>
+        <default>Production</default>
+        <items>
+          <item>Production</item>
+          <item>Prerelease</item>
+        </items>
       </property>
       <!-- #endif -->
       <property>
@@ -99,6 +110,16 @@
         <default/>
         <description>Enter only a code from Finite Labs support. It opens the Lua window for an hour.</description>
         <password>true</password>
+      </property>
+      <property>
+        <name>Cloud Monitoring</name>
+        <type>LIST</type>
+        <default>Enabled</default>
+        <items>
+          <item>Disabled</item>
+          <item>Enabled</item>
+        </items>
+        <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
       </property>
       <!-- #endif -->
       <property>
@@ -330,6 +351,18 @@
         <name>Use This Controller for CoIoT</name>
         <command>Use_This_Controller_for_CoIoT</command>
       </action>
+      <!-- #ifdef DRIVERCENTRAL -->
+      <action>
+        <name>Diagnostics Snapshot</name>
+        <command>DiagnosticsSnapshot</command>
+      </action>
+      <!-- #endif -->
+      <!-- #ifndef DRIVERCENTRAL -->
+      <action>
+        <name>Update Drivers</name>
+        <command>Update_Drivers</command>
+      </action>
+      <!-- #endif -->
     </actions>
     <commands>
       <command>
