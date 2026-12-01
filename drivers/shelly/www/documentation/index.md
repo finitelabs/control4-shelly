@@ -650,13 +650,16 @@ press. Holding a button fires Long Pressed on release, not while held.
 Gen1 lights get a Shelly Light each, as a Gen2 light does (see
 [Set Up Lights](#set-up-lights)):
 
-- **RGBW2 in color mode:** one color light. Its level is the device's gain, and
-  setting a color turns its white channel off.
+- **RGBW2 in color mode:** one color light. Its level is the device's gain.
 - **RGBW2 in white mode:** four dimmed lights, one per channel.
 - **Duo:** a tunable white from 2700 K to 6500 K.
 - **Duo RGBW:** a color light in color mode, and a tunable white from 3000 K to
   6500 K in white mode.
 - **Vintage:** a dimmed light.
+
+On a color light, setting a color turns its white channel off. If the device's
+mode is changed in the Shelly app, the driver reads its settings again and swaps
+its Shelly Lights to match.
 
 **Device Mode** switches the RGBW2 and the Duo RGBW between color and white.
 Gen1 lights fade for at most 5 seconds; a longer fade is cut to 5 seconds. A
