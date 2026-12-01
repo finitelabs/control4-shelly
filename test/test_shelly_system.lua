@@ -1,5 +1,5 @@
 -- Tests for src/shelly/system.lua: which firmware Update Firmware would take, when an offer is news, update events
--- told apart from others, and a mode change that isn't one.
+-- told apart from others, one update at a time, and a mode change that isn't one.
 --
 -- Run from the driver root:
 --   make test
@@ -62,6 +62,28 @@ T.eq("another component's event isn't an update's", system:event({ component = "
 T.eq("nor another sys event", system:event({ component = "sys", event = "config_changed" }), false)
 T.eq("a progress without a percent still shows", system:event({ component = "sys", event = "ota_progress" }), true)
 T.eq("as updating", shown[System.FIRMWARE_UPDATE], "Updating")
+
+T.section("a second Update Firmware while one starts")
+do
+  local pending = {}
+  local sent = {}
+  local updating = System:new(function(method, params)
+    sent[#sent + 1] = method
+    local d = deferred.new()
+    pending[#pending + 1] = d
+    return d
+  end, function() end)
+  updating:sync({ ver = "1.6.0" }, {}, {}, true)
+  sent = {}
+  updating:update()
+  T.eq("the first checks for firmware", sent, { "Shelly.CheckForUpdate" })
+  T.eq("a second before the check answers is refused", updating:update(), nil)
+  T.eq("and sends nothing", #sent, 1)
+  pending[#pending]:resolve({ stable = { version = "1.7.0" } })
+  T.eq("the first then updates", sent[2], "Shelly.Update")
+  T.eq("a third while it runs is refused too", updating:update(), nil)
+  T.eq("and sends nothing either", #sent, 2)
+end
 
 T.section("modes")
 system = fresh()

@@ -75,7 +75,8 @@ function System:new(call, onUpdateAvailable, modes)
     -- The offer last seen; nil until the first read, which is taken in silence.
     announced = nil,
     seeded = false,
-    -- The version an update this driver started is going to.
+    -- An Update Firmware between its check and Shelly.Update, and the version an update it started is going to.
+    starting = false,
     updatingTo = nil,
     -- What an update is doing or did, shown in place of the offer, and whether that is a failure, kept until the next try.
     progress = nil,
@@ -248,7 +249,13 @@ function System:update()
     log:print("The Shelly is already updating to %s", self.updatingTo)
     return nil
   end
+  if self.starting then
+    log:print("An update is already starting")
+    return nil
+  end
+  self.starting = true
   return self.call("Shelly.CheckForUpdate"):next(function(result)
+    self.starting = false
     self:_offer({ stable = Select(result, "stable"), beta = Select(result, "beta") })
     local v, stage = self:offered()
     if not v then
@@ -268,6 +275,7 @@ function System:update()
       self:_show()
     end)
   end, function(err)
+    self.starting = false
     log:warn("Could not check for firmware: %s", messageOf(err))
   end)
 end
