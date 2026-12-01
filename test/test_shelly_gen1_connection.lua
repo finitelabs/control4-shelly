@@ -460,6 +460,46 @@ do
   T.eq("the empty button and output actions", set, { "btn_on_url:0", "btn_on_url:1", "out_on_url:0" })
 end
 
+T.section("the driver's own action URLs follow a new address or port")
+do
+  local h = newHarness({ actionUrl = "http://192.0.2.1:40002/gen1?k=abc" })
+  h.connect("")
+  local read = h.answer({
+    actions = {
+      btn_on_url = { { index = 0, enabled = true, urls = { "http://192.0.2.1:40001/gen1?k=abc" } } },
+      btn_off_url = {
+        { index = 0, enabled = true, urls = { "http://installer/scene", "http://192.0.2.9:40001/gen1?k=abc" } },
+      },
+      out_on_url = { { index = 0, enabled = true, urls = { "http://192.0.2.1:40002/gen1?k=abc" } } },
+      out_off_url = { { index = 0, enabled = true, urls = { "http://installer/off?k=other" } } },
+      shortpush_url = { { index = 0, enabled = false, urls = {} } },
+    },
+  })
+  T.eq("read on connect", read.url, "http://192.0.2.21/settings/actions")
+  local set = {}
+  for _ = 1, 10 do
+    local w = h.waiting()
+    if #w == 0 then
+      break
+    end
+    set[#set + 1] = w[1]
+    h.answer({})
+  end
+  T.eq("only the actions with a stale URL of the driver's", #set, 2)
+  T.contains(
+    "the driver's own moved to the new port",
+    set[2],
+    "name=btn_on_url&enabled=true&urls[]=http%3A%2F%2F192.0.2.1%3A40002%2Fgen1%3Fk%3Dabc"
+  )
+  T.contains(
+    "the installer's kept beside it, as it was",
+    set[1],
+    "urls[]=http%3A%2F%2Finstaller%2Fscene&urls[]=http%3A%2F%2F192.0.2.1%3A40002%2Fgen1%3Fk%3Dabc"
+  )
+  T.excludes("an empty action isn't filled while CoIoT may come", table.concat(set, " "), "shortpush")
+  T.excludes("another key's URL is someone else's", table.concat(set, " "), "out_off")
+end
+
 T.section("no action URLs on firmware without them")
 do
   local h = newHarness({ actionUrl = "http://192.0.2.1:40001/gen1?k=abc" })

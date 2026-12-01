@@ -22,6 +22,7 @@ local log = require("lib.logging")
 local http = require("lib.http")
 local Gen1 = require("shelly.gen1")
 local Connection = require("shelly.connection")
+local Wake = require("shelly.wake")
 
 local STATUS = Connection.STATUS
 
@@ -239,6 +240,8 @@ function Gen1Connection:connect()
         end
         self:_schedulePoll()
         self:_setUpCoiot()
+        -- The driver's own action URLs follow a new controller address or port.
+        self:setUpActions(false)
       end, onFail)
     end, onFail)
   end, onFail)
@@ -551,7 +554,7 @@ function Gen1Connection:_setUpCoiot()
   end
   SetTimer(self:_timer("CoIoT"), Gen1Connection.COIOT_WAIT_MS, function()
     if generation == self.generation and not self.coiotHeard then
-      self:setUpActions()
+      self:setUpActions(true)
     end
   end)
 end
@@ -566,19 +569,51 @@ local function watched(name)
     or name:match("^roller_") ~= nil
 end
 
---- Put the driver's URL in each button and output action that has none. An action with any URL is left as it is.
+--- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
+--- A URL that carries the driver's key is the driver's, from an older address or port; any other is someone else's,
+--- and stays as it is.
+--- @param urls string[]
+--- @param url string The driver's URL now.
+--- @param key string The driver's key.
+--- @param fill boolean Whether an empty action gets the driver's URL.
+--- @return string[]|nil urls The action's new URLs, or nil to leave it.
+local function actionUrls(urls, url, key, fill)
+  local kept, ours, stale = {}, false, false
+  for _, u in ipairs(urls) do
+    if Wake.carries(u, key) then
+      stale = stale or u ~= url
+      if not ours then
+        kept[#kept + 1] = url
+      end
+      ours = true
+    elseif not IsEmpty(u) then
+      kept[#kept + 1] = u
+    end
+  end
+  if ours then
+    return stale and kept or nil
+  end
+  return fill and #kept == 0 and { url } or nil
+end
+
+--- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
+--- URL now. An action with anyone else's URL keeps it as it is.
+--- @param fill? boolean Whether empty actions get the driver's URL, as when no CoIoT arrives.
 --- @return Deferred done Resolves with the number of actions set.
-function Gen1Connection:setUpActions()
+function Gen1Connection:setUpActions(fill)
   local url = self.opts.actionUrl and self.opts.actionUrl() or nil
   if not url or not self.connected then
     return deferred.new():resolve(0)
   end
+  local key = url:match("[?&]k=([^&]+)") or ""
   if not Gen1.atLeast(Select(self.info, "ver"), Gen1.ACTIONS_FIRMWARE) then
-    log:warn(
-      "No CoIoT from the Shelly, and its firmware %s has no action URLs; it is read every %d seconds",
-      tostring(Select(self.info, "ver")),
-      Gen1Connection.POLL_MS / ONE_SECOND
-    )
+    if fill then
+      log:warn(
+        "No CoIoT from the Shelly, and its firmware %s has no action URLs; it is read every %d seconds",
+        tostring(Select(self.info, "ver")),
+        Gen1Connection.POLL_MS / ONE_SECOND
+      )
+    end
     return deferred.new():resolve(0)
   end
   local generation = self.generation
@@ -588,14 +623,9 @@ function Gen1Connection:setUpActions()
       if type(name) == "string" and watched(name) and type(entries) == "table" then
         for _, entry in ipairs(entries) do
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local free = true
-          for _, u in ipairs(urls) do
-            if not IsEmpty(u) then
-              free = false
-            end
-          end
-          if free then
-            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0 }
+          local new = actionUrls(urls, url, key, fill == true)
+          if new then
+            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new }
           end
         end
       end
@@ -608,17 +638,15 @@ function Gen1Connection:setUpActions()
       local a = due[i]
       if not a or generation ~= self.generation then
         if set > 0 then
-          log:print("No CoIoT from the Shelly; set %d of its action URLs to tell the driver of changes", set)
+          log:print("Set %d of the Shelly's action URLs to tell the driver of changes", set)
         end
         return set
       end
-      local path = Gen1.url("/settings/actions", {
-        { "index", a.index },
-        { "name", a.name },
-        { "enabled", "true" },
-        { "urls[]", url },
-      })
-      return self:_get(path):next(function()
+      local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
+      for _, u in ipairs(a.urls) do
+        query[#query + 1] = { "urls[]", u }
+      end
+      return self:_get(Gen1.url("/settings/actions", query)):next(function()
         set = set + 1
         return nextOne(i + 1)
       end, function(err)
