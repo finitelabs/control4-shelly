@@ -724,12 +724,12 @@ so it gets no Temperature connection. Some models add their own parts:
 - **1L:** its two inputs follow the kinds set for them on its relay.
 - **Uni:** its analog input's voltage goes to `ANALOG_1_VOLTAGE`. Its add-on
   temperature probes and humidity sensor get Temperature and Humidity
-  connections, as Gen2 add-on sensors do. An input set to Detached reads as a
-  switch input.
+  connections, as Gen2 add-on sensors do; one that can't read shows no reading.
+  An input set to Detached reads as a switch input.
 - **EM:** its one relay is Output 1, and each of its two channels gives the
-  `CHANNEL_{N}_` variables, with reactive power and, where the firmware gives
-  it, power factor. A channel without a clamp, or one the device says doesn't
-  read, has no readings, and keeps its energy totals.
+  `CHANNEL_{N}_` variables, with reactive power. A channel without a clamp, or
+  one the device says doesn't read, has no readings, and keeps its energy
+  totals. Toggle turns its relay on or off from the state the driver last saw.
 - **Gas:** a Gas connection, the `GAS_` variables and the gas events, and
   commands to open and close its valve, start its self-test and mute or unmute
   its alarm. Its alarm actions get the driver's URL like the output actions.
@@ -825,7 +825,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Input `{N}` Long Then Short Pressed        | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                       |
 | Gas Detected / Gas Cleared                 | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                            |
 | Gas Heavy Leak                             | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                    |
-| Gas Self-Test Passed / Gas Sensor Fault    | Fires when a Gen1 Gas passes its self-test, and when its sensor reports a fault.                                                                                               |
+| Gas Self-Test Passed / Gas Sensor Fault    | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                              |
 | Battery Low                                | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                   |
 
 </div>
@@ -875,7 +875,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | `CHANNEL_{N}_POWER` / `_APPARENT_POWER` / `_VOLTAGE` / `_CURRENT` | Number  | A single-circuit meter's channel N, rounded as for a phase.                             |
 | `CHANNEL_{N}_POWER_FACTOR` / `_FREQUENCY`                         | Number  | Power factor and frequency of channel N.                                                |
 | `CHANNEL_{N}_ENERGY` / `_RETURNED_ENERGY`                         | Number  | Energy channel N has used and returned, in kWh.                                         |
-| `CHANNEL_{N}_REACTIVE_POWER`                                      | Number  | Reactive power of channel N in var, to 0.1, for a Gen1 EM.                              |
+| `CHANNEL_{N}_REACTIVE_POWER`                                      | Number  | Reactive power of channel N to 0.1, in the unit a Gen1 EM reports (its docs say W).     |
 | `ANALOG_{N}_VOLTAGE`                                              | Number  | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                              |
 | `GAS_ALARM`                                                       | String  | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                 |
 | `GAS_CONCENTRATION`                                               | Number  | The gas concentration in ppm, while the device says it is valid.                        |
@@ -903,8 +903,10 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Update Firmware                                  |                 | Installs the newest firmware on **Firmware Channel**.       |
 | Restart Device                                   |                 | Restarts the Shelly.                                        |
 | Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a Gen1 Gas's valve.                         |
-| Start Gas Self-Test                              |                 | Starts a Gen1 Gas's sensor self-test.                       |
-| Mute Gas Alarm / Unmute Gas Alarm                |                 | Mutes or unmutes a Gen1 Gas's sounding alarm.               |
+| Start Gas Self Test                              |                 | Starts a Gen1 Gas's sensor self-test.                       |
+
+| Mute Gas Alarm / Unmute Gas Alarm | | Mutes or unmutes a Gen1 Gas's sounding
+alarm. |
 
 </div>
 
@@ -965,12 +967,13 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Gen1 i3, Plug US, 1L, Uni and EM, with Short Then Long and Long Then
   Short Pressed events on the i3's buttons.
 - Added the Uni's analog voltage and add-on temperature and humidity sensors,
-  and the EM's reactive power and power factor per channel.
+  and the EM's reactive power per channel.
 - Added the Gen1 Gas, with a Gas contact connection, its alarm, concentration,
   sensor, self-test and valve as variables, gas events, and commands for its
   valve, self-test and alarm.
 
 ### Fixed
 
-- Fixed a Gen1 device with outputs showing its own internal temperature as a
-  Temperature sensor.
+- Gen1 relays, plugs, dimmers and other Gen1 devices with outputs no longer have
+  a Temperature connection. It showed the device's own internal temperature, not
+  the room's.
