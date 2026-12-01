@@ -10,6 +10,7 @@ next restart; once set, each status change is sent there as a CoIoT datagram.
 import base64
 import copy
 import time
+from urllib.parse import unquote_plus
 
 from .components import deep_merge
 
@@ -251,21 +252,32 @@ class Gen1Device:
             self.update_requests.append({"version": self.update["beta_version"]})
         return dict(self.update)
 
-    def set_action(self, query):
-        """GET /settings/actions?index=&name=&enabled=&urls[]=. Returns an error or None."""
-        name = query.get("name")
+    def set_action(self, raw_query):
+        """GET /settings/actions?index=&name=&enabled=&urls[]=. Returns an error or None.
+
+        Names are matched on the raw query, as the device's web server does: only values are
+        percent-decoded, so urls%5B%5D is not urls[].
+        """
+        pairs = []
+        for part in raw_query.split("&"):
+            if part:
+                name, _, value = part.partition("=")
+                pairs.append((name, unquote_plus(value)))
+        query = {}
+        for name, value in pairs:
+            query.setdefault(name, []).append(value)
+        name = (query.get("name") or [None])[0]
         if name not in self.actions:
             return f"Unknown action '{name}'"
         try:
-            index = int(query.get("index", "0"))
+            index = int((query.get("index") or ["0"])[0])
             entry = self.actions[name][index]
         except (ValueError, IndexError):
             return "Bad index"
         if "enabled" in query:
-            entry["enabled"] = query["enabled"] == "true"
-        urls = query.getall("urls[]") if hasattr(query, "getall") else query.get("urls[]")
-        if urls is not None:
-            entry["urls"] = list(urls) if isinstance(urls, list) else [urls]
+            entry["enabled"] = query["enabled"][0] == "true"
+        if "urls[]" in query:
+            entry["urls"] = list(query["urls[]"])
         return None
 
     def reboot(self, mode=None, version=None):

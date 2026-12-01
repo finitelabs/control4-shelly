@@ -345,7 +345,8 @@ local function encode(value)
   end))
 end
 
---- A path with its query, the pairs in the order given.
+--- A path with its query, the pairs in the order given. Only values are encoded: a Gen1 device matches names on the
+--- raw query, so urls[] must go as it is.
 --- @param path string
 --- @param pairs_ table[] Each { name, value }; one with a nil value is left out.
 --- @return string
@@ -353,7 +354,7 @@ function Gen1.url(path, pairs_)
   local parts = {}
   for _, p in ipairs(pairs_ or {}) do
     if p[2] ~= nil then
-      parts[#parts + 1] = encode(p[1]) .. "=" .. encode(p[2])
+      parts[#parts + 1] = p[1] .. "=" .. encode(p[2])
     end
   end
   return #parts > 0 and (path .. "?" .. table.concat(parts, "&")) or path

@@ -435,7 +435,7 @@ class Instance:
     async def gen1_actions(self, request):
         self.basic_auth(request)
         if "name" in request.query:
-            err = self.device.set_action(request.query)
+            err = self.device.set_action(request.raw_path.partition("?")[2])
             if err:
                 raise web.HTTPBadRequest(text=err)
         return web.json_response({"actions": self.device.actions})

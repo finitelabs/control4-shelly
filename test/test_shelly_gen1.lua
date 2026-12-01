@@ -165,6 +165,7 @@ do
     Gen1.url("/x", { { "u", "http://a/b?k=1&c=2" } }),
     "/x?u=http%3A%2F%2Fa%2Fb%3Fk%3D1%26c%3D2"
   )
+  T.eq("names are not", Gen1.url("/x", { { "urls[]", "a b" } }), "/x?urls[]=a%20b")
 end
 
 T.section("profiles and updates")

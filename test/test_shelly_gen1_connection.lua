@@ -361,7 +361,7 @@ do
       break
     end
     set[#set + 1] = w[1]:match("name=([%w_]+)") .. ":" .. w[1]:match("index=(%d+)")
-    T.contains("each with the driver's URL", w[1], "urls%5B%5D=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc")
+    T.contains("each with the driver's URL", w[1], "&urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc")
     h.answer({})
   end
   T.eq("the empty button and output actions", set, { "btn_on_url:0", "btn_on_url:1", "out_on_url:0" })

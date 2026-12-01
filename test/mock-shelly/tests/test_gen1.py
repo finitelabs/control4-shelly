@@ -3,6 +3,7 @@ import base64
 
 import aiohttp
 import pytest
+from yarl import URL
 
 from conftest import wait_up
 
@@ -135,16 +136,21 @@ async def test_actions_are_set_by_name_and_index(mock):
     inst, client = await mock("gen1-plug-s")
     actions = (await (await client.get("/settings/actions")).json())["actions"]
     assert actions["out_on_url"] == [{"index": 0, "enabled": False, "urls": []}]
-    url = (
-        "/settings/actions?index=0&name=out_on_url&enabled=true&urls[]=http://192.0.2.1:40001/gen1"
-    )
-    actions = (await (await client.get(url)).json())["actions"]
+    url = "/settings/actions?index=0&name=out_on_url&enabled=true&urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dab"
+    actions = (await (await client.get(URL(url, encoded=True))).json())["actions"]
     assert actions["out_on_url"][0] == {
         "index": 0,
         "enabled": True,
-        "urls": ["http://192.0.2.1:40001/gen1"],
+        "urls": ["http://192.0.2.1:40001/gen1?k=ab"],
     }
     assert (await client.get("/settings/actions?name=nope&index=0")).status == 400
+
+
+async def test_an_encoded_name_is_not_the_name(mock):
+    inst, client = await mock("gen1-plug-s")
+    url = "/settings/actions?index=0&name=out_on_url&enabled=true&urls%5B%5D=http%3A%2F%2Fx"
+    actions = (await (await client.get(URL(url, encoded=True))).json())["actions"]
+    assert actions["out_on_url"][0]["urls"] == []
 
 
 async def test_ota_offers_and_updates_with_a_restart(mock):
