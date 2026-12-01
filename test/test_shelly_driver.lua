@@ -95,6 +95,13 @@ package.loaded["lib.github-updater"] = {
   end,
 }
 
+local cleared = {}
+function C4:SetBindingAddress(id, address)
+  if address == "" then
+    cleared[#cleared + 1] = id
+  end
+end
+
 local ok, err, output = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
   OnDriverInit()
@@ -167,6 +174,11 @@ Properties["Automatic Updates"] = "On"
 ShimFireTimers()
 T.eq("and with Automatic Updates on, the check runs on its own", #updaterCalls, 2)
 T.eq("unforced", updaterCalls[2] and updaterCalls[2].force, nil)
+
+T.section("device connection addresses at init")
+T.eq("clears every one left set by the last run", #cleared, 100)
+T.eq("from 6100", cleared[1], 6100)
+T.eq("to 6199", cleared[100], 6199)
 
 T.section("Cloud Monitoring in every driver of the suite")
 for _, d in ipairs({ "shelly", "shelly_light", "shelly_shade", "shelly_blu" }) do

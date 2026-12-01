@@ -590,6 +590,11 @@ function OnDriverInit()
   log:setLogName(C4:GetDeviceData(C4:GetDeviceID(), "name"))
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
+  -- A device connection's close timer dies with the old run on an update, so its 6100-6199 address can stay set.
+  -- Clear the addresses only: a disconnect would fire each stale binding's offline handler and take a binding again.
+  for i = 6100, 6199 do
+    pcall(C4.SetBindingAddress, C4, i, "")
+  end
   log:trace("OnDriverInit()")
   bindings:restoreBindings()
   values:restoreValues()
