@@ -628,30 +628,35 @@ can read them only while they are awake. They get:
   double, triple and long.
 
 Each shows **BATTERY** and fires Battery Low as a Gen2 battery Shelly does (see
-[Battery Shellys](#battery-shellys)), and shows `Sleeping` in **Connection
-Status** while asleep, keeping its last readings across restarts.
+[Battery Shellys](#battery-shellys)), but these update only when the driver
+reads the device while it is awake: an action URL call carries no battery level.
+Each shows `Sleeping` in **Connection Status** while asleep, keeping its last
+readings across restarts.
 
 To add one, wake it first: press its button (on the Door/Window 2, open or close
 it; on the H&T, open the case and press the button inside), then pick it in
 **Device** or type its **IP Address** while it is awake. The driver reads it,
 listens on **Webhook Port**, and points each of its report and sensor actions
-that has no other URL at the controller: **report_url** on the H&T and Flood,
-**open_url** and **close_url** on the Door/Window 2, **flood_detected_url** and
-**flood_gone_url** on the Flood, and the four push actions on the Button1. Each
-URL carries the driver's key and names its action. An action with a URL set by
-an installer or another system is left as it is, and a report without the
-driver's key is refused.
+that has no other URL at the controller: **report_url** on the H&T, Flood and
+Door/Window 2, **open_url** and **close_url** on the Door/Window 2,
+**flood_detected_url** and **flood_gone_url** on the Flood, and the four push
+actions on the Button1. Each URL carries the driver's key and names its action.
+An action with a URL set by an installer or another system is left as it is, and
+a report without the driver's key is refused.
 
 When the device wakes and calls one of these URLs, the driver takes the readings
 the call carries, fires its events, and reads the device while it may still be
-awake. A Button1 press told by its action fires once, not again when the next
-read counts it. If the controller's address or **Webhook Port** changes, wake
-the device again so the driver can move its URLs. The driver never sets the
-CoIoT peer of a battery Shelly unless **Use This Controller for CoIoT** runs.
+awake. A Button1 press told by its action fires once, not again when the read
+counts it. A call with the driver's key from a new address moves **IP Address**
+there, unless it holds a host name. If the controller's address or **Webhook
+Port** changes, wake the device again so the driver can move its URLs. The
+driver never sets the CoIoT peer of a battery Shelly unless **Use This
+Controller for CoIoT** runs.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
 connection, Motion Detected and Motion Cleared, **ILLUMINANCE** and **BATTERY**,
-and its **motion_on** and **motion_off** actions pointed at the controller.
+and, when no CoIoT message reaches the controller, its **motion_on** and
+**motion_off** actions pointed at it, as with a powered Gen1 Shelly's actions.
 
 Not shown yet: the Door/Window 2's tilt and vibration, the Motion's tamper and
 vibration alarms, the Motion 2's temperature, and the first Door/Window
