@@ -44,7 +44,8 @@
       },
       "status": {
         "battery": 100,
-        "rssi": -62
+        "rssi": -62,
+        "packet_id": 0
       }
     },
     "bthomedevice:201": {
@@ -54,7 +55,8 @@
       },
       "status": {
         "battery": 96,
-        "rssi": -70
+        "rssi": -70,
+        "packet_id": 0
       }
     },
     "bthomesensor:200": {
@@ -90,5 +92,40 @@
         "value": 120
       }
     }
-  }
+  },
+  "blu_nearby": [
+    {
+      "addr": "02:00:00:00:b0:01",
+      "local_name": "SBBT-002C",
+      "rssi": -62,
+      "objects": [
+        {
+          "obj_id": 58,
+          "idx": 0
+        }
+      ]
+    },
+    {
+      "addr": "02:00:00:00:b0:02",
+      "local_name": "SBDW-002C",
+      "rssi": -70
+    },
+    {
+      "addr": "02:00:00:00:b0:03",
+      "local_name": "SBMO-003Z",
+      "rssi": -68,
+      "objects": [
+        {
+          "obj_id": 58,
+          "idx": 0
+        }
+      ]
+    },
+    {
+      "addr": "02:00:00:00:b0:04",
+      "local_name": "SBHT-003C",
+      "rssi": -74,
+      "encrypted": true
+    }
+  ]
 }

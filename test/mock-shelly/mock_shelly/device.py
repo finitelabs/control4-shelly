@@ -2,7 +2,8 @@
 
 Transport-free: the server feeds it frames and carries what it emits. Behavior follows
 https://shelly-api-docs.shelly.cloud/gen2/: the Shelly, Sys, Webhook, Switch, Cover, Light,
-RGB, RGBW and CCT pages, General/Notifications and General/SleepManagementForBatteryDevices.
+RGB, RGBW, CCT, BTHome and BTHomeDevice pages, General/Notifications and
+General/SleepManagementForBatteryDevices.
 """
 
 import copy
@@ -358,6 +359,8 @@ class Device:
 
     def list_methods(self, params, source):
         names = set(self.METHODS)
+        if "bthome" not in self.components:
+            names = {n for n in names if not n.startswith("BTHome")}
         for key in self.components:
             kind, _ = components.split_key(key)
             prefix = (
@@ -700,6 +703,95 @@ class Device:
             self.runs[key] = {"at": self.clock(), "target": None, "kind": "calibrate"}
         return None
 
+    # ---- BTHome ------------------------------------------------------------------------------
+
+    def _bthome_host(self):
+        if "bthome" not in self.components:
+            raise RpcError(NO_HANDLER, "No handler for BTHome")
+
+    def _bthome_devices(self):
+        return {key: c for key, c in self.components.items() if key.startswith("bthomedevice:")}
+
+    def _nearby(self, addr):
+        for found in self.profile.get("blu_nearby", []):
+            if found["addr"].lower() == addr.lower():
+                return found
+        return None
+
+    def bthome_discover(self, params, source):
+        """Reports each nearby device not yet added, then discovery_done, at once."""
+        self._bthome_host()
+        have = {c["config"]["addr"].lower() for c in self._bthome_devices().values()}
+        count = 0
+        for found in self.profile.get("blu_nearby", []):
+            if found["addr"].lower() in have:
+                continue
+            device = {
+                k: found[k] for k in ("addr", "local_name", "rssi", "encrypted") if k in found
+            }
+            device.setdefault("encrypted", False)
+            device["shelly_mfdata"] = found.get("shelly_mfdata")
+            self.emit_event("bthome", "device_discovered", {"device": device})
+            count += 1
+        self.emit_event("bthome", "discovery_done", {"device_count": count})
+        return None
+
+    def bthome_add(self, params, source):
+        self._bthome_host()
+        cfg = params.get("config")
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("addr"), str):
+            raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config.addr'!")
+        addr = cfg["addr"].lower()
+        if any(c["config"]["addr"].lower() == addr for c in self._bthome_devices().values()):
+            raise RpcError(INVALID_ARGUMENT, f"Device {addr} already exists")
+        idx = 200
+        while f"bthomedevice:{idx}" in self.components:
+            idx += 1
+        key = f"bthomedevice:{idx}"
+        self.components[key] = components.make(
+            key,
+            {
+                "config": {"addr": addr, "name": cfg.get("name"), "key": cfg.get("key")},
+                "status": {"rssi": (self._nearby(addr) or {}).get("rssi", -60), "packet_id": 0},
+            },
+        )
+        self.config_changed(key)
+        return {"added": key}
+
+    def bthome_delete(self, params, source):
+        self._bthome_host()
+        key = self.need(params, "bthomedevice")
+        addr = self.components[key]["config"]["addr"].lower()
+        del self.components[key]
+        for k in [k for k in self.components if k.startswith("bthomesensor:")]:
+            if (self.components[k]["config"].get("addr") or "").lower() == addr:
+                del self.components[k]
+        self.config_changed(key)
+        return None
+
+    def blu_report(self, key, event=None, idx=0, **status):
+        """A BLU device's next packet: its status names the packet first, then any press or turn it carries,
+        which names none, as Shelly's pages show them."""
+        packet = (self.components[key]["status"].get("packet_id", 0) + 1) % 256
+        self.set_status(key, {"packet_id": packet, **status})
+        if event:
+            self.emit_event(key, event, {"idx": idx, "channel": 0})
+        return packet
+
+    def bthome_known_objects(self, params, source):
+        """The device's sensors, plus what the profile says it reports without one."""
+        key = self.need(params, "bthomedevice")
+        addr = self.components[key]["config"]["addr"].lower()
+        objects = []
+        for k, c in self.components.items():
+            cfg = c["config"]
+            if k.startswith("bthomesensor:") and (cfg.get("addr") or "").lower() == addr:
+                objects.append({"obj_id": cfg["obj_id"], "idx": cfg["idx"], "component": k})
+        for obj in (self._nearby(addr) or {}).get("objects", []):
+            if not any(o["obj_id"] == obj["obj_id"] and o["idx"] == obj["idx"] for o in objects):
+                objects.append({"obj_id": obj["obj_id"], "idx": obj["idx"], "component": None})
+        return {"id": params.get("id"), "objects": objects}
+
     METHODS = {
         "Shelly.GetDeviceInfo": device_info,
         "Shelly.GetStatus": lambda self, p, s: self.status_all(),
@@ -730,4 +822,8 @@ class Device:
         "Cover.Stop": cover_stop,
         "Cover.GoToPosition": cover_goto,
         "Cover.Calibrate": cover_calibrate,
+        "BTHome.StartDeviceDiscovery": bthome_discover,
+        "BTHome.AddDevice": bthome_add,
+        "BTHome.DeleteDevice": bthome_delete,
+        "BTHomeDevice.GetKnownObjects": bthome_known_objects,
     }

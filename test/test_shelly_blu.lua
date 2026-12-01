@@ -1,0 +1,363 @@
+-- Tests for src/shelly/blu.lua: each BLU device a Shelly hosts gets a connection and, when none in the project has its
+-- address, a Shelly BLU; what the Shelly hears goes to the Shelly BLU with the device's address, from every Shelly
+-- that hosts it; adding a found device, and what a Shelly that can't host them says.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_blu.lua
+
+local T = require("testlib")
+require("c4_shim")
+local deferred = require("deferred")
+
+local printed = {}
+local realPrint = print
+print = function(...)
+  printed[#printed + 1] = table.concat({ ... }, " ")
+  realPrint(...)
+end
+
+local bindings = require("lib.bindings")
+local Blu = require("shelly.blu")
+local Protocol = require("shelly.blu_protocol")
+
+-- What each Shelly BLU was told, by device id.
+local told = {}
+function C4:SendToDevice(id, command, params)
+  told[#told + 1] = { to = id, command = command, body = DeserializeSafe(params.body) }
+end
+local function toldTo(id, command)
+  local out = {}
+  for _, t in ipairs(told) do
+    if t.to == id and (command == nil or t.command == command) then
+      out[#out + 1] = t
+    end
+  end
+  return out
+end
+local proxied = {}
+function C4:SendToProxy(idBinding, command, params)
+  proxied[#proxied + 1] = { id = idBinding, command = command, body = DeserializeSafe(params.body) }
+end
+
+-- What the Shelly answers, by method; a function gets the params, a table with code is an error.
+local answers = {}
+local calls = {}
+local function call(method, params)
+  calls[#calls + 1] = { method = method, params = params }
+  local answer = answers[method]
+  if type(answer) == "function" then
+    answer = answer(params)
+  end
+  if type(answer) == "table" and answer.code then
+    return deferred.new():reject(answer)
+  end
+  return deferred.new():resolve(answer)
+end
+local function callsOf(method)
+  local out = {}
+  for _, c in ipairs(calls) do
+    if c.method == method then
+      out[#out + 1] = c
+    end
+  end
+  return out
+end
+
+answers["BTHomeDevice.GetKnownObjects"] = function(params)
+  if params.id == 200 then
+    return { id = 200, objects = { { obj_id = 1, idx = 0, component = "bthomesensor:200" }, { obj_id = 58, idx = 0 } } }
+  end
+  return { id = params.id, objects = {} }
+end
+
+local HALL, DOOR, CELLAR = "7c:c6:b6:00:00:01", "7c:c6:b6:00:00:02", "7c:c6:b6:00:00:04"
+
+-- Shapes as the BTHome pages give them: a button, a door/window and an H&T.
+local function config()
+  return {
+    ["bthomedevice:200"] = { id = 200, addr = "7C:C6:B6:00:00:01", name = "Hall" },
+    ["bthomedevice:201"] = { id = 201, addr = DOOR, name = "Back Door" },
+    ["bthomedevice:203"] = { id = 203, addr = CELLAR, name = nil },
+    ["bthomesensor:200"] = { id = 200, addr = HALL, obj_id = 1, idx = 0 },
+    ["bthomesensor:201"] = { id = 201, addr = DOOR, obj_id = 45, idx = 0 },
+    ["bthomesensor:202"] = { id = 202, addr = DOOR, obj_id = 5, idx = 0 },
+    ["bthomesensor:205"] = { id = 205, addr = CELLAR, obj_id = 69, idx = 0 },
+    sys = {},
+  }
+end
+local function status()
+  return {
+    ["bthomedevice:200"] = { id = 200, rssi = -62, battery = 100, packet_id = 7 },
+    ["bthomedevice:201"] = { id = 201, rssi = -70, battery = 96 },
+    ["bthomedevice:203"] = { id = 203, rssi = -80, battery = 15 },
+    ["bthomesensor:200"] = { id = 200, value = 100 },
+    ["bthomesensor:201"] = { id = 201, value = false },
+    ["bthomesensor:202"] = { id = 202, value = 120 },
+    ["bthomesensor:205"] = { id = 205, value = 21.5 },
+  }
+end
+
+-- The project's Shelly BLUs, as { [id] = address }.
+local companions = {}
+local function project()
+  local devices = {}
+  for id, addr in pairs(companions) do
+    devices[id] = {
+      deviceName = "BLU " .. id,
+      driverFileName = Protocol.FILE,
+      variables = { ["1001"] = { name = Protocol.ADDRESS_VARIABLE, value = addr } },
+    }
+  end
+  ShimSetDevices(devices)
+end
+
+local A, B = C4:GetDeviceID(), 777
+local hostA = Blu:new(call)
+local hostB = Blu:new(call, B)
+
+T.section("devices")
+hostA:sync(config(), status())
+local hall = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
+T.eq("a connection for each, by address", hall and hall.displayName, "Hall")
+T.eq("of class SHELLY_BLU", hall and hall.class, Protocol.CLASS)
+T.eq("named BLU n without a name", Select(bindings:getDynamicBinding(Blu.NAMESPACE, CELLAR), "displayName"), "BLU 4")
+local needs = hostA:needs()
+T.eq("with none in the project, each needs a Shelly BLU", #needs, 3)
+local hallNeed
+for _, need in ipairs(needs) do
+  if need.binding == (hall and hall.bindingId) then
+    hallNeed = need
+  end
+end
+T.truthy("on its connection", hallNeed)
+T.eq("of the Shelly BLU file", hallNeed and (hallNeed.file .. " " .. hallNeed.consumer), "shelly_blu.c4z 5001")
+T.eq("named after the device", hallNeed and hallNeed.name, "Hall")
+T.eq("nothing is told without one", #told, 0)
+
+T.section("one Shelly BLU for a device on two Shellys")
+companions[9000] = HALL
+project()
+hostB:sync({ ["bthomedevice:205"] = { id = 205, addr = HALL, name = "Hall" } }, {
+  ["bthomedevice:205"] = { id = 205, rssi = -75 },
+})
+T.eq("a second Shelly with the device needs none", #hostB:needs(), 0)
+T.eq("and reports to the one there is", #toldTo(9000, Protocol.STATE), 1)
+T.eq("saying which Shelly it is", Select(toldTo(9000, Protocol.STATE)[1], "body", "host"), B)
+T.eq("the first Shelly needs one only for the others", #hostA:needs(), 2)
+
+T.section("what goes to the Shelly BLU")
+told = {}
+hostA:sync(config(), status())
+local state = Select(toldTo(9000, Protocol.STATE), 1, "body")
+T.eq("the address", Select(state, "addr"), HALL)
+T.eq("its signal", Select(state, "rssi"), -62)
+T.eq("its battery", Select(state, "battery"), 100)
+T.eq("its button, from what it reports", Select(state, "buttons", 1), 0)
+T.eq("and not its battery reading", Select(state, "readings", 1), nil)
+companions[9002] = DOOR
+project()
+told = {}
+hostA:sync(config(), status())
+local door = Select(toldTo(9002, Protocol.STATE), 1, "body")
+local kinds = {}
+for _, reading in ipairs(Select(door, "readings") or {}) do
+  kinds[reading.obj] = reading.value
+end
+T.eq("a door's window", kinds[45], false)
+T.eq("and its light", kinds[5], 120)
+told = {}
+hostA:changed("bthomesensor:201", { id = 201, value = true })
+T.eq("a change is told", #toldTo(9002, Protocol.STATE), 1)
+local opened
+for _, reading in ipairs(Select(toldTo(9002, Protocol.STATE), 1, "body", "readings") or {}) do
+  if reading.obj == 45 then
+    opened = reading.value
+  end
+end
+T.eq("with the new value", opened, true)
+told = {}
+hostA:changed("bthomedevice:200", { id = 200, packet_id = 8 })
+T.eq("a new packet alone tells nothing", #told, 0)
+
+T.section("a press")
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 })
+local press = Select(toldTo(9000, Protocol.EVENT), 1, "body")
+T.eq("goes to the Shelly BLU", Select(press, "event"), "single_push")
+T.eq("with its button", Select(press, "idx"), 0)
+T.eq("and the packet the Shelly last named", Select(press, "packet"), 8)
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 })
+T.eq("a press with no new packet names none", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), nil)
+told = {}
+hostB:event({ component = "bthomedevice:205", id = 205, event = "single_push", idx = 0 })
+T.eq("another Shelly's press goes to the same one", #toldTo(9000, Protocol.EVENT), 1)
+T.eq("from that Shelly", Select(toldTo(9000, Protocol.EVENT), 1, "body", "host"), B)
+local now = C4:GetTime()
+ShimSetClock(function()
+  return now
+end)
+hostA:changed("bthomedevice:200", { id = 200, packet_id = 20 })
+now = now + 5000
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 })
+T.eq("a packet from well before the press names none", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), nil)
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0, packet_id = 33 })
+T.eq("an event that names its packet sends that", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), 33)
+hostA:sync(config(), status())
+told = {}
+hostA:event({ component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 })
+T.eq("a packet read at a sync names none", Select(toldTo(9000, Protocol.EVENT), 1, "body", "packet"), nil)
+T.truthy("a BLU device's event is handled here", hostA:event({ component = "bthomedevice:200", event = "x" }))
+T.falsy("an input's event isn't a BLU device's", hostA:event({ component = "input:0", event = "single_push" }))
+
+T.section("a Shelly BLU after a start")
+told = {}
+hostB:ask({ addr = HALL, device = 9000 })
+T.eq("is told the device by each Shelly that has it", Select(toldTo(9000, Protocol.STATE), 1, "body", "host"), B)
+told = {}
+hostB:ask({ addr = DOOR, device = 9002 })
+T.eq("and by no other", #told, 0)
+
+T.section("its Shelly driver asks over the connection")
+proxied = {}
+told = {}
+RFP[hall.bindingId](hall.bindingId, Protocol.REFRESH, {})
+T.eq("is given the address", Select(proxied, 1, "body", "addr"), HALL)
+T.eq("as BLU_ASSIGN", Select(proxied, 1, "command"), Protocol.ASSIGN)
+
+T.section("the Shelly that set it up removed")
+C4:Bind(A, hall.bindingId, 9000, Protocol.CONSUMER_BINDING, Protocol.CLASS)
+told = {}
+hostA:lost()
+T.eq("its Shelly BLU is told it's gone from that Shelly", Select(toldTo(9000, Protocol.GONE), 1, "body", "host"), A)
+C4:Unbind(9000, Protocol.CONSUMER_BINDING)
+told = {}
+hostB:sync({ ["bthomedevice:205"] = { id = 205, addr = HALL, name = "Hall" } }, {
+  ["bthomedevice:205"] = { id = 205, rssi = -75 },
+})
+T.eq("another Shelly with the device binds it", C4:GetBoundProviderDevice(9000, Protocol.CONSUMER_BINDING), B)
+T.eq("and goes on reporting it", #toldTo(9000, Protocol.STATE), 1)
+
+T.section("another Shelly driver asks it to bind its Shelly BLU")
+C4:Unbind(9000, Protocol.CONSUMER_BINDING)
+hostB:adopt({ addr = HALL })
+T.eq("bound, as it had the device", C4:GetBoundProviderDevice(9000, Protocol.CONSUMER_BINDING), B)
+C4:Unbind(9000, Protocol.CONSUMER_BINDING)
+hostB:adopt({ addr = DOOR })
+T.eq("not for a device it doesn't have", C4:GetBoundProviderDevice(9000, Protocol.CONSUMER_BINDING), 0)
+hostB:adopt({ addr = HALL })
+
+T.section("a device gone from the Shelly")
+told = {}
+local fewer = config()
+fewer["bthomedevice:201"] = nil
+hostA:sync(fewer, status())
+T.eq("its Shelly BLU is told", Select(toldTo(9002, Protocol.GONE), 1, "body", "addr"), DOOR)
+T.eq("and its connection goes", bindings:getDynamicBinding(Blu.NAMESPACE, DOOR), nil)
+
+T.section("BTHomeControl links")
+printed = {}
+local linked = config()
+linked["bthomecontrol:200"] = { id = 200 }
+hostA:sync(linked, status())
+local said = false
+for _, line in ipairs(printed) do
+  said = said or line:find("1 BTHomeControl link", 1, true) ~= nil
+end
+T.truthy("are reported", said)
+
+T.section("a scan")
+calls = {}
+local found
+answers["BTHome.StartDeviceDiscovery"] = {}
+local started
+hostA
+  :scan(function(list)
+    found = list
+  end)
+  :next(function()
+    started = true
+  end)
+T.truthy("starts", started)
+T.eq("for the scan's length", callsOf("BTHome.StartDeviceDiscovery")[1].params.duration, Blu.SCAN_SECONDS)
+local again
+hostA:scan(function() end):next(nil, function(reason)
+  again = reason
+end)
+T.truthy("one at a time", again and again:find("already", 1, true))
+hostA:event({ component = "bthome", event = "device_discovered", device = { addr = "7C:C6:B6:00:00:01" } })
+hostA:event({
+  component = "bthome",
+  event = "device_discovered",
+  device = { addr = "7c:c6:b6:00:00:09", local_name = "SBDW-002C", rssi = -66, encrypted = false },
+})
+hostA:event({
+  component = "bthome",
+  event = "device_discovered",
+  device = { addr = "7c:c6:b6:00:00:0a", local_name = "SBMO-003Z", rssi = -70, encrypted = true },
+})
+T.eq("nothing until it's done", found, nil)
+hostA:event({ component = "bthome", event = "discovery_done", device_count = 3 })
+T.eq("then what the Shelly doesn't have yet", found and #found, 2)
+T.eq("listed by name and address", found and Blu.itemOf(found[1]), "SBDW-002C (7c:c6:b6:00:00:09)")
+T.eq("an encrypted one says so", found and Blu.itemOf(found[2]), "SBMO-003Z (7c:c6:b6:00:00:0a) encrypted")
+
+T.section("adding")
+answers["BTHome.AddDevice"] = { added = "bthomedevice:204" }
+local added
+hostA:add(found[1]):next(function(key)
+  added = key
+end)
+T.eq("adds by address and name", callsOf("BTHome.AddDevice")[1].params.config.addr, "7c:c6:b6:00:00:09")
+T.eq("with no key for a plain one", callsOf("BTHome.AddDevice")[1].params.config.key, nil)
+T.eq("and gives its component", added, "bthomedevice:204")
+T.eq("which leaves the found list", #hostA.found, 1)
+local refused
+hostA:add(hostA.found[1], " "):next(nil, function(reason)
+  refused = reason
+end)
+T.truthy("an encrypted one needs its key", refused and refused:find("BLU Key", 1, true))
+T.eq("and isn't sent without it", #callsOf("BTHome.AddDevice"), 1)
+answers["BTHome.AddDevice"] = { key = "bthomedevice:205" }
+added = nil
+hostA:add(hostA.found[1], "00112233 44556677 8899aabb ccddeeff"):next(function(key)
+  added = key
+end)
+T.eq(
+  "with its key, spaces dropped",
+  callsOf("BTHome.AddDevice")[2].params.config.key,
+  "00112233445566778899aabbccddeeff"
+)
+T.eq("a result under key is read too", added, "bthomedevice:205")
+
+T.section("a Shelly that can't host")
+local cant
+answers["BTHome.StartDeviceDiscovery"] = { code = 404, message = "No handler for BTHome.StartDeviceDiscovery" }
+local plain = Blu:new(call)
+plain:scan(function() end):next(nil, function(reason)
+  cant = reason
+end)
+T.truthy("says which Shellys can", cant and cant:find("Gen2 Pro, Gen3 or Gen4", 1, true))
+answers["BTHome.StartDeviceDiscovery"] = { code = -114, message = "bluetooth_disabled" }
+local off
+plain:scan(function() end):next(nil, function(reason)
+  off = reason
+end)
+T.truthy("another refusal gives the Shelly's reason", off and off:find("bluetooth_disabled", 1, true))
+T.falsy("and isn't left scanning", plain.scanning)
+
+T.section("a scan the Shelly never ends")
+answers["BTHome.StartDeviceDiscovery"] = {}
+local late
+plain:scan(function(list)
+  late = list
+end)
+ShimFireTimers()
+T.eq("ends on the driver's own timer", late and #late, 0)
+
+print = realPrint
+T.finish()

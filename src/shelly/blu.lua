@@ -1,0 +1,590 @@
+--- The BLU (Bluetooth) devices a Shelly hosts through its BTHome components. Each one is shown by a Shelly BLU
+--- companion of its own, keyed by its Bluetooth address, which every Shelly that hosts the device reports to
+--- (shelly.blu_protocol). This driver gives each of its BLU devices a connection (class SHELLY_BLU), and a Shelly BLU
+--- on it when no Shelly BLU in the project has the device's address yet; it sends what the Shelly hears of each device
+--- to the Shelly BLU that has its address, whichever Shelly driver set that one up.
+---
+--- Adding a device: scan() has the Shelly listen for BLU devices, and add() adds a found one. A device that encrypts
+--- its reports needs its key from the Shelly app; the driver can't read it.
+
+local log = require("lib.logging")
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local Protocol = require("shelly.blu_protocol")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class BluHosted
+--- @field key string Its component key, bthomedevice:N.
+--- @field id integer N.
+--- @field addr string Its Bluetooth address, lowercase.
+--- @field name string Its name: the device's own, or BLU n.
+--- @field rssi number|nil
+--- @field battery number|nil
+--- @field packet integer|nil The packet id the Shelly last reported for it.
+--- @field packetAt number|nil When that packet id came, by C4:GetTime(); nil for one read at a sync.
+--- @field sentPacket integer|nil The packet id sent with its last press or turn.
+--- @field buttons table<integer, boolean> The idx of each button it reports.
+--- @field readings table<string, BluReading> By bthomesensor key.
+--- @field bindingId integer|nil Its SHELLY_BLU connection.
+
+--- @class BluFound
+--- @field addr string Its Bluetooth address.
+--- @field name string|nil The name it advertises.
+--- @field encrypted boolean Whether its reports are encrypted, so it needs its key.
+--- @field rssi number|nil Its signal as the Shelly heard it.
+
+--- @class ShellyBlu
+--- @field call fun(method: string, params: table|nil): Deferred Calls a method on the Shelly.
+--- @field host integer This driver's device id.
+--- @field devices table<string, BluHosted> By component key.
+--- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
+--- @field scanning boolean Whether a scan runs.
+--- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
+--- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
+local Blu = {}
+Blu.__index = Blu
+
+Blu.NAMESPACE = "blu"
+
+--- How long a scan listens, in seconds, and how long past that the driver waits for the Shelly to say it's done.
+Blu.SCAN_SECONDS = 30
+local SCAN_GRACE_MS = 5 * ONE_SECOND
+local SCAN_TIMER = "ShellyBluScan"
+
+--- How long before a press its status's packet id may come and still be the press's own. A Shelly can send the status
+--- after the event too; that press goes without one, and the Shelly BLU tells it from another Shelly's by time.
+local PACKET_FRESH_MS = ONE_SECOND
+
+--- The error a Shelly gives for a method it doesn't have.
+local NO_HANDLER = 404
+
+--- The button reading, which an older Shelly gave a sensor for, and the battery's, which the device reports itself.
+local BUTTON_OBJECT = 58
+local BATTERY_OBJECT = 1
+
+local EVENTS = {
+  single_push = true,
+  double_push = true,
+  triple_push = true,
+  long_push = true,
+  long_double_push = true,
+  long_triple_push = true,
+  rotate_left = true,
+  rotate_right = true,
+}
+
+--- @param key any
+--- @param kind string bthomedevice or bthomesensor.
+--- @return integer|nil id
+local function idOf(key, kind)
+  return type(key) == "string" and tointeger(key:match("^" .. kind .. ":(%d+)$")) or nil
+end
+
+--- @param name any
+--- @return string|nil
+local function ownName(name)
+  return type(name) == "string" and name:match("%S") and name or nil
+end
+
+--- @param addr any
+--- @return string|nil
+local function addrOf(addr)
+  return type(addr) == "string" and addr ~= "" and addr:lower() or nil
+end
+
+--- @param call fun(method: string, params: table|nil): Deferred
+--- @param host integer|nil This driver's device id; C4:GetDeviceID() when nil.
+--- @return ShellyBlu blu
+function Blu:new(call, host)
+  local instance = setmetatable({}, self)
+  instance.call = call
+  instance.host = host or tointeger(C4:GetDeviceID())
+  instance.devices = {}
+  instance.found = {}
+  instance.scanning = false
+  instance.links = nil
+  instance.refusals = {}
+  return instance
+end
+
+-- Reporting ----------------------------------------------------------------------------------------------------------
+
+--- The Shelly BLU a device is reported to: the one that has its address, else the one on its connection, which has
+--- it once told.
+--- @param device BluHosted
+--- @return integer|nil
+function Blu:target(device)
+  local id = Protocol.find(device.addr)
+  if id then
+    return id
+  end
+  if device.bindingId then
+    for consumer in pairs(C4:GetBoundConsumerDevices(self.host, device.bindingId) or {}) do
+      return tointeger(consumer)
+    end
+  end
+  return nil
+end
+
+--- @param device BluHosted
+--- @param command string
+--- @param body table
+--- @param to integer|nil The Shelly BLU, when known already.
+function Blu:_send(device, command, body, to)
+  to = to or self:target(device)
+  if not to then
+    log:debug("%s has no Shelly BLU yet; not telling it %s", device.name, command)
+    return
+  end
+  body.addr = device.addr
+  body.host = self.host
+  body.hostName = C4:GetDeviceDisplayName(self.host) or "Shelly"
+  Protocol.send(to, command, body)
+end
+
+--- @param device BluHosted
+--- @param to integer|nil
+function Blu:_tell(device, to)
+  local buttons, readings = {}, {}
+  for idx in pairs(device.buttons) do
+    buttons[#buttons + 1] = idx
+  end
+  table.sort(buttons)
+  for _, reading in pairs(device.readings) do
+    readings[#readings + 1] = reading
+  end
+  self:_send(device, Protocol.STATE, {
+    rssi = device.rssi,
+    battery = device.battery,
+    buttons = buttons,
+    readings = readings,
+  }, to)
+end
+
+--- A Shelly BLU asked after a start: tell it the device, when this Shelly has it.
+--- @param body table|nil
+function Blu:ask(body)
+  local addr, to = addrOf(Select(body, "addr")), tointeger(Select(body, "device"))
+  for _, device in pairs(self.devices) do
+    if device.addr == addr and to then
+      self:_tell(device, to)
+    end
+  end
+end
+
+--- Tell each device's Shelly BLU this Shelly no longer reports it: it can't be reached, or its driver is going.
+function Blu:lost()
+  for _, device in pairs(self.devices) do
+    self:_send(device, Protocol.GONE, {})
+  end
+end
+
+--- @param device BluHosted
+function Blu:_connect(device)
+  local binding =
+    bindings:getOrAddDynamicBinding(Blu.NAMESPACE, device.addr, "CONTROL", true, device.name, Protocol.CLASS)
+  if not binding then
+    log:warn("%s: could not add its connection", device.name)
+    return
+  end
+  device.bindingId = binding.bindingId
+  RFP[binding.bindingId] = function(idBinding, command)
+    if command ~= Protocol.REFRESH then
+      return
+    end
+    SendToProxy(idBinding, Protocol.ASSIGN, {
+      body = SerializeSafe({ addr = device.addr, host = self.host, name = device.name }),
+    }, "NOTIFY")
+    -- One brought back from before a restart is told once the Shelly is read.
+    if self.devices[device.key or ""] == device then
+      self:_tell(device)
+    end
+  end
+end
+
+--- Bind a device's Shelly BLU that its Shelly driver let go of, so it has one again.
+--- @param device BluHosted
+function Blu:_adopt(device)
+  local id = device.bindingId and Protocol.find(device.addr)
+  if not id or tointeger(C4:GetBoundProviderDevice(id, Protocol.CONSUMER_BINDING)) ~= 0 then
+    return
+  end
+  if next(C4:GetBoundConsumerDevices(self.host, device.bindingId) or {}) ~= nil then
+    return
+  end
+  log:info("%s's Shelly BLU (%s) is bound to no Shelly driver; binding it to this one", device.name, id)
+  Bind(self.host, device.bindingId, id, Protocol.CONSUMER_BINDING, Protocol.CLASS)
+end
+
+--- Another Shelly driver let a device's connection go to a new device: bind the Shelly BLU it had here, when this
+--- Shelly has the device, so no setup takes that one for another device.
+--- @param body table|nil
+function Blu:adopt(body)
+  local addr = addrOf(Select(body, "addr"))
+  for _, device in pairs(self.devices) do
+    if device.addr == addr then
+      self:_adopt(device)
+    end
+  end
+end
+
+--- A Shelly BLU this driver bound to a device's connection is another device's already, and let go of it. Every Shelly
+--- driver that has that one's device is asked to bind it, so the next setup adds the device a Shelly BLU of its own.
+--- @param body table|nil
+--- @return boolean again Whether to set up again; false the second time the same Shelly BLU refuses the same device.
+function Blu:refused(body)
+  local addr, had, id = addrOf(Select(body, "addr")), addrOf(Select(body, "had")), tointeger(Select(body, "device"))
+  if not addr or not had or not id then
+    return false
+  end
+  for host in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
+    Protocol.send(tointeger(host), Protocol.ADOPT, { addr = had })
+  end
+  local key = addr .. ">" .. id
+  if self.refusals[key] then
+    log:warn(
+      "BLU device %s can't get a Shelly BLU of its own while Shelly BLU %s, which is BLU device %s, is bound to no"
+        .. " Shelly driver: remove that one if %s is gone, then run Set Up BLU Devices",
+      addr,
+      id,
+      had,
+      had
+    )
+    return false
+  end
+  self.refusals[key] = true
+  log:info("Shelly BLU %s is BLU device %s, not %s; setting up %s again", id, had, addr, addr)
+  return true
+end
+
+-- Sync ---------------------------------------------------------------------------------------------------------------
+
+--- Add a button for each button reading a device has reported, as the Shelly lists them.
+--- @param device BluHosted
+function Blu:_knownButtons(device)
+  self.call("BTHomeDevice.GetKnownObjects", { id = device.id }):next(function(result)
+    if self.devices[device.key] ~= device then
+      return nil
+    end
+    local added = false
+    for _, object in ipairs(Select(result, "objects") or {}) do
+      local idx = tointeger(object.idx)
+      if tointeger(object.obj_id) == BUTTON_OBJECT and idx and not device.buttons[idx] then
+        device.buttons[idx] = true
+        added = true
+      end
+    end
+    if added then
+      self:_tell(device)
+    end
+    return nil
+  end, function(err)
+    log:debug("Could not list what %s reports: %s", device.name, tostring(err and err.message))
+    return nil
+  end)
+end
+
+--- Bring back each device's connection from before a restart, so a bound Shelly BLU stays bound.
+function Blu:restore()
+  for addr, binding in pairs(bindings:getDynamicBindings(Blu.NAMESPACE)) do
+    self:_connect({ addr = addr, name = binding.displayName or addr, buttons = {}, readings = {} })
+  end
+end
+
+--- Match the BLU devices and their readings to the Shelly's BTHome components, and tell each one's Shelly BLU.
+--- @param config table<string, table> Shelly.GetConfig's result.
+--- @param status table<string, table> The device's status by component key.
+function Blu:sync(config, status)
+  config = type(config) == "table" and config or {}
+  status = type(status) == "table" and status or {}
+
+  local byAddr, links = {}, 0
+  local was = self.devices
+  self.devices = {}
+  for key, cfg in pairs(config) do
+    local id, addr = idOf(key, "bthomedevice"), addrOf(Select(cfg, "addr"))
+    if id and addr then
+      local device = was[key]
+      if not device or device.addr ~= addr then
+        device = { key = key, id = id, addr = addr, buttons = {}, readings = {} }
+      end
+      device.name = ownName(Select(cfg, "name")) or ("BLU " .. (id - 199))
+      device.readings = {}
+      self.devices[key] = device
+      byAddr[addr] = device
+    elseif type(key) == "string" and key:match("^bthomecontrol:%d+$") then
+      links = links + 1
+    end
+  end
+  for key, sensor in pairs(config) do
+    local device = idOf(key, "bthomesensor") and byAddr[addrOf(Select(sensor, "addr")) or ""]
+    local obj, idx = tointeger(Select(sensor, "obj_id")), tointeger(Select(sensor, "idx")) or 0
+    if device and obj == BUTTON_OBJECT then
+      device.buttons[idx] = true
+    elseif device and obj and obj ~= BATTERY_OBJECT then
+      device.readings[key] = { obj = obj, idx = idx, value = Select(status, key, "value") }
+    end
+  end
+
+  for key, device in pairs(was) do
+    if self.devices[key] ~= device then
+      log:info("%s is gone from this Shelly", device.name)
+      self:_send(device, Protocol.GONE, {})
+    end
+  end
+  for addr in pairs(bindings:getDynamicBindings(Blu.NAMESPACE)) do
+    if not byAddr[addr] then
+      bindings:deleteBinding(Blu.NAMESPACE, addr)
+    end
+  end
+
+  for key, device in pairs(self.devices) do
+    local s = status[key]
+    device.rssi = tofinite(tonumber(Select(s, "rssi")))
+    device.battery = tofinite(tonumber(Select(s, "battery")))
+    -- A packet read at a sync isn't a press's: none is sent until the next.
+    device.packet = tointeger(Select(s, "packet_id"))
+    device.packetAt = nil
+    self:_connect(device)
+    self:_adopt(device)
+    self:_tell(device)
+    self:_knownButtons(device)
+  end
+
+  if links ~= self.links then
+    if links > 0 then
+      log:print(
+        "This Shelly has %d BTHomeControl link(s) from BLU buttons straight to its outputs. The Shelly acts on them"
+          .. " itself; the driver leaves them as they are, so they can work against programming on the same outputs",
+        links
+      )
+    end
+    self.links = links
+  end
+end
+
+--- Tell a device's Shelly BLU a reading or the device's signal or battery changed.
+--- @param key string
+--- @param status table|nil
+function Blu:changed(key, status)
+  if type(status) ~= "table" then
+    return
+  end
+  local device = self.devices[key]
+  if device then
+    local packet = tointeger(status.packet_id)
+    if packet and packet ~= device.packet then
+      device.packet = packet
+      device.packetAt = C4:GetTime()
+    end
+    local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
+    if (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) then
+      device.rssi = rssi or device.rssi
+      device.battery = battery or device.battery
+      self:_tell(device)
+    end
+    return
+  end
+  for _, each in pairs(self.devices) do
+    local reading = each.readings[key]
+    if reading then
+      if status.value ~= nil and status.value ~= reading.value then
+        reading.value = status.value
+        self:_tell(each)
+      end
+      return
+    end
+  end
+end
+
+--- Act on an event the Shelly sent, when it is a BLU device's or the scan's.
+--- @param event table A NotifyEvent entry.
+--- @return boolean handled
+function Blu:event(event)
+  if type(event) ~= "table" then
+    return false
+  end
+  if event.component == "bthome" then
+    if event.event == "device_discovered" then
+      self:_discovered(event.device)
+    elseif event.event == "discovery_done" then
+      self:_scanDone()
+    end
+    return true
+  end
+  local device = self.devices[event.component or ""]
+  if not device then
+    return false
+  end
+  if event.event == "new_objects" then
+    self:_knownButtons(device)
+  elseif EVENTS[event.event] then
+    -- An event that names no packet takes the status's, only when it came just before and no press had it yet.
+    local packet = tointeger(event.packet_id)
+    if
+      not packet
+      and device.packet ~= device.sentPacket
+      and device.packetAt
+      and C4:GetTime() - device.packetAt <= PACKET_FRESH_MS
+    then
+      packet = device.packet
+    end
+    if packet then
+      device.sentPacket = packet
+    end
+    self:_send(device, Protocol.EVENT, {
+      event = event.event,
+      idx = tointeger(event.idx) or 0,
+      packet = packet,
+      rssi = device.rssi,
+    })
+  end
+  return true
+end
+
+--- Every device's address, sorted, so a setup runs again when one is added or removed.
+--- @return string
+function Blu:signature()
+  local addrs = {}
+  for _, device in pairs(self.devices) do
+    addrs[#addrs + 1] = device.addr
+  end
+  table.sort(addrs)
+  return table.concat(addrs, ",")
+end
+
+--- A Shelly BLU for each device that no Shelly BLU in the project has the address of, named after the device.
+--- @return CompanionNeed[]
+function Blu:needs()
+  local list = {}
+  for _, device in pairs(self.devices) do
+    if device.bindingId and not self:target(device) then
+      list[#list + 1] = device
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.bindingId < b.bindingId
+  end)
+  local needs = {}
+  for _, device in ipairs(list) do
+    needs[#needs + 1] = {
+      binding = device.bindingId,
+      file = Protocol.FILE,
+      consumer = Protocol.CONSUMER_BINDING,
+      class = Protocol.CLASS,
+      name = device.name,
+    }
+  end
+  return needs
+end
+
+-- Adding devices ----------------------------------------------------------------------------------------------------
+
+--- @param found BluFound
+--- @return string item What Composer lists for it.
+function Blu.itemOf(found)
+  local item = string.format("%s (%s)", found.name or "BLU device", found.addr)
+  if found.encrypted then
+    item = item .. " encrypted"
+  end
+  -- Composer splits the list at commas.
+  return (item:gsub(",", " "))
+end
+
+--- @param device table|nil A device_discovered event's device.
+function Blu:_discovered(device)
+  local addr = addrOf(Select(device, "addr"))
+  if not self.scanning or not addr then
+    return
+  end
+  for _, have in pairs(self.devices) do
+    if have.addr == addr then
+      return
+    end
+  end
+  for _, found in ipairs(self.found) do
+    if found.addr == addr then
+      return
+    end
+  end
+  local found = {
+    addr = addr,
+    name = ownName(device.local_name),
+    encrypted = device.encrypted == true,
+    rssi = tonumber(device.rssi),
+  }
+  self.found[#self.found + 1] = found
+  log:info("Found %s", Blu.itemOf(found))
+end
+
+function Blu:_scanDone()
+  if not self.scanning then
+    return
+  end
+  self.scanning = false
+  CancelTimer(SCAN_TIMER)
+  if self.onFound then
+    self.onFound(self.found)
+  end
+end
+
+--- Have the Shelly listen for BLU devices. onFound gets what it found once it's done.
+--- @param onFound fun(found: BluFound[])
+--- @return Deferred started Resolves once the Shelly listens; rejects with the reason it can't, as a sentence.
+function Blu:scan(onFound)
+  if self.scanning then
+    return deferred.new():reject("The Shelly is already looking for BLU devices")
+  end
+  return self.call("BTHome.StartDeviceDiscovery", { duration = Blu.SCAN_SECONDS }):next(function()
+    self.scanning = true
+    self.found = {}
+    self.onFound = onFound
+    SetTimer(SCAN_TIMER, Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS, function()
+      self:_scanDone()
+    end)
+    return nil
+  end, function(err)
+    if Select(err, "code") == NO_HANDLER then
+      return deferred.new():reject(
+        "This Shelly can't host BLU devices. A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can;"
+          .. " a Gen2 Plus, the original BLU Gateway and a Gen4 in Zigbee mode can't"
+      )
+    end
+    return deferred.new():reject("The Shelly can't look for BLU devices: " .. tostring(Select(err, "message") or err))
+  end)
+end
+
+--- Add a found device to the Shelly.
+--- @param found BluFound
+--- @param key string|nil Its encryption key, as hex, for a device that encrypts its reports.
+--- @return Deferred added Resolves with its component key; rejects with the reason, as a sentence.
+function Blu:add(found, key)
+  local cfg = { addr = found.addr, name = found.name }
+  if found.encrypted then
+    key = type(key) == "string" and key:gsub("%s", "") or ""
+    if key == "" then
+      return deferred.new():reject(
+        Blu.itemOf(found) .. " encrypts its reports: type its key from the Shelly app in BLU Key, then pick it again"
+      )
+    end
+    cfg.key = key
+  end
+  return self.call("BTHome.AddDevice", { config = cfg }):next(function(result)
+    for i, have in ipairs(self.found) do
+      if have.addr == found.addr then
+        table.remove(self.found, i)
+        break
+      end
+    end
+    -- The table says key, and every example gives added.
+    return Select(result, "added") or Select(result, "key")
+  end, function(err)
+    return deferred
+      .new()
+      :reject("The Shelly could not add " .. Blu.itemOf(found) .. ": " .. tostring(Select(err, "message") or err))
+  end)
+end
+
+return Blu

@@ -118,6 +118,18 @@
         <password>true</password>
       </property>
       <property>
+        <name>BLU Device</name>
+        <type>DYNAMIC_LIST</type>
+        <description>After Add BLU Devices: pick a BLU device the Shelly found to add it. It then gets a Shelly BLU of its own, where its buttons and readings show.</description>
+      </property>
+      <property>
+        <name>BLU Key</name>
+        <type>STRING</type>
+        <default/>
+        <description>For a BLU device that encrypts its reports: its key from the Shelly app, typed before picking it in BLU Device. Cleared once it is picked.</description>
+        <password>true</password>
+      </property>
+      <property>
         <name>Webhook Port</name>
         <type>STRING</type>
         <default/>
@@ -230,6 +242,10 @@
         <command>Find_and_Add_Shellys</command>
       </action>
       <action>
+        <name>Add BLU Devices</name>
+        <command>Add_BLU_Devices</command>
+      </action>
+      <action>
         <name>Refresh Device</name>
         <command>Refresh_Device</command>
       </action>
@@ -240,6 +256,10 @@
       <action>
         <name>Set Up Shades</name>
         <command>Set_Up_Shades</command>
+      </action>
+      <action>
+        <name>Set Up BLU Devices</name>
+        <command>Set_Up_BLU_Devices</command>
       </action>
       <action>
         <name>Calibrate</name>

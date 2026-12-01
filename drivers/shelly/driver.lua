@@ -11,6 +11,8 @@ local bindings = require("lib.bindings")
 local events = require("lib.events")
 local values = require("lib.values")
 local Battery = require("shelly.battery")
+local Blu = require("shelly.blu")
+local BluProtocol = require("shelly.blu_protocol")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
@@ -37,6 +39,7 @@ local EVENT = {
 --- Persist keys for the lights and shades the last full setup of each gave a companion, as their signature() gave them.
 local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
 local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
+local BLU_SET_UP_KEY = "ShellyBluSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
@@ -46,6 +49,21 @@ local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
 local SELECT_OPTION = "(Select)"
+
+--- The picker of BLU devices the last scan found, and the key for one that encrypts its reports.
+local BLU_DEVICE = "BLU Device"
+local BLU_KEY = "BLU Key"
+
+--- The BLU devices the last scan found, by the item BLU Device shows for each.
+--- @type table<string, BluFound>
+local gBluFound = {}
+
+--- Show BLU Device and BLU Key only on a Shelly that can host BLU devices.
+--- @param shown boolean
+local function showBluProperties(shown)
+  SetPropertyVisible(BLU_DEVICE, shown)
+  SetPropertyVisible(BLU_KEY, shown)
+end
 
 --- While the device cannot be reached, how often to look for it at another address: first after
 --- FOLLOW_FIRST_MS, then twice as long each time, up to FOLLOW_MAX_MS.
@@ -162,6 +180,9 @@ end, function()
   return connection:isConnected()
 end)
 local sensors = Sensors:new()
+local blu = Blu:new(function(method, params)
+  return connection:call(method, params)
+end)
 local meters = Meters:new()
 local power = Power:new(function()
   return gInitialized == true
@@ -206,6 +227,8 @@ connection = Connection:new({
     power:sync(conn.config, conn.status)
     meters:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
+    blu:sync(conn.config, conn.status)
+    showBluProperties(conn.config.bthome ~= nil)
     lights:sync(conn.config, conn.status)
     if shades:sync(conn.config, conn.status) then
       shadesRemoved()
@@ -225,6 +248,7 @@ connection = Connection:new({
     power:changed(key, status)
     meters:changed(key, status)
     sensors:changed(key, status)
+    blu:changed(key, status)
     lights:changed(key, status)
     if shades:changed(key, status) then
       if shades:sync(connection.config, connection.status) then
@@ -237,12 +261,13 @@ connection = Connection:new({
     battery:event(event)
     if event.event == "config_changed" then
       connection:reloadConfig()
-    else
+    elseif not blu:event(event) then
       inputs:event(event)
     end
   end,
   onLost = function()
     UpdateProperty("Encrypted Connection", "No")
+    blu:lost()
     lights:lost()
     shades:lost()
     if not gWrongDevice and not battery.battery then
@@ -403,6 +428,8 @@ function OnDriverInit()
   outputs:restore()
   inputs:restore()
   sensors:restore()
+  blu:restore()
+  showBluProperties(next(bindings:getDynamicBindings(Blu.NAMESPACE)) ~= nil)
   lights:restore()
   shades:restore()
   power:hideLevels()
@@ -588,11 +615,103 @@ function EC.Find_and_Add_Shellys()
   end)
 end
 
+--- Show what a BLU scan found in BLU Device.
+--- @param found BluFound[]
+local function showBluFound(found)
+  gBluFound = {}
+  local items = { SELECT_OPTION }
+  for _, device in ipairs(found) do
+    local item = Blu.itemOf(device)
+    if not gBluFound[item] then
+      gBluFound[item] = device
+      items[#items + 1] = item
+    end
+  end
+  UpdatePropertyList(BLU_DEVICE, table.concat(items, ","))
+  UpdateProperty(BLU_DEVICE, SELECT_OPTION)
+end
+
+--- Have the Shelly look for BLU devices nearby, and list the ones it doesn't have yet in BLU Device.
+function EC.Add_BLU_Devices()
+  log:trace("EC.Add_BLU_Devices()")
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not looking for BLU devices: no active license")
+    return
+  end
+  --#endif
+  if not connection:isConnected() then
+    log:print("Connect to the Shelly first; it looks for the BLU devices")
+    return
+  end
+  blu
+    :scan(function(found)
+      showBluFound(found)
+      if #found == 0 then
+        log:print("Found no BLU devices the Shelly doesn't have yet")
+      else
+        log:print("Found %d BLU device(s); pick one in BLU Device to add it", #found)
+      end
+    end)
+    :next(function()
+      log:print(
+        "Looking for BLU devices for %d seconds; press each one's button so it sends a report",
+        Blu.SCAN_SECONDS
+      )
+    end, function(reason)
+      log:print("%s", tostring(reason))
+    end)
+end
+
+--- Picking a found BLU device adds it to the Shelly, with BLU Key for one that encrypts its reports.
+function OPC.BLU_Device(propertyValue)
+  log:trace("OPC.BLU_Device('%s')", propertyValue)
+  if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
+    return
+  end
+  local found = gBluFound[propertyValue]
+  UpdateProperty(BLU_DEVICE, SELECT_OPTION)
+  if not found then
+    return
+  end
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not adding: no active license")
+    return
+  end
+  --#endif
+  -- The key is for this one device: it doesn't stay for the next, added or not.
+  local bluKey = found.encrypted and Properties[BLU_KEY] or nil
+  UpdateProperty(BLU_KEY, "")
+  blu:add(found, bluKey):next(function(key)
+    log:print("Added %s as %s", propertyValue, tostring(key))
+    showBluFound(blu.found)
+    connection:reloadConfig()
+    connection:refresh()
+  end, function(reason)
+    log:print("%s", tostring(reason))
+  end)
+end
+
+OPC.suppressDebug[BLU_KEY] = true
+function OPC.BLU_Key(propertyValue)
+  log:trace("OPC.BLU_Key('%s')", not IsEmpty(propertyValue) and "****" or "")
+end
+
 --- The companions the driver gives the device's parts. Each group is set up once its parts are first known and again
 --- when they change, as its signature() tells, and remembered under its key once every part has a companion.
 local GROUPS = {
   { parts = lights, key = LIGHTS_SET_UP_KEY, noun = "light", plural = "lights", Plural = "Lights" },
   { parts = shades, key = SHADES_SET_UP_KEY, noun = "shade", plural = "shades", Plural = "Shades" },
+  -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
+  {
+    parts = blu,
+    key = BLU_SET_UP_KEY,
+    noun = "BLU device",
+    plural = "BLU devices",
+    Plural = "BLU devices",
+    spares = false,
+  },
 }
 
 --- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one. One
@@ -614,7 +733,7 @@ local function setUp(group)
     return
   end
   log:print("Setting up %d %s(s)", #needs, group.noun)
-  companions:setup(needs, { spares = "room" }):next(function(result)
+  companions:setup(needs, { spares = group.spares ~= false and "room" or nil }):next(function(result)
     log:print(
       "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
       group.Plural,
@@ -695,6 +814,35 @@ end
 function EC.Set_Up_Shades()
   log:trace("EC.Set_Up_Shades()")
   setUpAsked(GROUPS[2])
+end
+
+function EC.Set_Up_BLU_Devices()
+  log:trace("EC.Set_Up_BLU_Devices()")
+  setUpAsked(GROUPS[3])
+end
+
+--- A Shelly BLU started and asks after its device.
+EC[BluProtocol.ASK] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.ASK, params)
+  blu:ask(BluProtocol.read(params))
+end
+
+--- A Shelly BLU let go of a device's connection, being another device's: set the BLU devices up again soon, after the
+--- Shelly driver that has that device binds it.
+EC[BluProtocol.REFUSED] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.REFUSED, params)
+  if blu:refused(BluProtocol.read(params)) then
+    SetTimer("ShellyBluRetry", 5 * ONE_SECOND, function()
+      GROUPS[3].asked = true
+      setUpDue(false)
+    end)
+  end
+end
+
+--- Another Shelly driver asks this one to bind its Shelly BLU for a device.
+EC[BluProtocol.ADOPT] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.ADOPT, params)
+  blu:adopt(BluProtocol.read(params))
 end
 
 --- Have each cover learn its travel.

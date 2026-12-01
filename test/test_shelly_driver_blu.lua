@@ -1,0 +1,408 @@
+-- Tests for drivers/shelly/driver.lua's BLU wiring: a connection and a Shelly BLU set up for each BLU device on sync,
+-- what the Shelly hears sent to that Shelly BLU, Add BLU Devices and BLU Device adding what the Shelly found, the key
+-- kept out of the log, and the Shelly BLUs told when the driver goes.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_driver_blu.lua
+
+local T = require("testlib")
+require("c4_shim")
+local F = require("c4_fixtures")
+local JSON = require("JSON")
+
+require("shelly.discovery").openUdp = function()
+  return nil
+end
+
+-- A fake WebSocket in place of the module, so the test can answer as the device.
+local sockets = {}
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+function FakeSocket:SetEstablishedFunction(f)
+  self.established = f
+end
+function FakeSocket:SetProcessMessageFunction(f)
+  self.message = f
+end
+function FakeSocket:SetOfflineFunction(f)
+  self.offline = f
+end
+function FakeSocket:SetClosedByRemoteFunction(f)
+  self.closedByRemote = f
+end
+function FakeSocket:Start() end
+function FakeSocket:Send(text)
+  self.sent[#self.sent + 1] = JSON:decode(text)
+end
+function FakeSocket:delete(onComplete)
+  self.deleted = true
+  if onComplete then
+    onComplete()
+  end
+end
+function FakeSocket:reply(result)
+  local last = self.sent[#self.sent]
+  self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
+end
+--- Answer the latest call of a method, wherever it sits among those waiting.
+function FakeSocket:answer(method, result, err)
+  for i = #self.sent, 1, -1 do
+    local frame = self.sent[i]
+    if frame.method == method and not frame.answered then
+      frame.answered = true
+      self.message(self, JSON:encode({ id = frame.id, src = "dev", result = result, error = err }))
+      return frame
+    end
+  end
+end
+function FakeSocket:calls(method)
+  local out = {}
+  for _, frame in ipairs(self.sent) do
+    if frame.method == method then
+      out[#out + 1] = frame
+    end
+  end
+  return out
+end
+function FakeSocket:notify(method, params)
+  self.message(self, JSON:encode({ src = "dev", method = method, params = params }))
+end
+package.loaded["drivers-common-public.module.websocket"] = {
+  new = function(_, url)
+    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+    sockets[#sockets + 1] = s
+    return s
+  end,
+}
+
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+local printed = {}
+local realPrint = print
+print = function(...)
+  printed[#printed + 1] = table.concat({ ... }, " ")
+  realPrint(...)
+end
+local function said(text)
+  for _, line in ipairs(printed) do
+    if line:find(text, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+local lists = {}
+function C4:UpdatePropertyList(name, list)
+  lists[name] = list
+end
+local shown = {}
+function C4:UpdateProperty(name, value)
+  shown[name] = value
+end
+local attribs = {}
+function C4:SetPropertyAttribs(name, attrib)
+  attribs[name] = attrib
+end
+
+local root = F.repoRoot()
+local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
+F.seedProperties(xml)
+F.answerConfig(xml)
+Properties["IP Address"] = "192.0.2.10"
+Properties["Log Level"] = "6 - Ultra"
+Properties["Log Mode"] = "Print"
+
+local proxied = {}
+function C4:SendToProxy(idBinding, command, params)
+  proxied[#proxied + 1] = { id = idBinding, command = command, params = params }
+end
+local told = {}
+function C4:SendToDevice(id, command, params)
+  told[#told + 1] = { to = id, command = command, body = DeserializeSafe(params.body) }
+end
+local function toldTo(id, command)
+  local out = {}
+  for _, t in ipairs(told) do
+    if t.to == id and t.command == command then
+      out[#out + 1] = t.body
+    end
+  end
+  return out
+end
+
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local companions = require("lib.companions")
+local Protocol = require("shelly.blu_protocol")
+local Blu = require("shelly.blu")
+local events = require("lib.events")
+
+-- Companion setups asked for, answered at once.
+local setups = {}
+function companions:setup(needs, options)
+  setups[#setups + 1] = { needs = needs, options = options }
+  return deferred.new():resolve({ kept = 0, rebound = 0, spares = 0, added = #needs, failed = 0, missing = {} })
+end
+
+local HALL, DOOR = "02:00:00:00:b0:01", "02:00:00:00:b0:02"
+local COMPANION = 9000
+
+local ok, err = T.capture(function()
+  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+  OnDriverInit()
+  ShimLateInit()
+end)
+T.truthy("loads and starts", ok, err)
+T.truthy("has Add BLU Devices", type(EC.Add_BLU_Devices) == "function")
+T.eq("BLU Device hidden until the Shelly says it can host", attribs["BLU Device"], 1)
+T.eq("and BLU Key", attribs["BLU Key"], 1)
+
+local s = sockets[#sockets]
+local function sync(config, status)
+  s.established(s)
+  s:reply({ id = "shellyi4g3-02000000b000", mac = "02000000B000", gen = 3, app = "I4G3", ver = "1.6.0" })
+  s:reply(config)
+  s:reply(status)
+end
+local config = {
+  ["input:0"] = { id = 0, type = "button" },
+  ble = {},
+  bthome = {},
+  ["bthomedevice:200"] = { id = 200, addr = HALL, name = "Hall" },
+  ["bthomedevice:201"] = { id = 201, addr = DOOR, name = "Back Door" },
+  ["bthomesensor:200"] = { id = 200, addr = HALL, obj_id = 1, idx = 0 },
+  ["bthomesensor:201"] = { id = 201, addr = DOOR, obj_id = 45, idx = 0, name = "Window" },
+  ["bthomesensor:202"] = { id = 202, addr = DOOR, obj_id = 5, idx = 0 },
+  sys = {},
+}
+local status = {
+  ["input:0"] = { id = 0 },
+  ["bthomedevice:200"] = { id = 200, rssi = -62, battery = 100, packet_id = 40 },
+  ["bthomedevice:201"] = { id = 201, rssi = -70, battery = 96 },
+  ["bthomesensor:200"] = { id = 200, value = 100 },
+  ["bthomesensor:201"] = { id = 201, value = false },
+  ["bthomesensor:202"] = { id = 202, value = 120 },
+}
+sync(config, status)
+for _, frame in ipairs(s:calls("BTHomeDevice.GetKnownObjects")) do
+  frame.answered = true
+  local objects = frame.params.id == 200 and { { obj_id = 58, idx = 0 } } or {}
+  s.message(s, JSON:encode({ id = frame.id, src = "dev", result = { id = frame.params.id, objects = objects } }))
+end
+
+T.section("on sync")
+local hall = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
+local door = bindings:getDynamicBinding(Blu.NAMESPACE, DOOR)
+T.eq("a connection for each BLU device", hall and hall.displayName, "Hall")
+T.eq("named as the Shelly names it", door and door.displayName, "Back Door")
+T.eq("no BLU variables on the Shelly driver", Variables["BLU_1_BATTERY"], nil)
+T.eq("a Shelly with BTHome shows BLU Device", attribs["BLU Device"], 0)
+T.eq("and BLU Key", attribs["BLU Key"], 0)
+
+T.section("BLU setup")
+local blus
+for _, setup in ipairs(setups) do
+  if Select(setup, "needs", 1, "file") == Protocol.FILE then
+    blus = setup
+  end
+end
+T.eq("a Shelly BLU for each device", blus and #blus.needs, 2)
+T.eq("never one left bound to nothing, which may be another device's", blus and blus.options.spares, nil)
+T.eq(
+  "on its connection",
+  blus and (blus.needs[1].binding .. "," .. blus.needs[2].binding),
+  math.min(hall.bindingId, door.bindingId) .. "," .. math.max(hall.bindingId, door.bindingId)
+)
+-- The setup bound one to Hall, which takes its address from the connection.
+ShimSetDevices({
+  [COMPANION] = { deviceName = "Hall", driverFileName = Protocol.FILE, variables = {} },
+  [600] = { deviceName = "Garage Shelly", driverFileName = Protocol.HOST_FILE },
+})
+C4:Bind(C4:GetDeviceID(), hall.bindingId, COMPANION, Protocol.CONSUMER_BINDING, Protocol.CLASS)
+proxied, told = {}, {}
+ReceivedFromProxy(hall.bindingId, Protocol.REFRESH, {})
+local assign = proxied[1] and DeserializeSafe(proxied[1].params.body)
+T.eq("which is given its address", Select(assign, "addr"), HALL)
+local first = toldTo(COMPANION, Protocol.STATE)[1]
+T.eq("and told the device", Select(first, "battery"), 100)
+T.eq("its button", Select(first, "buttons", 1), 0)
+ShimSetDevices({
+  [COMPANION] = {
+    deviceName = "Hall",
+    driverFileName = Protocol.FILE,
+    variables = { ["1001"] = { name = Protocol.ADDRESS_VARIABLE, value = HALL } },
+  },
+})
+local before = #setups
+ExecuteCommand("Set_Up_BLU_Devices", {})
+T.eq("Set Up BLU Devices asks again", #setups, before + 1)
+T.eq("for the device with none", #setups[#setups].needs, 1)
+T.eq("only", setups[#setups].needs[1].binding, door.bindingId)
+
+T.section("what the Shelly hears")
+told = {}
+s:notify("NotifyStatus", { ["bthomedevice:200"] = { id = 200, packet_id = 41 } })
+s:notify("NotifyEvent", { events = { { component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 } } })
+local press = toldTo(COMPANION, Protocol.EVENT)[1]
+T.eq("a press goes to its Shelly BLU", Select(press, "event"), "single_push")
+T.eq("naming the packet", Select(press, "packet"), 41)
+T.eq("from this Shelly", Select(press, "host"), C4:GetDeviceID())
+T.falsy("and isn't taken for an input's", Select(events:getEvents(), "input", "input:200:single"))
+told = {}
+s:notify("NotifyStatus", { ["bthomedevice:200"] = { id = 200, battery = 90 } })
+T.eq("a battery change is told", Select(toldTo(COMPANION, Protocol.STATE), 1, "battery"), 90)
+
+T.section("a Shelly BLU asks after a start")
+told = {}
+ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION }) })
+T.eq("is told the device", #toldTo(COMPANION, Protocol.STATE), 1)
+
+T.section("Add BLU Devices")
+EC.Add_BLU_Devices()
+local start = s:calls("BTHome.StartDeviceDiscovery")[1]
+T.eq("asks the Shelly to look", start and start.params.duration, 30)
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+T.truthy("and says to press each device", said("press each one's button"))
+s:notify("NotifyEvent", {
+  events = {
+    {
+      component = "bthome",
+      event = "device_discovered",
+      device = { addr = "02:00:00:00:b0:03", local_name = "SBMO-003Z", encrypted = false },
+    },
+    {
+      component = "bthome",
+      event = "device_discovered",
+      device = { addr = "02:00:00:00:b0:04", local_name = "SBHT-003C", encrypted = true },
+    },
+    { component = "bthome", event = "discovery_done", device_count = 2 },
+  },
+})
+T.eq(
+  "lists what it found in BLU Device",
+  lists["BLU Device"],
+  "(Select),SBMO-003Z (02:00:00:00:b0:03),SBHT-003C (02:00:00:00:b0:04) encrypted"
+)
+T.truthy("and says so", said("Found 2 BLU device(s)"))
+
+T.section("BLU Device")
+Properties["BLU Key"] = ""
+OPC.BLU_Device("SBHT-003C (02:00:00:00:b0:04) encrypted")
+T.eq("an encrypted one isn't added without its key", #s:calls("BTHome.AddDevice"), 0)
+T.truthy("and says where to type it", said("type its key from the Shelly app in BLU Key"))
+local secret = "0123456789abcdef0123456789abcdef"
+printed = {}
+Properties["BLU Key"] = secret
+OnPropertyChanged("BLU Key")
+OPC.BLU_Device("SBHT-003C (02:00:00:00:b0:04) encrypted")
+local add = s:calls("BTHome.AddDevice")[1]
+T.eq("adds it with its key", add and add.params.config.key, secret)
+local reloads = #s:calls("Shelly.GetConfig")
+s:answer("BTHome.AddDevice", { added = "bthomedevice:202" })
+T.truthy("says it's added", said("Added SBHT-003C"))
+T.eq("clears the key", shown["BLU Key"], "")
+T.eq("drops it from the list", lists["BLU Device"], "(Select),SBMO-003Z (02:00:00:00:b0:03)")
+T.eq("and reads the Shelly's settings again", #s:calls("Shelly.GetConfig"), reloads + 1)
+T.falsy("the key is never logged", said(secret))
+shown["BLU Key"] = nil
+Properties["BLU Key"] = secret
+OPC.BLU_Device("SBMO-003Z (02:00:00:00:b0:03)")
+T.eq("a key left there is cleared when one that doesn't encrypt is picked", shown["BLU Key"], "")
+local plain = s:calls("BTHome.AddDevice")[2]
+T.eq("which is added without it", plain and plain.params.config.key, nil)
+s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
+EC.Add_BLU_Devices()
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+s:notify("NotifyEvent", {
+  events = {
+    {
+      component = "bthome",
+      event = "device_discovered",
+      device = { addr = "02:00:00:00:b0:05", local_name = "SBBT-002C", encrypted = true },
+    },
+    { component = "bthome", event = "discovery_done", device_count = 1 },
+  },
+})
+printed = {}
+shown["BLU Key"] = nil
+Properties["BLU Key"] = secret
+OPC.BLU_Device("SBBT-002C (02:00:00:00:b0:05) encrypted")
+s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
+T.truthy("an add that fails says why", said("Too many devices"))
+T.eq("and clears the key too", shown["BLU Key"], "")
+
+T.section("a Shelly BLU that is another device's")
+ShimSetDevices({
+  [COMPANION] = {
+    deviceName = "Hall",
+    driverFileName = Protocol.FILE,
+    variables = { ["1001"] = { name = Protocol.ADDRESS_VARIABLE, value = HALL } },
+  },
+  [600] = { deviceName = "Garage Shelly", driverFileName = Protocol.HOST_FILE },
+  [C4:GetDeviceID()] = { deviceName = "Hall Shelly", driverFileName = Protocol.HOST_FILE },
+})
+told, printed = {}, {}
+local refusal = { body = SerializeSafe({ addr = DOOR, had = "02:00:00:00:b0:09", device = 9100 }) }
+local asked = #setups
+ExecuteCommand(Protocol.REFUSED, refusal)
+T.eq("asks every Shelly driver to bind it", #toldTo(600, Protocol.ADOPT), 1)
+T.eq("for its device", Select(toldTo(600, Protocol.ADOPT), 1, "addr"), "02:00:00:00:b0:09")
+T.eq("this one too", #toldTo(C4:GetDeviceID(), Protocol.ADOPT), 1)
+T.eq("and sets up nothing yet", #setups, asked)
+ShimFireTimers()
+T.eq("sets the BLU devices up again soon after", #setups, asked + 1)
+T.eq("for the device left without one", Select(setups[#setups], "needs", 1, "binding"), door.bindingId)
+ExecuteCommand(Protocol.REFUSED, refusal)
+ShimFireTimers()
+T.eq("the same refusal again sets nothing up", #setups, asked + 1)
+T.truthy("and says what to do", said("then run Set Up BLU Devices"))
+
+T.section("restart")
+do
+  OBC[hall.bindingId] = nil
+  RFP[hall.bindingId] = nil
+  ShimResetEvents()
+  ShimRestartDirector()
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  T.eq("the connection is back before the Shelly is reached", type(RFP[hall.bindingId]), "function")
+  T.eq("still bound", C4:GetBoundProviderDevice(COMPANION, Protocol.CONSUMER_BINDING), C4:GetDeviceID())
+  s = sockets[#sockets]
+  told = {}
+  sync(config, status)
+  T.eq("and its Shelly BLU is told the device once it is", #toldTo(COMPANION, Protocol.STATE), 1)
+end
+
+T.section("a device removed from the Shelly")
+told = {}
+config["bthomedevice:200"] = nil
+config["bthomesensor:200"] = nil
+sync(config, status)
+T.eq("its Shelly BLU is told it's gone", Select(toldTo(COMPANION, Protocol.GONE), 1, "addr"), HALL)
+T.eq("and its connection goes", bindings:getDynamicBinding(Blu.NAMESPACE, HALL), nil)
+
+T.section("a Shelly that can't host")
+printed = {}
+EC.Add_BLU_Devices()
+s:answer("BTHome.StartDeviceDiscovery", nil, { code = 404, message = "No handler for BTHome.StartDeviceDiscovery" })
+T.truthy("says so", said("can't host BLU devices"))
+sync({ ["input:0"] = { id = 0, type = "button" }, sys = {} }, { ["input:0"] = { id = 0 } })
+T.eq("and one without BTHome hides BLU Device", attribs["BLU Device"], 1)
+
+T.section("the driver removed")
+config["bthomedevice:200"] = { id = 200, addr = HALL, name = "Hall" }
+sync(config, status)
+told = {}
+OnDriverDestroyed()
+T.eq("tells each Shelly BLU", Select(toldTo(COMPANION, Protocol.GONE), 1, "host"), C4:GetDeviceID())
+
+print = realPrint
+T.finish()
