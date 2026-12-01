@@ -644,10 +644,13 @@ function OnDriverLateInit()
   drivercentral:startGate(function(licensed)
     UpdateProperty("Driver Status", licensed and "Online" or drivercentral.UNLICENSED_STATUS)
     if licensed then
+      battery:restore()
       start()
     else
       stopFollowing()
       connection:stop()
+      battery:stop()
+      closeCoiot()
       UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
     end
   end)
