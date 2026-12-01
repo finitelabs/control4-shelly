@@ -356,7 +356,7 @@ function Gen1.config(settings, status, shelly)
     -- As a Gen2 battery device gives it, which tells the driver the device sleeps.
     config.sys.wakeup_period = wakeupPeriod(settings) or 0
   end
-  for key in pairs(Gen1.sensors(status, settings)) do
+  for key in pairs(Gen1.sensors(status, settings, shelly)) do
     config[key] = { id = 0 }
   end
   if rollerMode(settings) then
@@ -447,46 +447,62 @@ local function temperature(value, unit)
   return { tC = n, tF = n * 9 / 5 + 32 }
 end
 
---- A sensor part's status, or one that says it can't read when the device says the sensor failed.
+--- A sensor part's status, or one that says it can't read when the device says the sensor failed or gives no value.
+--- A failed sensor still gives its part, with null values, so it keeps its component and its connection.
 --- @param part table
---- @param entry table
+--- @param entry table|nil nil when the part has no value.
 --- @return table
 local function checked(part, entry)
-  entry.id = 0
-  if part.is_valid == false then
+  if part.is_valid == false or not entry then
     return { id = 0, errors = { "not valid" } }
   end
+  entry.id = 0
   return entry
 end
+
+local WINDOW_MODELS = { ["SHDW-1"] = true, ["SHDW-2"] = true }
+local MOTION_MODELS = { ["SHMOS-01"] = true, ["SHMOS-02"] = true }
 
 --- A sensor device's readings by component: temperature, humidity, flood, illuminance, its contact or motion, and its
 --- battery. A device without a part gives no component for it.
 --- @param status table /status
 --- @param settings table|nil /settings
+--- @param shelly table|nil /shelly, whose type tells a contact sensor from a motion one when its reading is null.
 --- @return table<string, table>
-function Gen1.sensors(status, settings)
+function Gen1.sensors(status, settings, shelly)
   status = list(status)
+  local model = type(shelly) == "table" and shelly.type or nil
   local out = {}
   local tmp = status.tmp
-  if type(tmp) == "table" and (tonumber(tmp.tC) or tonumber(tmp.tF)) then
-    local both = tonumber(tmp.tC) and { tC = tonumber(tmp.tC), tF = tonumber(tmp.tF) } or temperature(tmp.tF, "F")
+  if type(tmp) == "table" then
+    local both
+    if tonumber(tmp.tC) then
+      both = { tC = tonumber(tmp.tC), tF = tonumber(tmp.tF) }
+    else
+      both = temperature(tmp.tF, "F")
+    end
     out["temperature:0"] = checked(tmp, both)
   end
-  if type(status.hum) == "table" and tonumber(status.hum.value) then
-    out["humidity:0"] = checked(status.hum, { rh = tonumber(status.hum.value) })
+  if type(status.hum) == "table" then
+    local rh = tonumber(status.hum.value)
+    out["humidity:0"] = checked(status.hum, rh and { rh = rh })
   end
   if type(status.flood) == "boolean" then
     out["flood:0"] = { id = 0, alarm = status.flood }
   end
-  if type(status.lux) == "table" and tonumber(status.lux.value) then
-    out["illuminance:0"] = checked(status.lux, { lux = tonumber(status.lux.value) })
+  if type(status.lux) == "table" then
+    local lux = tonumber(status.lux.value)
+    out["illuminance:0"] = checked(status.lux, lux and { lux = lux })
   end
   local sensor = status.sensor
-  if type(sensor) == "table" and (sensor.state == "open" or sensor.state == "close") then
-    out["window:0"] = { id = 0, open = sensor.state == "open" }
-  end
-  if type(sensor) == "table" and type(sensor.motion) == "boolean" then
-    out["motion:0"] = { id = 0, motion = sensor.motion }
+  if type(sensor) == "table" then
+    local open = sensor.state == "open" or sensor.state == "close"
+    if open or WINDOW_MODELS[model] then
+      out["window:0"] = checked(sensor, open and { open = sensor.state == "open" } or nil)
+    end
+    if type(sensor.motion) == "boolean" or MOTION_MODELS[model] then
+      out["motion:0"] = checked(sensor, type(sensor.motion) == "boolean" and { motion = sensor.motion } or nil)
+    end
   end
   if type(status.bat) == "table" and tonumber(status.bat.value) then
     -- A device that doesn't sleep stays reachable, as one on external power does.
@@ -619,7 +635,7 @@ function Gen1.status(status, settings, shelly)
       out["input:" .. (i - 1)] = { id = i - 1, state = tonumber(input.input) == 1 }
     end
   end
-  for key, value in pairs(Gen1.sensors(status, settings)) do
+  for key, value in pairs(Gen1.sensors(status, settings, shelly)) do
     out[key] = value
   end
   local wifi = list(status.wifi_sta)

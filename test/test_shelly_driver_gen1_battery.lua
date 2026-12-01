@@ -46,6 +46,25 @@ local function waiting(pattern)
     end
   end
 end
+--- Answer every waiting request as the device does while awake, until none is left.
+local function serve(answers)
+  local again = true
+  while again do
+    again = false
+    for _, r in ipairs(requests) do
+      if not r.done then
+        for _, a in ipairs(answers) do
+          if r.url:find(a[1]) then
+            r.done = true
+            r.d:resolve({ code = 200, body = a[2] })
+            again = true
+            break
+          end
+        end
+      end
+    end
+  end
+end
 local function settle()
   for _, r in ipairs(requests) do
     r.done = true
@@ -219,6 +238,27 @@ do
     answer("/shelly$", nil, 0)
   end
   T.eq("a device known to sleep shows Sleeping, not Offline", Properties["Connection Status"], "Sleeping")
+end
+
+T.section("a temperature sensor that fails")
+do
+  local faulted = {}
+  for k, v in pairs(STATUS) do
+    faulted[k] = v
+  end
+  faulted.tmp = { units = "C", is_valid = false }
+  faulted.hum = { value = 58, is_valid = true }
+  T.eq("its call answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=58&id=x"), "200")
+  serve({
+    { "/shelly$", SHELLY },
+    { "/settings$", SETTINGS },
+    { "/status$", faulted },
+    { "/settings/actions$", ACTIONS },
+  })
+  T.eq("read while awake", Properties["Connection Status"], "Connected")
+  T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
+  T.eq("which tells no reading", Variables["TEMPERATURE_C"], nil)
+  T.eq("the humidity still read", Variables["HUMIDITY"], "58")
 end
 
 T.finish()

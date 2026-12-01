@@ -118,6 +118,18 @@ do
 
   local failed = Gen1.status({ tmp = { tC = 85, is_valid = false } }, {}, {})
   T.eq("a failed sensor has no reading", failed["temperature:0"], { id = 0, errors = { "not valid" } })
+  -- A sensor that fails gives its part with null values, which JSON decoding leaves out.
+  local nulls = { tmp = { is_valid = false }, hum = { is_valid = false }, lux = { is_valid = false }, sensor = {} }
+  local kept = Gen1.config({}, nulls, { type = "SHDW-2" })
+  for _, key in ipairs({ "temperature:0", "humidity:0", "illuminance:0", "window:0" }) do
+    T.truthy("a failed " .. key .. " keeps its component", kept[key])
+  end
+  T.eq(
+    "a contact with no state has no reading",
+    Gen1.status(nulls, {}, { type = "SHDW-2" })["window:0"],
+    { id = 0, errors = { "not valid" } }
+  )
+  T.truthy("nor does a Motion with none", Gen1.status({ sensor = {} }, {}, { type = "SHMOS-01" })["motion:0"].errors)
 end
 
 T.section("what an action URL call reports")
