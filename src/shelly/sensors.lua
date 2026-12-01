@@ -27,6 +27,7 @@ local log = require("lib.logging")
 local persist = require("lib.persist")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -572,7 +573,7 @@ function Sensors:sync(config, status)
     local component = key:match("^(.+):[a-z]+$")
     local keep = (key == BATTERY_LOW_EVENT and liveVariables.BATTERY) or liveContacts[component]
     if not keep then
-      events:deleteEvent(Sensors.EVENTS_NAMESPACE, key)
+      programming.dropEvent(Sensors.EVENTS_NAMESPACE, key)
     end
   end
   for name, value in pairs(values:getValues()) do

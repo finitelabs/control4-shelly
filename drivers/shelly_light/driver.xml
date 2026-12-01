@@ -84,10 +84,27 @@
         <description>Enter only a code from Finite Labs support. It opens the Lua window for an hour.</description>
         <password>true</password>
       </property>
+      <property>
+        <name>Cloud Monitoring</name>
+        <type>LIST</type>
+        <default>Enabled</default>
+        <items>
+          <item>Disabled</item>
+          <item>Enabled</item>
+        </items>
+        <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
+      </property>
       <!-- #endif -->
     </properties>
     <commands/>
-    <actions/>
+    <actions>
+      <!-- #ifdef DRIVERCENTRAL -->
+      <action>
+        <name>Diagnostics Snapshot</name>
+        <command>DiagnosticsSnapshot</command>
+      </action>
+      <!-- #endif -->
+    </actions>
   </config>
   <!-- The light's capabilities are the build's, written from the profile the driver gives Light.new. -->
   <capabilities/>
@@ -154,6 +171,7 @@
           <classname>LIGHT_V2</classname>
         </class>
       </classes>
+      <hidden>True</hidden>
     </connection>
     <connection>
       <id>5002</id>
@@ -169,6 +187,7 @@
           <classname>SHELLY_LIGHT</classname>
         </class>
       </classes>
+      <hidden>False</hidden>
     </connection>
   </connections>
 </devicedata>

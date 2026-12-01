@@ -21,6 +21,9 @@ ______________________________________________________________________
 
 # <span style="color:#4594D1">Overview</span>
 
+> DISCLAIMER: This software is neither affiliated with nor endorsed by either
+> Control4 or Shelly.
+
 A Control4 light for one light of a Shelly: a dimmer channel, a color channel, a
 color channel with white, or a tunable white channel. The **Shelly** driver owns
 the connection to the device; this driver binds to it and shows the light in
@@ -31,12 +34,16 @@ Navigator, keypads and programming like any other Control4 light.
 <div style="font-size: small">
 
 - [System Requirements](#system-requirements)
+- [Features](#features)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
+  <!-- #ifdef DRIVERCENTRAL -->
+  - [Driver Actions](#driver-actions)
+  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
   - [Variables](#variables)
@@ -53,6 +60,13 @@ Navigator, keypads and programming like any other Control4 light.
 > [!NOTE]
 > Dim-To-Warm, the on modes and stopping a ramp part way need OS 3.3.2 or later.
 > Below it the light works without them.
+
+# <span style="color:#4594D1">Features</span>
+
+- On, off and level, with ramps the light runs itself
+- Full color and tunable white on a light that has them
+- Keypad button links with LEDs that follow the light
+- Power and energy variables on a Shelly that meters its lights
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -163,20 +177,44 @@ Leave it blank unless Finite Labs support gives you a code: for an hour, it
 opens Composer's Lua tab to this driver and adds `5 - Trace` and `6 - Ultra` to
 Log Level.
 
+#### Cloud Monitoring \[ Disabled | **_Enabled_** \]
+
+When Enabled, the driver sends Finite Labs a short report once an hour, and a
+report of each error it hits, at most 10 a minute, so problems in the driver can
+be found and fixed. Set it to Disabled to send nothing.
+
+A report holds the controller's MAC address and OS version, the driver's name,
+version, device ID and DriverCentral license status, how much memory the driver
+uses, and the sizes of its largest internal tables. An error report also holds
+the error message and where in the driver it happened. Before a message is sent,
+anything in it that looks like a password, token, key, network address or email
+address is removed.
+
+<!-- #endif -->
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+## Driver Actions
+
+### Diagnostics Snapshot
+
+Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
+Monitoring is Enabled.
+
 <!-- #endif -->
 
 ## Connections
 
-### Shelly
+### Shelly (consumer)
 
 Binds to a **Light N** connection of the Shelly driver. Each Shelly Light binds
 to one light.
 
-### Light
+### Light (provider)
 
 The light's Control4 light connection.
 
-### On Button Link / Toggle Button Link / Off Button Link
+### On Button Link / Toggle Button Link / Off Button Link (provider)
 
 Bind these to keypad buttons to turn the light on, toggle it, or turn it off,
 with the button's LEDs following the light.
@@ -187,15 +225,14 @@ The light's events, conditionals and commands are Control4's own for a light.
 
 ## Variables
 
-### POWER (number)
+<div style="font-size: small">
 
-The light's power in watts, on a Shelly that meters its lights, as the device
-reports it. It is absent on one that doesn't.
+| Variable | Type   | Description                                                               |
+| -------- | ------ | ------------------------------------------------------------------------- |
+| `POWER`  | Number | The light's power in watts, on a Shelly that meters its lights.           |
+| `ENERGY` | Number | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
-### ENERGY (number)
-
-The energy the light has used in kWh, as the device counts it, on a Shelly that
-meters its lights.
+</div>
 
 # <span style="color:#4594D1">Support</span>
 
@@ -212,6 +249,8 @@ If you have any questions or issues, you can file an issue on GitHub:
 https://github.com/finitelabs/control4-shelly/issues/new
 
 > Include the driver version and the controller's OS version in the issue.
+
+<a href="https://www.buymeacoffee.com/derek.miller" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 <!-- #endif -->
 

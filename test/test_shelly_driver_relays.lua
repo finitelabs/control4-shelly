@@ -10,6 +10,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+require("shelly_quiet_http")
 local JSON = require("JSON")
 
 -- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.

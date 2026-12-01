@@ -17,13 +17,16 @@ local Protocol = require("shelly.light_protocol")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
+local diagnostics = require("lib.diagnostics")
 local updateSettings = require("lib.update-settings")
 --#endif
+
+gInitialized = false
 
 local PROXY_BINDING = 5001
 local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 
-local adapter = Adapter.new(SHELLY_BINDING)
+local adapter = Adapter:new(SHELLY_BINDING)
 
 local light = Light.new(adapter, {
   api = Types.API,
@@ -105,6 +108,10 @@ function OnDriverLateInit()
   light:start()
 end
 
+--#ifdef DRIVERCENTRAL
+OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
+--#endif
+
 ---------------------------------------------------------------------------
 -- Property handlers
 ---------------------------------------------------------------------------
@@ -138,6 +145,17 @@ end
 --- Not logged: the value is the code.
 function OPC.Support_Code(propertyValue)
   supportCode:enter(propertyValue)
+end
+
+--- Turns Cloud Monitoring on or off.
+--- @param propertyValue string
+function OPC.Cloud_Monitoring(propertyValue)
+  diagnostics:setEnabled(propertyValue == "Enabled")
+end
+
+--- Prints a diagnostics report, and sends it while Cloud Monitoring is on.
+function EC.DiagnosticsSnapshot()
+  diagnostics:dumpSnapshot()
 end
 --#endif
 

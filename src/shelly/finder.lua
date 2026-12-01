@@ -10,12 +10,13 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+local diagnostics = require("lib.diagnostics")
 local Discovery = require("shelly.discovery")
 local Gen1 = require("shelly.gen1")
 
 --- Between one add and the next, so Director keeps up.
-local ADD_SPACING_MS = 5000
-local ADD_TIMEOUT_MS = 30000
+local ADD_SPACING_MS = 5 * ONE_SECOND
+local ADD_TIMEOUT_MS = 30 * ONE_SECOND
 
 --- @class ShellyKnown
 --- @field id integer The driver's device id.
@@ -102,13 +103,13 @@ end
 local function add(file, room, device)
   local d, settled = deferred.new(), false
   local name = Finder.nameFor(device)
-  local timer = "Shelly.Add." .. device.key
+  local timer = "ShellyAdd_" .. device.key
   SetTimer(timer, ADD_TIMEOUT_MS, function()
     settled = true
     d:reject(string.format("no answer to adding %s in %d s", name, ADD_TIMEOUT_MS / 1000))
   end)
   log:info("Adding %s for the Shelly at %s in room %s", name, device.ip, room)
-  C4:AddDevice(file, room, name, function(deviceId, info)
+  local function added(deviceId, info)
     deviceId = tointeger(deviceId)
     if deviceId == 0 then
       deviceId = nil
@@ -129,7 +130,11 @@ local function add(file, room, device)
       log:warn("The controller could not add %s: %s", file, type(info) == "table" and info.Value or "")
     end
     d:resolve(deviceId)
-  end)
+  end
+  --#ifdef DRIVERCENTRAL
+  added = diagnostics:wrap(added, "Shelly.AddDevice")
+  --#endif
+  C4:AddDevice(file, room, name, added)
   return d
 end
 
@@ -176,10 +181,9 @@ function Finder.add(file, room, devices)
       end)
       :next(function()
         if devices[i + 1] then
-          SetTimer("Shelly.AddSpacing", ADD_SPACING_MS, nextOne)
-        else
-          nextOne()
+          return delay(ADD_SPACING_MS):next(nextOne)
         end
+        nextOne()
       end)
   end
   nextOne()

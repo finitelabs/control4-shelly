@@ -27,6 +27,7 @@ require("lib.utils")
 --- @field connected fun(): boolean Whether the device is connected.
 --- @field items table<string, ShellyShadeItem> The shades, by connection key.
 --- @field covers table<string, ShellyShadeItem[]> The shades, by their cover's component key.
+--- @field taken table<string, integer> By cover, how many statuses were taken, so an older read's answer is dropped.
 local Shades = {}
 Shades.__index = Shades
 
@@ -66,6 +67,7 @@ function Shades:new(call, connected)
   end
   instance.items = {}
   instance.covers = {}
+  instance.taken = {}
   return instance
 end
 
@@ -218,8 +220,10 @@ function Shades:refresh(item)
     self:tell(item, "answer")
     return
   end
+  -- A Gen1 read is its own request beside the status reads, so one taken since it was sent is newer than its answer.
+  local taken = self.taken[item.cover]
   self.call("Cover.GetStatus", { id = item.id }):next(function(status)
-    if type(status) == "table" then
+    if type(status) == "table" and taken == self.taken[item.cover] then
       for _, each in ipairs(self.covers[item.cover] or {}) do
         each.status = status
       end
@@ -267,7 +271,7 @@ end
 --- @param name string
 --- @return ShellyShadeItem|nil
 function Shades:_add(key, id, aspect, name)
-  local binding = bindings:getOrAddDynamicBinding(Shades.BINDINGS_NAMESPACE, key, "CONTROL", true, name, Protocol.CLASS)
+  local binding = bindings:getOrAddDynamicBinding(Shades.BINDINGS_NAMESPACE, key, "PROXY", true, name, Protocol.CLASS)
   if not binding then
     log:warn("%s: could not add its shade connection", name)
     return nil
@@ -356,6 +360,7 @@ function Shades:sync(config, status)
     if item then
       present[found.key] = true
       item.status = Select(status, item.cover)
+      self.taken[item.cover] = (self.taken[item.cover] or 0) + 1
       item.calibrated = calibrated(item.status)
     end
   end
@@ -387,6 +392,7 @@ function Shades:changed(key, status)
     return false
   end
   local resync = false
+  self.taken[key] = (self.taken[key] or 0) + 1
   for _, item in ipairs(self.covers[key] or {}) do
     -- The status table may be the one the connection merges into, so compare with what was last seen.
     if item.calibrated ~= calibrated(status) then

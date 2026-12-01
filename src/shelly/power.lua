@@ -12,6 +12,7 @@
 local log = require("lib.logging")
 local constants = require("constants")
 local events = require("lib.events")
+local programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -270,7 +271,7 @@ function Power:sync(config, status)
   for key, _ in pairs(Select(events:getEvents(), Power.EVENTS_NAMESPACE) or {}) do
     local component = key:match("^(.+):[a-z_]+$")
     if not live[component] then
-      events:deleteEvent(Power.EVENTS_NAMESPACE, key)
+      programming.dropEvent(Power.EVENTS_NAMESPACE, key)
     end
   end
   for n = 1, Power.LEVEL_OUTPUTS do

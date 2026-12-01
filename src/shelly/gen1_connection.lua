@@ -34,11 +34,11 @@ local Wake = require("shelly.wake")
 local STATUS = Connection.STATUS
 
 --- Seconds between reconnects, doubling up to the cap.
-local RECONNECT_FIRST = 5
-local RECONNECT_CAP = 300
+local RECONNECT_FIRST_S = 5
+local RECONNECT_CAP_S = 300
 
 --- How long a request may take, in seconds.
-local REQUEST_TIMEOUT = 10
+local REQUEST_TIMEOUT_S = 10
 
 local Gen1Connection = {}
 Gen1Connection.__index = Gen1Connection
@@ -64,7 +64,7 @@ Gen1Connection.ACTION_PATH = "/gen1"
 
 --- How long after a read told a press its action URL call may still come for it: about as long as a sleeping button
 --- stays awake.
-Gen1Connection.PRESS_READ_MS = 10000
+Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 
 --- @class ShellyGen1Connection
 --- @field host string
@@ -84,6 +84,7 @@ Gen1Connection.PRESS_READ_MS = 10000
 ---   a read that counts them doesn't tell them again.
 --- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
 ---   URL call for that same press, arriving after the read, doesn't tell it again.
+--- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
@@ -94,7 +95,7 @@ function Gen1Connection:new(opts)
   instance.timerPrefix = opts.timerPrefix
   instance.get = opts.get
     or function(url, headers)
-      return http:get(url, headers, { timeout = REQUEST_TIMEOUT, privateUrl = true })
+      return http:get(url, headers, { timeout = REQUEST_TIMEOUT_S, privateUrl = true })
     end
   instance.host = ""
   instance.username = "admin"
@@ -108,7 +109,7 @@ function Gen1Connection:new(opts)
   instance.connected = false
   instance.tlsPort = nil
   instance.generation = 0
-  instance.delay = RECONNECT_FIRST
+  instance.delay = RECONNECT_FIRST_S
   instance.reading = false
   instance.readAgain = false
   instance.readFailures = 0
@@ -116,6 +117,7 @@ function Gen1Connection:new(opts)
   instance.coiotHeard = false
   instance.sleepy = false
   instance.pressExpected, instance.pressReadAt = {}, {}
+  instance.reports = 0
   return instance
 end
 
@@ -137,7 +139,7 @@ function Gen1Connection:configure(host, password, username)
   self.host = host or ""
   self.passwordText = password or ""
   self.username = not IsEmpty(username) and username or "admin"
-  self.delay = RECONNECT_FIRST
+  self.delay = RECONNECT_FIRST_S
   self:connect()
 end
 
@@ -188,7 +190,7 @@ end
 --- @private
 function Gen1Connection:_scheduleReconnect()
   local wait = self.delay
-  self.delay = math.min(self.delay * 2, RECONNECT_CAP)
+  self.delay = math.min(self.delay * 2, RECONNECT_CAP_S)
   SetTimer(self:_timer("Reconnect"), wait * ONE_SECOND, function()
     self:connect()
   end)
@@ -200,7 +202,7 @@ function Gen1Connection:_failed(err)
   if self.sleepy and Select(err, "code") ~= 401 then
     log:debug("%s is asleep: %s", self.host, tostring(Select(err, "message")))
     self:_drop()
-    self.delay = RECONNECT_FIRST
+    self.delay = RECONNECT_FIRST_S
     self:_setStatus(STATUS.SLEEPING, false)
     return
   end
@@ -283,7 +285,7 @@ function Gen1Connection:_connected(shelly, settings, raw)
   self.awaitingMode = nil
   self.connected = true
   self.readFailures = 0
-  self.delay = RECONNECT_FIRST
+  self.delay = RECONNECT_FIRST_S
   self.coiotHeard = false
   self.pressExpected, self.pressReadAt = {}, {}
   self:_setStatus(STATUS.CONNECTED, true)
@@ -459,14 +461,20 @@ function Gen1Connection:read()
   end
   self.reading = true
   CancelTimer(self:_timer("Poll"))
-  local generation = self.generation
+  local generation, reports = self.generation, self.reports
   self:_get("/status"):next(function(raw)
     if generation ~= self.generation then
       return
     end
     self.reading = false
     self.readFailures = 0
-    self:_take(raw)
+    if reports ~= self.reports then
+      -- An action's call came after this read was sent, so the read may show the state from before it.
+      log:trace("Discarding a /status read sent before an action's call")
+      self.readAgain = true
+    else
+      self:_take(raw)
+    end
     if self.readAgain then
       self.readAgain = false
       self:read()
@@ -569,11 +577,7 @@ function Gen1Connection:call(method, params)
       :_get("/ota/check")
       :next(function()
         -- The device looks in the background; /ota shows what it found once it has.
-        local found = deferred.new()
-        SetTimer(self:_timer("OtaCheck"), Gen1Connection.OTA_CHECK_MS, function()
-          found:resolve()
-        end)
-        return found
+        return delay(Gen1Connection.OTA_CHECK_MS)
       end)
       :next(function()
         return self:_get("/ota")
@@ -611,7 +615,7 @@ function Gen1Connection:setSleepy(sleepy)
   self.sleepy = sleepy == true
   if self.sleepy and not self.connected and Timer[self:_timer("Reconnect")] then
     CancelTimer(self:_timer("Reconnect"))
-    self.delay = RECONNECT_FIRST
+    self.delay = RECONNECT_FIRST_S
     self:_setStatus(STATUS.SLEEPING, false)
   end
 end
@@ -621,6 +625,9 @@ end
 --- @param params table<string, string> The call's query.
 function Gen1Connection:report(params)
   local patches, press = Gen1.report(params)
+  if next(patches) then
+    self.reports = self.reports + 1
+  end
   local keys = {}
   for key in pairs(patches) do
     keys[#keys + 1] = key

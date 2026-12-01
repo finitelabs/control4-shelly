@@ -84,6 +84,16 @@
         <description>Enter only a code from Finite Labs support. It opens the Lua window for an hour.</description>
         <password>true</password>
       </property>
+      <property>
+        <name>Cloud Monitoring</name>
+        <type>LIST</type>
+        <default>Enabled</default>
+        <items>
+          <item>Disabled</item>
+          <item>Enabled</item>
+        </items>
+        <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
+      </property>
       <!-- #endif -->
       <property>
         <name>Device Settings</name>
@@ -109,12 +119,23 @@
         <description>Yes if Open closes the shade; Level Only if just the level is backwards.</description>
       </property>
     </properties>
-    <commands/>
+    <commands>
+      <command>
+        <name>Calibrate</name>
+        <description>Calibrate NAME</description>
+      </command>
+    </commands>
     <actions>
       <action>
         <name>Calibrate</name>
         <command>Calibrate</command>
       </action>
+      <!-- #ifdef DRIVERCENTRAL -->
+      <action>
+        <name>Diagnostics Snapshot</name>
+        <command>DiagnosticsSnapshot</command>
+      </action>
+      <!-- #endif -->
     </actions>
   </config>
   <capabilities>
@@ -145,6 +166,7 @@
           <classname>BLIND</classname>
         </class>
       </classes>
+      <hidden>True</hidden>
     </connection>
     <connection>
       <id>5002</id>
@@ -160,6 +182,7 @@
           <classname>SHELLY_SHADE</classname>
         </class>
       </classes>
+      <hidden>False</hidden>
     </connection>
   </connections>
 </devicedata>

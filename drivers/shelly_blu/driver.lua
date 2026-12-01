@@ -18,8 +18,11 @@ local Protocol = require("shelly.blu_protocol")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
+local diagnostics = require("lib.diagnostics")
 local updateSettings = require("lib.update-settings")
 --#endif
+
+gInitialized = false
 
 local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 
@@ -27,8 +30,8 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- @type integer|nil
 local gDuplicateOf = nil
 
---- @type ShellyBluDevice
-local device
+--- The device, told its status and host once the handlers below are set.
+local device = BluDevice:new()
 
 local function showStatus()
   if not gInitialized then
@@ -50,12 +53,13 @@ local function showStatus()
   UpdateProperty("Driver Status", status)
 end
 
-device = BluDevice:new(function()
+device.onStatus = function()
   showStatus()
-end, function(name, rssi)
+end
+device.onHost = function(name, rssi)
   UpdateProperty("Last Host", name or "")
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
-end)
+end
 
 --- Ask every Shelly driver for the device.
 local function askHosts()
@@ -139,10 +143,10 @@ end
 
 function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
-  events:restoreEvents()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
+  events:restoreEvents()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end
@@ -154,6 +158,10 @@ function OnDriverLateInit()
   end, true)
   SendToProxy(SHELLY_BINDING, Protocol.REFRESH, {}, "NOTIFY")
 end
+
+--#ifdef DRIVERCENTRAL
+OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
+--#endif
 
 ---------------------------------------------------------------------------
 -- Property handlers
@@ -188,6 +196,17 @@ end
 --- Not logged: the value is the code.
 function OPC.Support_Code(propertyValue)
   supportCode:enter(propertyValue)
+end
+
+--- Turns Cloud Monitoring on or off.
+--- @param propertyValue string
+function OPC.Cloud_Monitoring(propertyValue)
+  diagnostics:setEnabled(propertyValue == "Enabled")
+end
+
+--- Prints a diagnostics report, and sends it while Cloud Monitoring is on.
+function EC.DiagnosticsSnapshot()
+  diagnostics:dumpSnapshot()
 end
 --#endif
 

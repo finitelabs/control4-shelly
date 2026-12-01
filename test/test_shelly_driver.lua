@@ -9,6 +9,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+require("shelly_quiet_http")
 local JSON = require("JSON")
 
 -- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
@@ -86,6 +87,22 @@ local function lastValue(name)
   end
 end
 
+-- The OSS build's updater, faked: each call is counted with the repo it names.
+local updaterCalls = {}
+package.loaded["lib.github-updater"] = {
+  updateAll = function(_, repo, filenames, prerelease, force)
+    updaterCalls[#updaterCalls + 1] = { repo = repo, filenames = filenames, prerelease = prerelease, force = force }
+    return require("deferred").new():resolve({})
+  end,
+}
+
+local cleared = {}
+function C4:SetBindingAddress(id, address)
+  if address == "" then
+    cleared[#cleared + 1] = id
+  end
+end
+
 local ok, err, output = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
   OnDriverInit()
@@ -144,5 +161,81 @@ local live = socket()
 OnDriverDestroyed()
 T.truthy("removing the driver closes the socket", live.deleted)
 T.falsy("and stops the reconnects", Timer["ShellyReconnect"] ~= nil)
+
+-- Last: firing every timer also ends Debug Mode's trace window.
+T.section("updates in the OSS build")
+ExecuteCommand("Update_Drivers", {})
+T.eq(
+  "Update Drivers updates the suite from its repo",
+  updaterCalls[1] and updaterCalls[1].repo,
+  "finitelabs/control4-shelly"
+)
+T.eq("forced", updaterCalls[1] and updaterCalls[1].force, true)
+Properties["Automatic Updates"] = "On"
+ShimFireTimers()
+T.eq("and with Automatic Updates on, the check runs on its own", #updaterCalls, 2)
+T.eq("unforced", updaterCalls[2] and updaterCalls[2].force, nil)
+
+T.section("each companion's connection to the Shelly shows in Composer")
+for d, class in pairs({ shelly_light = "SHELLY_LIGHT", shelly_shade = "SHELLY_SHADE", shelly_blu = "SHELLY_BLU" }) do
+  local dx = assert(io.open(root .. "/drivers/" .. d .. "/driver.xml")):read("*a")
+  local shown
+  for conn in dx:gmatch("<connection>(.-)</connection>") do
+    if
+      conn:find("<classname>" .. class .. "</classname>", 1, true) and conn:find("<consumer>True</consumer>", 1, true)
+    then
+      shown = conn:match("<hidden>(%a+)</hidden>")
+    end
+  end
+  T.eq(d, shown, "False")
+end
+
+T.section("programmable device actions")
+do
+  local commands = xml:match("<commands>(.-)</commands>") or ""
+  for _, name in ipairs({
+    "Refresh Device",
+    "Calibrate",
+    "Check for Firmware Update",
+    "Update Firmware",
+    "Restart Device",
+  }) do
+    T.contains(name .. " can be programmed", commands, "<name>" .. name .. "</name>")
+    T.eq("and runs the action's handler", type(EC[name:gsub(" ", "_")]), "function")
+  end
+  local shade = assert(io.open(root .. "/drivers/shelly_shade/driver.xml")):read("*a")
+  T.contains("a Shelly Shade's Calibrate too", shade:match("<commands>(.-)</commands>") or "", "<name>Calibrate</name>")
+end
+
+T.section("a conditional for the connection")
+do
+  T.contains("in programming", xml, "<name>SHELLY_CONNECTED</name>")
+
+  T.eq(
+    "Disconnected while not connected",
+    TC.SHELLY_CONNECTED("SHELLY_CONNECTED", { VALUE = "Disconnected", LOGIC = "EQUAL" }),
+    true
+  )
+  T.eq("not Connected", TC.SHELLY_CONNECTED("SHELLY_CONNECTED", { VALUE = "Connected", LOGIC = "EQUAL" }), false)
+  T.eq(
+    "NOT_EQUAL turns it",
+    TC.SHELLY_CONNECTED("SHELLY_CONNECTED", { VALUE = "Connected", LOGIC = "NOT_EQUAL" }),
+    true
+  )
+end
+
+T.section("device connection addresses at init")
+T.eq("clears every one left set by the last run", #cleared, 100)
+T.eq("from 6100", cleared[1], 6100)
+T.eq("to 6199", cleared[100], 6199)
+
+T.section("Cloud Monitoring in every driver of the suite")
+for _, d in ipairs({ "shelly", "shelly_light", "shelly_shade", "shelly_blu" }) do
+  local dx = assert(io.open(root .. "/drivers/" .. d .. "/driver.xml")):read("*a")
+  local dl = assert(io.open(root .. "/drivers/" .. d .. "/driver.lua")):read("*a")
+  T.contains(d .. " offers Cloud Monitoring", dx, "<name>Cloud Monitoring</name>")
+  T.contains(d .. " offers a Diagnostics Snapshot", dx, "<command>DiagnosticsSnapshot</command>")
+  T.contains(d .. " reports its late init", dl, "diagnostics:wrapLateInit(OnDriverLateInit)")
+end
 
 T.finish()

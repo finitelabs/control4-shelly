@@ -1,3 +1,13 @@
+--- Shelly: one Shelly device, Gen1 to Gen4, on the local network. It shows the device's outputs, inputs, sensors and
+--- meters itself, and owns the suite's companions: a Shelly Light or Shelly Shade binds to the light or shade
+--- connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol), and each Shelly BLU, found by
+--- its address, is sent the reports of the BLU devices the Shelly hears (shelly.blu_protocol). In the OSS build it
+--- also updates every driver of the suite.
+
+--#ifndef DRIVERCENTRAL
+DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
+--#endif
+
 require("lib.utils")
 require("drivers-common-public.global.handlers")
 require("drivers-common-public.global.lib")
@@ -28,11 +38,18 @@ local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
 local System = require("shelly.system")
+local updateSettings = require("lib.update-settings")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
-local updateSettings = require("lib.update-settings")
+local diagnostics = require("lib.diagnostics")
 --#endif
+--#ifndef DRIVERCENTRAL
+local driverFilenames = require("lib.driver-filenames")
+local githubUpdater = require("lib.github-updater")
+--#endif
+
+gInitialized = false
 
 --- Static event ids from driver.xml.
 local EVENT = {
@@ -356,7 +373,7 @@ local function withCallbacks(extra)
   return extra
 end
 
-connection = Link.new({
+connection = Link:new({
   gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" })),
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
@@ -375,6 +392,8 @@ connection = Link.new({
   onStatus = callbacks.onStatus,
   onGen = function(gen)
     persist:set(GEN_PERSIST_KEY, gen)
+    -- A Gen1 light fades for at most 5 s, which its Shelly Light offers and times its ramps by.
+    lights.maxFadeMs = gen == 1 and Gen1.MAX_TRANSITION_MS or nil
     showGen1()
     if gen ~= 1 then
       battery:serve(false)
@@ -539,6 +558,38 @@ local function start()
   end
 end
 
+--#ifndef DRIVERCENTRAL
+--- Update every driver the repo builds from GitHub. One Shelly item, the lowest id, checks for the whole project.
+--- @param forceUpdate? boolean Update even when the drivers are up to date.
+function UpdateDrivers(forceUpdate)
+  log:trace("UpdateDrivers(%s)", forceUpdate)
+  githubUpdater
+    :updateAll(DRIVER_GITHUB_REPO, driverFilenames, Properties["Update Channel"] == "Prerelease", forceUpdate)
+    :next(function(updatedDrivers)
+      if not IsEmpty(updatedDrivers) then
+        log:info("Updated driver(s): %s", table.concat(updatedDrivers, ","))
+      else
+        log:info("No driver updates available")
+      end
+    end, function(err)
+      log:error("An error occurred updating drivers: %s", err)
+    end)
+end
+
+--- Whether this is the Shelly item with the lowest id, the one that checks for updates.
+--- @return boolean
+local function isUpdateLeader()
+  local lowest
+  for id, _ in pairs(C4:GetDevicesByC4iName(C4:GetDriverFileName()) or {}) do
+    id = tointeger(id)
+    if id and (lowest == nil or id < lowest) then
+      lowest = id
+    end
+  end
+  return lowest == nil or lowest == C4:GetDeviceID()
+end
+--#endif
+
 function OnDriverInit()
   --#ifdef DRIVERCENTRAL
   drivercentral:startClient()
@@ -549,6 +600,11 @@ function OnDriverInit()
   log:setLogName(C4:GetDeviceData(C4:GetDeviceID(), "name"))
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
+  -- A device connection's close timer dies with the old run on an update, so its 6100-6199 address can stay set.
+  -- Clear the addresses only: a disconnect would fire each stale binding's offline handler and take a binding again.
+  for i = 6100, 6199 do
+    pcall(C4.SetBindingAddress, C4, i, "")
+  end
   log:trace("OnDriverInit()")
   bindings:restoreBindings()
   values:restoreValues()
@@ -578,10 +634,10 @@ end
 
 function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
-  events:restoreEvents()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
+  events:restoreEvents()
 
   -- Fire OnPropertyChanged once per property to set initial globals. The router runs each
   -- handler in its own xpcall and reports a failure itself, so one property's error doesn't
@@ -589,22 +645,37 @@ function OnDriverLateInit()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end
+  --#ifndef DRIVERCENTRAL
+  SetTimer("UpdateCheck", 30 * ONE_MINUTE, function()
+    if isUpdateLeader() and toboolean(Properties["Automatic Updates"]) then
+      log:info("Checking for driver updates")
+      UpdateDrivers()
+    end
+  end, true)
+  --#endif
   gInitialized = true
   UpdateProperty("Driver Status", "Online")
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(function(licensed)
     UpdateProperty("Driver Status", licensed and "Online" or drivercentral.UNLICENSED_STATUS)
     if licensed then
+      battery:restore()
       start()
     else
       stopFollowing()
       connection:stop()
+      battery:stop()
+      closeCoiot()
       UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
     end
   end)
   --#endif
   start()
 end
+
+--#ifdef DRIVERCENTRAL
+OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
+--#endif
 
 function OPC.Driver_Status(propertyValue)
   log:trace("OPC.Driver_Status('%s')", propertyValue)
@@ -619,7 +690,6 @@ function OPC.Driver_Version(propertyValue)
   C4:UpdateProperty("Driver Version", C4:GetDriverConfigInfo("version"))
 end
 
---#ifdef DRIVERCENTRAL
 function OPC.Automatic_Updates(propertyValue)
   log:trace("OPC.Automatic_Updates('%s')", propertyValue)
   if gInitialized then
@@ -627,15 +697,42 @@ function OPC.Automatic_Updates(propertyValue)
   end
 end
 
+--#ifndef DRIVERCENTRAL
+function OPC.Update_Channel(propertyValue)
+  log:trace("OPC.Update_Channel('%s')", propertyValue)
+  if gInitialized then
+    updateSettings:share("Update Channel", propertyValue)
+  end
+end
+
+function EC.Update_Drivers(_params)
+  log:trace("EC.Update_Drivers()")
+  log:print("Updating drivers")
+  UpdateDrivers(true)
+end
+--#endif
+
 --- An update setting changed on another item.
 function EC.SET_UPDATE_SETTING(params)
   log:trace("EC.SET_UPDATE_SETTING(%s)", params)
   updateSettings:take(params)
 end
 
+--#ifdef DRIVERCENTRAL
 --- Not logged: the value is the code.
 function OPC.Support_Code(propertyValue)
   supportCode:enter(propertyValue)
+end
+
+--- Turns Cloud Monitoring on or off.
+--- @param propertyValue string
+function OPC.Cloud_Monitoring(propertyValue)
+  diagnostics:setEnabled(propertyValue == "Enabled")
+end
+
+--- Prints a diagnostics report, and sends it while Cloud Monitoring is on.
+function EC.DiagnosticsSnapshot()
+  diagnostics:dumpSnapshot()
 end
 --#endif
 
@@ -717,6 +814,13 @@ function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
   end
   battery.listener:data(nHandle, strData, strClientAddress)
 end
+
+--#ifdef DRIVERCENTRAL
+OnServerStatusChanged = diagnostics:wrap(OnServerStatusChanged, "Shelly.OnServerStatusChanged")
+OnServerConnectionStatusChanged =
+  diagnostics:wrap(OnServerConnectionStatusChanged, "Shelly.OnServerConnectionStatusChanged")
+OnServerDataIn = diagnostics:wrap(OnServerDataIn, "Shelly.OnServerDataIn")
+--#endif
 
 function OPC.Username(propertyValue)
   log:trace("OPC.Username('%s')", propertyValue)
@@ -1064,6 +1168,19 @@ function EC.Update_Firmware()
   if canAct("updating") then
     system:update()
   end
+end
+
+--- Tests whether the driver is connected to its Shelly, the state its Connected and Lost Connection events report.
+--- @param strConditionName string
+--- @param tParams table VALUE ("Connected" or "Disconnected") and LOGIC.
+--- @return boolean result
+function TC.SHELLY_CONNECTED(strConditionName, tParams)
+  log:trace("TC.SHELLY_CONNECTED(%s, %s)", strConditionName, tParams)
+  local test = Select(tParams, "VALUE") == "Connected"
+  if Select(tParams, "LOGIC") == "NOT_EQUAL" then
+    return test ~= connection:isConnected()
+  end
+  return test == connection:isConnected()
 end
 
 function EC.Restart_Device()

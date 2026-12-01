@@ -12,6 +12,7 @@ require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
 local log = require("lib.logging")
+local diagnostics = require("lib.diagnostics")
 local http = require("lib.http")
 local JSON = require("JSON")
 local Connection = require("shelly.connection")
@@ -19,8 +20,10 @@ local Connection = require("shelly.connection")
 local STATUS = Connection.STATUS
 
 --- Seconds between tries to read /shelly while the device doesn't answer, doubling up to the cap.
-local PROBE_FIRST = 5
-local PROBE_CAP = 300
+local PROBE_FIRST_S = 5
+local PROBE_CAP_S = 300
+--- How long the generation probe waits for /shelly, in seconds.
+local PROBE_TIMEOUT_S = 5
 
 --- @class ShellyLink
 --- @field gen2 ShellyConnection
@@ -46,7 +49,7 @@ end
 
 --- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onGen?: fun(gen: integer), probe?: fun(host: string): Deferred }
 --- @return ShellyLink
-function Link.new(opts)
+function Link:new(opts)
   local instance = {
     gen2 = opts.gen2,
     gen1 = opts.gen1,
@@ -57,13 +60,13 @@ function Link.new(opts)
     _password = "",
     _username = "",
     _tlsPort = nil,
-    probeDelay = PROBE_FIRST,
+    probeDelay = PROBE_FIRST_S,
     probing = 0,
     failures = 0,
   }
   instance.probe = opts.probe
     or function(host)
-      return http:get("http://" .. host .. "/shelly", nil, { timeout = 5 }):next(function(response)
+      return http:get("http://" .. host .. "/shelly", nil, { timeout = PROBE_TIMEOUT_S }):next(function(response)
         local body = response.body
         if type(body) == "string" then
           local ok, decoded = pcall(JSON.decode, JSON, body)
@@ -72,7 +75,7 @@ function Link.new(opts)
         return type(body) == "table" and body or {}
       end)
     end
-  setmetatable(instance, Link)
+  setmetatable(instance, self)
   for _, conn in ipairs({ opts.gen2, opts.gen1 }) do
     local connOpts = rawget(conn, "opts")
     if type(connOpts) == "table" and connOpts.onStatus then
@@ -128,12 +131,18 @@ function methods:_probe(why)
       return
     end
     local wait = self.probeDelay
-    self.probeDelay = math.min(self.probeDelay * 2, PROBE_CAP)
+    self.probeDelay = math.min(self.probeDelay * 2, PROBE_CAP_S)
     SetTimer(self.opts.timerPrefix .. "Probe", wait * ONE_SECOND, function()
       self:_probe(why)
     end)
   end
   local ok, asked = pcall(self.probe, self._host)
+  if not ok then
+    -- The probe never raises on what a device answers, so this is a driver bug.
+    --#ifdef DRIVERCENTRAL
+    diagnostics:captureError(tostring(asked), nil, "Shelly.Link.Probe")
+    --#endif
+  end
   if not ok or not asked then
     log:debug("Could not ask %s its generation: %s", self._host, tostring(asked))
     retry()
@@ -149,7 +158,7 @@ function methods:_probe(why)
       return
     end
     log:info("%s is a Gen%d Shelly", self._host, gen)
-    self.probeDelay = PROBE_FIRST
+    self.probeDelay = PROBE_FIRST_S
     if self.opts.onGen then
       self.opts.onGen(gen)
     end
@@ -197,7 +206,7 @@ function methods:configure(host, password, tlsPort, gen, username)
   self._password = password or ""
   self._tlsPort = tlsPort
   self._username = username or ""
-  self.probeDelay = PROBE_FIRST
+  self.probeDelay = PROBE_FIRST_S
   self.failures = 0
   self:_cancelProbe()
   self:_use(gen == 1 and 1 or 2)

@@ -40,6 +40,9 @@ local function newHarness(opts)
       h.lost = h.lost + 1
     end,
     newSocket = function(url)
+      if opts.poolFull then
+        error("no free network binding")
+      end
       local s = setmetatable({ url = url, sent = {}, buf = "", deferDelete = opts.deferDelete }, FakeSocket)
       h.sockets[#h.sockets + 1] = s
       return s
@@ -130,6 +133,28 @@ do
   h.conn:configure("", "")
   T.eq("status", h.status(), Connection.STATUS.NOT_CONFIGURED)
   T.eq("no socket", #h.sockets, 0)
+end
+
+T.section("no network binding free")
+do
+  local h = newHarness({ poolFull = true })
+  local ok = pcall(h.conn.configure, h.conn, "192.0.2.10", "")
+  T.truthy("doesn't raise", ok)
+  T.truthy("tries again later", timerPending("Reconnect"))
+  h.conn:stop()
+end
+
+T.section("a device that opens the socket but never answers")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.10", "")
+  local s = h.socket()
+  s.established(s)
+  T.eq("is asked for its info", s:last().method, "Shelly.GetDeviceInfo")
+  T.truthy("and given the handshake's time to answer", timerPending("Handshake"))
+  ShimFireTimers()
+  T.truthy("then tried again", #h.sockets > 1 or timerPending("Reconnect"))
+  h.conn:stop()
 end
 
 T.section("connect sequence")

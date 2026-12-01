@@ -12,6 +12,7 @@
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -194,7 +195,7 @@ function Inputs:_removeButton(key)
   log:info("%s is no longer a button input; removing its button link and events", key)
   bindings:deleteBinding(Inputs.BUTTON_NAMESPACE, key)
   for _, e in ipairs(BUTTON_EVENTS) do
-    events:deleteEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
+    programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
   end
   self.buttons[key] = nil
 end

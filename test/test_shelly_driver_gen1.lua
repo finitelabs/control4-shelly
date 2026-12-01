@@ -263,4 +263,10 @@ T.truthy("listening again for Gen1", again and not closed(again.port))
 OnDriverDestroyed()
 T.truthy("closed when the driver goes", closed(again.port))
 
+T.section("the webhook key")
+ShimPersistLand()
+T.eq("the key kept before is moved", C4:PersistGetValue("ShellyWebhookKey"), nil)
+T.eq("and kept encrypted", C4:PersistGetValue("ShellyWebhookSecret", true), KEY)
+T.truthy("never as it is", C4:PersistGetValue("ShellyWebhookSecret") ~= KEY)
+
 T.finish()

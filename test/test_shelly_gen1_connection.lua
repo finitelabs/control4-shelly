@@ -307,7 +307,7 @@ do
   T.eq("an update check asks the device to look", h.last().url, "http://192.0.2.21/ota/check")
   h.answer({ status = "idle" })
   T.eq("and waits while it looks", #h.waiting(), 0)
-  T.truthy("for a few seconds", timerPending("OtaCheck"))
+  T.eq("for a few seconds", waitingOta(h), nil)
   ShimFireTimers()
   T.eq("then reads what it found", waitingOta(h), "http://192.0.2.21/ota")
   for _, r in ipairs(h.requests) do
@@ -318,6 +318,24 @@ do
   end
   h.answer({ has_update = true, new_version = "x/v1.14.1-g1", old_version = SHELLY.fw })
   T.eq("as Gen2's offer", offered, { stable = { version = "1.14.1" } })
+  local first, second
+  h.conn:call("Shelly.CheckForUpdate"):next(function(result)
+    first = result
+  end)
+  h.answer({ status = "idle" })
+  h.conn:call("Shelly.CheckForUpdate"):next(function(result)
+    second = result
+  end)
+  h.answer({ status = "idle" })
+  ShimFireTimers()
+  for _, r in ipairs(h.requests) do
+    if not r.done then
+      r.done = true
+      local ota = r.url:find("/ota$") and { has_update = false, old_version = SHELLY.fw }
+      r.d:resolve({ code = 200, body = ota or status(false) })
+    end
+  end
+  T.truthy("two checks at once both settle", first and second)
   local cover
   h.conn:call("Cover.GetStatus", { id = 0 }):next(function(result)
     cover = result

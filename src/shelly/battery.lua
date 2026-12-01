@@ -22,7 +22,9 @@ local PORT_KEY = "ShellyWebhookPort"
 local OLD_PORTS_KEY = "ShellyWebhookOldPorts"
 
 --- Persist key for the driver's webhook key.
-local KEY_KEY = "ShellyWebhookKey"
+local KEY_KEY = "ShellyWebhookSecret"
+-- Where the key was kept unencrypted, read once and moved.
+local PLAIN_KEY_KEY = "ShellyWebhookKey"
 
 --- The property that shows and sets the port.
 local PORT_PROPERTY = "Webhook Port"
@@ -85,8 +87,15 @@ end
 --- The driver's key, which its webhooks carry; made once and kept.
 --- @return string key 32 hex digits.
 function Battery:key()
-  local key = persist:get(KEY_KEY)
+  local key = persist:get(KEY_KEY, nil, true)
   if type(key) == "string" and key:match("^%x+$") then
+    return key
+  end
+  -- A key kept before it was encrypted is the one the device's webhooks already carry.
+  key = persist:get(PLAIN_KEY_KEY)
+  if type(key) == "string" and key:match("^%x+$") then
+    persist:set(KEY_KEY, key, true)
+    persist:delete(PLAIN_KEY_KEY)
     return key
   end
   -- Every driver's Lua starts from the same random seed, so seed from what differs between them and over time
@@ -107,7 +116,7 @@ function Battery:key()
     digits[i] = string.format("%x", math.random(0, 15))
   end
   key = table.concat(digits)
-  persist:set(KEY_KEY, key)
+  persist:set(KEY_KEY, key, true)
   return key
 end
 

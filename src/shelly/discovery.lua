@@ -30,7 +30,7 @@ local WINDOW_MS, READ_MS, REPEAT_MS = 2 * ONE_SECOND, ONE_SECOND / 5, ONE_SECOND
 local MAX_ANSWERS = 512
 
 --- Seconds each device has to answer Shelly.GetDeviceInfo.
-local INFO_TIMEOUT = 3
+local INFO_TIMEOUT_S = 3
 
 local TIMER = "ShellyDiscovery"
 
@@ -63,7 +63,7 @@ end
 function Discovery.getInfo(device)
   local scheme = device.port == 443 and "https" or "http"
   local url = string.format("%s://%s:%d/rpc/Shelly.GetDeviceInfo", scheme, device.ip, device.port)
-  local options = { timeout = INFO_TIMEOUT, maxRedirects = 1, ssl_verify_peer = false, ssl_verify_host = false }
+  local options = { timeout = INFO_TIMEOUT_S, maxRedirects = 1, ssl_verify_peer = false, ssl_verify_host = false }
   return http:get(url, nil, options):next(function(response)
     local landed = tostring(response.url or url)
     -- A redirect to another host would answer for a different device.
@@ -188,6 +188,11 @@ local function named(found)
           settle()
         end)
       else
+        if not ok then
+          --#ifdef DRIVERCENTRAL
+          diagnostics:captureError(tostring(asked), nil, "Shelly.Discovery.GetInfo")
+          --#endif
+        end
         settle()
       end
     end

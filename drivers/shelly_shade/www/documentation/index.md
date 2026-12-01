@@ -21,6 +21,9 @@ ______________________________________________________________________
 
 # <span style="color:#4594D1">Overview</span>
 
+> DISCLAIMER: This software is neither affiliated with nor endorsed by either
+> Control4 or Shelly.
+
 A Control4 blind for one cover of a Shelly, such as a 2PM in its cover mode: one
 Shelly Shade raises and lowers the cover, and a second one turns its slats when
 the cover has slat control on and is calibrated. The **Shelly** driver owns the
@@ -32,6 +35,7 @@ Navigator, keypads and programming like any other Control4 blind.
 <div style="font-size: small">
 
 - [System Requirements](#system-requirements)
+- [Features](#features)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
@@ -51,6 +55,13 @@ Navigator, keypads and programming like any other Control4 blind.
 
 - Control4 OS 3.3+
 - The **Shelly** driver, connected to the Shelly the cover is on
+
+# <span style="color:#4594D1">Features</span>
+
+- Open, close, stop and set a level
+- Slat tilt as a louver of its own
+- Calibration from Composer
+- Reverse Direction for a motor wired the other way
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -163,6 +174,19 @@ Leave it blank unless Finite Labs support gives you a code: for an hour, it
 opens Composer's Lua tab to this driver and adds `5 - Trace` and `6 - Ultra` to
 Log Level.
 
+#### Cloud Monitoring \[ Disabled | **_Enabled_** \]
+
+When Enabled, the driver sends Finite Labs a short report once an hour, and a
+report of each error it hits, at most 10 a minute, so problems in the driver can
+be found and fixed. Set it to Disabled to send nothing.
+
+A report holds the controller's MAC address and OS version, the driver's name,
+version, device ID and DriverCentral license status, how much memory the driver
+uses, and the sizes of its largest internal tables. An error report also holds
+the error message and where in the driver it happened. Before a message is sent,
+anything in it that looks like a password, token, key, network address or email
+address is removed.
+
 <!-- #endif -->
 
 ### Device Settings
@@ -181,6 +205,15 @@ one is for a shade already set up and programmed.
 
 ## Driver Actions
 
+<!-- #ifdef DRIVERCENTRAL -->
+
+### Diagnostics Snapshot
+
+Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
+Monitoring is Enabled.
+
+<!-- #endif -->
+
 ### Calibrate
 
 Has the cover learn its travel: the motor runs it to one end and back, and the
@@ -193,12 +226,12 @@ action calibrates every cover on the device at once.
 
 ## Connections
 
-### Shelly
+### Shelly (consumer)
 
 Binds to a **Shade N** or **Shade N Tilt** connection of the Shelly driver. Each
 Shelly Shade binds to one.
 
-### Blind
+### Blind (provider)
 
 The shade's Control4 blind connection. A Shelly Shade on a Shade Tilt connection
 shows as a louver.
@@ -223,6 +256,8 @@ If you have any questions or issues, you can file an issue on GitHub:
 https://github.com/finitelabs/control4-shelly/issues/new
 
 > Include the driver version and the controller's OS version in the issue.
+
+<a href="https://www.buymeacoffee.com/derek.miller" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 <!-- #endif -->
 

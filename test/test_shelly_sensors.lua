@@ -9,6 +9,15 @@
 local T = require("testlib")
 require("c4_shim")
 
+-- Programming by event id; the controller answers an event with none with no code items.
+local programmed = {}
+function C4:GetCodeItems(_, eventId)
+  if programmed[eventId] then
+    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
+  end
+  return { codeitems = {} }
+end
+
 local sent = {}
 function C4:SendToProxy(idBinding, command, params, message)
   sent[#sent + 1] = { id = idBinding, command = command, params = params, message = message }
