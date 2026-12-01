@@ -334,6 +334,20 @@ do
   T.eq("another device's is not this one's", #h.requests, before + 1)
 end
 
+T.section("CoIoT: with a host name, only from the address the device gave")
+do
+  local h = newHarness()
+  h.conn:configure("porch.local", "")
+  h.answer(SHELLY)
+  h.answer(settings("192.0.2.1:45001"))
+  h.answer(status(false))
+  local before = #h.requests
+  h.conn:coiot(coap(0xFF00, '{"G":[[0,1101,1]]}'), "192.0.2.99")
+  T.eq("another address reads nothing", #h.requests, before)
+  h.conn:coiot(coap(0xFF01, '{"G":[[0,1101,1]]}'), "192.0.2.21")
+  T.eq("the device's own reads", h.last().url, "http://porch.local/status")
+end
+
 T.section("CoIoT: a peer the installer set is left alone")
 do
   local h = newHarness({ peer = "192.0.2.1:45001" })

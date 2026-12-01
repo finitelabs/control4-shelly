@@ -455,13 +455,24 @@ function Gen1Connection:apply(method, params)
   end
 end
 
+--- @private
+--- The device's IP address: IP Address when it is one, else the address the device gave in its last /status.
+--- @return string|nil
+function Gen1Connection:_address()
+  local host = self.host:gsub(":%d+$", "")
+  if host:match("^%d+%.%d+%.%d+%.%d+$") then
+    return host
+  end
+  local ip = Select(self.raw, "wifi_sta", "ip")
+  return type(ip) == "string" and ip ~= "" and ip or nil
+end
+
 --- A CoIoT datagram arrived. One from another address is not this device's; one that says what the last one said
 --- is the device's periodic report, and changes nothing.
 --- @param data string
 --- @param address string
 function Gen1Connection:coiot(data, address)
-  local host = self.host:gsub(":%d+$", "")
-  if not self.connected or (host:match("^%d+%.%d+%.%d+%.%d+$") and address ~= host) then
+  if not self.connected or address ~= self:_address() then
     return
   end
   local payload = Gen1.coapPayload(data)
