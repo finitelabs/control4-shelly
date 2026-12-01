@@ -595,12 +595,13 @@ Device** while it is awake, so the driver can point them at the new one.
 
 ## Gen1 Shellys
 
-The driver connects to these Gen1 models: Shelly 1, 1PM and 1L, Shelly 2 and 2.5
-(in relay or roller mode), Dimmer and Dimmer 2, Plug, Plug S and Plug US, i3,
-and Uni. Each gets the same connections, variables and events as a Gen2 device
-with the same outputs, inputs, cover or light. Pick one in **Device** or type
-its **IP Address**; the driver asks the device which generation it is. If its
-login name isn't `admin`, enter it in **Username**.
+The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 2.5 (in
+relay or roller mode), Dimmer 2 and Plug S. Each gets the same connections,
+variables and events as a Gen2 device with the same outputs, inputs, cover or
+light. Pick one in **Device** or type its **IP Address**; the driver asks the
+device which generation it is, and asks again if a device of the other
+generation later answers at that address. If its login name isn't `admin`, enter
+it in **Username**.
 
 A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
 ways, and reads the device again on each:
@@ -609,12 +610,17 @@ ways, and reads the device again on each:
   peer. When the device has no peer set, the driver sets this controller as the
   peer, on a port of the driver's own. The device takes a new peer the next time
   it restarts, so run **Restart Device** once after adding it for changes to
-  show at once. A peer set on the device's web page is left as it is.
+  show at once. A peer set on the device's web page is left as it is, unless it
+  is this controller on a port the driver no longer uses.
 - **Action URLs.** When no CoIoT message arrives within 2 minutes of connecting,
   the driver puts its own URL in each of the device's button and output actions
-  that has none, pointing at the controller and carrying the driver's key. An
-  action with any URL in it, set by an installer or another system, is left as
-  it is. Firmware older than 1.8.0 has no action URLs.
+  that has none, pointing at the controller and carrying the driver's key. When
+  the controller's address or port changes, the driver updates its own URLs. An
+  action with any other URL in it, set by an installer or another system, is
+  left as it is. Firmware older than 1.8.0 has no action URLs. The driver's URLs
+  stay on the device after the driver is removed; to clear them, open the
+  device's web page, go to **Actions**, and empty each URL that points at the
+  controller.
 - **Reading the device** every 30 seconds, and every second while a cover moves.
 
 A Gen1 input's presses are read from the device's count of them, so a single,
