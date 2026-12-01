@@ -49,6 +49,13 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Gen1 Gas, with a Gas contact connection, its alarm, concentration,
   sensor, self-test and valve as variables, gas events, and commands for its
   valve, self-test and alarm.
+- Added the Plus Smoke, with a Smoke contact connection, Smoke Detected and
+  Smoke Cleared, its mute state as a variable, and a Mute Smoke Alarm command.
+- Added events for inputs set to Count and Analog, with their pulse rate and
+  their readings in the unit set in the Shelly app as variables.
+- Added virtual components: a variable for each boolean, number, text and enum
+  that programming can set, a Changed event for each, press events for virtual
+  buttons, and a Press Virtual Button command.
 
 ### Fixed
 
