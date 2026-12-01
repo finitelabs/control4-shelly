@@ -92,6 +92,10 @@ end
 function FakeSocket:reply(result)
   self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
 end
+--- Answer a request that isn't the newest.
+function FakeSocket:replyTo(frame, result)
+  self.message(self, JSON:encode({ id = frame.id, src = "dev", result = result }))
+end
 function FakeSocket:fail(code, message)
   self.message(self, JSON:encode({ id = self:last().id, src = "dev", error = { code = code, message = message } }))
 end
@@ -580,6 +584,18 @@ do
   h.conn:setSleepy(true)
   h.conn:loadComponents()
   T.eq("a device that sleeps isn't asked", #s.sent, asked + 1)
+end
+do
+  local h = newHarness({ components = true })
+  h.conn:configure("192.0.2.19", "")
+  sync(h)
+  local s = h.socket()
+  local older = s:last()
+  h.conn:loadComponents()
+  local newer = s:last()
+  s:replyTo(newer, { components = { { key = "number:200", config = { id = 200 } } }, offset = 0, total = 1 })
+  s:replyTo(older, { components = {}, offset = 0, total = 0 })
+  T.eq("an older load that ends last doesn't win", Select(h.components, 1, "key"), "number:200")
 end
 do
   local h = newHarness()

@@ -464,11 +464,14 @@ function Connection:loadComponents()
     return
   end
   local generation = self.generation
+  -- A newer load, after a component is added while this one runs, wins over this one.
+  self.componentLoads = (self.componentLoads or 0) + 1
+  local load = self.componentLoads
   local found = {}
   local function page(offset)
     local params = { offset = offset, dynamic_only = true, include = { "config", "status" } }
     return self.rpc:call("Shelly.GetComponents", params):next(function(result)
-      if generation ~= self.generation then
+      if generation ~= self.generation or load ~= self.componentLoads then
         return nil
       end
       local list = Select(result, "components")
