@@ -1,0 +1,224 @@
+-- Tests for drivers/shelly/driver.lua with a Gen1 H&T, which sleeps: read while awake, its sensors' connections and
+-- variables, the driver's URL set in its report action, Sleeping once it doesn't answer, a report call's readings
+-- reaching the variables while it sleeps, and the same after a restart.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_driver_gen1_battery.lua
+
+local T = require("testlib")
+require("c4_shim")
+local F = require("c4_fixtures")
+local deferred = require("deferred")
+
+require("shelly.discovery").openUdp = function()
+  return nil
+end
+
+-- Every HTTP request, answered by the test as the device.
+local requests = {}
+package.loaded["lib.http"] = {
+  get = function(_, url, headers)
+    local d = deferred.new()
+    requests[#requests + 1] = { url = url, headers = headers, d = d }
+    return d
+  end,
+}
+local function answer(pattern, body, code)
+  for _, r in ipairs(requests) do
+    if not r.done and r.url:find(pattern) then
+      r.done = true
+      if code then
+        r.d:reject({ code = code, error = "HTTP " .. code })
+      else
+        r.d:resolve({ code = 200, body = body })
+      end
+      return r
+    end
+  end
+  error("no request for " .. pattern)
+end
+local function waiting(pattern)
+  for _, r in ipairs(requests) do
+    if not r.done and r.url:find(pattern) then
+      return r
+    end
+  end
+end
+local function settle()
+  for _, r in ipairs(requests) do
+    r.done = true
+  end
+end
+
+local FakeSocket = {}
+FakeSocket.__index = FakeSocket
+for _, name in ipairs({
+  "SetEstablishedFunction",
+  "SetProcessMessageFunction",
+  "SetOfflineFunction",
+  "SetClosedByRemoteFunction",
+}) do
+  FakeSocket[name] = function() end
+end
+function FakeSocket:Start() end
+function FakeSocket:Send() end
+function FakeSocket:delete(onComplete)
+  if onComplete then
+    onComplete()
+  end
+end
+package.loaded["drivers-common-public.module.websocket"] = {
+  new = function(_, url)
+    return setmetatable({ url = url }, FakeSocket)
+  end,
+}
+
+local listening, sent = {}, {}
+function C4:CreateServer(port, _, udp)
+  if not udp then
+    listening[port] = true
+  end
+  return true
+end
+function C4:DestroyServer(port)
+  listening[port] = nil
+end
+function C4:ServerSend(handle, data)
+  sent[handle] = data
+end
+function C4:ServerCloseClient() end
+function C4:GetControllerNetworkAddress()
+  return "192.0.2.1"
+end
+local fired = {}
+function C4:FireEventByID(id)
+  fired[#fired + 1] = id
+end
+function C4:UpdateProperty(name, value)
+  Properties[name] = value
+end
+
+local root = F.repoRoot()
+local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
+F.seedProperties(xml)
+F.answerConfig(xml)
+Properties["IP Address"] = "192.0.2.40"
+Properties["Log Level"] = "6 - Ultra"
+Properties["Log Mode"] = "Print"
+
+local bindings = require("lib.bindings")
+local persist = require("lib.persist")
+local KEY = "0123456789abcdef0123456789abcdef"
+persist:set("ShellyWebhookKey", KEY)
+
+local SHELLY = { type = "SHHT-1", mac = "02000000B010", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
+local SETTINGS = {
+  device = { hostname = "shellyht-02000000B010", sleep_mode = true },
+  sensors = { temperature_threshold = 1, temperature_unit = "C", humidity_threshold = 5 },
+  sleep_mode = { period = 12, unit = "h" },
+  coiot = { enabled = true, peer = "" },
+}
+local STATUS = {
+  is_valid = true,
+  tmp = { value = 22, units = "C", tC = 22, tF = 71.6, is_valid = true },
+  hum = { value = 57, is_valid = true },
+  bat = { value = 71, voltage = 2.73 },
+  act_reasons = { "button" },
+  wifi_sta = { ip = "192.0.2.40", rssi = -60 },
+  uptime = 3,
+}
+local ACTIONS = {
+  actions = {
+    report_url = { { index = 0, enabled = false, urls = {} } },
+    temp_over_url = { { index = 0, enabled = false, urls = {} } },
+  },
+}
+
+local function port()
+  for p in pairs(listening) do
+    return p
+  end
+end
+
+--- A call of the driver's action URL, as the device makes it: its readings after a ? of its own.
+local nextHandle = 100
+local function call(query)
+  nextHandle = nextHandle + 1
+  OnServerDataIn(nextHandle, "GET /gen1?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n", "192.0.2.40", "4000")
+  return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
+end
+
+local ok, err = T.capture(function()
+  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+  OnDriverInit()
+  ShimLateInit()
+end)
+
+T.section("an H&T woken to be added")
+T.truthy("loads and starts", ok, err)
+answer("/shelly$", SHELLY)
+answer("/shelly$", SHELLY)
+answer("/settings$", SETTINGS)
+answer("/status$", STATUS)
+T.eq("connected while awake", Properties["Connection Status"], "Connected")
+T.eq("model", Properties["Model"], "ShellyHT (Gen1)")
+T.truthy("a temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
+T.truthy("and a humidity one", bindings:getDynamicBinding("measurement", "humidity:0"))
+T.eq("temperature read", Variables["TEMPERATURE_C"], "22")
+T.eq("humidity read", Variables["HUMIDITY"], "57")
+T.eq("battery read", Variables["BATTERY"], "71")
+T.truthy("listens for its calls", port())
+T.falsy("no Webhook calls for a Gen1 device", waiting("rpc"))
+answer("/settings/actions$", ACTIONS)
+local set = answer("/settings/actions%?", {})
+T.contains("its report action set", set.url, "name=report_url")
+T.contains(
+  "to the driver's URL, naming the action",
+  set.url,
+  "urls[]=http%3A%2F%2F192.0.2.1%3A" .. port() .. "%2Fgen1%3Fk%3D" .. KEY .. "%26u%3DC%26a%3Dreport_url"
+)
+T.falsy("an action the driver doesn't read left alone", waiting("temp_over"))
+
+T.section("asleep")
+local lost = #fired
+ShimFireTimers()
+answer("/status$", nil, 0)
+T.eq("one read it doesn't answer shows Sleeping", Properties["Connection Status"], "Sleeping")
+T.eq("which fires no Lost Connection", #fired, lost)
+T.eq("keeps the last reading", Variables["TEMPERATURE_C"], "22")
+
+T.section("a report call while it sleeps")
+T.eq("answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"), "200")
+T.eq("the temperature reaches its variable", Variables["TEMPERATURE_C"], "19.5")
+T.eq("and the humidity", Variables["HUMIDITY"], "60")
+T.truthy("and the device is read while it may still be awake", waiting("/shelly$"))
+answer("/shelly$", nil, 0)
+T.eq("already asleep", Properties["Connection Status"], "Sleeping")
+T.eq("a call without the driver's key refused", call("k=wrong&u=C&a=report_url?hum=1&temp=1.00"), "403")
+T.eq("and changes nothing", Variables["TEMPERATURE_C"], "19.5")
+
+T.section("after a restart")
+do
+  settle()
+  ShimResetEvents()
+  ShimRestartDirector()
+  listening = {}
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  T.truthy("listens before the device is reached", port())
+  T.eq("a call is still taken", call("k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=18.00&id=x"), "200")
+  T.eq("its reading reaches its variable before the device is reached", Variables["TEMPERATURE_C"], "18")
+  ShimLateInit()
+  local first = waiting("/shelly$")
+  if first then
+    answer("/shelly$", nil, 0)
+  end
+  T.eq("a device known to sleep shows Sleeping, not Offline", Properties["Connection Status"], "Sleeping")
+end
+
+T.finish()

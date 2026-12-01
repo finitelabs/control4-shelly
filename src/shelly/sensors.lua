@@ -5,6 +5,8 @@
 --- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, and Flood Detected and Flood Cleared events.
 --- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
 ---   events, and a ZONE_N_OBJECTS variable with the number of people in it.
+--- - window:N: a CONTACT_SENSOR connection, Opened while the door or window is open, and Opened and Closed events.
+--- - motion:N: a CONTACT_SENSOR connection, Opened while it detects motion, and Detected and Cleared events.
 --- - illuminance:N: an ILLUMINANCE variable in lux, where the device reports lux.
 --- - devicepower:0: a BATTERY variable in percent, and a Battery Low event.
 --- - wifi: a SIGNAL variable in dBm.
@@ -40,7 +42,7 @@ require("lib.utils")
 
 --- @class ShellySensorContact
 --- @field key string Its component key.
---- @field kind string flood or presencezone.
+--- @field kind string flood, presencezone, window or motion.
 --- @field name string Its connection's and events' name.
 --- @field number integer|nil Its number among its kind, from 1; nil until a sync numbers it.
 --- @field bindingId integer|nil Its CONTACT_SENSOR connection.
@@ -48,7 +50,7 @@ require("lib.utils")
 
 --- @class ShellySensors
 --- @field measurements table<string, ShellyMeasurement> The temperature and humidity sensors, by component key.
---- @field contacts table<string, ShellySensorContact> The flood sensors and presence zones, by component key.
+--- @field contacts table<string, ShellySensorContact> The flood, presence, contact and motion sensors, by component key.
 --- @field readings table<string, integer> The illuminance sensors and presence zones' numbers, by component key.
 --- @field battery number|nil The battery's last percent.
 --- @field batteryLow boolean|nil Whether the battery counts as low; nil until its first reading.
@@ -128,6 +130,24 @@ local CONTACTS = {
     end,
     on = { key = "occupied", name = "Occupied", says = "is occupied" },
     off = { key = "vacant", name = "Vacant", says = "is vacant" },
+  },
+  window = {
+    name = "Door/Window",
+    numberedAlways = false,
+    detected = function(status)
+      return status.open
+    end,
+    on = { key = "opened", name = "Opened", says = "opens" },
+    off = { key = "closed", name = "Closed", says = "closes" },
+  },
+  motion = {
+    name = "Motion",
+    numberedAlways = false,
+    detected = function(status)
+      return status.motion
+    end,
+    on = { key = "detected", name = "Detected", says = "detects motion" },
+    off = { key = "cleared", name = "Cleared", says = "no longer detects motion" },
   },
 }
 

@@ -1,5 +1,5 @@
--- Tests for src/shelly/sensors.lua: temperature and humidity connections and variables, flood and presence zone
--- contacts and events, illuminance, battery and signal variables, all kept by component key.
+-- Tests for src/shelly/sensors.lua: temperature and humidity connections and variables, flood, presence zone, door or
+-- window and motion contacts and events, illuminance, battery and signal variables, all kept by component key.
 --
 -- Run from the driver root:
 --   make test
@@ -167,6 +167,30 @@ T.truthy("and fires its event, as the proxy fires Closed", firedOnly("flood:0:cl
 fired = {}
 flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
 T.eq("a sync with no change fires nothing", #fired, 0)
+
+T.section("a door or window contact and a motion sensor")
+local dw = Sensors:new()
+fired = {}
+sent = {}
+dw:sync({ ["window:0"] = { id = 0 } }, { ["window:0"] = { id = 0, open = false } })
+local door = contact("window:0")
+shim = ShimDynamicBindings()
+T.truthy("a contact for a door or window", door)
+T.eq("named Door/Window", shim[door.bindingId].name, "Door/Window")
+T.eq("closed shows as STATE_CLOSED first", commandsTo(door.bindingId), "STATE_CLOSED/NOTIFY")
+T.eq("Door/Window Opened named", Select(eventOf("window:0:opened"), "name"), "Door/Window Opened")
+sent = {}
+dw:changed("window:0", { id = 0, open = true })
+T.eq("open is OPENED", commandsTo(door.bindingId), "OPENED/NOTIFY")
+T.truthy("and fires Door/Window Opened", firedOnly("window:0:opened"))
+local motion = Sensors:new()
+fired = {}
+motion:sync({ ["motion:0"] = { id = 0 } }, { ["motion:0"] = { id = 0, motion = false } })
+local moving = contact("motion:0")
+T.truthy("a contact for a motion sensor", moving)
+motion:changed("motion:0", { id = 0, motion = true })
+T.truthy("motion fires Motion Detected", firedOnly("motion:0:detected"))
+T.eq("named so", Select(eventOf("motion:0:detected"), "name"), "Motion Detected")
 
 T.section("presence zones")
 local presence = Sensors:new()

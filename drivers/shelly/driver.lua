@@ -390,9 +390,13 @@ battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
-  onOther = function(path)
+  onOther = function(path, params)
     if path ~= Gen1Connection.ACTION_PATH then
       return false
+    end
+    -- The generation kept, as a call may come at a restart before the connection is set up.
+    if persist:get(GEN_PERSIST_KEY) == 1 then
+      connection.gen1:report(params)
     end
     connection:wake()
     return true

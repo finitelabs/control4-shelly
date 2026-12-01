@@ -275,6 +275,16 @@ function Battery:setUp()
       self:setUp()
     end
   end
+  local own = conn.setUpReports and conn:setUpReports()
+  if own then
+    own:next(function()
+      done(true)
+    end, function(err)
+      log:warn("Could not set the Shelly's action URLs, trying at its next wake: %s", tostring(err and err.message))
+      done(false)
+    end)
+    return
+  end
   conn
     :call("Webhook.List")
     :next(function(list)

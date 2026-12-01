@@ -1,0 +1,317 @@
+-- Tests for Gen1 battery devices in src/shelly/gen1.lua and src/shelly/gen1_connection.lua: an H&T, a Flood, a
+-- Door/Window 2, a Button1 and a Motion read in the Gen2 shapes the sensors and inputs modules take, what an action URL
+-- call reports, a device that sleeps shown as Sleeping, and the driver's URLs set in the actions it reports on.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_gen1_battery.lua
+
+local T = require("testlib")
+require("c4_shim")
+require("drivers-common-public.global.timer")
+
+local deferred = require("deferred")
+local Connection = require("shelly.connection")
+local Gen1 = require("shelly.gen1")
+local Gen1Connection = require("shelly.gen1_connection")
+local Wake = require("shelly.wake")
+
+-- What each device gives, as the Gen1 API pages show it.
+local HT = {
+  shelly = { type = "SHHT-1", mac = "02000000B010", fw = "20230913-112003/v1.14.0-gcb84623", sleep_mode = true },
+  settings = {
+    device = { hostname = "shellyht-02000000B010", sleep_mode = true },
+    sensors = { temperature_threshold = 1, temperature_unit = "C", humidity_threshold = 5 },
+    sleep_mode = { period = 12, unit = "h" },
+    coiot = { enabled = true, peer = "" },
+  },
+  status = {
+    is_valid = true,
+    tmp = { value = 22, units = "C", tC = 22, tF = 71.6, is_valid = true },
+    hum = { value = 57, is_valid = true },
+    bat = { value = 71, voltage = 2.73 },
+    act_reasons = { "button" },
+    wifi_sta = { ip = "192.0.2.40", rssi = -60 },
+    uptime = 3,
+  },
+}
+
+local FLOOD = {
+  settings = { device = { sleep_mode = true }, sleep_mode = { period = 12, unit = "h" } },
+  status = {
+    flood = false,
+    tmp = { value = 20, units = "C", tC = 20, tF = 68, is_valid = true },
+    bat = { value = 15, voltage = 2.5 },
+  },
+}
+
+local DW2 = {
+  settings = { device = { sleep_mode = true }, sleep_mode = { period = 6, unit = "h" } },
+  status = {
+    tmp = { value = 24.3, units = "C", tC = 24.3, tF = 75.74, is_valid = true },
+    lux = { value = 120, illumination = "twilight", is_valid = true },
+    accel = { tilt = 0, vibration = -1 },
+    sensor = { state = "close", is_valid = true },
+    bat = { value = 88, voltage = 2.9 },
+  },
+}
+
+local BUTTON = {
+  shelly = { type = "SHBTN-2" },
+  settings = {
+    device = { sleep_mode = true },
+    sleep_mode = { period = 12, unit = "h" },
+    inputs = { { name = "Door" } },
+  },
+  status = {
+    inputs = { { input = 0, event = "S", event_cnt = 11 } },
+    bat = { value = 71, voltage = 4.1 },
+    charger = false,
+  },
+}
+
+local MOTION = {
+  settings = { motion = { sensitivity = 100, enabled = true }, sleep_mode = { period = 60, unit = "m" } },
+  status = {
+    lux = { value = 1334, illumination = "dark", is_valid = true },
+    sensor = { motion = false, vibration = false, active = true, is_valid = true },
+    bat = { value = 21, voltage = 3.1 },
+    charger = false,
+  },
+}
+
+T.section("what each device reads as")
+do
+  local ht = Gen1.status(HT.status, HT.settings, HT.shelly)
+  T.eq("an H&T's temperature", ht["temperature:0"], { id = 0, tC = 22, tF = 71.6 })
+  T.eq("its humidity", ht["humidity:0"], { id = 0, rh = 57 })
+  T.eq("its battery", Select(ht, "devicepower:0", "battery"), { percent = 71, V = 2.73 })
+  local config = Gen1.config(HT.settings, HT.status, HT.shelly)
+  T.eq("it sleeps up to 12 hours", Select(config, "sys", "wakeup_period"), 12 * 3600)
+  T.truthy("so it counts as a battery device", Wake.isBattery(Gen1.info(HT.shelly, HT.settings), config, ht))
+  T.truthy("its sensors are in its config", config["temperature:0"] and config["humidity:0"])
+
+  local flood = Gen1.status(FLOOD.status, FLOOD.settings, {})
+  T.eq("a Flood's water", flood["flood:0"], { id = 0, alarm = false })
+  T.eq("and temperature", Select(flood, "temperature:0", "tC"), 20)
+
+  local dw = Gen1.status(DW2.status, DW2.settings, {})
+  T.eq("a Door/Window 2's contact", dw["window:0"], { id = 0, open = false })
+  T.eq("its light", dw["illuminance:0"], { id = 0, lux = 120 })
+  T.eq("its temperature", Select(dw, "temperature:0", "tC"), 24.3)
+
+  local button = Gen1.status(BUTTON.status, BUTTON.settings, BUTTON.shelly)
+  T.eq("a Button1's input", button["input:0"], { id = 0, state = false })
+  T.eq(
+    "is a button, with no setting for it",
+    Select(Gen1.config(BUTTON.settings, BUTTON.status, BUTTON.shelly), "input:0", "type"),
+    "button"
+  )
+
+  local motion = Gen1.status(MOTION.status, MOTION.settings, {})
+  T.eq("a Motion's motion", motion["motion:0"], { id = 0, motion = false })
+  T.eq("its light", Select(motion, "illuminance:0", "lux"), 1334)
+  local motionConfig = Gen1.config(MOTION.settings, MOTION.status, {})
+  T.falsy("a Motion stays on Wi-Fi, so doesn't count as sleeping", Wake.isBattery({}, motionConfig, motion))
+  T.eq("but has its battery", Select(motion, "devicepower:0", "battery", "percent"), 21)
+
+  local failed = Gen1.status({ tmp = { tC = 85, is_valid = false } }, {}, {})
+  T.eq("a failed sensor has no reading", failed["temperature:0"], { id = 0, errors = { "not valid" } })
+end
+
+T.section("what an action URL call reports")
+do
+  local patches, press = Gen1.report({ k = "abc", u = "C", a = "report_url?hum=60&temp=25.00&id=shellyht-x" })
+  T.eq("an H&T's readings after the device's own ?", patches, {
+    ["temperature:0"] = { tC = 25, tF = 77 },
+    ["humidity:0"] = { rh = 60 },
+  })
+  T.eq("no press", press, nil)
+  patches = Gen1.report({ k = "abc", u = "F", a = "report_url", temp = "77.00", hum = "60" })
+  T.eq("or as more of the query, in Fahrenheit", Select(patches, "temperature:0", "tC"), 25)
+  patches = Gen1.report({ a = "report_url?temp=19.50&flood=1&batV=2.80&id=shellyflood-x", u = "C" })
+  T.eq("a Flood's water", patches["flood:0"], { alarm = true })
+  T.eq("a Flood's water gone", Gen1.report({ a = "flood_gone_url" }), { ["flood:0"] = { alarm = false } })
+  patches = Gen1.report({ a = "report_url?state=open&lux=100&temp=25.00&tilt=1&vibration=0&id=shellydw2-x" })
+  T.eq("a Door/Window 2's contact", patches["window:0"], { open = true })
+  T.eq("and its light", patches["illuminance:0"], { lux = 100 })
+  T.eq("a close", Gen1.report({ a = "close_url" }), { ["window:0"] = { open = false } })
+  T.eq("motion", Gen1.report({ a = "motion_on" }), { ["motion:0"] = { motion = true } })
+  local _, kind = Gen1.report({ a = "double_shortpush_url" })
+  T.eq("a Button1's double press", kind, "SS")
+  T.eq("as a Gen2 double push", Gen1.pressEvents(0, kind), { { component = "input:0", id = 0, event = "double_push" } })
+  T.eq("an action the driver doesn't read reports nothing", Gen1.report({ a = "temp_over_url" }), {})
+end
+
+local function newHarness(actionUrl)
+  local h = { requests = {}, statuses = {}, changes = {}, events = {} }
+  h.conn = Gen1Connection:new({
+    timerPrefix = "B1",
+    onStatus = function(text)
+      h.statuses[#h.statuses + 1] = text
+    end,
+    onSync = function(conn)
+      -- As the driver's battery module does once it sees the device sleeps.
+      conn:setSleepy(Wake.isBattery(conn.info, conn.config, conn.status))
+    end,
+    onChange = function(key, value)
+      h.changes[key] = value
+    end,
+    onEvent = function(event)
+      h.events[#h.events + 1] = event.event
+    end,
+    coiotPeer = function()
+      return "192.0.2.1:45001"
+    end,
+    actionUrl = function()
+      return actionUrl
+    end,
+    get = function(url)
+      local d = deferred.new()
+      h.requests[#h.requests + 1] = { url = url, d = d }
+      return d
+    end,
+  })
+  function h.status()
+    return h.statuses[#h.statuses]
+  end
+  function h.waiting()
+    local out = {}
+    for _, r in ipairs(h.requests) do
+      if not r.done then
+        out[#out + 1] = r.url
+      end
+    end
+    return out
+  end
+  function h.answer(pattern, body, code)
+    for _, r in ipairs(h.requests) do
+      if not r.done and r.url:find(pattern) then
+        r.done = true
+        if code then
+          r.d:reject({ code = code, error = "HTTP " .. code })
+        else
+          r.d:resolve({ code = 200, body = body })
+        end
+        return r
+      end
+    end
+    error("no request for " .. pattern)
+  end
+  return h
+end
+
+T.section("a sleeping device shows Sleeping, and waits for its next call")
+do
+  local h = newHarness("http://192.0.2.1:40001/gen1?k=abc")
+  h.conn:configure("192.0.2.40", "")
+  h.answer("/shelly$", HT.shelly)
+  h.answer("/settings$", HT.settings)
+  h.answer("/status$", HT.status)
+  T.eq("read while awake", h.status(), Connection.STATUS.CONNECTED)
+  T.truthy("and known to sleep", h.conn.sleepy)
+  T.falsy("no CoIoT wait for a device that sleeps", Timer["B1CoIoT"])
+  T.eq("its actions aren't read until the battery module asks", h.waiting(), {})
+  h.conn:read()
+  h.answer("/status$", nil, 0)
+  T.eq("one read it doesn't answer: asleep", h.status(), Connection.STATUS.SLEEPING)
+  T.falsy("so no retry", Timer["B1Reconnect"])
+  T.falsy("and no poll", Timer["B1Poll"])
+  h.conn:wake()
+  T.truthy("a call reads it at once", h.waiting()[1]:find("/shelly$"))
+  h.answer("/shelly$", nil, 0)
+  T.eq("asleep again before it could be read", h.status(), Connection.STATUS.SLEEPING)
+end
+
+T.section("at a restart, a device known to sleep shows Sleeping, not Offline")
+do
+  local h = newHarness()
+  h.conn:setSleepy(true)
+  h.conn:configure("192.0.2.40", "")
+  h.answer("/shelly$", nil, 0)
+  T.eq("sleeping", h.status(), Connection.STATUS.SLEEPING)
+  T.falsy("with no retry", Timer["B1Reconnect"])
+end
+
+T.section("a call's report reaches the sensors, and its press is told once")
+do
+  local h = newHarness("http://192.0.2.1:40001/gen1?k=abc")
+  h.conn:configure("192.0.2.41", "")
+  h.answer("/shelly$", BUTTON.shelly)
+  h.answer("/settings$", BUTTON.settings)
+  h.answer("/status$", BUTTON.status)
+  h.conn:report({ k = "abc", a = "shortpush_url" })
+  T.eq("the call's press", h.events, { "btn_down", "btn_up" })
+  h.conn:read()
+  h.answer("/status$", {
+    inputs = { { input = 0, event = "S", event_cnt = 12 } },
+    bat = { value = 70, voltage = 4.1 },
+    charger = false,
+  })
+  T.eq("the read that counts it doesn't tell it again", h.events, { "btn_down", "btn_up" })
+  h.conn:read()
+  h.answer("/status$", {
+    inputs = { { input = 0, event = "L", event_cnt = 13 } },
+    bat = { value = 70, voltage = 4.1 },
+    charger = false,
+  })
+  T.eq("a later press the read finds is told", h.events, { "btn_down", "btn_up", "btn_down", "long_push", "btn_up" })
+
+  local asleep = newHarness()
+  asleep.conn:setSleepy(true)
+  asleep.conn:report({ k = "abc", u = "C", a = "report_url?hum=61&temp=21.50&id=shellyht-x" })
+  T.eq("a report while the device can't be read", asleep.changes["temperature:0"], { id = 0, tC = 21.5, tF = 70.7 })
+  T.eq("its humidity", asleep.changes["humidity:0"], { id = 0, rh = 61 })
+end
+
+T.section("the driver's URL goes in each action the device reports on, naming it")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.42", "")
+  h.answer("/shelly$", { type = "SHWT-1", mac = "02000000B011", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", {
+    device = { sleep_mode = true },
+    sleep_mode = { period = 12, unit = "h" },
+    sensors = { temperature_unit = "F" },
+  })
+  h.answer("/status$", FLOOD.status)
+  local done
+  h.conn:setUpReports():next(function(n)
+    done = n
+  end)
+  h.answer("/settings/actions$", {
+    actions = {
+      report_url = { { index = 0, enabled = false, urls = {} } },
+      flood_detected_url = { { index = 0, enabled = true, urls = { "http://installer/siren" } } },
+      flood_gone_url = { { index = 0, enabled = false, urls = { "http://192.0.2.1:40001/gen1?k=abc&u=C&a=x" } } },
+      temp_over_url = { { index = 0, enabled = false, urls = {} } },
+    },
+  })
+  local set = {}
+  for _ = 1, 10 do
+    local w = h.waiting()
+    if #w == 0 then
+      break
+    end
+    set[#set + 1] = w[1]
+    h.answer("/settings/actions%?", {})
+  end
+  T.eq("two set", done, 2)
+  T.contains("the driver's own, moved", set[1], "name=flood_gone_url")
+  T.contains(
+    "named, in the device's scale",
+    set[1],
+    "urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc%26u%3DF%26a%3Dflood_gone_url"
+  )
+  T.contains("the report, which was empty", set[2], "name=report_url")
+  T.excludes("the installer's siren left alone", table.concat(set, " "), "flood_detected")
+  T.excludes("an action the driver doesn't read left alone", table.concat(set, " "), "temp_over")
+  T.truthy(
+    "the key still first in the query, before the readings the device adds",
+    Wake.carries("http://192.0.2.1:40001/gen1?k=abc&u=F&a=report_url", "abc")
+  )
+end
+
+T.finish()
