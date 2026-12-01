@@ -243,8 +243,17 @@ function methods:reloadConfig()
   self.active:reloadConfig()
 end
 
+--- Whether the device sleeps, told to both connections: it may be known before its generation is.
 function methods:setSleepy(sleepy)
-  self.active:setSleepy(sleepy)
+  self.gen2:setSleepy(sleepy)
+  self.gen1:setSleepy(sleepy)
+end
+
+--- Set a sleeping device's reports its own way, when the connection in use has one.
+--- @return Deferred|nil done Nil when the device takes webhooks instead.
+function methods:setUpReports()
+  local active = self.active
+  return active.setUpReports and active:setUpReports() or nil
 end
 
 function methods:wake()

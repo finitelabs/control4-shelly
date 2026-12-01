@@ -5,13 +5,18 @@ From https://shelly-api-docs.shelly.cloud/gen1/: /shelly never needs auth; when 
 everything else does. A device with modes (the 2.5's relay and roller, the RGBW2's color and
 white) changes mode with /settings?mode=, which reboots it. Its CoIoT peer takes effect at the
 next restart; once set, each status change is sent there as a CoIoT datagram.
+
+A battery device (the H&T, Flood, Door/Window 2 and Button1) sleeps and answers nothing while it does. It
+wakes on a change, calls the URLs of each enabled action the change stands for, then sleeps again. Its
+report_url call carries its readings after a ? of its own, added to the URL it was given even when that
+URL has a query already.
 """
 
 import base64
 import copy
 import json
 import time
-from urllib.parse import unquote_plus
+from urllib.parse import quote, unquote_plus
 
 from .components import deep_merge
 
@@ -51,6 +56,8 @@ class Gen1Device:
         self.offered = None
         self.check_at = None
         self.listeners = []
+        # The action URL calls the device made, in order, for the server to send.
+        self.webhook_log = []
 
     @property
     def hostname(self):
@@ -119,8 +126,7 @@ class Gen1Device:
             mode = self.next_mode or self.mode
             out["mode"] = mode
             out["alt_modes"] = [m for m in self.modes if m != mode]
-        out.update(self._part("settings"))
-        return out
+        return deep_merge(out, self._part("settings"))
 
     def apply_settings(self, query):
         """GET /settings?...; a mode change reboots the device. Returns an error or None."""
@@ -393,6 +399,57 @@ class Gen1Device:
         self.next_mode = None
         self.coiot_live = self.coiot_peer
         self.boot_at = self.clock()
+
+    # The action each press kind calls.
+    PUSH_ACTIONS = {
+        "S": "shortpush_url",
+        "SS": "double_shortpush_url",
+        "SSS": "triple_shortpush_url",
+        "L": "longpush_url",
+    }
+
+    def report_query(self):
+        """The readings a report_url call carries, as each model's page shows them."""
+        status = self.status()
+        tmp = status.get("tmp") or {}
+        unit = (self.settings().get("sensors") or {}).get("temperature_unit", "C")
+        temp = tmp.get("tF") if unit == "F" else tmp.get("tC")
+        pairs = []
+        if self.type == "SHHT-1":
+            pairs = [
+                ("hum", f"{(status.get('hum') or {}).get('value', 0):g}"),
+                ("temp", f"{temp:.2f}"),
+            ]
+        elif self.type == "SHWT-1":
+            pairs = [
+                ("temp", f"{temp:.2f}"),
+                ("flood", "1" if status.get("flood") else "0"),
+                ("batV", f"{(status.get('bat') or {}).get('voltage', 0):.2f}"),
+            ]
+        elif self.type == "SHDW-2":
+            accel = status.get("accel") or {}
+            pairs = [
+                ("state", (status.get("sensor") or {}).get("state", "close")),
+                ("lux", f"{(status.get('lux') or {}).get('value', 0):g}"),
+                ("temp", f"{temp:.2f}"),
+                ("tilt", str(accel.get("tilt", 0))),
+                ("vibration", str(accel.get("vibration", 0))),
+            ]
+        pairs.append(("id", self.hostname))
+        return "&".join(f"{k}={quote(v, safe='.')}" for k, v in pairs)
+
+    def act(self, names):
+        """Call each enabled URL of each action named, the report URL with its readings."""
+        for name in names:
+            for entry in self.actions.get(name) or []:
+                if not entry.get("enabled"):
+                    continue
+                for url in entry.get("urls") or []:
+                    if not url:
+                        continue
+                    if name == "report_url":
+                        url += "?" + self.report_query()
+                    self.webhook_log.append({"action": name, "url": url})
 
     def set_status(self, patch):
         self.status_extra = deep_merge(self.status_extra, patch)

@@ -1,0 +1,82 @@
+{
+  "name": "Mock H&T",
+  "gen": 1,
+  "type": "SHHT-1",
+  "hostname_prefix": "shellyht",
+  "mac": "02000000B010",
+  "ip": "192.0.2.40",
+  "battery": true,
+  "status": {
+    "tmp": {
+      "value": 22.0,
+      "units": "C",
+      "tC": 22.0,
+      "tF": 71.6,
+      "is_valid": true
+    },
+    "hum": {
+      "value": 57,
+      "is_valid": true
+    },
+    "bat": {
+      "value": 71,
+      "voltage": 2.73
+    },
+    "act_reasons": [
+      "poweron"
+    ],
+    "is_valid": true,
+    "sensor_error": 0
+  },
+  "settings": {
+    "device": {
+      "sleep_mode": true
+    },
+    "sleep_mode": {
+      "period": 12,
+      "unit": "h"
+    },
+    "sensors": {
+      "temperature_threshold": 1,
+      "temperature_unit": "C",
+      "humidity_threshold": 5
+    }
+  },
+  "actions": {
+    "report_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "temp_over_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "temp_under_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "hum_over_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "hum_under_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

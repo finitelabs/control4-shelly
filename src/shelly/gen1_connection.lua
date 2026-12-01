@@ -11,6 +11,13 @@
 --     in each button and output action that has none. An action an installer
 --     set is left as it is.
 --   * A poll, as a safety net, and every second while a cover moves.
+--
+-- A battery device sleeps, and answers only while awake. The driver sets its
+-- own URL, which names the action, in each action the device reports on, and
+-- takes what each call brings: the readings the device adds to the report
+-- URL's query, the state an open or close action stands for, a press. A call
+-- also reads the device while it is still awake. A read that finds it asleep
+-- shows Sleeping, and the driver waits for its next call.
 
 require("lib.utils")
 require("drivers-common-public.global.lib")
@@ -55,6 +62,10 @@ Gen1Connection.UNSUPPORTED = "This Gen1 Shelly (%s) isn't supported"
 --- The path the driver's action URLs call.
 Gen1Connection.ACTION_PATH = "/gen1"
 
+--- How long after a read told a press its action URL call may still come for it: about as long as a sleeping button
+--- stays awake.
+Gen1Connection.PRESS_READ_MS = 10000
+
 --- @class ShellyGen1Connection
 --- @field host string
 --- @field info table|nil
@@ -67,6 +78,12 @@ Gen1Connection.ACTION_PATH = "/gen1"
 --- @field settings table /settings as last read.
 --- @field shelly table /shelly as last read.
 --- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
+--- @field knownHost string|nil The address the device last answered at, whose /shelly and /settings are kept.
+--- @field sleepy boolean Whether the device sleeps between reports, so one that doesn't answer is asleep.
+--- @field pressExpected table<integer, integer> By input, the press count up to which an action URL told the presses, so
+---   a read that counts them doesn't tell them again.
+--- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
+---   URL call for that same press, arriving after the read, doesn't tell it again.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
@@ -97,6 +114,8 @@ function Gen1Connection:new(opts)
   instance.readFailures = 0
   instance.coiotPayload = nil
   instance.coiotHeard = false
+  instance.sleepy = false
+  instance.pressExpected, instance.pressReadAt = {}, {}
   return instance
 end
 
@@ -178,6 +197,13 @@ end
 
 --- @private
 function Gen1Connection:_failed(err)
+  if self.sleepy and Select(err, "code") ~= 401 then
+    log:debug("%s is asleep: %s", self.host, tostring(Select(err, "message")))
+    self:_drop()
+    self.delay = RECONNECT_FIRST
+    self:_setStatus(STATUS.SLEEPING, false)
+    return
+  end
   if Select(err, "code") == 401 then
     local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.PASSWORD_INCORRECT
     log:warn("%s: %s", self.host, text)
@@ -234,34 +260,75 @@ function Gen1Connection:connect()
       end
       self.settings = settings
       return self:_get("/status"):next(function(raw)
-        if not current() then
-          return
+        if current() then
+          self:_connected(shelly, settings, raw)
         end
-        self.info = Gen1.info(shelly, settings)
-        self.config = Gen1.config(settings, raw, shelly)
-        local other = Gen1.otherMode(shelly, settings, raw)
-        self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
-        self.raw = raw
-        self.awaitingMode = nil
-        self.connected = true
-        self.readFailures = 0
-        self.delay = RECONNECT_FIRST
-        self.coiotHeard = false
-        self:_setStatus(STATUS.CONNECTED, true)
-        if self.opts.onSync then
-          self.opts.onSync(self, true)
-        end
-        if other then
-          self.awaitingMode = settings.mode
-          self:reloadConfig()
-        end
-        self:_schedulePoll()
-        self:_setUpCoiot()
-        -- The driver's own action URLs follow a new controller address or port.
-        self:setUpActions(false)
       end, onFail)
     end, onFail)
   end, onFail)
+end
+
+--- @private
+--- The device answered: show it from its /shelly, /settings and /status.
+--- @param shelly table
+--- @param settings table
+--- @param raw table
+function Gen1Connection:_connected(shelly, settings, raw)
+  self.info = Gen1.info(shelly, settings)
+  self.config = Gen1.config(settings, raw, shelly)
+  local other = Gen1.otherMode(shelly, settings, raw)
+  self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
+  self.raw = raw
+  self.knownHost = self.host
+  self.awaitingMode = nil
+  self.connected = true
+  self.readFailures = 0
+  self.delay = RECONNECT_FIRST
+  self.coiotHeard = false
+  self.pressExpected, self.pressReadAt = {}, {}
+  self:_setStatus(STATUS.CONNECTED, true)
+  if self.opts.onSync then
+    self.opts.onSync(self, true)
+  end
+  if other then
+    self.awaitingMode = settings.mode
+    self:reloadConfig()
+  end
+  self:_schedulePoll()
+  if not self.sleepy then
+    self:_setUpCoiot()
+    -- The driver's own action URLs follow a new controller address or port.
+    self:setUpActions(false)
+  end
+end
+
+--- @private
+--- A sleeping device known at this address woke: read /status first, as it may soon sleep again, and the rest only
+--- when its answer isn't the device's.
+function Gen1Connection:_wakeKnown()
+  self:_drop()
+  local generation = self.generation
+  local shelly, settings = self.shelly, self.settings
+  self:_get("/status"):next(function(raw)
+    if generation ~= self.generation then
+      return
+    end
+    if tostring(Select(raw, "mac") or ""):upper() ~= tostring(shelly.mac or ""):upper() then
+      self:connect()
+      return
+    end
+    local units = Select(raw, "tmp", "units")
+    if units and units ~= (Select(settings, "sensors", "temperature_unit") or "C") then
+      -- Its unit changed since its settings were read: they and the driver's URLs follow.
+      self:connect()
+      return
+    end
+    self:_connected(shelly, settings, raw)
+  end, function(err)
+    if generation == self.generation then
+      self:_failed(err)
+    end
+  end)
 end
 
 --- @return boolean
@@ -361,9 +428,22 @@ function Gen1Connection:_take(raw)
       end
     end
   end
+  local told = {}
+  for n, expected in pairs(self.pressExpected) do
+    local count = tonumber(Select(raw, "inputs", n + 1, "event_cnt"))
+    if count and count <= expected then
+      told[n] = true
+    end
+    if not count or count >= expected then
+      self.pressExpected[n] = nil
+    end
+  end
   for _, event in ipairs(events) do
-    if self.opts.onEvent then
-      self.opts.onEvent(event)
+    if not told[event.id] then
+      self.pressReadAt[event.id] = C4:GetTime()
+      if self.opts.onEvent then
+        self.opts.onEvent(event)
+      end
     end
   end
 end
@@ -398,7 +478,7 @@ function Gen1Connection:read()
       return
     end
     self.readFailures = self.readFailures + 1
-    if Select(err, "code") ~= 401 and self.readFailures < Gen1Connection.READ_FAILURES then
+    if not self.sleepy and Select(err, "code") ~= 401 and self.readFailures < Gen1Connection.READ_FAILURES then
       log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
       self.reading, self.readAgain = false, false
       self:_schedulePoll()
@@ -525,13 +605,73 @@ function Gen1Connection:call(method, params)
   return self:_command(path)
 end
 
---- Gen1 mains devices never sleep.
-function Gen1Connection:setSleepy() end
+--- Whether the device sleeps between reports: one that doesn't answer shows Sleeping, and waits for its next call.
+--- @param sleepy boolean
+function Gen1Connection:setSleepy(sleepy)
+  self.sleepy = sleepy == true
+  if self.sleepy and not self.connected and Timer[self:_timer("Reconnect")] then
+    CancelTimer(self:_timer("Reconnect"))
+    self.delay = RECONNECT_FIRST
+    self:_setStatus(STATUS.SLEEPING, false)
+  end
+end
+
+--- An action URL call arrived: show what it reports, then tell its press. A press the next read also finds is told
+--- once.
+--- @param params table<string, string> The call's query.
+function Gen1Connection:report(params)
+  local patches, press = Gen1.report(params)
+  local keys = {}
+  for key in pairs(patches) do
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  for _, key in ipairs(keys) do
+    local entry = {}
+    for k, v in pairs(self.status[key] or { id = 0 }) do
+      entry[k] = v
+    end
+    for k, v in pairs(patches[key]) do
+      entry[k] = v
+    end
+    entry.errors = nil
+    self.status[key] = entry
+    if self.opts.onChange then
+      self.opts.onChange(key, entry)
+    end
+  end
+  if press then
+    local readAt = self.pressReadAt[0]
+    self.pressReadAt[0] = nil
+    if readAt and C4:GetTime() - readAt <= Gen1Connection.PRESS_READ_MS then
+      -- A read already told this press.
+      return
+    end
+    local last = tonumber(Select(self.raw, "inputs", 1, "event_cnt"))
+    if last then
+      -- Calls before a read each count one press on from the last.
+      self.pressExpected[0] = math.max(self.pressExpected[0] or last, last) + 1
+    end
+    for _, event in ipairs(Gen1.pressEvents(0, press)) do
+      if self.opts.onEvent then
+        self.opts.onEvent(event)
+      end
+    end
+  end
+end
+
+--- Set the driver's URL in each action a sleeping device reports on, while it is awake.
+--- @return Deferred done Resolves with the number of actions set.
+function Gen1Connection:setUpReports()
+  return self:setUpActions(true)
+end
 
 --- The device said something changed: read it, or connect when it isn't.
 function Gen1Connection:wake()
   if self.connected then
     self:read()
+  elseif self.sleepy and self.knownHost == self.host and self.shelly.type and next(self.settings) then
+    self:_wakeKnown()
   else
     self:connect()
   end
@@ -674,7 +814,8 @@ end
 --- @param name string
 --- @return boolean
 local function watched(name)
-  return name:find("btn") ~= nil
+  return Gen1.REPORT_ACTIONS[name] == true
+    or name:find("btn") ~= nil
     or name:find("push") ~= nil
     or name:match("^out_o") ~= nil
     or name:match("^roller_") ~= nil
@@ -728,13 +869,20 @@ function Gen1Connection:setUpActions(fill)
     return deferred.new():resolve(0)
   end
   local generation = self.generation
+  local unit = Select(self.settings, "sensors", "temperature_unit") == "F" and "F" or "C"
   return self:_get("/settings/actions"):next(function(body)
     local due = {}
     for name, entries in pairs(Select(body, "actions") or {}) do
       if type(name) == "string" and watched(name) and type(entries) == "table" then
+        -- A sleeping device's URL names its action, so a call tells what happened while the device can't be read;
+        -- the device adds its readings after it.
+        local own = url
+        if self.sleepy and Gen1.REPORT_ACTIONS[name] then
+          own = url .. "&u=" .. unit .. "&a=" .. name
+        end
         for _, entry in ipairs(entries) do
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local new = actionUrls(urls, url, key, fill == true)
+          local new = actionUrls(urls, own, key, fill == true)
           if new then
             due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new }
           end

@@ -1,8 +1,13 @@
 --- A Gen1 Shelly speaks HTTP, not RPC. This turns what a Gen1 device reports into the Gen2 shapes the rest of the driver
---- reads (switch:N, cover:0, light:N, rgbw:0, cct:0, input:N, wifi, sys), and the Gen2 calls the driver makes into Gen1 requests.
+--- reads (switch:N, cover:0, light:N, rgbw:0, cct:0, input:N, temperature:0, humidity:0, flood:0, illuminance:0,
+--- devicepower:0, wifi, sys), and the Gen2 calls the driver makes into Gen1 requests. A door or window contact reads
+--- as window:0 and a motion sensor as motion:0, which Gen2 has no component for.
 ---
 --- A Gen1 device has no button events: each input counts its presses and keeps the last one's kind (S, L, SS, SSS).
 --- A change in the count is turned into the events a Gen2 input sends.
+---
+--- A battery device sleeps and answers nothing while it does. It wakes on a change and calls its action URLs, the
+--- report URL with its readings added to the query, before it sleeps again.
 
 require("lib.utils")
 require("drivers-common-public.global.lib")
@@ -20,6 +25,13 @@ Gen1.MODELS = {
   ["SHCB-1"] = "ShellyColorBulb",
   ["SHBDUO-1"] = "ShellyBulbDuo",
   ["SHVIN-1"] = "ShellyVintage",
+  ["SHHT-1"] = "ShellyHT",
+  ["SHWT-1"] = "ShellyFlood",
+  ["SHDW-2"] = "ShellyDoorWindow2",
+  ["SHBTN-1"] = "ShellyButton1",
+  ["SHBTN-2"] = "ShellyButton1",
+  ["SHMOS-01"] = "ShellyMotion",
+  ["SHMOS-02"] = "ShellyMotion2",
 }
 
 --- The host name prefixes of the same models, as mDNS shows them before the device is asked.
@@ -33,7 +45,16 @@ Gen1.PREFIXES = {
   shellycolorbulb = true,
   shellybulbduo = true,
   shellyvintage = true,
+  shellyht = true,
+  shellyflood = true,
+  shellydw2 = true,
+  shellybutton1 = true,
+  shellymotionsensor = true,
+  shellymotion2 = true,
 }
+
+--- Models whose one input is a push button with no setting for it.
+local BUTTON_MODELS = { ["SHBTN-1"] = true, ["SHBTN-2"] = true }
 
 --- How each model's lights read and are set, by mode where it has modes: the Gen2 kind they read as, the path that
 --- sets them, and the whites a tunable white takes in Kelvin. A model not here has dimmed lights at /light/N.
@@ -82,6 +103,33 @@ local BUTTON_TYPES = {
   dual_button = true,
   action = true,
 }
+
+--- The press kind each push action reports.
+local PUSH_ACTIONS = {
+  shortpush_url = "S",
+  double_shortpush_url = "SS",
+  triple_shortpush_url = "SSS",
+  longpush_url = "L",
+}
+
+--- The state each sensor action reports, by component and field.
+local STATE_ACTIONS = {
+  flood_detected_url = { "flood:0", "alarm", true },
+  flood_gone_url = { "flood:0", "alarm", false },
+  open_url = { "window:0", "open", true },
+  close_url = { "window:0", "open", false },
+  motion_on = { "motion:0", "motion", true },
+  motion_off = { "motion:0", "motion", false },
+}
+
+--- The actions a sleeping device reports on, which the driver sets.
+Gen1.REPORT_ACTIONS = { report_url = true }
+for name in pairs(PUSH_ACTIONS) do
+  Gen1.REPORT_ACTIONS[name] = true
+end
+for name in pairs(STATE_ACTIONS) do
+  Gen1.REPORT_ACTIONS[name] = true
+end
 
 --- The Gen2 events each Gen1 press kind stands for.
 local PRESS_EVENTS = {
@@ -145,6 +193,24 @@ end
 --- @return table
 local function list(value)
   return type(value) == "table" and value or {}
+end
+
+--- Whether a device sleeps between reports, so answers only while awake.
+--- @param settings table|nil /settings
+--- @return boolean
+function Gen1.sleeps(settings)
+  return Select(settings, "device", "sleep_mode") == true
+end
+
+--- How long a sleeping device sleeps at most, in seconds.
+--- @param settings table|nil
+--- @return integer|nil
+local function wakeupPeriod(settings)
+  local period = tonumber(Select(settings, "sleep_mode", "period"))
+  if not period then
+    return nil
+  end
+  return math.floor(period * (Select(settings, "sleep_mode", "unit") == "m" and 60 or 3600))
 end
 
 --- @param settings table
@@ -258,8 +324,12 @@ end
 --- The kind of input n (from 1): a button or a switch, from the setting of whatever it drives.
 --- @param settings table
 --- @param n integer
+--- @param shelly table|nil
 --- @return string
-local function inputType(settings, n)
+local function inputType(settings, n, shelly)
+  if BUTTON_MODELS[Select(shelly, "type")] then
+    return "button"
+  end
   local kind = Select(settings, "inputs", n, "btn_type")
   if kind == nil and rollerMode(settings) then
     kind = Select(settings, "rollers", 1, "button_type")
@@ -282,6 +352,13 @@ function Gen1.config(settings, status, shelly)
   settings, status = list(settings), list(status)
   local lights = lightsOf(shelly, settings)
   local config = { sys = { device = { name = ownName(settings.name) } } }
+  if Gen1.sleeps(settings) then
+    -- As a Gen2 battery device gives it, which tells the driver the device sleeps.
+    config.sys.wakeup_period = wakeupPeriod(settings) or 0
+  end
+  for key in pairs(Gen1.sensors(status, settings, shelly)) do
+    config[key] = { id = 0 }
+  end
   if rollerMode(settings) then
     for i, _ in ipairs(list(settings.rollers)) do
       config["cover:" .. (i - 1)] = { id = i - 1 }
@@ -301,7 +378,7 @@ function Gen1.config(settings, status, shelly)
   for i, input in ipairs(list(status.inputs)) do
     if type(input) == "table" then
       config["input:" .. (i - 1)] =
-        { id = i - 1, name = ownName(Select(settings, "inputs", i, "name")), type = inputType(settings, i) }
+        { id = i - 1, name = ownName(Select(settings, "inputs", i, "name")), type = inputType(settings, i, shelly) }
     end
   end
   return config
@@ -353,6 +430,151 @@ function Gen1.cover(roller, id)
     apower = tonumber(roller.power),
     last_direction = roller.last_direction,
   }
+end
+
+--- A temperature in both scales, from one in the scale given.
+--- @param value any
+--- @param unit any C or F; C when not given.
+--- @return table|nil { tC, tF }
+local function temperature(value, unit)
+  local n = tofinite(tonumber(value))
+  if not n then
+    return nil
+  end
+  if unit == "F" then
+    return { tC = (n - 32) * 5 / 9, tF = n }
+  end
+  return { tC = n, tF = n * 9 / 5 + 32 }
+end
+
+--- A sensor part's status, or one that says it can't read when the device says the sensor failed or gives no value.
+--- A failed sensor still gives its part, with null values, so it keeps its component and its connection.
+--- @param part table
+--- @param entry table|nil nil when the part has no value.
+--- @return table
+local function checked(part, entry)
+  if part.is_valid == false or not entry then
+    return { id = 0, errors = { "not valid" } }
+  end
+  entry.id = 0
+  return entry
+end
+
+local WINDOW_MODELS = { ["SHDW-1"] = true, ["SHDW-2"] = true }
+local MOTION_MODELS = { ["SHMOS-01"] = true, ["SHMOS-02"] = true }
+
+--- A sensor device's readings by component: temperature, humidity, flood, illuminance, its contact or motion, and its
+--- battery. A device without a part gives no component for it.
+--- @param status table /status
+--- @param settings table|nil /settings
+--- @param shelly table|nil /shelly, whose type tells a contact sensor from a motion one when its reading is null.
+--- @return table<string, table>
+function Gen1.sensors(status, settings, shelly)
+  status = list(status)
+  local model = type(shelly) == "table" and shelly.type or nil
+  local out = {}
+  local tmp = status.tmp
+  if type(tmp) == "table" then
+    local both
+    if tonumber(tmp.tC) then
+      both = { tC = tonumber(tmp.tC), tF = tonumber(tmp.tF) }
+    else
+      both = temperature(tmp.tF, "F")
+    end
+    out["temperature:0"] = checked(tmp, both)
+  end
+  if type(status.hum) == "table" then
+    local rh = tonumber(status.hum.value)
+    out["humidity:0"] = checked(status.hum, rh and { rh = rh })
+  end
+  if type(status.flood) == "boolean" then
+    out["flood:0"] = { id = 0, alarm = status.flood }
+  end
+  if type(status.lux) == "table" then
+    local lux = tonumber(status.lux.value)
+    out["illuminance:0"] = checked(status.lux, lux and { lux = lux })
+  end
+  local sensor = status.sensor
+  if type(sensor) == "table" then
+    local open = sensor.state == "open" or sensor.state == "close"
+    if open or WINDOW_MODELS[model] then
+      out["window:0"] = checked(sensor, open and { open = sensor.state == "open" } or nil)
+    end
+    if type(sensor.motion) == "boolean" or MOTION_MODELS[model] then
+      out["motion:0"] = checked(sensor, type(sensor.motion) == "boolean" and { motion = sensor.motion } or nil)
+    end
+  end
+  if type(status.bat) == "table" and tonumber(status.bat.value) then
+    -- A device that doesn't sleep stays reachable, as one on external power does.
+    local reachable = not Gen1.sleeps(settings) or status.charger == true
+    out["devicepower:0"] = {
+      id = 0,
+      battery = { percent = tonumber(status.bat.value), V = tonumber(status.bat.voltage) },
+      external = { present = reachable },
+    }
+  end
+  return out
+end
+
+--- What an action URL call reports: the device's readings in its query, the state its action stands for, and a push.
+--- The device adds its readings to the URL it was given, after a ? of its own, so they may arrive inside the a value.
+--- @param params table<string, string> The call's query: a, the action's name; u, the temperature scale; then readings.
+--- @return table<string, table> patches Each component's changed fields.
+--- @return string|nil press The press kind a push action reports.
+function Gen1.report(params)
+  params = list(params)
+  local name, extra = tostring(params.a or ""):match("^([^?]*)%??(.*)$")
+  local values = {}
+  for k, v in pairs(params) do
+    values[k] = v
+  end
+  for pair in (extra or ""):gmatch("[^&]+") do
+    local k, v = pair:match("^([^=]+)=?(.*)$")
+    if k then
+      values[k] = v
+    end
+  end
+  local patches = {}
+  local function patch(key, field, value)
+    patches[key] = patches[key] or {}
+    patches[key][field] = value
+  end
+  local t = temperature(values.temp, values.u)
+  if t then
+    patch("temperature:0", "tC", t.tC)
+    patch("temperature:0", "tF", t.tF)
+  end
+  local rh = tofinite(tonumber(values.hum))
+  if rh then
+    patch("humidity:0", "rh", rh)
+  end
+  if values.flood == "0" or values.flood == "1" then
+    patch("flood:0", "alarm", values.flood == "1")
+  end
+  local lux = tofinite(tonumber(values.lux))
+  if lux then
+    patch("illuminance:0", "lux", lux)
+  end
+  if values.state == "open" or values.state == "close" then
+    patch("window:0", "open", values.state == "open")
+  end
+  local state = STATE_ACTIONS[name]
+  if state then
+    patch(state[1], state[2], state[3])
+  end
+  return patches, PUSH_ACTIONS[name]
+end
+
+--- The Gen2 events a press of one kind stands for, on input n (from 0).
+--- @param n integer
+--- @param kind string S, L, SS or SSS.
+--- @return table[] events
+function Gen1.pressEvents(n, kind)
+  local out = {}
+  for _, event in ipairs(PRESS_EVENTS[kind] or {}) do
+    out[#out + 1] = { component = "input:" .. n, id = n, event = event }
+  end
+  return out
 end
 
 --- The device's status by component, as Shelly.GetStatus gives it.
@@ -413,6 +635,9 @@ function Gen1.status(status, settings, shelly)
       out["input:" .. (i - 1)] = { id = i - 1, state = tonumber(input.input) == 1 }
     end
   end
+  for key, value in pairs(Gen1.sensors(status, settings, shelly)) do
+    out[key] = value
+  end
   local wifi = list(status.wifi_sta)
   out.wifi = { rssi = tonumber(wifi.rssi), sta_ip = wifi.ip, ssid = wifi.ssid }
   out.sys = { uptime = tonumber(status.uptime), available_updates = Gen1.updates(status.update) }
@@ -428,10 +653,9 @@ function Gen1.events(before, after)
   for i, input in ipairs(list(Select(after, "inputs"))) do
     local was = Select(before, "inputs", i, "event_cnt")
     local count = tonumber(Select(input, "event_cnt"))
-    local kinds = PRESS_EVENTS[Select(input, "event")]
-    if was ~= nil and count ~= nil and count ~= tonumber(was) and kinds then
-      for _, event in ipairs(kinds) do
-        out[#out + 1] = { component = "input:" .. (i - 1), id = i - 1, event = event }
+    if was ~= nil and count ~= nil and count ~= tonumber(was) then
+      for _, event in ipairs(Gen1.pressEvents(i - 1, Select(input, "event"))) do
+        out[#out + 1] = event
       end
     end
   end

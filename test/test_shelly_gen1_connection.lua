@@ -171,8 +171,8 @@ T.section("a model the driver doesn't connect to")
 do
   local h = newHarness()
   h.conn:configure("192.0.2.30", "")
-  h.answer({ type = "SHDW-2", mac = "02000000B009" })
-  T.eq("says so", h.status(), string.format(Gen1Connection.UNSUPPORTED, "SHDW-2"))
+  h.answer({ type = "SHIX3-1", mac = "02000000B009" })
+  T.eq("says so", h.status(), string.format(Gen1Connection.UNSUPPORTED, "SHIX3-1"))
   T.eq("and reads no more", #h.requests, 1)
   T.falsy("nor retries", timerPending("Reconnect"))
 end
