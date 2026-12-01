@@ -254,6 +254,15 @@ do
   h.answer("/status$", { mac = "02000000FFFF", tmp = HT.status.tmp })
   T.truthy("another device answering is asked who it is", h.waiting()[1]:find("/shelly$"))
   h.answer("/shelly$", nil, 0)
+  h.conn:wake()
+  local inF = {}
+  for k, v in pairs(woke) do
+    inF[k] = v
+  end
+  inF.tmp = { value = 71.6, units = "F", tC = 22, tF = 71.6, is_valid = true }
+  h.answer("/status$", inF)
+  T.truthy("a device switched to Fahrenheit is read in full again", (h.waiting()[1] or ""):find("/shelly$"))
+  h.answer("/shelly$", nil, 0)
 end
 
 T.section("a Motion that drops off Wi-Fi goes Offline, as a powered Shelly does")
@@ -368,6 +377,13 @@ do
   h.conn:read()
   h.answer("/status$", inputs("S", 15))
   T.eq("and not again by its read", presses(h), 4)
+  now = now + 60000
+  h.conn:report({ k = "abc", a = "shortpush_url" })
+  h.conn:report({ k = "abc", a = "shortpush_url" })
+  T.eq("two calls before a read are two presses", presses(h), 6)
+  h.conn:read()
+  h.answer("/status$", inputs("S", 17))
+  T.eq("and their read tells neither again", presses(h), 6)
   ShimSetClock(nil)
 end
 

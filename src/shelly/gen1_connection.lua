@@ -317,6 +317,12 @@ function Gen1Connection:_wakeKnown()
       self:connect()
       return
     end
+    local units = Select(raw, "tmp", "units")
+    if units and units ~= (Select(settings, "sensors", "temperature_unit") or "C") then
+      -- Its unit changed since its settings were read: they and the driver's URLs follow.
+      self:connect()
+      return
+    end
     self:_connected(shelly, settings, raw)
   end, function(err)
     if generation == self.generation then
@@ -643,7 +649,8 @@ function Gen1Connection:report(params)
     end
     local last = tonumber(Select(self.raw, "inputs", 1, "event_cnt"))
     if last then
-      self.pressExpected[0] = last + 1
+      -- Calls before a read each count one press on from the last.
+      self.pressExpected[0] = math.max(self.pressExpected[0] or last, last) + 1
     end
     for _, event in ipairs(Gen1.pressEvents(0, press)) do
       if self.opts.onEvent then
