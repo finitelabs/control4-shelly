@@ -172,11 +172,21 @@ local function sends(command, pattern)
   end
   return r and r.url
 end
-T.eq("Close Gas Valve", sends("Close_Gas_Valve", "/settings/valve/"), "http://192.0.2.21/settings/valve/0?go=close")
+T.eq("Close Gas Valve", sends("Close Gas Valve", "/settings/valve/"), "http://192.0.2.21/settings/valve/0?go=close")
 T.eq("the valve shows closed", Variables["GAS_VALVE"], "closed")
-T.eq("Open Gas Valve", sends("Open_Gas_Valve", "/settings/valve/"), "http://192.0.2.21/settings/valve/0?go=open")
-T.eq("Start Gas Self-Test", sends("Start_Gas_Self_Test", "/self_test"), "http://192.0.2.21/self_test")
-T.eq("Mute Gas Alarm", sends("Mute_Gas_Alarm", "/mute"), "http://192.0.2.21/mute")
-T.eq("Unmute Gas Alarm", sends("Unmute_Gas_Alarm", "/unmute"), "http://192.0.2.21/unmute")
+T.eq("Open Gas Valve", sends("Open Gas Valve", "/settings/valve/"), "http://192.0.2.21/settings/valve/0?go=open")
+T.eq("Start Gas Self Test", sends("Start Gas Self Test", "/self_test"), "http://192.0.2.21/self_test")
+T.eq("Mute Gas Alarm", sends("Mute Gas Alarm", "/mute"), "http://192.0.2.21/mute")
+T.eq("Unmute Gas Alarm", sends("Unmute Gas Alarm", "/unmute"), "http://192.0.2.21/unmute")
+
+T.section("every command in driver.xml")
+local commands = 0
+for block in xml:match("<commands>(.-)</commands>"):gmatch("<command>(.-)</command>") do
+  local name = block:match("<name>(.-)</name>")
+  commands = commands + 1
+  -- ExecuteCommand turns only spaces into _, so any other character in a name finds no handler.
+  T.eq(name .. " has a handler", type(EC[(name:gsub("%s+", "_"))]), "function")
+end
+T.truthy("were all checked", commands > 0)
 
 T.finish()
