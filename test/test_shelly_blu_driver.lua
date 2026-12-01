@@ -226,6 +226,14 @@ do
   T.eq("online at the first report", shown["Driver Status"], "Online")
 end
 
+T.section("two quick presses heard by different Shellys")
+fired = {}
+now = now + 5000
+press(HOST_A, 20)
+now = now + 200
+press(HOST_B, 21)
+T.eq("each with its own packet, both act", firedCount("button:0:pressed"), 2)
+
 T.section("a second Shelly BLU with the same address")
 ShimSetDevices({
   [HOST_A] = { deviceName = "Hall Shelly", driverFileName = Protocol.HOST_FILE },

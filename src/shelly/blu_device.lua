@@ -15,8 +15,8 @@
 ---
 --- A press sends DO_PUSH then DO_CLICK on its connection, and a long press DO_PUSH then DO_RELEASE, as a keypad
 --- button's tap and hold. Several Shellys can hear one press, so each press is acted on once: a report naming a packet
---- already acted on is dropped, and so is the same press from another Shelly within PRESS_WINDOW_MS, for a Shelly that
---- names no packet. Readings take the latest report from any Shelly.
+--- already acted on is dropped, and so is the same press from another Shelly within PRESS_WINDOW_MS when either report
+--- names no packet; two that name different packets are two presses. Readings take the latest report from any Shelly.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -490,7 +490,7 @@ function BluDevice:_seen(host, event, idx, packet)
       if press.event == event and press.idx == idx then
         if packet ~= nil and press.packet == packet then
           seen = true
-        elseif press.host ~= host and age < BluDevice.PRESS_WINDOW_MS then
+        elseif press.host ~= host and age < BluDevice.PRESS_WINDOW_MS and (packet == nil or press.packet == nil) then
           seen = true
         end
       end
