@@ -1,0 +1,51 @@
+{
+  "name": "Mock BLU Gateway Gen3",
+  "gen": 3,
+  "model": "MOCK-BLUGWG3",
+  "app": "BluGwG3",
+  "id_prefix": "shellyblugwg3",
+  "mac": "02000000A00D",
+  "ip": "192.0.2.33",
+  "components": {
+    "ble": {},
+    "bthome": {},
+    "bthomedevice:200": {
+      "config": {
+        "addr": "28:68:47:f0:2a:b9"
+      },
+      "status": {
+        "battery": 100,
+        "rssi": -41,
+        "packet_id": 64
+      }
+    },
+    "bthomesensor:200": {
+      "config": {
+        "addr": "28:68:47:f0:2a:b9",
+        "obj_id": 69,
+        "idx": 0
+      },
+      "status": {
+        "value": 24.7
+      }
+    },
+    "blutrv:200": {
+      "config": {
+        "addr": "28:68:47:f0:2a:b9",
+        "trv": "bthomedevice:200",
+        "temp_sensors": ["bthomesensor:200"]
+      },
+      "status": {
+        "target_C": 21.0,
+        "current_C": 24.7,
+        "pos": 0,
+        "errors": [],
+        "rssi": -41,
+        "battery": 100,
+        "packet_id": 64,
+        "rsv": 19,
+        "fw_ver": "v1.0.0"
+      }
+    }
+  }
+}

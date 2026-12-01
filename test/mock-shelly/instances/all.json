@@ -134,6 +134,14 @@
     {
       "port": 18132,
       "profile": "1pm-mini-gen3-virtual"
+    },
+    {
+      "port": 18133,
+      "profile": "blu-gateway-g3"
+    },
+    {
+      "port": 18134,
+      "profile": "gen1-trv"
     }
   ]
 }

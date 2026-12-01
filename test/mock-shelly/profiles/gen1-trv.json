@@ -1,0 +1,65 @@
+{
+  "name": "Mock TRV",
+  "gen": 1,
+  "type": "SHTRV-01",
+  "hostname_prefix": "shellytrv",
+  "mac": "02000000B030",
+  "ip": "192.0.2.60",
+  "shelly": {},
+  "status": {
+    "thermostats": [
+      {
+        "pos": 23,
+        "target_t": {
+          "enabled": true,
+          "value": 21.0,
+          "units": "C"
+        },
+        "tmp": {
+          "value": 19.4,
+          "units": "C",
+          "is_valid": true
+        },
+        "schedule": false,
+        "schedule_profile": 2,
+        "boost_minutes": 0,
+        "window_open": false
+      }
+    ],
+    "calibrated": true,
+    "bat": {
+      "value": 87,
+      "voltage": 3.9
+    },
+    "charger": false,
+    "ps_mode": 0,
+    "dbg_flags": 0
+  },
+  "settings": {
+    "thermostats": [
+      {
+        "target_t": {
+          "enabled": true,
+          "value": 21.0,
+          "units": "C"
+        },
+        "schedule": false,
+        "schedule_profile": 2,
+        "temperature_offset": 0.0,
+        "ext_t": {
+          "enabled": false,
+          "floor_heating": false
+        },
+        "t_auto": {
+          "enabled": true
+        },
+        "boost_minutes": 30,
+        "valve_min_percent": 0,
+        "force_close": false,
+        "calibration_correction": true,
+        "extra_pressure": false,
+        "open_window_report": false
+      }
+    ]
+  }
+}
