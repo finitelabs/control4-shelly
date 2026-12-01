@@ -522,7 +522,7 @@ do
   h.conn:stop()
 end
 
-T.section("an empty action on such a device gets the driver's URL as an object, at any time")
+T.section("an empty action on such a device gets the driver's URL as an object, in the slot's time window")
 do
   local base = "http://192.0.2.1:40001/gen1?k=abc"
   local h = newHarness(base)
@@ -535,13 +535,17 @@ do
   h.conn:setUpActions(true)
   h.answer("/settings/actions$", {
     actions = {
-      motion_on = { { index = 0, enabled = false, urls = { { url = "", int = "0000-0000" } } } },
+      motion_on = { { index = 0, enabled = false, urls = { { url = "", int = "0800-2000" } } } },
+      motion_off = { { index = 0, enabled = false, urls = { { url = "", int = 2000 } } } },
     },
   })
-  local w = (h.answer("/settings/actions%?", {}, nil, true) or {}).url or ""
+  local off = (h.answer("name=motion_off", {}, nil, true) or {}).url or ""
+  T.contains("a slot's window that isn't text is not sent", off, "urls[0][url]=")
+  T.contains("the whole day instead", off, "urls[0][int]=0000-0000")
+  local w = (h.answer("name=motion_on", {}, nil, true) or {}).url or ""
   T.contains("the empty one is set", w, "name=motion_on")
   T.contains("with the driver's URL", w, "urls[0][url]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc")
-  T.contains("and the whole day", w, "urls[0][int]=0000-0000")
+  T.contains("in the empty slot's time window", w, "urls[0][int]=0800-2000")
   h.conn:stop()
 end
 

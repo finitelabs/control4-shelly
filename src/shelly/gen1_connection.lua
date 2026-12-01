@@ -836,7 +836,7 @@ local function urlRecords(urls)
   local out = {}
   for _, u in ipairs(urls) do
     if type(u) == "table" then
-      out[#out + 1] = { url = type(u.url) == "string" and u.url or "", int = u.int }
+      out[#out + 1] = { url = type(u.url) == "string" and u.url or "", int = type(u.int) == "string" and u.int or nil }
     elseif type(u) == "string" then
       out[#out + 1] = { url = u }
     end
@@ -869,7 +869,7 @@ end
 --- @param fill boolean Whether an empty action gets the driver's URL.
 --- @return table[]|nil urls The action's new URLs as records, or nil to leave it.
 local function actionUrls(urls, url, key, fill)
-  local kept, ours, stale = {}, false, false
+  local kept, ours, stale, empty = {}, false, false, nil
   for _, u in ipairs(urls) do
     if Wake.carries(u.url, key) then
       stale = stale or u.url ~= url
@@ -879,12 +879,15 @@ local function actionUrls(urls, url, key, fill)
       ours = true
     elseif not IsEmpty(u.url) then
       kept[#kept + 1] = u
+    else
+      empty = empty or u
     end
   end
   if ours then
     return stale and kept or nil
   end
-  return fill and #kept == 0 and { { url = url } } or nil
+  -- An empty slot's time window carries over to the driver's URL.
+  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil
 end
 
 --- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
