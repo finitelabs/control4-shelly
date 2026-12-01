@@ -24,6 +24,7 @@ require("lib.utils")
 --- @field detected boolean|nil Whether a leak shows, as last told; nil until the device says.
 --- @field alarm string|nil The alarm state last seen.
 --- @field sensor string|nil The sensor state last seen.
+--- @field selfTest string|nil The self-test state last seen.
 --- @field present boolean Whether the device has a gas sensor, as last synced.
 local Gas = {}
 Gas.__index = Gas
@@ -109,13 +110,16 @@ function Gas:_report(status)
     end
   end
 
-  local before, beforeSensor = self.alarm, self.sensor
+  local before, beforeSensor, beforeTest = self.alarm, self.sensor, self.selfTest
   local first = before == nil
   if type(alarm) == "string" then
     self.alarm = alarm
   end
   if type(sensor) == "string" then
     self.sensor = sensor
+  end
+  if type(status.self_test_state) == "string" then
+    self.selfTest = status.self_test_state
   end
   -- unknown says nothing of a leak, so the contact keeps what it showed.
   local detected = LEAKS[alarm] == true
@@ -134,9 +138,12 @@ function Gas:_report(status)
     elseif alarm == "none" and LEAKS[before] then
       log:info("Gas: cleared")
       self:_fire("cleared")
-    elseif alarm == "test" then
-      self:_fire("test")
     end
+  end
+  -- The test alarm only sounds during a self-test; the test has passed once it says completed.
+  if beforeTest ~= nil and self.selfTest == "completed" and beforeTest ~= "completed" then
+    log:info("Gas: self-test completed")
+    self:_fire("test")
   end
   if beforeSensor ~= nil and sensor == "fault" and beforeSensor ~= "fault" then
     log:warn("Gas: the sensor reports a fault")
@@ -179,7 +186,8 @@ function Gas:sync(config, status)
       log:info("The Shelly has no gas sensor; removing its connection")
       bindings:deleteBinding(Gas.NAMESPACE, Gas.KEY)
     end
-    self.bindingId, self.detected, self.alarm, self.sensor = nil, nil, nil, nil
+    self.bindingId, self.detected, self.alarm, self.sensor, self.selfTest = nil, nil, nil, nil, nil
+
     for key, _ in pairs(Select(events:getEvents(), Gas.NAMESPACE) or {}) do
       programming.dropEvent(Gas.NAMESPACE, key)
     end
