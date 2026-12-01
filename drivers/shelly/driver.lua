@@ -24,6 +24,7 @@ local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
+local System = require("shelly.system")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -34,6 +35,7 @@ local updateSettings = require("lib.update-settings")
 local EVENT = {
   CONNECTED = 1,
   LOST_CONNECTION = 2,
+  FIRMWARE_UPDATE_AVAILABLE = 3,
 }
 
 --- Persist keys for the lights and shades the last full setup of each gave a companion, as their signature() gave them.
@@ -184,6 +186,11 @@ local blu = Blu:new(function(method, params)
   return connection:call(method, params)
 end)
 local meters = Meters:new()
+local system = System:new(function(method, params)
+  return connection:call(method, params)
+end, function()
+  C4:FireEventByID(EVENT.FIRMWARE_UPDATE_AVAILABLE)
+end)
 local power = Power:new(function()
   return gInitialized == true
 end)
@@ -222,13 +229,14 @@ connection = Connection:new({
     keepTlsPort(conn.tlsPort)
     showDevice(conn)
     showSignal(conn.status.wifi)
+    system:sync(conn.info, conn.config, conn.status, connected)
     outputs:sync(conn.config, conn.status)
     inputs:sync(conn.config, conn.status)
     power:sync(conn.config, conn.status)
     meters:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
     blu:sync(conn.config, conn.status)
-    showBluProperties(conn.config.bthome ~= nil)
+    showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
     lights:sync(conn.config, conn.status)
     if shades:sync(conn.config, conn.status) then
       shadesRemoved()
@@ -243,6 +251,7 @@ connection = Connection:new({
     if key == "wifi" then
       showSignal(status)
     end
+    system:changed(key, status)
     outputs:changed(key, status)
     inputs:changed(key, status)
     power:changed(key, status)
@@ -261,7 +270,7 @@ connection = Connection:new({
     battery:event(event)
     if event.event == "config_changed" then
       connection:reloadConfig()
-    elseif not blu:event(event) then
+    elseif not system:event(event) and not blu:event(event) then
       inputs:event(event)
     end
   end,
@@ -434,6 +443,9 @@ function OnDriverInit()
   shades:restore()
   power:hideLevels()
   battery:restore()
+  -- Shown once the device is read, on one that has modes or Zigbee.
+  SetPropertyVisible(System.DEVICE_MODE, false)
+  SetPropertyVisible(System.ZIGBEE, false)
 end
 
 function OnDriverDestroyed()
@@ -642,6 +654,12 @@ function EC.Add_BLU_Devices()
   --#endif
   if not connection:isConnected() then
     log:print("Connect to the Shelly first; it looks for the BLU devices")
+    return
+  end
+  if system.zigbee then
+    log:print(
+      "This Shelly runs Zigbee, which turns off its Bluetooth gateway; turn Zigbee off in the Shelly app to add BLU devices"
+    )
     return
   end
   blu
@@ -868,6 +886,62 @@ function EC.Refresh_Device()
   end
   --#endif
   connection:refresh()
+end
+
+--- Whether the driver may act on the device now, saying why not.
+--- @param doing string What the action does, for the log.
+--- @return boolean
+local function canAct(doing)
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not %s: no active license", doing)
+    return false
+  end
+  --#endif
+  if not connection:isConnected() then
+    log:print("Not %s: the Shelly isn't connected", doing)
+    return false
+  end
+  return true
+end
+
+function EC.Check_for_Firmware_Update()
+  log:trace("EC.Check_for_Firmware_Update()")
+  if canAct("checking for firmware") then
+    system:check()
+  end
+end
+
+function EC.Update_Firmware()
+  log:trace("EC.Update_Firmware()")
+  if canAct("updating") then
+    system:update()
+  end
+end
+
+function EC.Restart_Device()
+  log:trace("EC.Restart_Device()")
+  if canAct("restarting") then
+    system:restart()
+  end
+end
+
+function OPC.Firmware_Channel(propertyValue)
+  log:trace("OPC.Firmware_Channel('%s')", propertyValue)
+  system:setChannel(propertyValue)
+end
+
+--- Picking a mode puts the device in it: it restarts, and the driver reads it again and rebuilds its connections.
+function OPC.Device_Mode(propertyValue)
+  log:trace("OPC.Device_Mode('%s')", propertyValue)
+  if not gInitialized or propertyValue == system.mode then
+    return
+  end
+  if not canAct("changing mode") then
+    UpdateProperty(System.DEVICE_MODE, system.mode or "")
+    return
+  end
+  system:setMode(propertyValue)
 end
 
 --- The output a programming command names, when the driver may act on it.

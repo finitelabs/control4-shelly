@@ -105,6 +105,11 @@ class Device:
         self.boot_at = clock()
         self.listeners = []
         self.reboot_requests = []
+        # Firmware the update server offers, by stage, and updates asked for, carried out by the server.
+        self.updates = copy.deepcopy(profile.get("updates", {}))
+        self.update_requests = []
+        self.updating = False
+        self.ota_error = None
         self.webhook_log = []
         self.travel_s = float(profile.get("cover_travel_s", 0))
         self.runs = {}
@@ -161,7 +166,7 @@ class Device:
                 "unixtime": int(self.wall()),
                 "cfg_rev": self.cfg_rev,
                 "webhook_rev": self.webhook_rev,
-                "available_updates": {},
+                "available_updates": self.available_updates(),
             }
         if key == "wifi":
             return {"sta_ip": self.ip, "status": "got ip", "ssid": "mock", "rssi": -55}
@@ -345,6 +350,53 @@ class Device:
             self.reboot_requests.append({"profile": name})
         return {"profile_was": was}
 
+    # ---- firmware ----------------------------------------------------------------------------
+
+    def available_updates(self):
+        """What Sys status shows: each stage's version, without build_id."""
+        return {stage: {"version": u["version"]} for stage, u in self.updates.items()}
+
+    def offer(self, updates):
+        """The update server offers new firmware: Sys status changes, a removed stage as null."""
+        old = self.available_updates()
+        self.updates = {
+            stage: {"version": u["version"], "build_id": u.get("build_id", f"mock/{u['version']}")}
+            for stage, u in (updates or {}).items()
+        }
+        d = delta(old, self.available_updates())
+        if d:
+            self.notify("NotifyStatus", {"sys": {"available_updates": d}})
+
+    def check_for_update(self, params, source):
+        return {
+            stage: {"version": u["version"], "build_id": u.get("build_id", f"mock/{u['version']}")}
+            for stage, u in self.updates.items()
+        }
+
+    def update_rpc(self, params, source):
+        params = params or {}
+        if "stage" in params and "url" in params:
+            raise RpcError(INVALID_ARGUMENT, "Shelly.Update takes either stage or url")
+        if self.updating:
+            raise RpcError(FAILED_PRECONDITION, "Update already in progress")
+        if "url" in params:
+            version = str(params["url"]).rsplit("/", 1)[-1] or self.ver
+        else:
+            stage = params.get("stage", "stable")
+            if stage not in self.updates:
+                raise RpcError(NOT_FOUND, f"No {stage} update available")
+            version = self.updates[stage]["version"]
+        self.updating = True
+        self.update_requests.append({"version": version})
+        return None
+
+    def installed(self, version):
+        """The new firmware runs after the restart; the stages it met are no longer offered."""
+        self.ver = version
+        self.fw_id = f"20261113-000000/{version}-0000000"
+        self.components["sys"]["config"]["device"]["fw_id"] = self.fw_id
+        self.updates = {s: u for s, u in self.updates.items() if u["version"] != version}
+
     def reboot_rpc(self, params, source):
         self.reboot_requests.append({})
         return None
@@ -409,9 +461,11 @@ class Device:
 
     # ---- reboot ------------------------------------------------------------------------------
 
-    def reboot(self, profile=None):
+    def reboot(self, profile=None, version=None):
         """Apply a reboot. Config survives it; a profile change rebuilds the components and
-        drops every webhook (and schedule)."""
+        drops every webhook (and schedule); an update's restart runs its firmware."""
+        if version is not None:
+            self.installed(version)
         if profile is not None and profile != self.active_profile:
             self.active_profile = profile
             self.webhooks = []
@@ -801,6 +855,8 @@ class Device:
         "Shelly.ListProfiles": list_profiles,
         "Shelly.SetProfile": set_profile,
         "Shelly.Reboot": reboot_rpc,
+        "Shelly.CheckForUpdate": check_for_update,
+        "Shelly.Update": update_rpc,
         "Shelly.SetAuth": set_auth,
         "Webhook.Create": webhook_create,
         "Webhook.Update": webhook_update,

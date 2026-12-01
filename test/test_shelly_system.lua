@@ -1,0 +1,184 @@
+-- Tests for src/shelly/system.lua: which firmware Update Firmware would take, when an offer is news, update events
+-- told apart from others, one update at a time, a restart told from a reconnect, a reply lost to a disconnect, and a mode change that isn't one.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_system.lua
+
+local T = require("testlib")
+require("c4_shim")
+local deferred = require("deferred")
+
+local System = require("shelly.system")
+
+local shown = {}
+function UpdateProperty(name, value)
+  shown[name] = value
+end
+function SetPropertyVisible() end
+function UpdatePropertyList() end
+
+local calls = {}
+local function call(method, params)
+  calls[#calls + 1] = { method = method, params = params }
+  return deferred.new():resolve({ profiles = {} })
+end
+
+local announced = {}
+local function fresh()
+  announced = {}
+  return System:new(call, function(v)
+    announced[#announced + 1] = v
+  end)
+end
+
+T.section("what Update Firmware takes")
+local system = fresh()
+system:sync({ ver = "1.6.0" }, {}, { sys = { available_updates = { stable = { version = "1.6.0" } } } }, true)
+T.eq("an offer of the installed version is no offer", system:offered(), nil)
+T.eq("and shows up to date", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
+system:changed("sys", { available_updates = { stable = { version = "1.7.0" }, beta = { version = "1.6.0" } } })
+system:setChannel("Beta")
+local v, stage = system:offered()
+T.eq("on beta with no newer beta, stable", (v or "") .. " " .. (stage or ""), "1.7.0 stable")
+system:changed("sys", { available_updates = { stable = { version = "" } } })
+T.eq("an empty version is no offer", system:offered(), nil)
+
+T.section("when an offer is news")
+system = fresh()
+system:sync({ ver = "1.6.0" }, {}, {}, true)
+T.eq("none at start is taken in silence", #announced, 0)
+system:changed("sys", { available_updates = { stable = { version = "1.7.0" } } })
+T.eq("the first after it is told", announced, { "1.7.0" })
+system:sync({ ver = "1.6.0" }, {}, { sys = { available_updates = { stable = { version = "1.7.0" } } } }, true)
+T.eq("not again after a reconnect", #announced, 1)
+system:changed("sys", { available_updates = {} })
+system:changed("sys", { available_updates = { stable = { version = "1.7.0" } } })
+T.eq("but again once withdrawn and offered again", #announced, 2)
+
+T.section("events")
+T.eq("another component's event isn't an update's", system:event({ component = "input:0", event = "ota_begin" }), false)
+T.eq("nor another sys event", system:event({ component = "sys", event = "config_changed" }), false)
+T.eq("a progress without a percent still shows", system:event({ component = "sys", event = "ota_progress" }), true)
+T.eq("as updating", shown[System.FIRMWARE_UPDATE], "Updating")
+
+T.section("a second Update Firmware while one starts")
+do
+  local pending = {}
+  local sent = {}
+  local updating = System:new(function(method, params)
+    sent[#sent + 1] = method
+    local d = deferred.new()
+    pending[#pending + 1] = d
+    return d
+  end, function() end)
+  updating:sync({ ver = "1.6.0" }, {}, {}, true)
+  sent = {}
+  updating:update()
+  T.eq("the first checks for firmware", sent, { "Shelly.CheckForUpdate" })
+  T.eq("a second before the check answers is refused", updating:update(), nil)
+  T.eq("and sends nothing", #sent, 1)
+  pending[#pending]:resolve({ stable = { version = "1.7.0" } })
+  T.eq("the first then updates", sent[2], "Shelly.Update")
+  T.eq("a third while it runs is refused too", updating:update(), nil)
+  T.eq("and sends nothing either", #sent, 2)
+end
+
+T.section("telling a restart from a reconnect")
+do
+  local function updating(uptime)
+    local u = System:new(function(method)
+      return deferred.new():resolve(method == "Shelly.CheckForUpdate" and { stable = { version = "1.7.0" } } or nil)
+    end, function() end)
+    u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = uptime } }, true)
+    u:update()
+    return u
+  end
+  local u = updating(100)
+  u:changed("sys", { uptime = 160 })
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 170 } }, true)
+  T.eq("a reconnect with uptime still rising keeps waiting", u.updatingTo, "1.7.0")
+  T.eq("and isn't a failure", u.failed, false)
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 3 } }, true)
+  T.eq(
+    "a lower uptime on the old version is an update that didn't finish",
+    shown[System.FIRMWARE_UPDATE],
+    "Update did not finish"
+  )
+  T.eq("a failure", u.failed, true)
+
+  u = updating(100)
+  u:event({ component = "sys", event = "ota_success" })
+  u:sync({ ver = "1.6.0" }, {}, { sys = {} }, true)
+  T.eq("so is the old version after ota_success, with no uptime", u.failed, true)
+
+  u = updating(100)
+  u:sync({ ver = "1.6.0" }, {}, { sys = {} }, true)
+  T.eq("with no uptime and no ota_success, it keeps waiting", u.updatingTo, "1.7.0")
+  ShimFireTimers()
+  T.eq("until the timeout gives up", u.updatingTo, nil)
+  T.eq("saying it couldn't confirm", shown[System.FIRMWARE_UPDATE], "Couldn't confirm the update")
+  T.eq("which isn't a failure", u.failed, false)
+
+  u = updating(100)
+  u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 4 } }, true)
+  ShimFireTimers()
+  T.eq("a finished update stops the timeout", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
+end
+
+T.section("a reply lost to a disconnect")
+do
+  local DROPPED = { code = -1, message = "disconnected" }
+  local u = System:new(function(method)
+    if method == "Shelly.Update" then
+      return deferred.new():reject(DROPPED)
+    end
+    return deferred.new():resolve({ stable = { version = "1.7.0" } })
+  end, function() end)
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 100 } }, true)
+  u:update()
+  T.eq("isn't an update refused", u.failed, false)
+  T.eq("which is still waited on", u.updatingTo, "1.7.0")
+  T.eq("and still shown", shown[System.FIRMWARE_UPDATE], "Updating to 1.7.0")
+  u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 2 } }, true)
+  T.eq("the reconnect decides", u.updatingTo, nil)
+  T.eq("here, that it took", u.failed, false)
+  ShimFireTimers()
+
+  local m = System:new(function(method)
+    if method == "Shelly.SetProfile" then
+      return deferred.new():reject(DROPPED)
+    end
+    return deferred.new():resolve({ profiles = { switch = {}, cover = {} } })
+  end, function() end)
+  m:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
+  m:setMode("cover")
+  T.eq("nor a mode change refused", m.changingTo, "cover")
+  m:sync({ ver = "1.6.0", profile = "cover" }, {}, {}, true)
+  T.eq("which the reconnect settles", m.changingTo, nil)
+  T.eq("in the new mode", m.mode, "cover")
+
+  local refused = System:new(function(method)
+    if method == "Shelly.Update" then
+      return deferred.new():reject({ code = -1, message = "not connected" })
+    end
+    return deferred.new():resolve({ stable = { version = "1.7.0" } })
+  end, function() end)
+  refused:sync({ ver = "1.6.0" }, {}, {}, true)
+  refused:update()
+  T.eq("a call never sent still fails", refused.failed, true)
+end
+
+T.section("modes")
+system = fresh()
+calls = {}
+system:sync({ ver = "1.6.0" }, {}, {}, true)
+T.eq("a Shelly with one mode lists none", #calls, 0)
+T.eq("and changes none", system:setMode("cover"), nil)
+system:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
+calls = {}
+T.eq("its own mode is no change", system:setMode("switch"), nil)
+T.eq("and sends nothing", #calls, 0)
+
+T.finish()

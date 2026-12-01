@@ -262,6 +262,20 @@ Displays the device's model and generation, as the device reports it.
 
 Displays the device's installed firmware version.
 
+#### Firmware Update (read-only)
+
+Displays newer firmware the Shelly offers on the channel **Firmware Channel**
+picks, such as `1.7.0 available` or `Beta 1.8.0-beta1 available`, or
+`Up to date`. The Shelly checks for new firmware once a day on its own; **Check
+for Firmware Update** checks now. While an update runs it shows its progress,
+then `Restarting to finish the update`, and a failed update shows the Shelly's
+reason until the next check or update.
+
+#### Firmware Channel \[ **_Stable_** | Beta \]
+
+The firmware **Update Firmware** installs. `Beta` takes a beta when the Shelly
+offers one newer than its stable firmware, and stable otherwise.
+
 #### Encrypted Connection (read-only)
 
 Displays `Yes` when the driver is connected to the device over an encrypted
@@ -284,6 +298,27 @@ Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
 #### MAC Address (read-only)
 
 Displays the device's hardware address.
+
+#### Device Mode
+
+Shows only on a Shelly with more than one mode, such as a 2PM, which runs as two
+switches or as one cover, or a 3EM, which meters three phases or three single
+circuits. Lists the modes the Shelly has, at the one it runs in. Picking another
+puts the Shelly in it: the Shelly restarts, and the driver reads it again and
+sets up its connections for the new mode, removing the ones the mode no longer
+has and adding Shelly Lights and Shelly Shades for the new ones (see
+[Set Up Lights](#set-up-lights) and [Set Up Shades](#set-up-shades)).
+
+> [!WARNING]
+> A mode change deletes the Shelly's webhooks and schedules, including any made
+> in the Shelly app. Bindings and programming on connections the new mode
+> doesn't have are lost with them.
+
+#### Zigbee (read-only)
+
+Shows only on a Shelly that can run Zigbee, such as a Gen4. Displays `On`, with
+its network state when the Shelly gives one, or `Off`. While it is on, the
+Shelly hosts no BLU devices; see [BLU Devices](#blu-devices).
 
 #### Output N In Use Level / Output N Idle Level
 
@@ -370,6 +405,24 @@ Shelly Shade's own **Calibrate** action calibrates just its cover.
 > [!WARNING]
 > The cover moves end to end while it calibrates. Make sure nothing is in its
 > way.
+
+### Check for Firmware Update
+
+Has the Shelly ask for new firmware now, and shows what it finds in **Firmware
+Update**.
+
+### Update Firmware
+
+Checks for new firmware, then has the Shelly install the newest on **Firmware
+Channel**. The Shelly restarts once the update is in, and the driver reconnects
+and shows the new version in **Firmware**. The Lua tab and **Firmware Update**
+show its progress. Nothing happens when the Shelly offers nothing newer.
+
+The driver never updates a Shelly unless this action is run.
+
+### Restart Device
+
+Restarts the Shelly. The driver reconnects once it is back.
 
 ## Connections
 
@@ -475,7 +528,8 @@ while someone is in the zone and Closed while it is empty.
 A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can host Shelly BLU
 devices: buttons, door and window sensors, motion sensors and H&T sensors. A
 Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly in Zigbee mode
-can't.
+can't. For a Gen4, **Zigbee** shows which it is, and **Add BLU Devices** says
+when Zigbee is in the way.
 
 To add one, run **Add BLU Devices**, press the device's button, then pick it in
 **BLU Device**. For a device that encrypts its reports, type its key in **BLU
@@ -541,6 +595,15 @@ reconnect, including each time a battery Shelly wakes.
 
 Fires when the driver loses its connection to the Shelly. A battery Shelly going
 to sleep doesn't fire it.
+
+### Firmware Update Available
+
+Fires when the Shelly offers firmware newer than it runs, on the channel
+**Firmware Channel** picks, that it didn't offer before. An offer the driver
+finds when it starts doesn't fire it, and neither does changing **Firmware
+Channel**. **Check for Firmware Update** and **Update Firmware** both ask the
+Shelly for new firmware first, so either can fire it; with **Update Firmware**
+it fires just before the update starts.
 
 ### Output N On / Output N Off
 

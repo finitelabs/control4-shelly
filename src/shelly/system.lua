@@ -1,0 +1,433 @@
+--- The Shelly as a whole: its firmware and updates, Restart, its mode (profile), and Zigbee.
+---
+--- Nothing here writes to the device on its own: an update, a restart or a mode change runs only from an action or a
+--- property a person sets. A mode change and an update both restart the device; the connection then reads it again in
+--- full, and each part of the driver rebuilds from what it finds.
+
+local log = require("lib.logging")
+
+require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
+require("lib.utils")
+
+local System = {}
+System.__index = System
+
+System.FIRMWARE_UPDATE = "Firmware Update"
+System.FIRMWARE_CHANNEL = "Firmware Channel"
+System.DEVICE_MODE = "Device Mode"
+System.ZIGBEE = "Zigbee"
+
+System.UP_TO_DATE = "Up to date"
+System.UPDATE_TIMER = "ShellyFirmwareUpdate"
+System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
+
+--- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
+--- @class ShellyModes
+--- @field current fun(info: table): string|nil The mode the device is in, or nil for one with a single mode.
+--- @field list fun(call: function): table A promise of the mode names.
+--- @field set fun(call: function, name: string): table A promise, resolved once the device takes the mode.
+
+--- @type ShellyModes
+System.PROFILES = {
+  current = function(info)
+    return type(info) == "table" and type(info.profile) == "string" and info.profile or nil
+  end,
+  list = function(call)
+    return call("Shelly.ListProfiles"):next(function(result)
+      local names = {}
+      for name in pairs(Select(result, "profiles") or {}) do
+        names[#names + 1] = tostring(name)
+      end
+      table.sort(names)
+      return names
+    end)
+  end,
+  set = function(call, name)
+    return call("Shelly.SetProfile", { name = name })
+  end,
+}
+
+--- @param x any
+--- @return string|nil
+local function versionOf(x)
+  local v = Select(x, "version")
+  return type(v) == "string" and v ~= "" and v or nil
+end
+
+--- @param err any
+--- @return string
+local function messageOf(err)
+  return tostring(Select(err, "message") or err)
+end
+
+--- The connection dropped before the device answered: not a refusal, as the device may be restarting to do it.
+local function lost(err)
+  return Select(err, "code") == -1 and Select(err, "message") == "disconnected"
+end
+
+--- @param call fun(method: string, params: table|nil): table A promise of the device's answer.
+--- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
+--- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
+--- @return table
+function System:new(call, onUpdateAvailable, modes)
+  return setmetatable({
+    call = call,
+    onUpdateAvailable = onUpdateAvailable,
+    modes = modes or System.PROFILES,
+    -- "stable" or "beta": the channel Update Firmware takes.
+    channel = "stable",
+    -- The device's version, and what it offers: { stable = { version }, beta = { version } }, nil until read.
+    version = nil,
+    available = nil,
+    -- The offer last seen; nil until the first read, which is taken in silence.
+    announced = nil,
+    seeded = false,
+    -- An Update Firmware between its check and Shelly.Update, and the version an update it started is going to.
+    starting = false,
+    updatingTo = nil,
+    -- The device's uptime when last read, and whether it restarted since the update began; a reconnect alone isn't one.
+    uptime = nil,
+    restarted = false,
+    -- What an update is doing or did, shown in place of the offer, and whether that is a failure, kept until the next try.
+    progress = nil,
+    failed = false,
+    mode = nil,
+    modeNames = nil,
+    changingTo = nil,
+    zigbee = false,
+  }, System)
+end
+
+--- The firmware Update Firmware would install: the channel's newest, or stable on beta when no beta is newer.
+--- @return string|nil version
+--- @return string|nil stage
+function System:offered()
+  local function newer(stage)
+    local v = versionOf(Select(self.available, stage))
+    if v and v ~= self.version then
+      return v
+    end
+  end
+  if self.channel == "beta" and newer("beta") then
+    return newer("beta"), "beta"
+  end
+  if newer("stable") then
+    return newer("stable"), "stable"
+  end
+end
+
+function System:_show()
+  local text = self.progress
+  if not text then
+    local v, stage = self:offered()
+    if v then
+      text = string.format("%s%s available", stage == "beta" and "Beta " or "", v)
+    elseif self.available then
+      text = System.UP_TO_DATE
+    end
+  end
+  UpdateProperty(System.FIRMWARE_UPDATE, text or "")
+end
+
+--- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told.
+--- @param available table|nil
+function System:_offer(available)
+  self.available = type(available) == "table" and available or {}
+  local v = self:offered()
+  if not self.seeded then
+    self.seeded = true
+    self.announced = v
+  elseif v ~= self.announced then
+    self.announced = v
+    if v then
+      log:print("Firmware %s is available for this Shelly", v)
+      self.onUpdateAvailable(v)
+    end
+  end
+  self:_show()
+end
+
+--- @param channel string "Stable" or "Beta", as Firmware Channel shows it.
+function System:setChannel(channel)
+  self.channel = channel == "Beta" and "beta" or "stable"
+  -- A channel change isn't news from the device.
+  self.announced = self:offered()
+  self:_show()
+end
+
+--- The device was read.
+--- @param info table Shelly.GetDeviceInfo
+--- @param config table Shelly.GetConfig
+--- @param status table Shelly.GetStatus
+--- @param connected boolean Read in full after connecting, so after any restart.
+function System:sync(info, config, status, connected)
+  self.version = type(Select(info, "ver")) == "string" and info.ver or nil
+  self:_seeUptime(Select(status, "sys", "uptime"))
+  if connected then
+    if self.updatingTo then
+      if self.version == self.updatingTo then
+        log:print("The Shelly updated to %s", self.version)
+        self.progress = nil
+        self:_endUpdate()
+      elseif self.restarted then
+        log:warn("The Shelly restarted on %s, not %s", tostring(self.version), self.updatingTo)
+        self.progress = "Update did not finish"
+        self.failed = true
+        self:_endUpdate()
+      else
+        log:info("Reconnected while updating to %s; still waiting", self.updatingTo)
+      end
+    elseif not self.failed then
+      -- An update started elsewhere has finished with the restart.
+      self.progress = nil
+    end
+  end
+  self:_offer(Select(status, "sys", "available_updates"))
+  self:_syncMode(info, connected)
+  self:_syncZigbee(config, status)
+end
+
+--- A status change.
+--- @param key string
+--- @param status table|nil
+function System:changed(key, status)
+  if key == "sys" then
+    self:_seeUptime(Select(status, "uptime"))
+    self:_offer(Select(status, "available_updates"))
+  elseif key == "zigbee" then
+    self:_showZigbee(status)
+  end
+end
+
+local OTA = {
+  ota_begin = function()
+    return "Updating"
+  end,
+  ota_progress = function(event)
+    local percent = tointeger(event.progress_percent)
+    return percent and string.format("Updating: %d%%", percent) or "Updating"
+  end,
+  ota_success = function()
+    return "Restarting to finish the update"
+  end,
+  ota_error = function(event)
+    return "Update failed: " .. tostring(event.msg or "unknown error")
+  end,
+}
+
+--- An uptime lower than the last one read means the device restarted.
+--- @param uptime any
+function System:_seeUptime(uptime)
+  uptime = tointeger(uptime)
+  if not uptime then
+    return
+  end
+  if self.uptime and uptime < self.uptime then
+    self.restarted = true
+  end
+  self.uptime = uptime
+end
+
+--- Start waiting for an update to a version.
+--- @param version string
+function System:_beginUpdate(version)
+  self.updatingTo = version
+  self.restarted = false
+  SetTimer(System.UPDATE_TIMER, System.UPDATE_TIMEOUT_MS, function()
+    log:warn("Couldn't confirm the update to %s; check the Shelly's firmware", tostring(self.updatingTo))
+    self.updatingTo = nil
+    self.restarted = false
+    self.progress = "Couldn't confirm the update"
+    self.failed = false
+    self:_show()
+  end)
+end
+
+function System:_endUpdate()
+  CancelTimer(System.UPDATE_TIMER)
+  self.updatingTo = nil
+  self.restarted = false
+end
+
+--- A device event.
+--- @param event table
+--- @return boolean taken The event was an update's.
+function System:event(event)
+  local name = Select(event, "event")
+  if Select(event, "component") ~= "sys" or not OTA[name] then
+    return false
+  end
+  self.progress = OTA[name](event)
+  self.failed = name == "ota_error"
+  if name == "ota_progress" then
+    log:info("%s", self.progress)
+  elseif name == "ota_error" then
+    log:warn("%s", self.progress)
+    self:_endUpdate()
+  else
+    self.restarted = self.restarted or name == "ota_success"
+    log:print("%s", self.progress)
+  end
+  self:_show()
+  return true
+end
+
+--- Have the device look for new firmware now.
+--- @return table A promise.
+function System:check()
+  return self.call("Shelly.CheckForUpdate"):next(function(result)
+    if not self.updatingTo then
+      self.progress = nil
+      self.failed = false
+    end
+    self:_offer({ stable = Select(result, "stable"), beta = Select(result, "beta") })
+    local v = self:offered()
+    if v then
+      log:print("Firmware %s is available; run Update Firmware to install it", v)
+    else
+      log:print("The Shelly's firmware %s is up to date", tostring(self.version))
+    end
+  end, function(err)
+    log:warn("Could not check for firmware: %s", messageOf(err))
+  end)
+end
+
+--- Install the newest firmware on the channel Firmware Channel picks. The device restarts once it has it.
+--- @return table|nil A promise, or nil while an update runs.
+function System:update()
+  if self.updatingTo then
+    log:print("The Shelly is already updating to %s", self.updatingTo)
+    return nil
+  end
+  if self.starting then
+    log:print("An update is already starting")
+    return nil
+  end
+  self.starting = true
+  return self.call("Shelly.CheckForUpdate"):next(function(result)
+    self.starting = false
+    self:_offer({ stable = Select(result, "stable"), beta = Select(result, "beta") })
+    local v, stage = self:offered()
+    if not v then
+      log:print("No %s firmware is newer than %s", self.channel, tostring(self.version))
+      return
+    end
+    log:print("Updating the Shelly from %s to %s; it restarts once done", tostring(self.version), v)
+    self:_beginUpdate(v)
+    self.progress = "Updating to " .. v
+    self.failed = false
+    self:_show()
+    return self.call("Shelly.Update", { stage = stage }):next(nil, function(err)
+      if lost(err) then
+        log:info("The connection dropped before the Shelly answered the update; the reconnect will tell")
+        return
+      end
+      self:_endUpdate()
+      self.progress = "Update failed: " .. messageOf(err)
+      self.failed = true
+      log:warn("%s", self.progress)
+      self:_show()
+    end)
+  end, function(err)
+    self.starting = false
+    log:warn("Could not check for firmware: %s", messageOf(err))
+  end)
+end
+
+--- @return table A promise.
+function System:restart()
+  return self.call("Shelly.Reboot"):next(function()
+    log:print("The Shelly is restarting")
+  end, function(err)
+    log:warn("Could not restart the Shelly: %s", messageOf(err))
+  end)
+end
+
+function System:_syncMode(info, connected)
+  local mode = self.modes.current(info)
+  self.mode = mode
+  SetPropertyVisible(System.DEVICE_MODE, mode ~= nil)
+  if not mode then
+    self.modeNames = nil
+    return
+  end
+  if connected and self.changingTo then
+    if mode == self.changingTo then
+      log:print("The Shelly is now in %s mode", mode)
+    else
+      log:warn("The Shelly stayed in %s mode, not %s", mode, self.changingTo)
+    end
+    self.changingTo = nil
+  end
+  if connected or not self.modeNames then
+    self.modes.list(self.call):next(function(names)
+      self.modeNames = names
+      UpdatePropertyList(System.DEVICE_MODE, table.concat(names, ","))
+      UpdateProperty(System.DEVICE_MODE, self.mode or "")
+    end, function(err)
+      log:warn("Could not list the Shelly's modes: %s", messageOf(err))
+      UpdatePropertyList(System.DEVICE_MODE, mode)
+      UpdateProperty(System.DEVICE_MODE, mode)
+    end)
+  else
+    UpdateProperty(System.DEVICE_MODE, mode)
+  end
+end
+
+--- Put the device in another mode. It restarts in it, without its webhooks and schedules.
+--- @param name string
+--- @return table|nil A promise, or nil when there's nothing to change.
+function System:setMode(name)
+  if not self.mode or IsEmpty(name) or name == self.mode then
+    return nil
+  end
+  if self.changingTo then
+    log:print("The Shelly is already changing to %s mode", self.changingTo)
+    UpdateProperty(System.DEVICE_MODE, self.mode)
+    return nil
+  end
+  log:print(
+    "Changing the Shelly from %s to %s mode; it restarts, and its connections are set up again",
+    self.mode,
+    name
+  )
+  self.changingTo = name
+  return self.modes.set(self.call, name):next(nil, function(err)
+    if lost(err) then
+      log:info("The connection dropped before the Shelly answered the mode change; the reconnect will tell")
+      return
+    end
+    self.changingTo = nil
+    log:warn("Could not change the Shelly to %s mode: %s", name, messageOf(err))
+    UpdateProperty(System.DEVICE_MODE, self.mode)
+  end)
+end
+
+function System:_syncZigbee(config, status)
+  local zigbee = Select(config, "zigbee")
+  SetPropertyVisible(System.ZIGBEE, type(zigbee) == "table")
+  local on = Select(zigbee, "enable") == true
+  if on ~= self.zigbee then
+    if on then
+      log:print("This Shelly runs Zigbee, which turns off its Bluetooth gateway: it can't host BLU devices")
+    end
+    self.zigbee = on
+  end
+  if type(zigbee) == "table" then
+    self:_showZigbee(Select(status, "zigbee"))
+  end
+end
+
+function System:_showZigbee(status)
+  local state = Select(status, "network_state")
+  if not self.zigbee then
+    UpdateProperty(System.ZIGBEE, "Off")
+  elseif type(state) == "string" and state ~= "" then
+    UpdateProperty(System.ZIGBEE, "On (" .. state .. ")")
+  else
+    UpdateProperty(System.ZIGBEE, "On")
+  end
+end
+
+return System

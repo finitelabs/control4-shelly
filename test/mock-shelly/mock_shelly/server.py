@@ -37,6 +37,8 @@ ACTIONS = {
     "enhanced_security": "{} turns enhanced security on, as a factory 2.x unit has it",
     "expire_nonces": "{} ages every digest nonce past its hour",
     "reboot": "{} reboots the device",
+    "updates": "{stable?: {version}, beta?: {version}} sets the firmware the update server offers",
+    "ota_error": "{msg} makes the next update fail with this message; null clears it",
     "drop": "{} closes every WebSocket client",
 }
 
@@ -82,12 +84,15 @@ class Instance:
         wall=None,
         reboot_ms=3000,
         awake_ms=2000,
+        ota_ms=1000,
     ):
         kwargs = {k: v for k, v in (("clock", clock), ("wall", wall)) if v is not None}
         self.gen1 = profile["gen"] == 1
         self.device = Gen1Device(profile, **kwargs) if self.gen1 else Device(profile, **kwargs)
         self.host, self.port, self.tls_port = host, port, tls_port
         self.reboot_ms, self.awake_ms = reboot_ms, awake_ms
+        # Between an update's progress events.
+        self.ota_ms = ota_ms
         self.clients = []
         self.outbox = []
         self.outbound = None
@@ -266,6 +271,8 @@ class Instance:
     def after_call(self):
         while self.device.reboot_requests:
             self.spawn(self.reboot(self.device.reboot_requests.pop(0)))
+        while getattr(self.device, "update_requests", None):
+            self.spawn(self.update(self.device.update_requests.pop(0)["version"]))
 
     async def rpc_get(self, request):
         if request.headers.get("Upgrade", "").lower() == "websocket":
@@ -398,6 +405,29 @@ class Instance:
             if not self.rebooting:
                 self.down = False
 
+    async def update(self, version):
+        """Download, then restart on the new firmware, with the Sys events Shelly's pages show; or fail part way."""
+        d = self.device
+        try:
+            d.emit_event("sys", "ota_begin", {"msg": "Waiting for data"})
+            await self.flush()
+            for percent in (25, 50, 75, 100):
+                await asyncio.sleep(self.ota_ms / 1000)
+                if d.ota_error and percent > 50:
+                    d.emit_event("sys", "ota_error", {"msg": d.ota_error})
+                    await self.flush()
+                    return
+                d.emit_event(
+                    "sys", "ota_progress", {"msg": "Waiting for data", "progress_percent": percent}
+                )
+                await self.flush()
+            d.emit_event("sys", "ota_success", {"msg": "Update applied, rebooting"})
+            await self.flush()
+        finally:
+            d.updating = False
+        d.reboot_requests.append({"version": version})
+        self.after_call()
+
     async def go_to_sleep(self):
         if not self.gen1:
             self.device.emit_event("sys", "sleep")
@@ -506,6 +536,10 @@ class Instance:
                 d.auth.expire_nonces()
             elif action == "reboot":
                 self.spawn(self.reboot({}))
+            elif action == "updates" and not self.gen1:
+                d.offer(body)
+            elif action == "ota_error" and not self.gen1:
+                d.ota_error = body.get("msg")
             elif action == "drop":
                 await self.drop_clients()
             else:

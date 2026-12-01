@@ -38,7 +38,9 @@ def mock(aiohttp_client, clock):
     async def make(name="2pm-gen4", **overrides):
         profile = load_profile(name)
         profile.update(overrides)
-        inst = Instance(profile, clock=clock, wall=lambda: WALL, reboot_ms=20, awake_ms=50)
+        inst = Instance(
+            profile, clock=clock, wall=lambda: WALL, reboot_ms=20, awake_ms=50, ota_ms=5
+        )
         client = await aiohttp_client(inst.app)
         return inst, client
 
