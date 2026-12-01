@@ -76,10 +76,13 @@ package.loaded["drivers-common-public.module.websocket"] = {
   end,
 }
 
-local servers = {}
+local servers, destroyed = {}, {}
 function C4:CreateServer(port, _, udp, identifier)
   servers[#servers + 1] = { port = port, udp = udp, identifier = identifier }
   return true
+end
+function C4:DestroyServer(port)
+  destroyed[#destroyed + 1] = port
 end
 function C4:GetControllerNetworkAddress()
   return "192.0.2.1"
@@ -213,5 +216,34 @@ answer("192.0.2.30/shelly$", { id = "shellyplus1-02000000c0de", gen = 2, app = "
 T.eq("a Gen2 answer keeps the Gen2 connection", sockets[#sockets].url, "ws://192.0.2.30/rpc")
 T.eq("and remembers it", persist:get("ShellyGen"), 2)
 T.falsy("Username hidden", visible["Username"])
+local function closed(port)
+  for _, p in ipairs(destroyed) do
+    if p == port then
+      return true
+    end
+  end
+  return false
+end
+T.truthy("the CoIoT listener is closed on a switch to Gen2", closed(udp.port))
+
+T.section("the CoIoT listener is closed with the driver")
+destroyed = {}
+T.capture(function()
+  Properties["IP Address"] = "192.0.2.21"
+  OnPropertyChanged("IP Address")
+end)
+answer("192.0.2.21/shelly$", SHELLY)
+answer("/shelly$", SHELLY)
+answer("/settings$", SETTINGS)
+answer("/status$", status(false))
+local again
+for _, server in ipairs(servers) do
+  if server.udp then
+    again = server
+  end
+end
+T.truthy("listening again for Gen1", again and not closed(again.port))
+OnDriverDestroyed()
+T.truthy("closed when the driver goes", closed(again.port))
 
 T.finish()

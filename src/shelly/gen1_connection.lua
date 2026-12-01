@@ -542,7 +542,10 @@ function Gen1Connection:_setUpCoiot()
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
   local coiot = Select(self.settings, "coiot") or {}
   local current = tostring(coiot.peer or "")
-  if peer and coiot.enabled ~= false and current == "" then
+  local host = peer and peer:match("^([^:]+)")
+  -- A peer at this controller on another port is the driver's from before, when its listener had another port.
+  local moved = host ~= nil and current ~= peer and current:match("^([^:]+)") == host
+  if peer and coiot.enabled ~= false and (current == "" or moved) then
     log:print("Making the controller this Shelly's CoIoT peer; it reports changes at once from its next restart")
     self:_get(Gen1.url("/settings", { { "coiot_peer", peer } })):next(nil, function(err)
       if generation == self.generation then

@@ -60,6 +60,7 @@ local COIOT_BASE_PORT = 45000
 local COIOT_PORT_SPAN = 1000
 local COIOT_PORT_TRIES = 5
 local gCoiotPort = nil
+local closeCoiot
 
 --- Show Username only for a Gen1 device, the one generation whose login name can change.
 local function showUsername()
@@ -306,6 +307,17 @@ local callbacks = {
   end,
 }
 
+--- Stop listening for CoIoT.
+function closeCoiot()
+  if gCoiotPort then
+    pcall(function()
+      C4:DestroyServer(gCoiotPort)
+    end)
+    log:debug("Stopped listening for CoIoT on port %d", gCoiotPort)
+    gCoiotPort = nil
+  end
+end
+
 --- The CoIoT peer a Gen1 device should send to: this controller, on the driver's own UDP port.
 --- @return string|nil peer As 192.0.2.1:45123, or nil when no port could be opened.
 local function coiotPeer()
@@ -358,6 +370,7 @@ connection = Link.new({
     showUsername()
     if gen ~= 1 then
       battery:serve(false)
+      closeCoiot()
     end
   end,
 })
@@ -546,6 +559,7 @@ function OnDriverDestroyed()
   Discovery.stop()
   connection:stop()
   battery:stop()
+  closeCoiot()
 end
 
 function OnDriverLateInit()

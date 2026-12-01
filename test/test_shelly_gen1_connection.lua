@@ -405,6 +405,16 @@ do
   T.eq("the device's own reads", h.last().url, "http://porch.local/status")
 end
 
+T.section("CoIoT: the driver's own peer on an old port is moved")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.connect("192.0.2.1:45999")
+  T.eq("rewritten to the port now", h.last().url, "http://192.0.2.21/settings?coiot_peer=192.0.2.1%3A45001")
+  local same = newHarness({ peer = "192.0.2.1:45001" })
+  same.connect("192.0.2.1:45001")
+  T.eq("the same peer is left", #same.requests, 3)
+end
+
 T.section("CoIoT: a peer the installer set is left alone")
 do
   local h = newHarness({ peer = "192.0.2.1:45001" })
