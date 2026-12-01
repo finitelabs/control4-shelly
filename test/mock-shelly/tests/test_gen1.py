@@ -26,6 +26,7 @@ async def test_mode_change_reboots_into_the_new_mode(mock):
     inst, client = await mock("gen1-25")
     resp = await client.get("/settings?mode=roller")
     assert resp.status == 200
+    assert (await resp.json())["mode"] == "roller"
     await wait_up(inst)
     status = await (await client.get("/status")).json()
     assert "rollers" in status and "relays" not in status

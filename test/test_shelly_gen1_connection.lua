@@ -299,6 +299,26 @@ do
   T.eq("not connected", closed and closed.code, -1)
 end
 
+T.section("a mode change takes the new settings before reading the status")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  h.syncs = {}
+  h.conn:call("Shelly.SetProfile", { name = "roller" })
+  T.eq("asks for the mode", h.last().url, "http://192.0.2.21/settings?mode=roller")
+  local s = settings()
+  s.mode, s.alt_modes, s.rollers = "roller", { "relay" }, { { button_type = "toggle" } }
+  h.answer(s)
+  T.truthy("the cover is in the config at once", h.conn.config["cover:0"])
+  T.eq("and the outputs gone", h.conn.config["switch:0"], nil)
+  T.eq("told as a settings change", h.syncs[1], false)
+  T.eq("then the status is read", h.last().url, "http://192.0.2.21/status")
+  local raw = status(false)
+  raw.rollers = { { state = "stop", positioning = true, current_pos = 0 } }
+  h.answer(raw)
+  T.eq("read in the new mode", h.conn.status["cover:0"].state, "closed")
+end
+
 T.section("a moving cover is read every second")
 do
   local h = newHarness()

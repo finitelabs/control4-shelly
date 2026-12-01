@@ -35,6 +35,7 @@ class Gen1Device:
         self.asleep = False
         self.boot_at = clock()
         self.reboot_requests = []
+        self.next_mode = None
         self.status_extra = {}
         self.coiot_peer = profile.get("coiot_peer", "")
         # The peer the device sends to, which a restart takes from coiot_peer.
@@ -112,8 +113,9 @@ class Gen1Device:
             "coiot": {"enabled": True, "update_period": 15, "peer": self.coiot_peer},
         }
         if self.modes:
-            out["mode"] = self.mode
-            out["alt_modes"] = [m for m in self.modes if m != self.mode]
+            mode = self.next_mode or self.mode
+            out["mode"] = mode
+            out["alt_modes"] = [m for m in self.modes if m != mode]
         out.update(self._part("settings"))
         return out
 
@@ -125,6 +127,8 @@ class Gen1Device:
                 return f"Invalid mode '{mode}'"
             if mode != self.mode:
                 self.reboot_requests.append({"mode": mode})
+                # The answer already shows the new mode, ahead of the restart that applies it.
+                self.next_mode = mode
         if "name" in query:
             self.name = query["name"]
         if "coiot_peer" in query:
@@ -330,6 +334,7 @@ class Gen1Device:
         if version is not None:
             self.fw = version
             self.update.update(has_update=False, new_version=version, old_version=version)
+        self.next_mode = None
         self.coiot_live = self.coiot_peer
         self.boot_at = self.clock()
 

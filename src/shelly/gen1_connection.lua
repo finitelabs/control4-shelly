@@ -355,6 +355,19 @@ function Gen1Connection:read()
   end)
 end
 
+--- @private
+--- Take new settings: the components and their status follow them, as a mode change needs.
+--- @param settings table /settings
+function Gen1Connection:_takeSettings(settings)
+  self.settings = settings
+  self.info = Gen1.info(self.shelly, settings)
+  self.config = Gen1.config(settings, self.raw)
+  self.status = Gen1.status(self.raw, settings, self.shelly)
+  if self.opts.onSync then
+    self.opts.onSync(self, false)
+  end
+end
+
 --- Read the device's settings and status again, as after it reports a change to them.
 function Gen1Connection:reloadConfig()
   if not self.connected then
@@ -362,15 +375,8 @@ function Gen1Connection:reloadConfig()
   end
   local generation = self.generation
   self:_get("/settings"):next(function(settings)
-    if generation ~= self.generation then
-      return
-    end
-    self.settings = settings
-    self.info = Gen1.info(self.shelly, settings)
-    self.config = Gen1.config(settings, self.raw)
-    self.status = Gen1.status(self.raw, settings, self.shelly)
-    if self.opts.onSync then
-      self.opts.onSync(self, false)
+    if generation == self.generation then
+      self:_takeSettings(settings)
     end
   end, function(err)
     if generation == self.generation then
@@ -433,6 +439,17 @@ function Gen1Connection:call(method, params)
   local path = Gen1.request(method, params)
   if not path then
     return deferred.new():reject({ code = -32601, message = "a Gen1 Shelly has no " .. method })
+  end
+  if method == "Shelly.SetProfile" then
+    -- /settings answers with the settings in the new mode; they are taken before /status is read in it.
+    local generation = self.generation
+    return self:_get(path):next(function(settings)
+      if generation == self.generation and type(settings.mode) == "string" then
+        self:_takeSettings(settings)
+        self:read()
+      end
+      return settings
+    end)
   end
   return self:_command(path)
 end
