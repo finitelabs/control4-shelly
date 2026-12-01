@@ -402,3 +402,15 @@ async def test_newer_firmware_lists_urls_as_objects(mock, receiver):
     body = {"status": {"sensor": {"motion": True}}, "actions": ["motion_on"]}
     assert (await client.post("/_mock/act", json=body)).status == 200
     assert receiver["got"] == ["/gen1?a=motion_on"]
+
+
+async def test_object_urls_number_from_zero_without_gaps(mock):
+    inst, client = await mock("gen1-motion", url_objects=True)
+    for query in (
+        "urls[1][url]=http%3A%2F%2Fx",
+        "urls[0][url]=http%3A%2F%2Fx&urls[2][url]=http%3A%2F%2Fy",
+    ):
+        url = "/settings/actions?index=0&name=motion_on&enabled=true&" + query
+        assert (await client.get(URL(url, encoded=True))).status == 400, query
+    actions = (await (await client.get("/settings/actions")).json())["actions"]
+    assert actions["motion_on"][0] == {"index": 0, "enabled": False, "urls": []}

@@ -608,4 +608,37 @@ do
   h.conn:stop()
 end
 
+T.section("firmware that lists plain URLs still gets plain URLs, someone else's kept beside the driver's")
+do
+  local base = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness(base)
+  h.conn:configure("192.0.2.50", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B019", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  h.answer("/settings/actions$", { actions = {} }, nil, true)
+  local done
+  h.conn:setUpActions(true):next(function(n)
+    done = n
+  end)
+  h.answer("/settings/actions$", {
+    actions = {
+      motion_on = {
+        { index = 0, enabled = true, urls = { "http://installer/log", "http://192.0.2.9:40001/gen1?k=abc" } },
+      },
+    },
+  })
+  local kept = { actions = { motion_on = { { index = 0, enabled = true, urls = { "http://installer/log", base } } } } }
+  local w = (h.answer("name=motion_on", kept, nil, true) or {}).url or ""
+  T.contains(
+    "both go out as plain URLs, in order",
+    w,
+    "urls[]=http%3A%2F%2Finstaller%2Flog&urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc"
+  )
+  T.excludes("not as objects", w, "urls[0]")
+  T.eq("counted once", done, 1)
+  T.eq("with no second write", #h.waiting(), 0)
+  h.conn:stop()
+end
+
 T.finish()

@@ -394,19 +394,20 @@ class Gen1Device:
             entry = self.actions[name][index]
         except (ValueError, IndexError):
             return "Bad index"
-        if "enabled" in query:
-            entry["enabled"] = query["enabled"][0] == "true"
+        objects = {}
         if self.url_objects:
-            objects = {}
             for key, value in pairs:
                 m = re.fullmatch(r"urls\[(\d+)\]\[(url|int)\]", key)
                 if m:
-                    objects.setdefault(int(m.group(1)), {"url": "", "int": "0000-0000"})[
-                        m.group(2)
-                    ] = value
-            if objects:
-                entry["urls"] = [objects[i] for i in sorted(objects)]
-        elif "urls[]" in query:
+                    url = objects.setdefault(int(m.group(1)), {"url": "", "int": "0000-0000"})
+                    url[m.group(2)] = value
+            if sorted(objects) != list(range(len(objects))):
+                return "Bad urls"
+        if "enabled" in query:
+            entry["enabled"] = query["enabled"][0] == "true"
+        if objects:
+            entry["urls"] = [objects[i] for i in sorted(objects)]
+        elif "urls[]" in query and not self.url_objects:
             entry["urls"] = list(query["urls[]"])
         return None
 
