@@ -322,6 +322,10 @@ do
     "/light/0?turn=on&mode=white&temp=3000"
   )
   T.truthy("it has modes", Gen1.profiles(white, bulb).profiles.color)
+  T.eq("a reading in the settings' mode agrees", Gen1.otherMode(bulb, white, raw), nil)
+  T.eq("one in another mode says which", Gen1.otherMode(bulb, color, raw), "white")
+  T.eq("a model without modes never differs", Gen1.otherMode({ type = "SHDM-2" }, { mode = "x" }, raw), nil)
+  T.eq("without lights", Gen1.withoutLights(raw).lights, nil)
 end
 
 T.section("Vintage: one dimmed light")

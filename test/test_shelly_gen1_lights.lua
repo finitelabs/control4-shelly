@@ -8,11 +8,13 @@
 
 local T = require("testlib")
 require("c4_shim")
+require("drivers-common-public.global.timer")
 
 local bindings = require("lib.bindings")
 local deferred = require("deferred")
 local Gen1 = require("shelly.gen1")
 local Lights = require("shelly.lights")
+local Gen1Connection = require("shelly.gen1_connection")
 
 local proxied = {}
 function C4:SendToProxy(idBinding, command, params)
@@ -95,5 +97,162 @@ T.eq(
   set(lamp, { on = true, ct = 10000, brightness = 20 })[1],
   "/light/0?turn=on&brightness=20&temp=6500"
 )
+
+-- The same lights fed by a Gen1 connection, as the driver wires them: a sync on each change of settings, a change
+-- for each part that differs between readings, and each call made through the connection.
+local requests = {}
+local refuse = false
+local conn
+local wired = Lights:new(function(method, params)
+  return conn:call(method, params)
+end, function()
+  return conn:isConnected()
+end)
+conn = Gen1Connection:new({
+  timerPrefix = "G1L",
+  onStatus = function() end,
+  onSync = function(c)
+    wired:sync(c.config, c.status)
+  end,
+  onChange = function(key, value)
+    wired:changed(key, value)
+  end,
+  get = function(url)
+    local d = deferred.new()
+    requests[#requests + 1] = { url = url, d = d }
+    return d
+  end,
+})
+
+--- Answer the oldest waiting request whose URL has `pattern`.
+local function answer(pattern, body)
+  for _, r in ipairs(requests) do
+    if not r.done and r.url:find(pattern) then
+      r.done = true
+      if refuse then
+        r.d:reject({ code = 400, error = "HTTP 400" })
+      else
+        r.d:resolve({ code = 200, body = body })
+      end
+      return r
+    end
+  end
+  error("no request for " .. pattern)
+end
+local function waiting(pattern)
+  for _, r in ipairs(requests) do
+    if not r.done and r.url:find(pattern) then
+      return r
+    end
+  end
+end
+
+local function rgbw2Settings(mode)
+  local lights = mode == "color" and { { name = "Strip" } } or { {}, {}, {}, {} }
+  return { mode = mode, lights = lights, coiot = { enabled = true, peer = "" } }
+end
+local function rgbw2Status(mode, uptime)
+  local lights
+  if mode == "color" then
+    lights = { { ison = true, mode = "color", red = 0, green = 0, blue = 255, white = 0, gain = 50 } }
+  else
+    local channel = { ison = false, mode = "white", brightness = 20 }
+    lights = { { ison = true, mode = "white", brightness = 70 }, channel, channel, channel }
+  end
+  return { lights = lights, meters = {}, inputs = {}, uptime = uptime or 100, wifi_sta = { ip = "192.0.2.23" } }
+end
+local function lightBinding(key)
+  return bindings:getDynamicBinding("light", key)
+end
+
+T.section("an RGBW2 put in white with Device Mode, and back")
+-- The bindings above belong to the lights tested so far: start this device's from none.
+wired:sync({}, {})
+lights:sync({}, {})
+conn:configure("192.0.2.23", "")
+answer("/shelly$", { type = "SHRGBW2", mac = "02000000B003", fw = "x/v1.14.0", num_meters = 1 })
+answer("/settings$", rgbw2Settings("color"))
+answer("/status$", rgbw2Status("color"))
+T.truthy("connected", conn:isConnected())
+T.truthy("a Shelly Light for the color light", lightBinding("rgbw:0"))
+proxied = {}
+conn:call("Shelly.SetProfile", { name = "white" })
+answer("mode=white", rgbw2Settings("white"))
+T.eq("the color light goes with the mode", lightBinding("rgbw:0"), nil)
+T.truthy("four dimmed lights come", lightBinding("light:0") and lightBinding("light:3"))
+local _, shown = stateTo(lightBinding("light:0").bindingId)
+T.eq("which wait for a reading in the new mode", shown, nil)
+answer("/status$", rgbw2Status("color"))
+T.eq("a reading still in the old mode isn't taken for them", select(2, stateTo(lightBinding("light:0").bindingId)), nil)
+T.truthy("and doesn't bring the color light back", lightBinding("rgbw:0") == nil)
+conn:read()
+answer("/status$", rgbw2Status("white", 5))
+answer("/settings$", rgbw2Settings("white"))
+_, shown = stateTo(lightBinding("light:0").bindingId)
+T.eq("one in the new mode is", { shown and shown.on, shown and shown.brightness }, { true, 70 })
+conn:call("Shelly.SetProfile", { name = "color" })
+answer("mode=color", rgbw2Settings("color"))
+T.truthy("back in color the color light returns", lightBinding("rgbw:0"))
+T.eq("and the dimmed ones go", lightBinding("light:0"), nil)
+answer("/status$", rgbw2Status("color"))
+
+T.section("an RGBW2 put in white in the Shelly app")
+conn:read()
+answer("/status$", rgbw2Status("white"))
+T.truthy("its settings are read again", waiting("/settings$"))
+T.truthy("the reading isn't taken under the old mode", lightBinding("rgbw:0") and not lightBinding("light:0"))
+answer("/settings$", rgbw2Settings("white"))
+T.eq("then the color light goes", lightBinding("rgbw:0"), nil)
+_, shown = stateTo(lightBinding("light:0").bindingId)
+T.eq("and the dimmed ones show the reading", { shown and shown.on, shown and shown.brightness }, { true, 70 })
+conn:stop()
+
+T.section("an RGBW2 found in another mode than its settings say")
+wired:sync({}, {})
+proxied = {}
+conn:configure("192.0.2.23", "")
+answer("/shelly$", { type = "SHRGBW2", mac = "02000000B003", fw = "x/v1.14.0", num_meters = 1 })
+answer("/settings$", rgbw2Settings("color"))
+answer("/status$", rgbw2Status("white"))
+T.eq("its lights aren't read under the settings' mode", select(2, stateTo(lightBinding("rgbw:0").bindingId)), nil)
+answer("/settings$", rgbw2Settings("white"))
+T.truthy("its settings are read again, and its lights follow", lightBinding("light:0") and not lightBinding("rgbw:0"))
+conn:stop()
+
+T.section("a Duo RGBW put in white in the Shelly app")
+local function cbSettings(mode)
+  return { mode = mode, lights = { { name = "Globe" } }, coiot = { enabled = true, peer = "" } }
+end
+local function cbStatus(mode)
+  return {
+    lights = {
+      { ison = true, mode = mode, red = 255, green = 0, blue = 0, white = 0, gain = 30, brightness = 80, temp = 2900 },
+    },
+    meters = {},
+    inputs = {},
+    uptime = 100,
+  }
+end
+wired:sync({}, {})
+conn:configure("192.0.2.27", "")
+answer("/shelly$", { type = "SHCB-1", mac = "02000000B00A", fw = "x/v1.14.0", num_meters = 1 })
+answer("/settings$", cbSettings("color"))
+answer("/status$", cbStatus("color"))
+T.truthy("a color light", lightBinding("rgbw:0"))
+conn:read()
+answer("/status$", cbStatus("white"))
+answer("/settings$", cbSettings("white"))
+local globe = lightBinding("cct:0")
+T.truthy("now a tunable white", globe and not lightBinding("rgbw:0"))
+local globeInfo, globeState = stateTo(globe.bindingId)
+T.eq("with the white mode's range", { globeInfo.minK, globeInfo.maxK }, { 3000, 6500 })
+T.eq("and its white, as the device gives it", globeState.ct, 2900)
+RFP[globe.bindingId](globe.bindingId, "SET", { body = SerializeSafe({ on = true, ct = 2700 }) })
+T.eq(
+  "a white is kept to that range, in white mode",
+  answer("/light/0", {}).url,
+  "http://192.0.2.27/light/0?turn=on&mode=white&temp=3000"
+)
+conn:stop()
 
 T.finish()

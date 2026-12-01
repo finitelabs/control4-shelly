@@ -239,8 +239,10 @@ function Gen1Connection:connect()
         end
         self.info = Gen1.info(shelly, settings)
         self.config = Gen1.config(settings, raw, shelly)
-        self.status = Gen1.status(raw, settings, shelly)
+        local other = Gen1.otherMode(shelly, settings, raw)
+        self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
         self.raw = raw
+        self.awaitingMode = nil
         self.connected = true
         self.readFailures = 0
         self.delay = RECONNECT_FIRST
@@ -248,6 +250,10 @@ function Gen1Connection:connect()
         self:_setStatus(STATUS.CONNECTED, true)
         if self.opts.onSync then
           self.opts.onSync(self, true)
+        end
+        if other then
+          self.awaitingMode = settings.mode
+          self:reloadConfig()
         end
         self:_schedulePoll()
         self:_setUpCoiot()
@@ -307,9 +313,39 @@ end
 --- @private
 --- Take a new reading of /status: each part that changed is told, then each button press.
 function Gen1Connection:_take(raw)
-  local now = Gen1.status(raw, self.settings, self.shelly)
   local events = Gen1.events(self.raw, raw)
+  local restarted = tonumber(Select(raw, "uptime"))
+    and tonumber(Select(self.raw, "uptime"))
+    and tonumber(raw.uptime) < tonumber(self.raw.uptime)
   self.raw = raw
+  local other = Gen1.otherMode(self.shelly, self.settings, raw)
+  local now
+  if other then
+    -- The lights can't be read under the mode the settings say; they keep their last state until both agree.
+    now = Gen1.status(Gen1.withoutLights(raw), self.settings, self.shelly)
+    for key, value in pairs(self.status) do
+      if now[key] == nil and key:match("^%a+:%d+$") and not key:match("^input:") then
+        now[key] = value
+      end
+    end
+    if self.awaitingMode ~= self.settings.mode then
+      -- Changed without the driver: its settings say which mode it runs in now.
+      self.awaitingMode = self.settings.mode
+      log:info(
+        "%s shows its lights in %s mode, not %s; reading its settings again",
+        self.host,
+        other,
+        self.settings.mode
+      )
+      self:reloadConfig()
+    end
+  else
+    self.awaitingMode = nil
+    now = Gen1.status(raw, self.settings, self.shelly)
+    if restarted then
+      self:reloadConfig()
+    end
+  end
   local keys = {}
   for key in pairs(now) do
     keys[key] = true
@@ -379,7 +415,14 @@ function Gen1Connection:_takeSettings(settings)
   self.settings = settings
   self.info = Gen1.info(self.shelly, settings)
   self.config = Gen1.config(settings, self.raw, self.shelly)
-  self.status = Gen1.status(self.raw, settings, self.shelly)
+  if Gen1.otherMode(self.shelly, settings, self.raw) then
+    -- The last reading is from the old mode: the lights wait for one in the new mode.
+    self.awaitingMode = settings.mode
+    self.status = Gen1.status(Gen1.withoutLights(self.raw), settings, self.shelly)
+  else
+    self.awaitingMode = nil
+    self.status = Gen1.status(self.raw, settings, self.shelly)
+  end
   self:_showPeer()
   if self.opts.onSync then
     self.opts.onSync(self, false)

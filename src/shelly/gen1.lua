@@ -173,6 +173,36 @@ function Gen1.updates(update)
   return out
 end
 
+--- The mode a light-mode device's reading shows its lights in, when that isn't the mode its settings say: the device
+--- changed mode without the driver, or hasn't restarted into the one it was given. Nil when they agree.
+--- @param shelly table|nil /shelly
+--- @param settings table|nil /settings
+--- @param status table|nil /status
+--- @return string|nil mode
+function Gen1.otherMode(shelly, settings, status)
+  if not MODES[Select(shelly, "type")] then
+    return nil
+  end
+  local said, shown = Select(settings, "mode"), Select(status, "lights", 1, "mode")
+  if type(said) == "string" and type(shown) == "string" and said ~= shown then
+    return shown
+  end
+  return nil
+end
+
+--- A reading without its lights, for one taken in another mode than the settings', whose lights can't be read.
+--- @param status table /status
+--- @return table
+function Gen1.withoutLights(status)
+  local out = {}
+  for k, v in pairs(list(status)) do
+    if k ~= "lights" and k ~= "meters" then
+      out[k] = v
+    end
+  end
+  return out
+end
+
 --- The modes a device can be put in, its current one first; empty for a device without modes.
 --- @param shelly table
 --- @param settings table
