@@ -124,6 +124,14 @@ local function coap(mid, payload, tkl)
   return out .. "\255" .. payload
 end
 
+local function waitingOta(h)
+  for _, url in ipairs(h.waiting()) do
+    if url:find("/ota$") then
+      return url
+    end
+  end
+end
+
 local function timerPending(name)
   return Timer["G1" .. name] ~= nil
 end
@@ -275,7 +283,16 @@ do
   end)
   T.eq("an update check asks the device to look", h.last().url, "http://192.0.2.21/ota/check")
   h.answer({ status = "idle" })
-  T.eq("then reads what it found", h.last().url, "http://192.0.2.21/ota")
+  T.eq("and waits while it looks", #h.waiting(), 0)
+  T.truthy("for a few seconds", timerPending("OtaCheck"))
+  ShimFireTimers()
+  T.eq("then reads what it found", waitingOta(h), "http://192.0.2.21/ota")
+  for _, r in ipairs(h.requests) do
+    if not r.done and r.url:find("/status$") then
+      r.done = true
+      r.d:resolve({ code = 200, body = status(false) })
+    end
+  end
   h.answer({ has_update = true, new_version = "x/v1.14.1-g1", old_version = SHELLY.fw })
   T.eq("as Gen2's offer", offered, { stable = { version = "1.14.1" } })
   local cover

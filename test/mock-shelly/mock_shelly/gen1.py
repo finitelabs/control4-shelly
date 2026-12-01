@@ -48,6 +48,8 @@ class Gen1Device:
             "old_version": self.fw,
         }
         self.update_requests = []
+        self.offered = None
+        self.check_at = None
         self.listeners = []
 
     @property
@@ -90,6 +92,7 @@ class Gen1Device:
         return out
 
     def status(self):
+        self._settle_check()
         out = {
             "wifi_sta": {"connected": True, "ssid": "mock", "ip": self.ip, "rssi": -55},
             "cloud": {"enabled": False, "connected": False},
@@ -287,12 +290,29 @@ class Gen1Device:
         self.status_extra["inputs"] = inputs
         self._changed()
 
+    # How long the device takes to look for firmware after /ota/check.
+    CHECK_S = 2.0
+
     def offer(self, version, beta=None):
+        """What the update server offers; the device sees it only once a check has had time to run."""
+        self.offered = (version, beta)
+
+    def ota_check(self):
+        self.check_at = self.clock()
+
+    def _settle_check(self):
+        if self.offered is None or self.check_at is None:
+            return
+        if self.clock() - self.check_at < self.CHECK_S:
+            return
+        version, beta = self.offered
+        self.offered, self.check_at = None, None
         self.update.update(has_update=version is not None, new_version=version or self.fw)
         if beta is not None:
             self.update["beta_version"] = beta
 
     def ota(self, query):
+        self._settle_check()
         if query.get("update") == "true" and self.update["has_update"]:
             self.update_requests.append({"version": self.update["new_version"]})
         elif query.get("beta") == "true" and self.update.get("beta_version"):

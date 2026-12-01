@@ -39,7 +39,7 @@ ACTIONS = {
     "expire_nonces": "{} ages every digest nonce past its hour",
     "reboot": "{} reboots the device",
     "updates": "{stable?: {version}, beta?: {version}} sets the firmware the update server offers"
-    " (Gen1: {version, beta?}, full firmware ids)",
+    " (Gen1: {version, beta?}, full firmware ids, seen 2 s after /ota/check)",
     "press": "{input, event} a Gen1 press on an input: S, L, SS or SSS",
     "ota_error": "{msg} makes the next update fail with this message; null clears it",
     "drop": "{} closes every WebSocket client",
@@ -430,6 +430,7 @@ class Instance:
 
     async def gen1_ota_check(self, request):
         self.basic_auth(request)
+        self.device.ota_check()
         return web.json_response({"status": "ok"})
 
     async def gen1_actions(self, request):

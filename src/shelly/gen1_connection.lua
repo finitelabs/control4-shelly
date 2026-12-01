@@ -39,6 +39,9 @@ Gen1Connection.__index = Gen1Connection
 Gen1Connection.POLL_MS = 30 * ONE_SECOND
 Gen1Connection.MOVING_POLL_MS = ONE_SECOND
 
+--- How long the device takes to look for firmware after /ota/check.
+Gen1Connection.OTA_CHECK_MS = 5 * ONE_SECOND
+
 --- Reads of /status in a row that may fail before the device counts as lost; one Wi-Fi hiccup isn't.
 Gen1Connection.READ_FAILURES = 3
 
@@ -424,6 +427,14 @@ function Gen1Connection:call(method, params)
   elseif method == "Shelly.CheckForUpdate" then
     return self
       :_get("/ota/check")
+      :next(function()
+        -- The device looks in the background; /ota shows what it found once it has.
+        local found = deferred.new()
+        SetTimer(self:_timer("OtaCheck"), Gen1Connection.OTA_CHECK_MS, function()
+          found:resolve()
+        end)
+        return found
+      end)
       :next(function()
         return self:_get("/ota")
       end)

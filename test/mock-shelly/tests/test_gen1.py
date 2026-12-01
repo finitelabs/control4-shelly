@@ -155,10 +155,14 @@ async def test_an_encoded_name_is_not_the_name(mock):
     assert actions["out_on_url"][0]["urls"] == []
 
 
-async def test_ota_offers_and_updates_with_a_restart(mock):
+async def test_ota_offers_and_updates_with_a_restart(mock, clock):
     inst, client = await mock("gen1-1pm")
     new = "20240101-000000/v1.14.1-gabcdef0"
     await client.post("/_mock/updates", json={"version": new})
+    assert (await (await client.get("/ota")).json())["has_update"] is False
+    await client.get("/ota/check")
+    assert (await (await client.get("/ota")).json())["has_update"] is False
+    clock.advance(2)
     ota = await (await client.get("/ota")).json()
     assert ota["has_update"] is True and ota["new_version"] == new
     status = await (await client.get("/status")).json()
