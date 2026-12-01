@@ -209,8 +209,8 @@ end
 
 local connection
 local setUpDue
-local shadesRemoved
-local thermostatsRemoved
+local groupRemoved
+local GROUPS
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -304,10 +304,10 @@ local callbacks = {
     showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
     lights:sync(conn.config, conn.status)
     if shades:sync(conn.config, conn.status) then
-      shadesRemoved()
+      groupRemoved(GROUPS[2])
     end
     if thermostats:sync(conn.config, conn.status) then
-      thermostatsRemoved()
+      groupRemoved(GROUPS[4])
     end
     setUpDue(true)
     if connected then
@@ -332,7 +332,7 @@ local callbacks = {
     thermostats:changed(key, status)
     if shades:changed(key, status) then
       if shades:sync(connection.config, connection.status) then
-        shadesRemoved()
+        groupRemoved(GROUPS[2])
       end
       setUpDue(false)
     end
@@ -1005,7 +1005,7 @@ end
 
 --- The companions the driver gives the device's parts. Each group is set up once its parts are first known and again
 --- when they change, as its signature() tells, and remembered under its key once every part has a companion.
-local GROUPS = {
+GROUPS = {
   { parts = lights, key = LIGHTS_SET_UP_KEY, noun = "light", plural = "lights", Plural = "Lights" },
   { parts = shades, key = SHADES_SET_UP_KEY, noun = "shade", plural = "shades", Plural = "Shades" },
   -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
@@ -1045,6 +1045,7 @@ local function setUp(group)
     return
   end
   log:print("Setting up %d %s(s)", #needs, group.noun)
+  local removals = group.removals
   companions:setup(needs, { spares = group.spares ~= false and "room" or nil }):next(function(result)
     log:print(
       "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
@@ -1057,7 +1058,8 @@ local function setUp(group)
     )
     if #result.missing > 0 then
       log:warn("The controller has no %s, so no %s was added", table.concat(result.missing, ", "), group.noun)
-    elseif result.failed == 0 then
+    elseif result.failed == 0 and group.removals == removals then
+      -- A connection that went while this ran took its binding, so the next setUpDue runs the group again.
       persist:set(group.key, signature)
     end
     -- A sync while this setup ran found it running and set nothing up.
@@ -1091,16 +1093,13 @@ function setUpDue(synced)
   end
 end
 
---- A shade connection went with its binding, so the shades need a setup even if the same one comes back first.
-function shadesRemoved()
-  persist:delete(SHADES_SET_UP_KEY)
-  GROUPS[2].tried = nil
-end
-
---- A thermostat connection went with its binding, so the thermostats need a setup even if the same one comes back.
-function thermostatsRemoved()
-  persist:delete(THERMOSTATS_SET_UP_KEY)
-  GROUPS[4].tried = nil
+--- A group's connection went with its binding, so the group needs a setup even if the same one comes back first,
+--- or while its own setup runs.
+--- @param group table One of GROUPS.
+function groupRemoved(group)
+  persist:delete(group.key)
+  group.tried = nil
+  group.removals = (group.removals or 0) + 1
 end
 
 --- Set up a group's companions on asking.

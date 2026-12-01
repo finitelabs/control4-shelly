@@ -313,6 +313,23 @@ pending:resolve(result)
 T.eq("and once only", #setups, before + 2)
 tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
 
+T.section("a tilt that goes and comes back while the shade setup runs")
+ExecuteCommand("Set_Up_Shades", {})
+before = #setups
+T.eq("a shade setup starts", setups[before].needs[1].file, "shelly_shade.c4z")
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":false,"current_pos":null}}}')
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"pos_control":true,"current_pos":0}}}')
+T.truthy("the tilt is back", bindings:getDynamicBinding("shade", "cover:0:tilt"))
+T.eq("nothing else starts meanwhile", #setups, before)
+companions.running = false
+pending:resolve(result)
+T.eq("once it ends, the shades are set up again for the tilt's new connection", #setups, before + 1)
+T.eq("with the Shelly Shade driver", setups[before + 1].needs[1].file, "shelly_shade.c4z")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, before + 1)
+tilt = bindings:getDynamicBinding("shade", "cover:0:tilt")
+
 T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)

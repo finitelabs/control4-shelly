@@ -260,6 +260,32 @@ T.contains(
   "shelly_thermostat.c4z"
 )
 
+T.section("a valve that goes and comes back while its own setup runs")
+ExecuteCommand("Set Up Thermostats", {})
+before = #setups
+T.eq("a thermostat setup starts", setups[before].needs[1].file, "shelly_thermostat.c4z")
+configChanged(11)
+config["blutrv:200"] = nil
+s:reply(config)
+config["blutrv:200"] = { id = 200, addr = ADDR, trv = "bthomedevice:200" }
+configChanged(12)
+s:reply(config)
+T.eq("nothing else starts meanwhile", #setups, before)
+files = {}
+repeat
+  local count = #setups
+  companions.running = false
+  pending:resolve(result)
+  if #setups > count then
+    files[#files + 1] = setups[#setups].needs[1] and setups[#setups].needs[1].file
+  end
+until #setups == count
+T.contains(
+  "once it ends, the thermostats are set up again for the valve's new connection",
+  table.concat(files, " "),
+  "shelly_thermostat.c4z"
+)
+
 T.section("a lost connection")
 den = bindings:getDynamicBinding("thermostat", "blutrv:200")
 proxied = {}
