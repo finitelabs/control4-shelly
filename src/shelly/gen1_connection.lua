@@ -569,11 +569,7 @@ function Gen1Connection:call(method, params)
       :_get("/ota/check")
       :next(function()
         -- The device looks in the background; /ota shows what it found once it has.
-        local found = deferred.new()
-        SetTimer(self:_timer("OtaCheck"), Gen1Connection.OTA_CHECK_MS, function()
-          found:resolve()
-        end)
-        return found
+        return delay(Gen1Connection.OTA_CHECK_MS)
       end)
       :next(function()
         return self:_get("/ota")
