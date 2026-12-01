@@ -21,6 +21,9 @@ ______________________________________________________________________
 
 # <span style="color:#4594D1">Overview</span>
 
+> DISCLAIMER: This software is neither affiliated with nor endorsed by either
+> Control4 or Shelly.
+
 One Shelly BLU device, such as a BLU Button, BLU Door/Window, BLU Motion or BLU
 H&T, reported by the Shellys that host it. It has the device's button links,
 contact sensor, temperature and humidity connections, its events and its
@@ -33,6 +36,7 @@ that several of them hear is acted on once.
 <div style="font-size: small">
 
 - [System Requirements](#system-requirements)
+- [Features](#features)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
@@ -40,6 +44,9 @@ that several of them hear is acted on once.
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
+  <!-- #ifdef DRIVERCENTRAL -->
+  - [Driver Actions](#driver-actions)
+  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
   - [Events](#events)
@@ -54,6 +61,14 @@ that several of them hear is acted on once.
 - Control4 OS 3.3+
 - The **Shelly** driver, connected to a Shelly that hosts the BLU device: a Gen2
   Pro, Gen3 or Gen4 Shelly on its standard firmware
+
+# <span style="color:#4594D1">Features</span>
+
+- Button presses, including double, triple and long presses, as events and
+  button links
+- Motion and door or window sensors as contact sensors
+- Temperature, humidity, illuminance and battery readings
+- One driver per device, however many Shellys hear it
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -169,6 +184,19 @@ Leave it blank unless Finite Labs support gives you a code: for an hour, it
 opens Composer's Lua tab to this driver and adds `5 - Trace` and `6 - Ultra` to
 Log Level.
 
+#### Cloud Monitoring \[ Disabled | **_Enabled_** \]
+
+When Enabled, the driver sends Finite Labs a short report once an hour, and a
+report of each error it hits, at most 10 a minute, so problems in the driver can
+be found and fixed. Set it to Disabled to send nothing.
+
+A report holds the controller's MAC address and OS version, the driver's name,
+version, device ID and DriverCentral license status, how much memory the driver
+uses, and the sizes of its largest internal tables. An error report also holds
+the error message and where in the driver it happened. Before a message is sent,
+anything in it that looks like a password, token, key, network address or email
+address is removed.
+
 <!-- #endif -->
 
 ### Device Settings
@@ -185,25 +213,36 @@ The Shelly that heard the device last, by its driver's name.
 
 The signal the last Shelly heard the device at, in dBm.
 
+<!-- #ifdef DRIVERCENTRAL -->
+
+## Driver Actions
+
+### Diagnostics Snapshot
+
+Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
+Monitoring is Enabled.
+
+<!-- #endif -->
+
 ## Connections
 
-### Shelly
+### Shelly (consumer)
 
 Binds to a BLU device's connection on the Shelly driver, which gives this driver
 the device's address. Each Shelly BLU binds to one.
 
-### Button / Button N (button link)
+### Button / Button N (provider, dynamic)
 
-A button link for each button the device reports, numbered from 1 when it has
-more than one. A press sends a tap on the link, and a long press a press and
-release, since a BLU button reports a press only once it ends.
+A button link connection for each button the device reports, numbered from 1
+when it has more than one. A press sends a tap on the link, and a long press a
+press and release, since a BLU button reports a press only once it ends.
 
-### Motion / Window (contact sensor)
+### Motion / Window (provider, dynamic)
 
 A contact sensor for a BLU motion sensor, Opened while it sees motion, and for a
 BLU door or window sensor, Opened while open.
 
-### Temperature / Humidity (temperature and humidity values)
+### Temperature / Humidity (provider, dynamic)
 
 A temperature or humidity connection for each such reading the device gives.
 
@@ -211,44 +250,36 @@ A temperature or humidity connection for each such reading the device gives.
 
 ## Events
 
-### Pressed / Double Pressed / Triple Pressed / Long Pressed / Long Double Pressed / Long Triple Pressed
+<div style="font-size: small">
 
-Fire for each kind of press a button reports, once per press however many
-Shellys heard it. A device with more than one button names each event after its
-button, as in Button 2 Pressed.
+| Event                                                                                                | Description                                                                                    |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Pressed / Double Pressed / Triple Pressed / Long Pressed / Long Double Pressed / Long Triple Pressed | Fires for each kind of press a button reports, once per press however many Shellys heard it.   |
+| Rotated Left / Rotated Right                                                                         | Fires when a button with a wheel is turned. Each appears once it is first turned.              |
+| Opened / Closed                                                                                      | Fires when a door or window sensor opens or closes.                                            |
+| Motion Detected / Motion Cleared                                                                     | Fires when a motion sensor sees motion, and when it no longer does.                            |
+| Battery Low                                                                                          | Fires when the battery falls to 20% or below, and again only after it has been back above 25%. |
 
-### Rotated Left / Rotated Right
+</div>
 
-Fire when a button with a wheel is turned. Each appears once it is first turned.
-
-### Opened / Closed, Motion Detected / Motion Cleared
-
-Fire when a door or window sensor, or a motion sensor, changes.
-
-### Battery Low
-
-Fires when the device's battery falls to 20% or below, and again only after it
-has been back above 25%.
+> **Note:** A device with more than one button names each event after its
+> button, as in Button 2 Pressed.
 
 ## Variables
 
-### BATTERY / SIGNAL (number)
+<div style="font-size: small">
 
-The device's battery in percent, and the signal the last Shelly heard it at, in
-dBm.
+| Variable                          | Type   | Description                                                                    |
+| --------------------------------- | ------ | ------------------------------------------------------------------------------ |
+| `BATTERY`                         | Number | The device's battery in percent.                                               |
+| `SIGNAL`                          | Number | The signal the last Shelly heard it at, in dBm.                                |
+| `TEMPERATURE_C` / `TEMPERATURE_F` | Number | The device's temperature. A second reading adds `_2`, as in `TEMPERATURE_2_C`. |
+| `HUMIDITY`                        | Number | The device's relative humidity.                                                |
+| `ILLUMINANCE`                     | Number | The light level in lux.                                                        |
+| `ROTATION`                        | Number | The device's tilt in degrees.                                                  |
+| `ADDRESS`                         | String | The device's Bluetooth address.                                                |
 
-### TEMPERATURE_C / TEMPERATURE_F / HUMIDITY (number)
-
-The device's temperature and relative humidity. A second reading of a kind adds
-`_2`, as in TEMPERATURE_2_C.
-
-### ILLUMINANCE / ROTATION (number)
-
-The device's light level in lux, and its tilt in degrees.
-
-### ADDRESS (string)
-
-The device's Bluetooth address. The Shelly drivers find this Shelly BLU by it.
+</div>
 
 # <span style="color:#4594D1">Support</span>
 
@@ -265,6 +296,8 @@ If you have any questions or issues, you can file an issue on GitHub:
 https://github.com/finitelabs/control4-shelly/issues/new
 
 > Include the driver version and the controller's OS version in the issue.
+
+<a href="https://www.buymeacoffee.com/derek.miller" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 <!-- #endif -->
 
