@@ -10,6 +10,7 @@ local deferred = require("deferred")
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -224,8 +225,8 @@ function Outputs:_remove(key)
   local id = idOf(key)
   log:info("The Shelly no longer has %s; removing its connection", key)
   bindings:deleteBinding(Outputs.BINDINGS_NAMESPACE, key)
-  events:deleteEvent(Outputs.EVENTS_NAMESPACE, key .. ":on")
-  events:deleteEvent(Outputs.EVENTS_NAMESPACE, key .. ":off")
+  programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":on")
+  programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":off")
   if id then
     values:delete(variableOf(id))
   end

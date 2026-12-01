@@ -8,6 +8,15 @@
 
 local T = require("testlib")
 require("c4_shim")
+
+-- Programming by event id; the controller answers an event with none with no code items.
+local programmed = {}
+function C4:GetCodeItems(_, eventId)
+  if programmed[eventId] then
+    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
+  end
+  return { codeitems = {} }
+end
 local deferred = require("deferred")
 
 local sent = {}
@@ -261,10 +270,13 @@ T.truthy("saved outputs take commands before the device is reached", again.items
 T.eq("under their saved name", again.items["switch:0"].name, "Output 1")
 
 T.section("removed")
+local onId = eventOf("switch:1:on").eventId
+programmed[onId] = true
 outputs:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { output = false } })
 T.eq("switch:1's connection is gone", binding("switch:1"), nil)
 T.eq("from the controller too", ShimDynamicBindings()[b1.bindingId], nil)
-T.eq("its events are gone", eventOf("switch:1:on"), nil)
+T.eq("its event with programming is kept", eventOf("switch:1:on") and eventOf("switch:1:on").eventId, onId)
+T.eq("the one without is gone", eventOf("switch:1:off"), nil)
 T.eq("its variable is gone", Variables["OUTPUT_2_STATE"], nil)
 T.eq("no longer a command target", outputs:byNumber(2), nil)
 T.eq("switch:0 kept", binding("switch:0").bindingId, b0.bindingId)
