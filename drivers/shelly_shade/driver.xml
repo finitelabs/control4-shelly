@@ -4,6 +4,8 @@
   <manufacturer>Finite Labs</manufacturer>
   <model>Shelly Shade</model>
   <creator>Finite Labs</creator>
+  <small image_source="c4z">icons/device_sm.png</small>
+  <large image_source="c4z">icons/device_lg.png</large>
   <control>lua_gen</control>
   <driver>DriverWorks</driver>
   <copyright>Copyright 2026 Finite Labs, LLC. All rights reserved.</copyright>
