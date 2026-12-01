@@ -593,7 +593,7 @@ function Gen1Connection:call(method, params)
       return Gen1.cover(roller, id)
     end)
   end
-  local path = Gen1.request(method, params, self.shelly, self.settings)
+  local path = Gen1.request(method, params, self.shelly, self.settings, self.status)
   if not path then
     return deferred.new():reject({ code = -32601, message = "a Gen1 Shelly has no " .. method })
   end

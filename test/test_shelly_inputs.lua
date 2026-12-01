@@ -291,4 +291,27 @@ T.eq("a count input's counter is set", Variables["COUNTER_2"], "7")
 Inputs:new():sync({ ["input:1"] = { id = 1, type = "switch" } }, {})
 T.eq("after a restart, a count input turned switch still loses its counter", Variables["COUNTER_2"], nil)
 
+T.section("a button that tells a short then long press, and a long then short")
+do
+  local combos = Inputs:new()
+  combos:sync({ ["input:5"] = { id = 5, type = "button", name = "Stairs", combos = true } }, {})
+  T.eq("Short Then Long Pressed", eventOf("input:5:short_long").name, "Stairs Short Then Long Pressed")
+  T.eq("Long Then Short Pressed", eventOf("input:5:long_short").name, "Stairs Long Then Short Pressed")
+  fired = {}
+  combos:event({ component = "input:5", id = 5, event = "short_long_push" })
+  combos:event({ component = "input:5", id = 5, event = "long_short_push" })
+  T.eq(
+    "each fires its event",
+    table.concat(fired, ","),
+    eventOf("input:5:short_long").eventId .. "," .. eventOf("input:5:long_short").eventId
+  )
+  combos:sync({ ["input:5"] = { id = 5, type = "button", name = "Stairs" } }, {})
+  T.eq("a button that no longer tells them loses them", eventOf("input:5:short_long"), nil)
+  T.truthy("and keeps its others", eventOf("input:5:pressed"))
+  combos:sync({ ["input:5"] = { id = 5, type = "button", combos = true } }, {})
+  combos:sync({ ["input:5"] = { id = 5, type = "switch" } }, {})
+  T.eq("a button turned switch loses them too", eventOf("input:5:long_short"), nil)
+  T.eq("a button that never told them has none", eventOf("input:1:short_long"), nil)
+end
+
 T.finish()

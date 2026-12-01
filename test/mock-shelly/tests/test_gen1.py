@@ -414,3 +414,76 @@ async def test_object_urls_number_from_zero_without_gaps(mock):
         assert (await client.get(URL(url, encoded=True))).status == 400, query
     actions = (await (await client.get("/settings/actions")).json())["actions"]
     assert actions["motion_on"][0] == {"index": 0, "enabled": False, "urls": []}
+
+
+async def test_i3_counts_a_short_then_long_press(mock):
+    inst, client = await mock("gen1-i3")
+    settings = await (await client.get("/settings")).json()
+    assert [i["btn_type"] for i in settings["inputs"]] == ["momentary", "toggle", "momentary"]
+    await client.post("/_mock/press", json={"input": 2, "event": "SL"})
+    status = await (await client.get("/status")).json()
+    assert status["inputs"][2] == {"input": 0, "event": "SL", "event_cnt": 1, "last_sequence": "SL"}
+    assert "relays" not in status
+
+
+async def test_1l_keeps_its_inputs_kinds_on_its_relay(mock):
+    inst, client = await mock("gen1-1l")
+    settings = await (await client.get("/settings")).json()
+    relay = settings["relays"][0]
+    assert (relay["btn1_type"], relay["btn2_type"]) == ("toggle", "momentary")
+    status = await (await client.get("/status")).json()
+    assert len(status["inputs"]) == 2 and status["tmp"]["is_valid"] is True
+    assert (await (await client.get("/relay/0?turn=on")).json())["ison"] is True
+
+
+async def test_plug_us_meters_its_relay(mock):
+    inst, client = await mock("gen1-plug-us")
+    shelly = await (await client.get("/shelly")).json()
+    assert shelly["type"] == "SHPLG-U1" and shelly["num_meters"] == 1
+    settings = await (await client.get("/settings")).json()
+    assert settings["device"]["hostname"] == "shellyplug-u1-02000000B021"
+
+
+async def test_uni_reads_its_analog_input_and_add_on(mock):
+    inst, client = await mock("gen1-uni")
+    status = await (await client.get("/status")).json()
+    assert len(status["relays"]) == 2 and status["adcs"] == [{"voltage": 11.31}]
+    assert status["ext_temperature"]["0"]["tC"] == 24.5
+    assert status["ext_temperature"]["1"]["tC"] == 999
+
+    await client.post("/_mock/status", json={"status": {"adcs": [{"voltage": 4.2}]}})
+    assert (await (await client.get("/status")).json())["adcs"][0]["voltage"] == 4.2
+
+
+async def test_em_has_one_relay_and_two_channels(mock):
+    inst, client = await mock("gen1-em")
+    status = await (await client.get("/status")).json()
+    assert len(status["relays"]) == 1 and len(status["emeters"]) == 2
+    assert status["emeters"][0]["total"] == 125000.0
+    assert status["emeters"][1]["is_valid"] is False
+    assert (await client.get("/relay/1")).status == 400
+
+
+async def test_gas_self_test_mute_and_valve(mock, clock):
+    inst, client = await mock("gen1-gas")
+    status = await (await client.get("/status")).json()
+    assert status["gas_sensor"]["alarm_state"] == "none"
+    assert (await client.get("/settings/valve/0?go=close")).status == 400
+    await client.post("/_mock/status", json={"status": {"valves": [{"state": "opened"}]}})
+    assert (await (await client.get("/settings/valve/0?go=close")).json())["state"] == "closed"
+    assert (await client.get("/settings/valve/0?go=shut")).status == 400
+    assert (await (await client.get("/self_test")).json()) == {"ok": True}
+    status = await (await client.get("/status")).json()
+    assert status["gas_sensor"]["alarm_state"] == "test"
+    assert status["gas_sensor"]["self_test_state"] == "running"
+    assert status["valves"][0]["state"] == "closed"
+    clock.advance(3)
+    sensor = (await (await client.get("/status")).json())["gas_sensor"]
+    assert sensor["self_test_state"] == "completed" and sensor["alarm_state"] == "none"
+    assert (await client.get("/mute")).status == 200 and inst.device.gas_muted is True
+    assert (await client.get("/unmute")).status == 200 and inst.device.gas_muted is False
+
+
+async def test_only_a_gas_has_a_self_test(mock):
+    inst, client = await mock("gen1-plug-s")
+    assert (await client.get("/self_test")).status == 404

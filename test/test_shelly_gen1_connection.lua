@@ -171,8 +171,8 @@ T.section("a model the driver doesn't connect to")
 do
   local h = newHarness()
   h.conn:configure("192.0.2.30", "")
-  h.answer({ type = "SHIX3-1", mac = "02000000B009" })
-  T.eq("says so", h.status(), string.format(Gen1Connection.UNSUPPORTED, "SHIX3-1"))
+  h.answer({ type = "SHSEN-1", mac = "02000000B009" })
+  T.eq("says so", h.status(), string.format(Gen1Connection.UNSUPPORTED, "SHSEN-1"))
   T.eq("and reads no more", #h.requests, 1)
   T.falsy("nor retries", timerPending("Reconnect"))
 end
@@ -578,6 +578,17 @@ do
   end)
   T.eq("none set", result, 0)
   T.eq("nothing asked", #h.waiting(), 0)
+end
+
+T.section("an EM's toggle is sent as on or off, from the relay's state")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.24", "")
+  h.answer({ type = "SHEM", mac = "02000000B024", fw = "20200601-000000/v1.7.0@abc" })
+  h.answer({ relays = { {} }, coiot = { enabled = false } })
+  h.answer({ relays = { { ison = true } }, emeters = {} })
+  h.conn:call("Switch.Toggle", { id = 0 })
+  T.eq("on turns off", h.last().url, "http://192.0.2.24/relay/0?turn=off")
 end
 
 T.section("wake reads at once")

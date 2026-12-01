@@ -1,0 +1,193 @@
+{
+  "name": "Mock Uni",
+  "gen": 1,
+  "type": "SHUNI-1",
+  "hostname_prefix": "shellyuni",
+  "mac": "02000000B023",
+  "ip": "192.0.2.53",
+  "fw": "20230913-112003/v1.14.0-gcb84623",
+  "shelly": {
+    "num_outputs": 2
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "source": "input",
+        "is_valid": true
+      },
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "source": "input",
+        "is_valid": true
+      }
+    ],
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      },
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ],
+    "adcs": [
+      {
+        "voltage": 11.31
+      }
+    ],
+    "ext_sensors": {
+      "temperature_unit": "C"
+    },
+    "ext_temperature": {
+      "0": {
+        "hwID": "287169120c0000d7",
+        "tC": 24.5,
+        "tF": 76.1
+      },
+      "1": {
+        "hwID": "28a1b2c30c0000e8",
+        "tC": 999,
+        "tF": 999
+      }
+    },
+    "ext_humidity": {
+      "0": {
+        "hwID": "a1b2c3d4e5f60000",
+        "hum": 999
+      }
+    }
+  },
+  "settings": {
+    "longpush_time": 1000,
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "btn_reverse": 0,
+        "auto_on": 0,
+        "auto_off": 0
+      },
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "momentary",
+        "btn_reverse": 0,
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ],
+    "adcs": [
+      {
+        "range": 30
+      }
+    ],
+    "ext_sensors": {
+      "temperature_unit": "C"
+    }
+  },
+  "actions": {
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "adc_over_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "adc_under_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

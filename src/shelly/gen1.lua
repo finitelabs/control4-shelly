@@ -1,10 +1,12 @@
 --- A Gen1 Shelly speaks HTTP, not RPC. This turns what a Gen1 device reports into the Gen2 shapes the rest of the driver
 --- reads (switch:N, cover:0, light:N, rgbw:0, cct:0, input:N, temperature:0, humidity:0, flood:0, illuminance:0,
 --- devicepower:0, wifi, sys), and the Gen2 calls the driver makes into Gen1 requests. A door or window contact reads
---- as window:0 and a motion sensor as motion:0, which Gen2 has no component for.
+--- as window:0 and a motion sensor as motion:0, which Gen2 has no component for. An energy meter's channels read as
+--- em1:N and em1data:N; add-on sensors as temperature:100, humidity:100 and voltmeter:100 on, as Gen2's Add-on gives
+--- them; and a gas sensor and its valve as gas:0 and valve:0.
 ---
---- A Gen1 device has no button events: each input counts its presses and keeps the last one's kind (S, L, SS, SSS).
---- A change in the count is turned into the events a Gen2 input sends.
+--- A Gen1 device has no button events: each input counts its presses and keeps the last one's kind (S, L, SS, SSS, and
+--- on an i3 SL and LS). A change in the count is turned into the events a Gen2 input sends.
 ---
 --- A battery device sleeps and answers nothing while it does. It wakes on a change and calls its action URLs, the
 --- report URL with its readings added to the query, before it sleeps again.
@@ -19,8 +21,14 @@ Gen1.MODELS = {
   ["SHSW-1"] = "Shelly1",
   ["SHSW-PM"] = "Shelly1PM",
   ["SHSW-25"] = "Shelly25",
+  ["SHSW-L"] = "Shelly1L",
   ["SHDM-2"] = "ShellyDimmer2",
   ["SHPLG-S"] = "ShellyPlugS",
+  ["SHPLG-U1"] = "ShellyPlugUS",
+  ["SHIX3-1"] = "ShellyI3",
+  ["SHUNI-1"] = "ShellyUNI",
+  ["SHEM"] = "ShellyEM",
+  ["SHGS-1"] = "ShellyGas",
   ["SHRGBW2"] = "ShellyRGBW2",
   ["SHCB-1"] = "ShellyColorBulb",
   ["SHBDUO-1"] = "ShellyBulbDuo",
@@ -39,8 +47,14 @@ Gen1.PREFIXES = {
   shelly1 = true,
   shelly1pm = true,
   shellyswitch25 = true,
+  shelly1l = true,
   shellydimmer2 = true,
   ["shellyplug-s"] = true,
+  ["shellyplug-u1"] = true,
+  shellyix3 = true,
+  shellyuni = true,
+  shellyem = true,
+  shellygas = true,
   shellyrgbw2 = true,
   shellycolorbulb = true,
   shellybulbduo = true,
@@ -55,6 +69,9 @@ Gen1.PREFIXES = {
 
 --- Models whose one input is a push button with no setting for it.
 local BUTTON_MODELS = { ["SHBTN-1"] = true, ["SHBTN-2"] = true }
+
+--- Models whose buttons also tell a short press then a long one, and a long then a short.
+local COMBO_MODELS = { ["SHIX3-1"] = true }
 
 --- How each model's lights read and are set, by mode where it has modes: the Gen2 kind they read as, the path that
 --- sets them, and the whites a tunable white takes in Kelvin. A model not here has dimmed lights at /light/N.
@@ -102,6 +119,9 @@ local BUTTON_TYPES = {
   one_button = true,
   dual_button = true,
   action = true,
+  dual_momentary = true,
+  dual_momentary_on_release = true,
+  dual_action = true,
 }
 
 --- The press kind each push action reports.
@@ -110,6 +130,8 @@ local PUSH_ACTIONS = {
   double_shortpush_url = "SS",
   triple_shortpush_url = "SSS",
   longpush_url = "L",
+  shortpush_longpush_url = "SL",
+  longpush_shortpush_url = "LS",
 }
 
 --- The state each sensor action reports, by component and field.
@@ -120,6 +142,9 @@ local STATE_ACTIONS = {
   close_url = { "window:0", "open", false },
   motion_on = { "motion:0", "motion", true },
   motion_off = { "motion:0", "motion", false },
+  alarm_off_url = { "gas:0", "alarm_state", "none" },
+  alarm_mild_url = { "gas:0", "alarm_state", "mild" },
+  alarm_heavy_url = { "gas:0", "alarm_state", "heavy" },
 }
 
 --- The actions a sleeping device reports on, which the driver sets.
@@ -137,6 +162,8 @@ local PRESS_EVENTS = {
   L = { "btn_down", "long_push", "btn_up" },
   SS = { "double_push" },
   SSS = { "triple_push" },
+  SL = { "short_long_push" },
+  LS = { "long_short_push" },
 }
 
 --- Whether a Gen1 device's type is one this driver connects to.
@@ -331,6 +358,10 @@ local function inputType(settings, n, shelly)
     return "button"
   end
   local kind = Select(settings, "inputs", n, "btn_type")
+  if kind == nil then
+    -- A 1L keeps both its inputs' kinds on its one relay.
+    kind = Select(settings, "relays", 1, "btn" .. n .. "_type")
+  end
   if kind == nil and rollerMode(settings) then
     kind = Select(settings, "rollers", 1, "button_type")
   end
@@ -356,8 +387,11 @@ function Gen1.config(settings, status, shelly)
     -- As a Gen2 battery device gives it, which tells the driver the device sleeps.
     config.sys.wakeup_period = wakeupPeriod(settings) or 0
   end
-  for key in pairs(Gen1.sensors(status, settings, shelly)) do
-    config[key] = { id = 0 }
+  for key, value in pairs(Gen1.sensors(status, settings, shelly)) do
+    config[key] = { id = value.id or 0 }
+  end
+  for key, value in pairs(Gen1.meters(status)) do
+    config[key] = { id = value.id }
   end
   if rollerMode(settings) then
     for i, _ in ipairs(list(settings.rollers)) do
@@ -377,8 +411,13 @@ function Gen1.config(settings, status, shelly)
   end
   for i, input in ipairs(list(status.inputs)) do
     if type(input) == "table" then
-      config["input:" .. (i - 1)] =
-        { id = i - 1, name = ownName(Select(settings, "inputs", i, "name")), type = inputType(settings, i, shelly) }
+      local kind = inputType(settings, i, shelly)
+      config["input:" .. (i - 1)] = {
+        id = i - 1,
+        name = ownName(Select(settings, "inputs", i, "name")),
+        type = kind,
+        combos = kind == "button" and COMBO_MODELS[Select(shelly, "type")] or nil,
+      }
     end
   end
   return config
@@ -460,11 +499,53 @@ local function checked(part, entry)
   return entry
 end
 
+--- An add-on sensor reports 999 when it can't read.
+--- @param value any
+--- @return number|nil
+local function addOnReading(value)
+  local n = tofinite(tonumber(value))
+  return n ~= 999 and n or nil
+end
+
+--- The add-on readings in /status (each a table keyed "0", "1", ...), by the Gen2 kind they read as and the field
+--- that holds their value. Gen2 numbers add-on components from 100.
+--- @param readings any
+--- @param kind string
+--- @param read fun(entry: table): table|nil
+--- @param out table<string, table>
+local function addOns(readings, kind, read, out)
+  for index, entry in pairs(list(readings)) do
+    local n = tointeger(index)
+    if n and n >= 0 and type(entry) == "table" then
+      local value = read(entry)
+      local id = 100 + n
+      out[kind .. ":" .. id] = value or { errors = { "not valid" } }
+      out[kind .. ":" .. id].id = id
+    end
+  end
+end
+
+--- A gas sensor's reading, with its concentration only while the device says it is valid.
+--- @param sensor table gas_sensor
+--- @param concentration any
+--- @return table
+local function gas(sensor, concentration)
+  local ppm = Select(concentration, "is_valid") ~= false and tonumber(Select(concentration, "ppm")) or nil
+  return {
+    id = 0,
+    alarm_state = type(sensor.alarm_state) == "string" and sensor.alarm_state or nil,
+    sensor_state = type(sensor.sensor_state) == "string" and sensor.sensor_state or nil,
+    self_test_state = type(sensor.self_test_state) == "string" and sensor.self_test_state or nil,
+    ppm = ppm and ppm >= 0 and ppm or nil,
+  }
+end
+
 local WINDOW_MODELS = { ["SHDW-1"] = true, ["SHDW-2"] = true }
 local MOTION_MODELS = { ["SHMOS-01"] = true, ["SHMOS-02"] = true }
 
---- A sensor device's readings by component: temperature, humidity, flood, illuminance, its contact or motion, and its
---- battery. A device without a part gives no component for it.
+--- A sensor device's readings by component: temperature, humidity, flood, illuminance, its contact or motion, gas and
+--- its valve, add-on sensors and its battery. A device without a part gives no component for it. A device with outputs
+--- reports its own temperature as tmp, which is no room's, so gives none.
 --- @param status table /status
 --- @param settings table|nil /settings
 --- @param shelly table|nil /shelly, whose type tells a contact sensor from a motion one when its reading is null.
@@ -474,7 +555,8 @@ function Gen1.sensors(status, settings, shelly)
   local model = type(shelly) == "table" and shelly.type or nil
   local out = {}
   local tmp = status.tmp
-  if type(tmp) == "table" then
+  local outputs = type(status.relays) == "table" or type(status.lights) == "table" or type(status.rollers) == "table"
+  if type(tmp) == "table" and not outputs then
     local both
     if tonumber(tmp.tC) then
       both = { tC = tonumber(tmp.tC), tF = tonumber(tmp.tF) }
@@ -504,6 +586,25 @@ function Gen1.sensors(status, settings, shelly)
       out["motion:0"] = checked(sensor, type(sensor.motion) == "boolean" and { motion = sensor.motion } or nil)
     end
   end
+  addOns(status.ext_temperature, "temperature", function(entry)
+    local tC, tF = addOnReading(entry.tC), addOnReading(entry.tF)
+    return tC and { tC = tC, tF = tF } or temperature(tF, "F")
+  end, out)
+  addOns(status.ext_humidity, "humidity", function(entry)
+    local rh = addOnReading(entry.hum or entry.value)
+    return rh and { rh = rh } or nil
+  end, out)
+  for i, adc in ipairs(list(status.adcs)) do
+    local volts = tofinite(tonumber(Select(adc, "voltage")))
+    out["voltmeter:" .. (99 + i)] = { id = 99 + i, voltage = volts }
+  end
+  if type(status.gas_sensor) == "table" then
+    out["gas:0"] = gas(status.gas_sensor, status.concentration)
+  end
+  local valve = Select(status, "valves", 1)
+  if type(valve) == "table" then
+    out["valve:0"] = { id = 0, state = type(valve.state) == "string" and valve.state or nil }
+  end
   if type(status.bat) == "table" and tonumber(status.bat.value) then
     -- A device that doesn't sleep stays reachable, as one on external power does.
     local reachable = not Gen1.sleeps(settings) or status.charger == true
@@ -512,6 +613,33 @@ function Gen1.sensors(status, settings, shelly)
       battery = { percent = tonumber(status.bat.value), V = tonumber(status.bat.voltage) },
       external = { present = reachable },
     }
+  end
+  return out
+end
+
+--- An energy meter's channels, as Gen2's single-circuit meters: em1:N with its power, reactive power and voltage, and
+--- em1data:N with its energy and returned energy in Wh. A channel whose clamp the device says doesn't read
+--- gives no readings, and keeps its totals.
+--- @param status table /status
+--- @return table<string, table>
+function Gen1.meters(status)
+  local out = {}
+  for i, meter in ipairs(list(Select(status, "emeters"))) do
+    if type(meter) == "table" then
+      local id = i - 1
+      local valid = meter.is_valid ~= false
+      out["em1:" .. id] = {
+        id = id,
+        act_power = valid and tofinite(tonumber(meter.power)) or nil,
+        reactive_power = valid and tofinite(tonumber(meter.reactive)) or nil,
+        voltage = valid and tofinite(tonumber(meter.voltage)) or nil,
+      }
+      out["em1data:" .. id] = {
+        id = id,
+        total_act_energy = tofinite(tonumber(meter.total)),
+        total_act_ret_energy = tofinite(tonumber(meter.total_returned)),
+      }
+    end
   end
   return out
 end
@@ -567,7 +695,7 @@ end
 
 --- The Gen2 events a press of one kind stands for, on input n (from 0).
 --- @param n integer
---- @param kind string S, L, SS or SSS.
+--- @param kind string S, L, SS, SSS, or on an i3 SL (short then long) or LS (long then short).
 --- @return table[] events
 function Gen1.pressEvents(n, kind)
   local out = {}
@@ -638,6 +766,10 @@ function Gen1.status(status, settings, shelly)
   for key, value in pairs(Gen1.sensors(status, settings, shelly)) do
     out[key] = value
   end
+  for key, value in pairs(Gen1.meters(status)) do
+    out[key] = value
+  end
+
   local wifi = list(status.wifi_sta)
   out.wifi = { rssi = tonumber(wifi.rssi), sta_ip = wifi.ip, ssid = wifi.ssid }
   out.sys = { uptime = tonumber(status.uptime), available_updates = Gen1.updates(status.update) }
@@ -709,8 +841,9 @@ end
 --- @param params table|nil
 --- @param shelly table|nil /shelly, which tells how the device's lights are set
 --- @param settings table|nil /settings, which tells the mode they are in
+--- @param status table|nil The device's status by component key, which tells an EM's relay's state.
 --- @return string|nil path The path with its query.
-function Gen1.request(method, params, shelly, settings)
+function Gen1.request(method, params, shelly, settings, status)
   params = list(params)
   local lights = lightsOf(shelly, settings)
   local id = tointeger(params.id) or 0
@@ -720,6 +853,11 @@ function Gen1.request(method, params, shelly, settings)
       { { "turn", params.on and "on" or "off" }, { "timer", tonumber(params.toggle_after) } }
     )
   elseif method == "Switch.Toggle" then
+    if Select(shelly, "type") == "SHEM" then
+      -- An EM's relay takes only on or off, so the toggle is made from its known state.
+      local on = Select(status, "switch:" .. id, "output") == true
+      return Gen1.url("/relay/" .. id, { { "turn", on and "off" or "on" } })
+    end
     return Gen1.url("/relay/" .. id, { { "turn", "toggle" } })
   elseif method == "Cover.Open" then
     return Gen1.url("/roller/" .. id, { { "go", "open" } })
@@ -760,6 +898,16 @@ function Gen1.request(method, params, shelly, settings)
       { "temp", range[1] and clamp(params.ct, range[1], range[2]) or nil },
       { "transition", ms(params.transition_duration) },
     })
+  elseif method == "Gas.SelfTest" then
+    return "/self_test"
+  elseif method == "Gas.Mute" then
+    return "/mute"
+  elseif method == "Gas.Unmute" then
+    return "/unmute"
+  elseif method == "Valve.Open" then
+    return Gen1.url("/settings/valve/" .. id, { { "go", "open" } })
+  elseif method == "Valve.Close" then
+    return Gen1.url("/settings/valve/" .. id, { { "go", "close" } })
   elseif method == "Shelly.Reboot" then
     return "/reboot"
   elseif method == "Shelly.SetProfile" and type(params.name) == "string" then

@@ -1,0 +1,199 @@
+{
+  "name": "Mock i3",
+  "gen": 1,
+  "type": "SHIX3-1",
+  "hostname_prefix": "shellyix3",
+  "mac": "02000000B020",
+  "ip": "192.0.2.50",
+  "fw": "20230913-112003/v1.14.0-gcb84623",
+  "shelly": {
+    "num_inputs": 3
+  },
+  "status": {
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0,
+        "last_sequence": ""
+      },
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0,
+        "last_sequence": ""
+      },
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0,
+        "last_sequence": ""
+      }
+    ],
+    "temperature_status": "Normal"
+  },
+  "settings": {
+    "longpush_duration_ms": {
+      "min": 800,
+      "max": 3000
+    },
+    "multipush_time_between_pushes_ms": {
+      "max": 500
+    },
+    "inputs": [
+      {
+        "name": null,
+        "btn_type": "momentary",
+        "btn_reverse": 0
+      },
+      {
+        "name": null,
+        "btn_type": "toggle",
+        "btn_reverse": 0
+      },
+      {
+        "name": null,
+        "btn_type": "momentary",
+        "btn_reverse": 0
+      }
+    ]
+  },
+  "actions": {
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "double_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "triple_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "shortpush_longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

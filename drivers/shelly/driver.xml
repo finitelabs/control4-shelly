@@ -456,6 +456,26 @@
         <name>Restart Device</name>
         <description>Restart NAME</description>
       </command>
+      <command>
+        <name>Open Gas Valve</name>
+        <description>Open NAME's gas valve</description>
+      </command>
+      <command>
+        <name>Close Gas Valve</name>
+        <description>Close NAME's gas valve</description>
+      </command>
+      <command>
+        <name>Start Gas Self Test</name>
+        <description>Start NAME's gas sensor self-test</description>
+      </command>
+      <command>
+        <name>Mute Gas Alarm</name>
+        <description>Mute NAME's gas alarm</description>
+      </command>
+      <command>
+        <name>Unmute Gas Alarm</name>
+        <description>Unmute NAME's gas alarm</description>
+      </command>
     </commands>
   </config>
   <capabilities/>

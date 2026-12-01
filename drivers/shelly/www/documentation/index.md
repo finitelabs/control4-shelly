@@ -91,7 +91,7 @@ One Shelly device on the local network, Gen1 to Gen4. Add one per Shelly.
 
 - Relays, inputs and buttons as Control4 connections, with events and variables
 - Power, energy and three-phase metering
-- Temperature, humidity, flood, door/window, motion and presence readings
+- Temperature, humidity, flood, door/window, motion, gas and presence readings
 - Battery Shellys that sleep between reports
 - Firmware checks and updates, device modes and restarts from Composer
 - Adds and binds a Shelly Light, Shelly Shade or Shelly BLU for each light,
@@ -136,8 +136,9 @@ Each companion driver has its own documentation in Composer Pro.
 | ------------------------------------------------------------------------------ | --------- |
 | Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors | ✅        |
 | Gen2 and later battery sensors                                                 | ✅        |
-| Gen1 Shelly 1, 1PM, 2.5, Dimmer 2, Plug S, RGBW2, Duo, Duo RGBW and Vintage    | ✅        |
-| Gen1 H&T, Flood, Door/Window 2, Button1 and Motion                             | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM         | ✅        |
+| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                          | ✅        |
+| Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                        | ✅        |
 | Other Gen1 models                                                              | ❌        |
 | BLU devices, through a Shelly that can host them                               | ✅        |
 
@@ -351,10 +352,10 @@ makes it this driver's device. The list is filled when the driver starts with
 **IP Address** blank, each time **Find and Add Shellys** runs, and each time the
 driver looks for its device while the device is offline.
 
-Gen1 relays, dimmers, plugs, RGBW2s, bulbs and battery sensors are listed like
-any other Shelly; see [Gen1 Shellys](#gen1-shellys). Other Gen1 models are
-listed with `Gen1 not yet supported`. This version of the driver doesn't connect
-to them, so picking one changes nothing.
+Gen1 relays, dimmers, plugs, inputs, meters, RGBW2s, bulbs and sensors are
+listed like any other Shelly; see [Gen1 Shellys](#gen1-shellys). Other Gen1
+models are listed with `Gen1 not yet supported`. This version of the driver
+doesn't connect to them, so picking one changes nothing.
 
 #### IP Address
 
@@ -414,7 +415,7 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
   waits for it to report; see [Battery Shellys](#battery-shellys).
-- `This Gen1 Shelly (SHIX3-1) isn't supported`: a Gen1 model this version of the
+- `This Gen1 Shelly (SHSEN-1) isn't supported`: a Gen1 model this version of the
   driver doesn't connect to answers at **IP Address**.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
   Shelly took the address. The driver stops talking to it and looks for its own
@@ -738,6 +739,13 @@ A contact sensor connection.
 A contact sensor connection for a Gen1 Motion, Opened while it detects motion
 and Closed once it no longer does.
 
+### Gas (provider, dynamic)
+
+A contact sensor connection.
+
+A contact sensor connection for a Gen1 Gas, Opened while it reports a mild or
+heavy gas leak and Closed otherwise. A passed self-test reads as Closed.
+
 ### Zone N (provider, dynamic)
 
 A contact sensor connection.
@@ -806,15 +814,16 @@ Device** while it is awake, so the driver can point them at the new one.
 
 ## Gen1 Shellys
 
-The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 2.5 (in
-relay or roller mode), Dimmer 2, Plug S, RGBW2 (in color or white mode), Duo,
-Duo RGBW and Vintage, and the battery sensors H&T, Flood, Door/Window 2, Button1
-and Motion (see [Gen1 Battery Shellys](#gen1-battery-shellys)). Each gets the
-same connections, variables and events as a Gen2 device with the same outputs,
-inputs, cover or light. Pick one in **Device** or type its **IP Address**; the
-driver asks the device which generation it is, and asks again if a device of the
-other generation later answers at that address. If its login name isn't `admin`,
-enter it in **Username**.
+The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 1L,
+Shelly 2.5 (in relay or roller mode), Dimmer 2, Plug S, Plug US, i3, Uni, EM,
+RGBW2 (in color or white mode), Duo, Duo RGBW, Vintage and Gas, and the battery
+sensors H&T, Flood, Door/Window 2, Button1 and Motion (see
+[Gen1 Battery Shellys](#gen1-battery-shellys)). Each gets the same connections,
+variables and events as a Gen2 device with the same outputs, inputs, cover or
+light. Pick one in **Device** or type its **IP Address**; the driver asks the
+device which generation it is, and asks again if a device of the other
+generation later answers at that address. If its login name isn't `admin`, enter
+it in **Username**.
 
 A Gen1 Shelly keeps no connection open, so the driver hears of changes in three
 ways, and reads the device again on each:
@@ -841,7 +850,24 @@ ways, and reads the device again on each:
 
 A Gen1 input's presses are read from the device's count of them, so a single,
 double, triple and long press each fire their event once the device reports the
-press. Holding a button fires Long Pressed on release, not while held.
+press. Holding a button fires Long Pressed on release, not while held. An i3's
+Button inputs also fire Short Then Long Pressed and Long Then Short Pressed.
+
+A Gen1 device with outputs reports its own temperature, which isn't the room's,
+so it gets no Temperature connection. Some models add their own parts:
+
+- **1L:** its two inputs follow the kinds set for them on its relay.
+- **Uni:** its analog input's voltage goes to `ANALOG_1_VOLTAGE`. Its add-on
+  temperature probes and humidity sensor get Temperature and Humidity
+  connections, as Gen2 add-on sensors do; one that can't read shows no reading.
+  An input set to Detached reads as a switch input.
+- **EM:** its one relay is Output 1, and each of its two channels gives the
+  `CHANNEL_{N}_` variables, with reactive power. A channel without a clamp, or
+  one the device says doesn't read, has no readings, and keeps its energy
+  totals. Toggle turns its relay on or off from the state the driver last saw.
+- **Gas:** a Gas connection, the `GAS_` variables and the gas events, and
+  commands to open and close its valve, start its self-test and mute or unmute
+  its alarm. Its alarm actions get the driver's URL like the output actions.
 
 Gen1 lights get a Shelly Light each, as a Gen2 light does (see
 [Set Up Lights](#set-up-lights)):
@@ -930,6 +956,11 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Door/Window Opened / Door/Window Closed    | Fires when a Gen1 Door/Window 2 opens, and when it closes.                                                                                                                     |
 | Motion Detected / Motion Cleared           | Fires when a Gen1 Motion detects motion, and when it no longer does.                                                                                                           |
 | Zone `{N}` Occupied / Zone `{N}` Vacant    | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                |
+| Input `{N}` Short Then Long Pressed        | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                       |
+| Input `{N}` Long Then Short Pressed        | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                       |
+| Gas Detected / Gas Cleared                 | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                            |
+| Gas Heavy Leak                             | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                    |
+| Gas Self-Test Passed / Gas Sensor Fault    | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                              |
 | Battery Low                                | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                   |
 
 </div>
@@ -979,6 +1010,12 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | `CHANNEL_{N}_POWER` / `_APPARENT_POWER` / `_VOLTAGE` / `_CURRENT` | Number  | A single-circuit meter's channel N, rounded as for a phase.                             |
 | `CHANNEL_{N}_POWER_FACTOR` / `_FREQUENCY`                         | Number  | Power factor and frequency of channel N.                                                |
 | `CHANNEL_{N}_ENERGY` / `_RETURNED_ENERGY`                         | Number  | Energy channel N has used and returned, in kWh.                                         |
+| `CHANNEL_{N}_REACTIVE_POWER`                                      | Number  | Reactive power of channel N to 0.1, in the unit a Gen1 EM reports (its docs say W).     |
+| `ANALOG_{N}_VOLTAGE`                                              | Number  | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                              |
+| `GAS_ALARM`                                                       | String  | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                 |
+| `GAS_CONCENTRATION`                                               | Number  | The gas concentration in ppm, while the device says it is valid.                        |
+| `GAS_SENSOR` / `GAS_SELF_TEST`                                    | String  | The gas sensor's state (warmup, normal, fault) and its self-test's.                     |
+| `GAS_VALVE`                                                       | String  | The gas valve's state, such as opened, closed or not_connected.                         |
 
 </div>
 
@@ -1000,6 +1037,11 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Check for Firmware Update                        |                 | Has the Shelly look for new firmware now.                   |
 | Update Firmware                                  |                 | Installs the newest firmware on **Firmware Channel**.       |
 | Restart Device                                   |                 | Restarts the Shelly.                                        |
+| Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a Gen1 Gas's valve.                         |
+| Start Gas Self Test                              |                 | Starts a Gen1 Gas's sensor self-test.                       |
+
+| Mute Gas Alarm / Unmute Gas Alarm | | Mutes or unmutes a Gen1 Gas's sounding
+alarm. |
 
 </div>
 
