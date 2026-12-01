@@ -4,8 +4,10 @@
 ---
 --- Shelly driver to Shelly Thermostat, each table serialized:
 ---   UPDATE_STATE      { entity = ShellyThermostatInfo, state = ShellyThermostatState, change = ShellyThermostatChange,
----                       refused = integer|nil } The valve's readings: at each sync, after each change the device
----                     reports, in answer to REFRESH_STATE, and when the device refused the command with id `refused`.
+---                       refused = integer|nil, waiting = number|nil } The valve's readings: at each sync, after
+---                     each change the device reports, in answer to REFRESH_STATE, and when the device refused the
+---                     command with id `refused`. `waiting` is a target in Celsius that didn't reach a Gen1 TRV, which
+---                     the Shelly driver sends again once the TRV answers.
 ---   UPDATE_DISCONNECT {} The device can't be reached, or no longer has this valve.
 --- Shelly Thermostat to Shelly driver:
 ---   ENTITY_COMMAND    { body = ShellyThermostatCommand } Set the target, or start or stop a boost.
@@ -22,7 +24,8 @@
 --- @field valve number|nil How far the valve is open, 0 to 100; absent while it isn't calibrated.
 --- @field battery number|nil Its battery, 0 to 100.
 --- @field boosting boolean|nil Whether a boost is running; absent where the device doesn't say.
---- @field errors string[] What the device says is wrong, in its own words.
+--- @field errors string[] What the device says is wrong, in its own words, and not_heard for a BLU TRV its gateway
+--- hasn't heard from in a while.
 
 --- @alias ShellyThermostatChange
 --- | "snapshot" # Told at a sync.

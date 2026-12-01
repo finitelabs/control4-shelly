@@ -360,6 +360,9 @@ local callbacks = {
       C4:FireEventByID(EVENT.LOST_CONNECTION)
     end
   end,
+  onHeard = function()
+    thermostats:heard()
+  end,
 }
 
 --- Stop listening for CoIoT.

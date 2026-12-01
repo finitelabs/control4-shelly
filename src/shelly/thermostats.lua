@@ -19,6 +19,7 @@ require("lib.utils")
 --- @field name string Its name: the device's, or Thermostat N.
 --- @field bindingId integer|nil Its SHELLY_THERMOSTAT connection.
 --- @field status table|nil Its last status.
+--- @field unsent number|nil A Gen1 TRV's target, in Celsius, that didn't reach it; sent again once it answers.
 
 --- @class ShellyThermostats
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
@@ -29,6 +30,10 @@ local Thermostats = {}
 Thermostats.__index = Thermostats
 
 Thermostats.BINDINGS_NAMESPACE = "thermostat"
+
+--- How long a BLU TRV may go unheard before its gateway is asked again, and the valve shown as not heard if the
+--- gateway still has nothing newer. Shelly's docs give no report interval, so this is generous.
+Thermostats.STALE_S = 30 * 60
 
 --- The targets each kind takes, in Celsius, as Shelly's API gives them.
 Thermostats.LIMITS = {
@@ -85,6 +90,14 @@ local function finite(value)
   return tofinite(tonumber(value))
 end
 
+--- Seconds since a BLU TRV was last heard by its gateway, or nil where that isn't known.
+--- @param item ShellyThermostatItem
+--- @return number|nil
+local function unheardFor(item)
+  local ts = item.kind == "blutrv" and finite(Select(item.status, "last_updated_ts")) or nil
+  return ts and ts > 0 and os.time() - ts or nil
+end
+
 --- A valve's readings now, or nil before it has reported.
 --- @param item ShellyThermostatItem
 --- @return ShellyThermostatState|nil
@@ -98,6 +111,10 @@ function Thermostats.state(item)
     if type(err) == "string" then
       errors[#errors + 1] = err
     end
+  end
+  local unheard = unheardFor(item)
+  if unheard and unheard > Thermostats.STALE_S then
+    errors[#errors + 1] = "not_heard"
   end
   local valve = finite(status.pos)
   local battery = finite(status.battery)
@@ -131,8 +148,26 @@ function Thermostats:tell(item, change, refused)
   end
   local state = Thermostats.state(item) or { errors = {} }
   local params = { entity = SerializeSafe(Thermostats.info(item)), state = SerializeSafe(state), change = change }
-  params.refused = refused
+  params.refused, params.waiting = refused, item.unsent
   SendToProxy(item.bindingId, Protocol.STATE, params, "NOTIFY")
+  self:_watch(item)
+end
+
+--- Look at a BLU TRV again once it would count as not heard: the gateway's status changes only with the valve's
+--- readings, so it is read for the time the gateway last heard the valve.
+--- @param item ShellyThermostatItem
+function Thermostats:_watch(item)
+  local timer = "ThermostatHeard" .. item.key
+  CancelTimer(timer)
+  local unheard = unheardFor(item)
+  if not unheard or unheard > Thermostats.STALE_S then
+    return
+  end
+  SetTimer(timer, (Thermostats.STALE_S - unheard + 1) * ONE_SECOND, function()
+    if self.items[item.key] == item then
+      self:refresh(item, "report")
+    end
+  end)
 end
 
 --- The TRV call that carries out a command, as the valve itself takes it.
@@ -193,18 +228,59 @@ function Thermostats:command(item, command)
     self:tell(item, "answer", id)
     return
   end
-  self.call(method, params):next(nil, function(err)
+  local unsent = item.kind == "trv" and command.op == "target" and params.target_C or nil
+  self.call(method, params):next(function()
+    if unsent then
+      item.unsent = nil
+    end
+  end, function(err)
+    local code = tonumber(Select(err, "code")) or 0
+    if unsent and (code < 400 or code >= 500) then
+      -- A TRV saving power can miss a request; it gets the target once it answers again.
+      log:info("%s: the TRV didn't take %s °C; sending it again once it answers", item.name, tostring(unsent))
+      item.unsent = unsent
+      self:tell(item, "answer")
+      return nil
+    end
     log:warn("%s: the Shelly refused %s: %s", item.name, method, tostring(err and err.message))
     self:tell(item, "answer", id)
     return nil
   end)
 end
 
+--- The device answered: send each Gen1 TRV the target that didn't reach it.
+function Thermostats:heard()
+  for _, item in pairs(self.items) do
+    if item.unsent and not item.resending and self.connected() then
+      local target = item.unsent
+      item.resending = true
+      self.call("TRV.SetTarget", { id = 0, target_C = target }):next(function()
+        item.resending = nil
+        if item.unsent == target then
+          item.unsent = nil
+          self:tell(item, "answer")
+        end
+      end, function(err)
+        item.resending = nil
+        log:debug(
+          "%s: the TRV still didn't take %s °C: %s",
+          item.name,
+          tostring(target),
+          tostring(err and err.message)
+        )
+        return nil
+      end)
+    end
+  end
+end
+
 --- Read a valve and tell its Shelly Thermostat, when the device is connected; else tell it so.
 --- @param item ShellyThermostatItem
-function Thermostats:refresh(item)
+--- @param change? ShellyThermostatChange How the answer is told; an answer when not given.
+function Thermostats:refresh(item, change)
+  change = change or "answer"
   if not self.connected() then
-    self:tell(item, "answer")
+    self:tell(item, change)
     return
   end
   local taken = self.taken[item.key]
@@ -213,10 +289,10 @@ function Thermostats:refresh(item)
     if type(status) == "table" and taken == self.taken[item.key] then
       item.status = status
     end
-    self:tell(item, "answer")
+    self:tell(item, change)
   end, function(err)
     log:warn("%s: could not read the thermostat: %s", item.name, tostring(err and err.message))
-    self:tell(item, "answer")
+    self:tell(item, change)
     return nil
   end)
 end
@@ -321,6 +397,7 @@ function Thermostats:sync(config, status)
       if item and item.bindingId then
         SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
       end
+      CancelTimer("ThermostatHeard" .. key)
       log:info("The Shelly no longer has %s; removing its thermostat connection", key)
       bindings:deleteBinding(Thermostats.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
@@ -343,6 +420,10 @@ function Thermostats:changed(key, status)
   end
   self.taken[key] = (self.taken[key] or 0) + 1
   item.status = status
+  local target = finite(status.target_C)
+  if item.unsent and target and math.abs(target - item.unsent) < 0.05 then
+    item.unsent = nil
+  end
   self:tell(item, "report")
 end
 

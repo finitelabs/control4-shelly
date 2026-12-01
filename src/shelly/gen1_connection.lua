@@ -87,7 +87,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 --- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
 
 --- Create a connection.
---- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
+--- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
 --- @return ShellyGen1Connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -477,6 +477,9 @@ function Gen1Connection:read()
     else
       self:_take(raw)
     end
+    if self.opts.onHeard then
+      self.opts.onHeard()
+    end
     if self.readAgain then
       self.readAgain = false
       self:read()
@@ -594,6 +597,9 @@ function Gen1Connection:call(method, params)
     end)
   elseif method == "TRV.GetStatus" then
     return self:_get("/status"):next(function(status)
+      if self.opts.onHeard then
+        self.opts.onHeard()
+      end
       return Gen1.trv(status)
     end)
   end
@@ -733,6 +739,9 @@ function Gen1Connection:coiot(data, address)
   local payload = Gen1.coapPayload(data)
   if not payload then
     return
+  end
+  if self.opts.onHeard then
+    self.opts.onHeard()
   end
   if not self.coiotHeard then
     self.coiotHeard = true

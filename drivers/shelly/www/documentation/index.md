@@ -842,7 +842,8 @@ battery as variables. A BLU TRV is not also given a Shelly BLU.
 
 A new target can take up to a minute to reach a BLU TRV, which the gateway
 passes it to over Bluetooth. The Shelly Thermostat shows the new target at once
-and holds it until the valve reports it.
+and holds it until the valve reports it. A Gen1 TRV saving power can miss a
+target; the driver keeps it and sends it again the next time the valve answers.
 
 A valve only heats, so Heat is its one mode, and it has no Off: the lowest
 target it takes is 4 °C. The Wall Display's thermostat is not supported.

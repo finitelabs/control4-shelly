@@ -52,6 +52,8 @@ end
 
 local calls = {}
 local refuse = false
+--- The error a refused call rejects with.
+local refusal = { code = -1, message = "Deadline exceeded" }
 local isConnected = true
 local answer = nil
 --- Reads left unanswered until the test answers them, while set.
@@ -60,7 +62,7 @@ local function newThermostats()
   return Thermostats:new(function(method, params)
     calls[#calls + 1] = { method = method, params = params }
     if refuse then
-      return deferred.new():reject({ code = -1, message = "Deadline exceeded" })
+      return deferred.new():reject(refusal)
     end
     local read = method == "BluTrv.GetStatus" or method == "TRV.GetStatus"
     if read and held then
@@ -89,7 +91,7 @@ local function bluStatus(over)
     rssi = -60,
     battery = 90,
     packet_id = 12,
-    last_updated_ts = 1736161958,
+    last_updated_ts = os.time() - 60,
     key = false,
     paired = true,
     rpc = true,
@@ -263,6 +265,81 @@ ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op =
 T.eq("its calls go to the device itself", lastCall(), { method = "TRV.SetTarget", params = { id = 0, target_C = 31 } })
 ReceivedFromProxy(trv.bindingId, "REFRESH_STATE", {})
 T.eq("as its reads do", lastCall(), { method = "TRV.GetStatus", params = { id = 0 } })
+
+T.section("a target a Gen1 TRV didn't take")
+proxied = {}
+refuse = true
+refusal = { code = 0, message = "timed out" }
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 22, id = 2 }) })
+info, state, params = toldTo(trv.bindingId)
+T.eq("is not told refused", params.refused, nil)
+T.eq("but as waiting for the valve", params.waiting, 22)
+refuse = false
+local before = #calls
+gen1:heard()
+T.eq(
+  "is sent again once the TRV answers",
+  calls[#calls],
+  { method = "TRV.SetTarget", params = { id = 0, target_C = 22 } }
+)
+T.eq("once only", #calls, before + 1)
+info, state, params = toldTo(trv.bindingId)
+T.eq("and is no longer waiting once it takes it", params.waiting, nil)
+gen1:heard()
+T.eq("nothing is sent again after that", #calls, before + 1)
+
+refuse = true
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 23, id = 3 }) })
+refuse = false
+gen1:changed("trv:0", { id = 0, target_C = 23, errors = {} })
+info, state, params = toldTo(trv.bindingId)
+T.eq("one the TRV reports as its own stops waiting", params.waiting, nil)
+before = #calls
+gen1:heard()
+T.eq("and isn't sent again", #calls, before)
+
+refuse = true
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 24, id = 4 }) })
+refuse = false
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 25, id = 5 }) })
+before = #calls
+gen1:heard()
+T.eq("a newer target that went through replaces it", #calls, before)
+
+refuse = true
+refusal = { code = 400, message = "Bad target_t" }
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 26, id = 6 }) })
+info, state, params = toldTo(trv.bindingId)
+T.eq("one the TRV answers and refuses is told refused", params.refused, 6)
+T.eq("not waiting", params.waiting, nil)
+refusal = { code = 0, message = "timed out" }
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "boost", minutes = 5, id = 7 }) })
+info, state, params = toldTo(trv.bindingId)
+T.eq("a boost that didn't reach it is told refused, not held", params.refused, 7)
+refuse = false
+refusal = { code = -1, message = "Deadline exceeded" }
+
+T.section("a BLU TRV its gateway hasn't heard")
+local blu = newThermostats()
+local bluConfig = { ["blutrv:202"] = { id = 202, addr = "28:68:47:f0:2a:bc", trv = "bthomedevice:202" } }
+blu:sync(bluConfig, { ["blutrv:202"] = bluStatus({ id = 202, last_updated_ts = os.time() - Thermostats.STALE_S - 5 }) })
+local quietTrv = bindings:getDynamicBinding("thermostat", "blutrv:202")
+info, state = toldTo(quietTrv.bindingId)
+T.eq("for longer than it reports is shown not heard", state.errors, { "not_heard" })
+blu:changed("blutrv:202", bluStatus({ id = 202, last_updated_ts = os.time() - 60 }))
+info, state = toldTo(quietTrv.bindingId)
+T.eq("not once it is heard again", state.errors, {})
+answer = bluStatus({ id = 202, last_updated_ts = os.time() - Thermostats.STALE_S - 5 })
+before = #calls
+ShimFireTimers()
+T.eq("the gateway is asked again once it would count as not heard", calls[#calls], {
+  method = "BluTrv.GetStatus",
+  params = { id = 202 },
+})
+info, state, params = toldTo(quietTrv.bindingId)
+T.eq("and a valve it still hasn't heard is shown so", state.errors, { "not_heard" })
+T.eq("as a report", params.change, "report")
+answer = nil
 
 T.section("a connected valve that hasn't reported")
 local quiet = newThermostats()

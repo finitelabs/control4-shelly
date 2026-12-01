@@ -41,7 +41,8 @@ local gInfo = nil
 local gState = nil
 --- Whether the Shelly driver has told this thermostat its valve since the last load, bind or loss.
 local gConnected = false
---- A target sent and not yet reported back: { targetC, id, ts }.
+--- A target sent and not yet reported back: { targetC, id, ts, waiting }. waiting while the Shelly driver holds it
+--- for a TRV that didn't take it, which it sends again once the TRV answers.
 local gPending = nil
 --- The last command's id.
 local gCommandId = 0
@@ -112,9 +113,8 @@ local function pushState()
   SendToProxy(PROXY_BINDING, "HVAC_STATE_CHANGED", { STATE = heating and "Heat" or "Off" }, "NOTIFY")
   SendToProxy(PROXY_BINDING, "HOLD_MODE_CHANGED", { MODE = "Off" }, "NOTIFY")
 
-  if gState.valve then
-    values:update("VALVE_POSITION", round(gState.valve, 0), "NUMBER")
-  end
+  -- -1 while the valve has no position, as when it isn't calibrated.
+  values:update("VALVE_POSITION", gState.valve and round(gState.valve, 0) or -1, "NUMBER")
   if gState.battery then
     values:update("BATTERY_LEVEL", round(gState.battery, 0), "NUMBER")
   end
@@ -124,6 +124,9 @@ local function pushState()
   local errors = {}
   for _, err in ipairs(gState.errors or {}) do
     errors[#errors + 1] = (tostring(err):gsub("_", " "))
+  end
+  if gPending and gPending.waiting then
+    table.insert(errors, 1, "Target waiting for the valve")
   end
   UpdateProperty("Device Status", #errors > 0 and table.concat(errors, ", ") or "OK")
 end
@@ -157,6 +160,16 @@ local function send(op, fields)
   return gCommandId
 end
 
+--- Wait PENDING_S for the valve to report the pending target, then show its own.
+local function armPending()
+  local celsius = gPending.targetC
+  SetTimer("Pending", PENDING_S * ONE_SECOND, function()
+    log:warn("The valve did not report the target %s °C; showing what it reports", degrees(celsius))
+    gPending = nil
+    pushState()
+  end)
+end
+
 --- Send a new target and show it while the valve takes it.
 --- @param celsius number
 local function setTarget(celsius)
@@ -167,11 +180,7 @@ local function setTarget(celsius)
   celsius = math.max(tonumber(gInfo.minC), math.min(tonumber(gInfo.maxC), round(celsius * 2, 0) / 2))
   local id = send("target", { targetC = celsius })
   gPending = { targetC = celsius, id = id, ts = os.time() }
-  SetTimer("Pending", PENDING_S * ONE_SECOND, function()
-    log:warn("The valve did not report the target %s °C; showing what it reports", degrees(celsius))
-    gPending = nil
-    pushState()
-  end)
+  armPending()
   pushState()
 end
 
@@ -461,6 +470,15 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     SendToProxy(PROXY_BINDING, "ONLINE_CHANGED", { STATE = true }, "NOTIFY")
   end
   pushCapabilities()
+  local waiting = tonumber(Select(tParams, "waiting"))
+  if waiting then
+    -- The Shelly driver holds it until the TRV answers, so it shows with no time limit.
+    CancelTimer("Pending")
+    gPending = { targetC = waiting, id = gPending and gPending.id, ts = os.time(), waiting = true }
+  elseif gPending and gPending.waiting then
+    gPending.waiting = nil
+    armPending()
+  end
   if gPending then
     local refused = tointeger(Select(tParams, "refused"))
     local target = tonumber(state.targetC)
@@ -483,8 +501,9 @@ end
 
 OBC[SHELLY_BINDING] = function(_, _, bIsBound)
   log:trace("OBC[SHELLY_BINDING](%s)", bIsBound)
-  -- What the proxy shows was the last valve's: the capabilities go again with the first state.
-  gCapabilities = nil
+  -- What the proxy shows was the last valve's: the capabilities and readings come again with the first state.
+  gCapabilities, gState = nil, nil
+  clearPending()
   if toboolean(bIsBound) then
     -- At a start, late init asks.
     if gInitialized then

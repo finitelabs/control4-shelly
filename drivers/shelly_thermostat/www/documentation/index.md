@@ -89,6 +89,15 @@ it, which for a BLU TRV can be up to a minute; if the valve hasn't reported it
 after 90 seconds, or refuses it, the thermostat shows the valve's own target
 again.
 
+A Gen1 TRV saves power, and can miss a target sent while it does. The Shelly
+driver then keeps the target and sends it again the next time the valve answers,
+at its next poll or report. Until the valve reports it as its own, the
+thermostat shows the new target and **Device Status** reads
+`Target waiting for the valve`. A newer target replaces one still waiting.
+
+A BLU TRV reports through its gateway. If the gateway hasn't heard from the
+valve for 30 minutes, **Device Status** reads `not heard`, until it does again.
+
 ## Driver Properties
 
 <!-- #ifdef DRIVERCENTRAL -->
@@ -198,6 +207,8 @@ address is removed.
 
 `OK`, or what the valve says is wrong, such as `not calibrated`, `not mounted`
 or `battery low`. Calibrate a valve in the Shelly app.
+`Target waiting for the valve` while a Gen1 TRV has yet to take a new target,
+and `not heard` while a BLU TRV's gateway hasn't heard from it for 30 minutes.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -233,11 +244,11 @@ thermostat, with these as well.
 
 ## Variables
 
-| Variable       | Type   | Description                                                                           |
-| -------------- | ------ | ------------------------------------------------------------------------------------- |
-| VALVE_POSITION | NUMBER | How far the valve is open, 0 to 100; absent until known                               |
-| BATTERY_LEVEL  | NUMBER | The valve's battery, 0 to 100                                                         |
-| BOOST_ACTIVE   | BOOL   | Whether a boost is running; a Gen1 TRV only, as a BLU TRV's gateway doesn't report it |
+| Variable       | Type   | Description                                                                                  |
+| -------------- | ------ | -------------------------------------------------------------------------------------------- |
+| VALVE_POSITION | NUMBER | How far the valve is open, 0 to 100; -1 while unknown, such as on a valve not yet calibrated |
+| BATTERY_LEVEL  | NUMBER | The valve's battery, 0 to 100                                                                |
+| BOOST_ACTIVE   | BOOL   | Whether a boost is running; a Gen1 TRV only, as the driver doesn't read a BLU TRV's boost    |
 
 ## Commands
 
