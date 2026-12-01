@@ -234,6 +234,48 @@ now = now + 200
 press(HOST_B, 21)
 T.eq("each with its own packet, both act", firedCount("button:0:pressed"), 2)
 
+local DUPLICATE = {
+  deviceName = "Hall",
+  driverFileName = Protocol.FILE,
+  variables = { ["1001"] = { name = Protocol.ADDRESS_VARIABLE, value = ADDR } },
+}
+local HOSTS = {
+  [HOST_A] = { deviceName = "Hall Shelly", driverFileName = Protocol.HOST_FILE },
+  [HOST_B] = { deviceName = "Garage Shelly", driverFileName = Protocol.HOST_FILE },
+}
+local function withDuplicate(on)
+  local all = { [HOST_A] = HOSTS[HOST_A], [HOST_B] = HOSTS[HOST_B] }
+  all[10] = on and DUPLICATE or nil
+  ShimSetDevices(all)
+end
+
+T.section("another Shelly BLU for the device added at the same time")
+withDuplicate(true)
+ShimFireTimers()
+T.truthy("the minute's check finds it", (shown["Driver Status"] or ""):find("remove this one", 1, true))
+fired = {}
+press(HOST_A, 40)
+T.eq("and it acts on nothing", firedCount("button:0:pressed"), 0)
+withDuplicate(false)
+devices = {}
+now = now + 100
+press(HOST_A, 41)
+T.eq("once the other is removed, the next report acts", firedCount("button:0:pressed"), 1)
+T.eq("Online again", shown["Driver Status"], "Online")
+local reasked = 0
+for _, d in ipairs(devices) do
+  reasked = reasked + (d.command == Protocol.ASK and 1 or 0)
+end
+T.eq("and it asks the Shelly drivers for the device", reasked, 2)
+withDuplicate(true)
+now = now + 6000
+press(HOST_A, 42)
+T.eq("a report finds one too, without waiting for the minute", firedCount("button:0:pressed"), 1)
+T.truthy("and says so", (shown["Driver Status"] or ""):find("remove this one", 1, true))
+withDuplicate(false)
+now = now + 100
+press(HOST_A, 43)
+
 T.section("a second Shelly BLU with the same address")
 ShimSetDevices({
   [HOST_A] = { deviceName = "Hall Shelly", driverFileName = Protocol.HOST_FILE },
@@ -250,5 +292,10 @@ T.truthy("says to remove it", (shown["Driver Status"] or ""):find("remove this o
 fired = {}
 press(HOST_A, 99)
 T.eq("and acts on nothing", firedCount("button:0:pressed"), 0)
+ShimSetDevices({ [HOST_A] = { deviceName = "Hall Shelly", driverFileName = Protocol.HOST_FILE } })
+now = now + 100
+press(HOST_A, 100)
+T.eq("the first removed, it takes over", firedCount("button:0:pressed"), 1)
+T.eq("and is Online", shown["Driver Status"], "Online")
 
 T.finish()

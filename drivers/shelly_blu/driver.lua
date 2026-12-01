@@ -57,20 +57,6 @@ end, function(name, rssi)
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end)
 
---- Show this device's address, where each Shelly driver looks for it, and see whether another Shelly BLU has it.
-local function showAddress()
-  UpdateProperty("Bluetooth Address", device.addr or "")
-  if device.addr then
-    values:update(Protocol.ADDRESS_VARIABLE, device.addr, "STRING")
-    local first = Protocol.find(device.addr)
-    gDuplicateOf = first ~= nil and first ~= tointeger(C4:GetDeviceID()) and first or nil
-    if gDuplicateOf then
-      log:warn("Shelly BLU %s has this device's address too; the Shelly drivers report to it", gDuplicateOf)
-    end
-  end
-  showStatus()
-end
-
 --- Ask every Shelly driver for the device.
 local function askHosts()
   if not device.addr then
@@ -81,10 +67,54 @@ local function askHosts()
   end
 end
 
+--- When the primary check last ran, so a report runs it at most every RECHECK_MS while this is the primary.
+--- @type number|nil
+local gCheckedAt = nil
+local RECHECK_MS = 5 * ONE_SECOND
+local PRIMARY_TIMER = "ShellyBluPrimary"
+local PRIMARY_CHECK_MS = 60 * ONE_SECOND
+
+--- See whether another Shelly BLU has this device's address with a lower id, which the Shelly drivers report to
+--- instead. A setup on two Shellys at once can add two; deleting the first makes the other the one.
+local function checkPrimary()
+  gCheckedAt = C4:GetTime()
+  local first = device.addr and Protocol.find(device.addr)
+  local duplicateOf = first ~= nil and first ~= tointeger(C4:GetDeviceID()) and first or nil
+  if duplicateOf == gDuplicateOf then
+    return
+  end
+  gDuplicateOf = duplicateOf
+  if duplicateOf then
+    log:warn("Shelly BLU %s has this device's address too; the Shelly drivers report to it", duplicateOf)
+  else
+    log:print("No other Shelly BLU has this device's address now; the Shelly drivers report to this one")
+    askHosts()
+  end
+  showStatus()
+end
+
+--- Show this device's address, where each Shelly driver looks for it, and see whether another Shelly BLU has it.
+local function showAddress()
+  UpdateProperty("Bluetooth Address", device.addr or "")
+  if device.addr then
+    values:update(Protocol.ADDRESS_VARIABLE, device.addr, "STRING")
+  end
+  checkPrimary()
+  showStatus()
+end
+
+--- A report for this device, while this is the Shelly BLU the Shelly drivers report it to. A duplicate checks again
+--- at each report, since one reaching it means the first is gone.
 --- @param body table|nil
 --- @return boolean
 local function forMe(body)
-  return body ~= nil and device.addr ~= nil and body.addr == device.addr and not gDuplicateOf
+  if body == nil or device.addr == nil or body.addr ~= device.addr then
+    return false
+  end
+  if gDuplicateOf or gCheckedAt == nil or C4:GetTime() - gCheckedAt >= RECHECK_MS then
+    checkPrimary()
+  end
+  return not gDuplicateOf
 end
 
 ---------------------------------------------------------------------------
@@ -119,6 +149,9 @@ function OnDriverLateInit()
   gInitialized = true
   showAddress()
   askHosts()
+  SetTimer(PRIMARY_TIMER, PRIMARY_CHECK_MS, function()
+    checkPrimary()
+  end, true)
   SendToProxy(SHELLY_BINDING, Protocol.REFRESH, {}, "NOTIFY")
 end
 

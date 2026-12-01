@@ -72,8 +72,11 @@ that hosts the device goes on reporting to it.
 **Driver Status** reads `Online` while a Shelly that hosts the device can be
 reached, and `Offline: no Shelly has the device` once none can, as after the
 device is removed from every Shelly or those Shellys' drivers are removed. A
-second Shelly BLU for a device that has one already says so in **Driver
-Status**, and acts on nothing: remove it.
+second Shelly BLU for a device that has one already, as setting it up on two
+Shellys at once can add, says so in **Driver Status** within a minute and acts
+on nothing: remove it. If the first one is removed instead, the second takes
+over.
+
 
 ## Driver Properties
 
