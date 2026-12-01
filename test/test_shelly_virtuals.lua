@@ -155,6 +155,13 @@ T.eq("and goes back", Variables["VIRTUAL_SAVINGS"], "40")
 calls = {}
 program("VIRTUAL_SAVINGS", "40")
 T.eq("the value the device has isn't sent again", #calls, 0)
+virtuals:changed("number:200", { value = 0.3 })
+fired = {}
+program("VIRTUAL_SAVINGS", "0.30000000000000004")
+T.eq("nor one a rounding error from it", #calls, 0)
+virtuals:changed("number:200", { value = 0.1 + 0.2 })
+T.eq("whose report fires nothing", #fired, 0)
+virtuals:changed("number:200", { value = 40 })
 
 T.section("a virtual button")
 fired = {}

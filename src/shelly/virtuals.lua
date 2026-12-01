@@ -139,6 +139,17 @@ local function shown(value)
   return value
 end
 
+--- Whether two values are the same; numbers within a rounding error of each other are.
+--- @param a any
+--- @param b any
+--- @return boolean
+local function same(a, b)
+  if type(a) == "number" and type(b) == "number" then
+    return math.abs(a - b) <= 1e-9 * math.max(1, math.abs(a), math.abs(b))
+  end
+  return a == b
+end
+
 --- @param call fun(method: string, params: table): table Calls a method on the device; returns a promise.
 --- @return ShellyVirtuals virtuals
 function Virtuals:new(call)
@@ -183,7 +194,7 @@ function Virtuals:_report(item, status)
     return
   end
   local first = not item.known
-  local changed = first or item.value ~= value
+  local changed = first or not same(item.value, value)
   item.value, item.known = value, true
   -- The value is kept before the variable changes, so the variable's own change reads as the device's and isn't sent
   -- back to it.
@@ -215,7 +226,7 @@ function Virtuals:_set(item, text)
     end
     value = NULL
   end
-  if item.known and value == item.value then
+  if item.known and same(value, item.value) then
     return
   end
   if value == nil then
