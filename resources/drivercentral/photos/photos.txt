@@ -1,2 +1,16 @@
 # <output name>|<query>: one listing photo per line, in upload order. README.md lists the fields.
-# 1-overview|img=overview.png&fit=1&t=Title%20of%20the%20photo&s=One%20sentence%20on%20what%20it%20shows.
+1-lights|img=composer-opener.png&fit=1&t=Lights&s=The%20driver%20adds%20a%20Control4%20light%20for%20each%20light%20on%20a%20Shelly%20and%20binds%20it.
+2-relays|img=composer-relays.png&fit=1&t=Relays&s=Shelly%20relay%20outputs%20bind%20to%20Control4%20relay%20drivers.
+3-output-power|img=composer-output-power.png&fit=1&t=Power%20per%20output&s=Metering%20outputs%20report%20power%2C%20voltage%2C%20current%20and%20energy%20as%20Control4%20variables.
+4-device-mode|img=composer-device-mode.png&fit=1&t=Device%20mode&s=A%20Shelly%27s%20device%20mode%20is%20set%20from%20Composer.
+5-energy|img=composer-3em-load.png&fit=1&t=Energy%20meters&s=Energy%20meters%20report%20the%20power%20on%20each%20phase%20as%20Control4%20variables.
+6-idle|img=composer-plug-idle.png&fit=1&t=In%20use%20and%20idle&s=Metering%20outputs%20fire%20in%20use%20and%20idle%20events.
+7-sensors|img=composer-sensors.png&fit=1&t=Sensors&s=Shelly%20leak%2C%20smoke%2C%20gas%20and%20door%20sensors%20bind%20to%20Control4%20contact%20sensors.
+8-presence|img=composer-presence-lux.png&fit=1&t=Presence&s=Presence%20sensors%20report%20occupancy%20for%20each%20zone%2C%20along%20with%20the%20light%20level.
+9-buttons|img=composer-i4-events.png&fit=1&t=Button%20events&s=Each%20Shelly%20button%20input%20fires%20pressed%2C%20double%20pressed%2C%20long%20pressed%20and%20released%20events.
+10-blu|img=composer-blu-button.png&fit=1&t=BLU%20buttons&s=BLU%20buttons%20added%20through%20a%20Shelly%20fire%20their%20own%20press%20events.
+11-shades|img=composer-cover.png&fit=1&t=Shades&s=Each%20Shelly%20cover%20gets%20its%20own%20Control4%20shade%2C%20with%20its%20calibration%20and%20direction%20settings%20in%20Composer.
+12-thermostats|img=composer-valve-boost.png&fit=1&t=Radiator%20valves&s=Shelly%20radiator%20valves%20work%20as%20Control4%20thermostats%2C%20with%20valve%20position%2C%20battery%20level%20and%20a%20boost%20command.
+13-gas|img=composer-gas.png&fit=1&t=Gas%20and%20smoke&s=Shelly%20gas%20and%20smoke%20alarms%20fire%20Control4%20events%2C%20with%20commands%20to%20close%20a%20gas%20valve%20and%20mute%20an%20alarm.
+14-virtual|img=composer-virtual.png&fit=1&t=Virtual%20components&s=Virtual%20buttons%20and%20values%20on%20a%20Shelly%20show%20up%20in%20Control4%20programming.
+15-firmware|img=composer-firmware.png&fit=1&t=Firmware%20at%20a%20glance&s=Composer%20shows%20each%20Shelly%27s%20model%20and%20firmware%2C%20any%20newer%20firmware%2C%20and%20whether%20its%20connection%20is%20encrypted.
