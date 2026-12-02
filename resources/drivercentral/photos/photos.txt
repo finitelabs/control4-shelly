@@ -1,13 +1,13 @@
 # <output name>|<query>: one listing photo per line, in upload order. README.md lists the fields.
-1-virtual|img=composer-virtual.png&fit=1&t=Virtual%20components&s=Shelly%20virtual%20components%20show%20up%20in%20Control4%20programming%20as%20variables%20and%20buttons%20you%20can%20use.
-2-sensors|img=composer-sensors.png&fit=1&t=Sensors&s=Shelly%20inputs%20and%20sensors%20bind%20to%20Control4%20contact%20sensors%20and%20work%20like%20any%20other%20sensor%20in%20the%20project.
+1-virtual|img=composer-virtual.png&fit=1&t=Virtual%20components&s=Buttons%20and%20values%20set%20up%20in%20the%20Shelly%20app%20show%20up%20in%20Control4%20programming.
+2-sensors|img=composer-sensors.png&fit=1&t=Sensors&s=Shelly%20leak%2C%20smoke%2C%20gas%20and%20door%20sensors%20bind%20to%20Control4%20contact%20sensors%20and%20work%20like%20any%20other%20sensor%20in%20the%20project.
 3-device-mode|img=composer-device-mode.png&fit=1&t=Device%20mode&s=Set%20a%20Shelly%27s%20device%20mode%20from%20Composer%2C%20with%20the%20same%20choices%20the%20Shelly%20offers.
-4-shades|img=composer-cover.png&fit=1&t=Shades&s=A%20Shelly%20cover%20gets%20its%20own%20Control4%20shade.%20Composer%20shows%20whether%20it%20is%20calibrated%20and%20can%20reverse%20its%20direction.
-5-idle|img=composer-plug-idle.png&fit=1&t=Load%20goes%20idle&s=Run%20Control4%20programming%20when%20a%20plug%27s%20load%20goes%20idle%2C%20so%20a%20finished%20wash%20can%20turn%20on%20the%20hall%20light.
-6-energy|img=composer-3em-load.png&fit=1&t=Energy%20meters&s=Energy%20meters%20report%20each%20phase%20as%20a%20Control4%20variable%2C%20so%20programming%20can%20act%20when%20total%20power%20climbs%20too%20high.
-7-presence|img=composer-presence-lux.png&fit=1&t=Presence&s=Presence%20zones%20fire%20occupied%20events%2C%20and%20the%20light%20level%20can%20decide%20whether%20the%20lights%20come%20on.
-8-gas|img=composer-gas.png&fit=1&t=Gas%20detection&s=When%20gas%20is%20detected%2C%20Control4%20programming%20can%20close%20the%20gas%20valve%20and%20mute%20the%20alarm.
-9-buttons|img=composer-i4-events.png&fit=1&t=Button%20events&s=Each%20Shelly%20input%20fires%20pressed%2C%20double%20pressed%2C%20long%20pressed%20and%20released%20events%20for%20Control4%20programming.
-10-blu|img=composer-blu-button.png&fit=1&t=BLU%20buttons&s=BLU%20buttons%20added%20through%20a%20Shelly%20gateway%20fire%20their%20own%20press%20events%20in%20Control4%20programming.
-11-thermostats|img=composer-valve-boost.png&fit=1&t=Boost%20and%20valve%20readings&s=Start%20a%20radiator%20boost%20from%20Control4%20programming%2C%20and%20check%20its%20valve%20position%20and%20battery%20level%20in%20conditions.
+4-shades|img=composer-cover.png&fit=1&t=Shades&s=A%20Shelly%20cover%20becomes%20a%20Control4%20shade%2C%20with%20its%20calibration%20and%20direction%20settings%20in%20Composer.
+5-idle|img=composer-plug-idle.png&fit=1&t=In%20use%20and%20idle&s=Metering%20outputs%20fire%20in%20use%20and%20idle%20events%2C%20so%20programming%20can%20act%20when%20an%20appliance%20starts%20or%20finishes.
+6-energy|img=composer-3em-load.png&fit=1&t=Energy%20meters&s=Energy%20meters%20report%20power%20for%20each%20phase%20as%20Control4%20variables%2C%20ready%20for%20programming.
+7-presence|img=composer-presence-lux.png&fit=1&t=Presence&s=Presence%20sensors%20report%20when%20a%20zone%20is%20occupied%2C%20along%20with%20the%20light%20level%2C%20for%20Control4%20programming.
+8-gas|img=composer-gas.png&fit=1&t=Gas%20and%20smoke&s=Shelly%20gas%20and%20smoke%20alarms%20fire%20Control4%20events%2C%20and%20programming%20can%20close%20a%20gas%20valve%20or%20mute%20an%20alarm.
+9-buttons|img=composer-i4-events.png&fit=1&t=Button%20events&s=Each%20Shelly%20button%20input%20fires%20pressed%2C%20double%20pressed%2C%20long%20pressed%20and%20released%20events%20for%20Control4%20programming.
+10-blu|img=composer-blu-button.png&fit=1&t=BLU%20buttons&s=BLU%20buttons%20added%20through%20a%20Shelly%20fire%20their%20own%20press%20events%20in%20Control4%20programming.
+11-thermostats|img=composer-valve-boost.png&fit=1&t=Radiator%20valves&s=Shelly%20radiator%20valves%20work%20as%20Control4%20thermostats%2C%20with%20valve%20position%2C%20battery%20level%20and%20boost%20in%20programming.
 12-firmware|img=composer-firmware.png&fit=1&t=Firmware%20at%20a%20glance&s=See%20each%20Shelly%27s%20model%20and%20firmware%2C%20when%20newer%20firmware%20is%20ready%2C%20and%20whether%20its%20connection%20is%20encrypted.
