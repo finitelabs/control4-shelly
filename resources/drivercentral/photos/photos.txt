@@ -1,4 +1,7 @@
 # <output name>|<query>: one listing photo per line, in upload order. README.md lists the fields.
-1-setup|img=composer-properties.png&fit=1&t=Setup&s=Enter%20the%20device%27s%20address%2C%20and%20the%20driver%20reads%20back%20its%20model%2C%20generation%20and%20firmware.
-2-programming|img=composer-events.png&fit=1&t=Programming&s=Each%20input%20fires%20pressed%2C%20released%2C%20double%2C%20triple%20and%20long%20press%20events%2C%20plus%20connection%20and%20firmware%20events.
-3-actions|img=composer-actions.png&fit=1&t=Actions&s=Find%20and%20add%20Shellys%20and%20BLU%20devices%2C%20set%20up%20lights%2C%20shades%20and%20thermostats%2C%20and%20update%20or%20restart%20a%20device%20from%20Composer.
+1-connections|img=composer-connections.png&fit=1&t=Connections&s=Each%20switch%20input%20becomes%20a%20button%20connection%2C%20and%20each%20output%20links%20to%20its%20own%20Control4%20light%2C%20shade%20or%20thermostat.
+2-lights|img=composer-light.png&fit=1&t=Lights&s=Dimmer%20and%20RGBW%20outputs%20work%20as%20Control4%20lights%2C%20with%20the%20usual%20brightness%20presets%2C%20ramp%20rates%20and%20button%20LED%20colors.
+3-shades|img=composer-shade.png&fit=1&t=Shades&s=Covers%20work%20as%20Control4%20shades%20that%20open%2C%20close%2C%20stop%20and%20go%20to%20a%20level%2C%20with%20level%20bindings%20for%20keypads.
+4-thermostats|img=composer-thermostat.png&fit=1&t=Thermostats&s=Shelly%20radiator%20valves%20work%20as%20Control4%20thermostats%2C%20in%20Fahrenheit%20or%20Celsius.
+5-power|img=composer-power.png&fit=1&t=Power&s=Each%20output%20reports%20its%20power%2C%20and%20you%20set%20the%20watts%20that%20count%20as%20in%20use%20or%20idle%20for%20each%20one.
+6-programming|img=composer-events.png&fit=1&t=Programming&s=Each%20output%20fires%20on%2C%20off%2C%20in%20use%20and%20idle%20events%2C%20along%20with%20connection%20and%20firmware%20events.
