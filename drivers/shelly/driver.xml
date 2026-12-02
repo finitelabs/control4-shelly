@@ -43,7 +43,7 @@
     <event>
       <id>3</id>
       <name>Firmware Update Available</name>
-      <description>When NAME's Shelly offers newer firmware on the channel Firmware Channel picks</description>
+      <description>When NAME's Shelly offers newer firmware on the channel 'Firmware Channel' picks</description>
     </event>
   </events>
   <config>
@@ -149,13 +149,13 @@
         <name>IP Address</name>
         <type>STRING</type>
         <default/>
-        <description>Set by Device, or type the address of a Shelly the search can't see.</description>
+        <description>Set by 'Device', or type the address of a Shelly the search can't see.</description>
       </property>
       <property>
         <name>Username</name>
         <type>STRING</type>
         <default>admin</default>
-        <description>For a Gen1 Shelly: the login name set with its password, admin unless it was changed.</description>
+        <description>For a Gen1 Shelly: the login name set with its password, 'admin' unless it was changed.</description>
       </property>
       <property>
         <name>Password</name>
@@ -215,7 +215,7 @@
           <item>Beta</item>
         </items>
         <default>Stable</default>
-        <description>The firmware Update Firmware installs.</description>
+        <description>The firmware 'Update Firmware' installs.</description>
       </property>
       <property>
         <name>CoIoT Peer</name>

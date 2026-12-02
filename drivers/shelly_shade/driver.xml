@@ -105,7 +105,7 @@
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>Yes once the cover has learned its travel, so it has a position.</description>
+        <description>'Yes' once the cover has learned its travel, so it has a position.</description>
       </property>
       <property>
         <name>Reverse Direction</name>
@@ -116,7 +116,7 @@
           <item>Level Only</item>
         </items>
         <default>No</default>
-        <description>Yes if Open closes the shade; Level Only if just the level is backwards.</description>
+        <description>'Yes' if 'Open' closes the shade; 'Level Only' if just the level is backwards.</description>
       </property>
     </properties>
     <commands>
