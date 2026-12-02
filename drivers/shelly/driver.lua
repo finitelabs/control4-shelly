@@ -1246,11 +1246,11 @@ end
 --- Picking a mode puts the device in it: it restarts, and the driver reads it again and rebuilds its connections.
 function OPC.Device_Mode(propertyValue)
   log:trace("OPC.Device_Mode('%s')", propertyValue)
-  if not gInitialized or propertyValue == system.mode then
+  if not gInitialized or system:modeOf(propertyValue) == system.mode then
     return
   end
   if not canAct("changing mode") then
-    UpdateProperty(System.DEVICE_MODE, system.mode or "")
+    UpdateProperty(System.DEVICE_MODE, system:modeLabel())
     return
   end
   system:setMode(propertyValue)

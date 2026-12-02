@@ -378,6 +378,25 @@ connections for the new mode, removing the ones the mode no longer has and
 adding Shelly Lights and Shelly Shades for the new ones (see
 [Set Up Connected Devices](#set-up-connected-devices)).
 
+The list names each mode by what it does:
+
+| Mode                        | What the Shelly runs as                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------- |
+| `Switches`                  | Its outputs as separate switches                                                   |
+| `Cover`                     | One cover                                                                          |
+| `Three-Phase Meter`         | One meter across three phases                                                      |
+| `Three Single-Phase Meters` | Three meters, one per circuit                                                      |
+| `Dimmed Lights`             | Each output as its own dimmed light                                                |
+| `RGB Light`                 | One color light                                                                    |
+| `RGBW Light`                | One color light with a white channel                                               |
+| `Color Light`               | One color light with a white channel (Gen1)                                        |
+| `White`                     | On a Gen1 RGBW2, four dimmed lights; on a Gen1 Color Bulb, one tunable white light |
+| `RGB + Tunable White`       | One color light and one tunable white light                                        |
+| `Two Tunable White Lights`  | Two tunable white lights                                                           |
+| `RGB + Two Dimmed Lights`   | One color light and two dimmed lights                                              |
+
+A mode the driver doesn't know yet shows under the Shelly's own name for it.
+
 > [!WARNING]
 > A mode change deletes the Shelly's webhooks and schedules, including any made
 > in the Shelly app. Bindings and programming on connections the new mode
