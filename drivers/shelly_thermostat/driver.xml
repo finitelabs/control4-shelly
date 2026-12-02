@@ -105,7 +105,7 @@
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>OK, or what the valve says is wrong, such as not calibrated.</description>
+        <description>'OK', or what the valve says is wrong, such as not calibrated.</description>
       </property>
     </properties>
     <commands>
