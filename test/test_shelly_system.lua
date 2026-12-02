@@ -189,6 +189,7 @@ T.eq("its color and two lights", System.labelOf("rgbx2light"), "RGB + Two Dimmed
 T.eq("a 3EM's three phases", System.labelOf("triphase"), "Three-Phase Meter")
 T.eq("a Gen1 RGBW2 in color", System.labelOf("color"), "Color Light")
 T.eq("a Gen1 2.5 as a roller", System.labelOf("roller"), "Cover")
+T.eq("a Gen1 RGBW2 or Color Bulb in white", System.labelOf("white"), "White")
 T.eq("a mode with no label shows as the device names it", System.labelOf("dali"), "dali")
 local pro = System:new(function()
   return deferred.new():resolve({ profiles = { light = {}, rgbcct = {}, cctx2 = {}, rgbx2light = {} } })

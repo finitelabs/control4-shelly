@@ -63,7 +63,7 @@ System.MODE_LABELS = {
   relay = "Switches",
   roller = "Cover",
   color = "Color Light",
-  white = "Dimmed Lights",
+  white = "White",
 }
 
 --- @param mode string|nil
