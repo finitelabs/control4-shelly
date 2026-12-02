@@ -48,6 +48,33 @@ System.PROFILES = {
   end,
 }
 
+--- What Composer shows for each mode the device names; a mode not listed shows as the device names it.
+System.MODE_LABELS = {
+  switch = "Switches",
+  cover = "Cover",
+  triphase = "Three-Phase Meter",
+  monophase = "Three Single-Phase Meters",
+  light = "Dimmed Lights",
+  rgb = "RGB Light",
+  rgbw = "RGBW Light",
+  rgbcct = "RGB + Tunable White",
+  cctx2 = "Two Tunable White Lights",
+  rgbx2light = "RGB + Two Dimmed Lights",
+  relay = "Switches",
+  roller = "Cover",
+  color = "Color Light",
+  white = "Dimmed Lights",
+}
+
+--- @param mode string|nil
+--- @return string
+function System.labelOf(mode)
+  if mode == nil then
+    return ""
+  end
+  return System.MODE_LABELS[mode] or mode
+end
+
 --- @param x any
 --- @return string|nil
 local function versionOf(x)
@@ -334,43 +361,79 @@ function System:_syncMode(info, connected)
   end
   if connected and self.changingTo then
     if mode == self.changingTo then
-      log:print("The Shelly is now in %s mode", mode)
+      log:print("The Shelly is now in %s mode", System.labelOf(mode))
     else
-      log:warn("The Shelly stayed in %s mode, not %s", mode, self.changingTo)
+      log:warn("The Shelly stayed in %s mode, not %s", System.labelOf(mode), System.labelOf(self.changingTo))
     end
     self.changingTo = nil
   end
   if connected or not self.modeNames then
     self.modes.list(self.call):next(function(names)
       self.modeNames = names
-      UpdatePropertyList(System.DEVICE_MODE, table.concat(names, ","))
-      UpdateProperty(System.DEVICE_MODE, self.mode or "")
+      local labels = {}
+      for i, name in ipairs(names) do
+        labels[i] = System.labelOf(name)
+      end
+      UpdatePropertyList(System.DEVICE_MODE, table.concat(labels, ","))
+      UpdateProperty(System.DEVICE_MODE, self:modeLabel())
     end, function(err)
       log:warn("Could not list the Shelly's modes: %s", messageOf(err))
-      UpdatePropertyList(System.DEVICE_MODE, mode)
-      UpdateProperty(System.DEVICE_MODE, mode)
+      UpdatePropertyList(System.DEVICE_MODE, System.labelOf(mode))
+      UpdateProperty(System.DEVICE_MODE, System.labelOf(mode))
     end)
   else
-    UpdateProperty(System.DEVICE_MODE, mode)
+    UpdateProperty(System.DEVICE_MODE, System.labelOf(mode))
   end
 end
 
+--- What Composer shows for the mode the device is in.
+--- @return string
+function System:modeLabel()
+  return System.labelOf(self.mode)
+end
+
+--- The device's mode a Device Mode value names: a label from the list, or the device's own name for it, as a value
+--- saved before the list showed labels holds.
+--- @param value string|nil
+--- @return string|nil
+function System:modeOf(value)
+  if IsEmpty(value) then
+    return nil
+  end
+  local names = self.modeNames or { self.mode }
+  for _, name in ipairs(names) do
+    if name == value then
+      return name
+    end
+  end
+  for _, name in ipairs(names) do
+    if System.labelOf(name) == value then
+      return name
+    end
+  end
+  return nil
+end
+
 --- Put the device in another mode. It restarts in it, without its webhooks and schedules.
---- @param name string
+--- @param value string A Device Mode label, or the device's own name for the mode.
 --- @return table|nil A promise, or nil when there's nothing to change.
-function System:setMode(name)
-  if not self.mode or IsEmpty(name) or name == self.mode then
+function System:setMode(value)
+  local name = self:modeOf(value)
+  if not self.mode or not name or name == self.mode then
+    if self.mode and value ~= self:modeLabel() then
+      UpdateProperty(System.DEVICE_MODE, self:modeLabel())
+    end
     return nil
   end
   if self.changingTo then
-    log:print("The Shelly is already changing to %s mode", self.changingTo)
-    UpdateProperty(System.DEVICE_MODE, self.mode)
+    log:print("The Shelly is already changing to %s mode", System.labelOf(self.changingTo))
+    UpdateProperty(System.DEVICE_MODE, self:modeLabel())
     return nil
   end
   log:print(
     "Changing the Shelly from %s to %s mode; it restarts, and its connections are set up again",
-    self.mode,
-    name
+    self:modeLabel(),
+    System.labelOf(name)
   )
   self.changingTo = name
   return self.modes.set(self.call, name):next(nil, function(err)
@@ -379,8 +442,8 @@ function System:setMode(name)
       return
     end
     self.changingTo = nil
-    log:warn("Could not change the Shelly to %s mode: %s", name, messageOf(err))
-    UpdateProperty(System.DEVICE_MODE, self.mode)
+    log:warn("Could not change the Shelly to %s mode: %s", System.labelOf(name), messageOf(err))
+    UpdateProperty(System.DEVICE_MODE, self:modeLabel())
   end)
 end
 

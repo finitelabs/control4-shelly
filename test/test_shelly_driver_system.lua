@@ -312,17 +312,17 @@ s:reply(nil)
 
 T.section("Device Mode")
 T.eq("shown on a Shelly with modes", attribs["Device Mode"], 0)
-T.eq("listing them", lists["Device Mode"], "cover,switch")
-T.eq("at the mode it's in", Properties["Device Mode"], "switch")
+T.eq("listing them by label", lists["Device Mode"], "Cover,Switches")
+T.eq("at the mode it's in", Properties["Device Mode"], "Switches")
 T.truthy("its outputs have relay connections", bindings:getDynamicBinding(Outputs.BINDINGS_NAMESPACE, "switch:0"))
 sentBefore = #s.sent
-Properties["Device Mode"] = "switch"
+Properties["Device Mode"] = "Switches"
 OnPropertyChanged("Device Mode")
 T.eq("picking the mode it's in sends nothing", #s.sent, sentBefore)
-Properties["Device Mode"] = "cover"
+Properties["Device Mode"] = "Cover"
 OnPropertyChanged("Device Mode")
 T.eq("picking another sets it", lastSent().method, "Shelly.SetProfile")
-T.eq("by name", lastSent().params, { name = "cover" })
+T.eq("by the device's name for it", lastSent().params, { name = "cover" })
 s:reply({ profile_was = "switch" })
 restarted()
 local setupsBefore = #setups
@@ -333,8 +333,8 @@ connect(
   COVER_CONFIG,
   { ["cover:0"] = { id = 0, state = "stopped", current_pos = 0, pos_control = true } }
 )
-T.eq("after the restart it shows the new mode", Properties["Device Mode"], "cover")
-T.truthy("and logs it", said("The Shelly is now in cover mode"))
+T.eq("after the restart it shows the new mode", Properties["Device Mode"], "Cover")
+T.truthy("and logs it", said("The Shelly is now in Cover mode"))
 T.eq("the outputs' relay connections go", bindings:getDynamicBinding(Outputs.BINDINGS_NAMESPACE, "switch:0"), nil)
 T.eq("and the second's", bindings:getDynamicBinding(Outputs.BINDINGS_NAMESPACE, "switch:1"), nil)
 T.truthy("the cover gets a shade connection", bindings:getDynamicBinding(Shades.BINDINGS_NAMESPACE, "cover:0"))
@@ -342,12 +342,24 @@ T.eq("and a Shelly Shade is set up for it", #setups, setupsBefore + 1)
 T.eq("from the Shelly Shade driver", setups[#setups].needs[1].file, "shelly_shade.c4z")
 
 T.section("a mode change the device refuses")
-Properties["Device Mode"] = "switch"
+Properties["Device Mode"] = "Switches"
 OnPropertyChanged("Device Mode")
 printed = {}
 fail(-103, "Invalid profile")
-T.eq("goes back to the mode it's in", Properties["Device Mode"], "cover")
-T.truthy("saying why", said("Could not change the Shelly to switch mode: Invalid profile"))
+T.eq("goes back to the mode it's in", Properties["Device Mode"], "Cover")
+T.truthy("saying why", said("Could not change the Shelly to Switches mode: Invalid profile"))
+
+T.section("a Device Mode saved before the list showed labels")
+Properties["Device Mode"] = "switch"
+OnPropertyChanged("Device Mode")
+T.eq("the device's own name for a mode still sets it", lastSent().params, { name = "switch" })
+fail(-103, "Invalid profile")
+T.eq("and the list shows its label again", Properties["Device Mode"], "Cover")
+sentBefore = #s.sent
+Properties["Device Mode"] = "Not A Mode"
+OnPropertyChanged("Device Mode")
+T.eq("a value naming no mode sends nothing", #s.sent, sentBefore)
+T.eq("and shows the mode it's in", Properties["Device Mode"], "Cover")
 
 T.section("saved settings replayed at startup")
 local function sentSince(marks)
@@ -388,7 +400,7 @@ T.truthy(
   noneOf(replayed, { ["Shelly.SetProfile"] = true, ["Shelly.Update"] = true }),
   table.concat(replayed, ",")
 )
-T.eq("Device Mode shows the device's mode", Properties["Device Mode"], "cover")
+T.eq("Device Mode shows the device's mode", Properties["Device Mode"], "Cover")
 Properties["Firmware Channel"] = "Stable"
 OnPropertyChanged("Firmware Channel")
 
