@@ -1,7 +1,8 @@
 # <output name>|<query>: one listing photo per line, in upload order. README.md lists the fields.
-1-connections|img=composer-connections.png&fit=1&t=Connections&s=Each%20switch%20input%20becomes%20a%20button%20connection%2C%20and%20each%20output%20links%20to%20its%20own%20Control4%20light%2C%20shade%20or%20thermostat.
-2-lights|img=composer-light.png&fit=1&t=Lights&s=Dimmer%20and%20RGBW%20outputs%20work%20as%20Control4%20lights%2C%20with%20the%20usual%20brightness%20presets%2C%20ramp%20rates%20and%20button%20LED%20colors.
-3-shades|img=composer-shade.png&fit=1&t=Shades&s=Covers%20work%20as%20Control4%20shades%20that%20open%2C%20close%2C%20stop%20and%20go%20to%20a%20level%2C%20with%20level%20bindings%20for%20keypads.
-4-thermostats|img=composer-thermostat.png&fit=1&t=Thermostats&s=Shelly%20radiator%20valves%20work%20as%20Control4%20thermostats%2C%20in%20Fahrenheit%20or%20Celsius.
-5-power|img=composer-power.png&fit=1&t=Power&s=Each%20output%20reports%20its%20power%2C%20and%20you%20set%20the%20watts%20that%20count%20as%20in%20use%20or%20idle%20for%20each%20one.
-6-programming|img=composer-events.png&fit=1&t=Programming&s=Each%20output%20fires%20on%2C%20off%2C%20in%20use%20and%20idle%20events%2C%20along%20with%20connection%20and%20firmware%20events.
+1-programming|img=composer-events.png&fit=1&t=Programming&s=Each%20Shelly%20input%20fires%20pressed%2C%20held%20and%20released%20events%20for%20Control4%20programming.
+2-lights|img=composer-light-connections.png&fit=1&t=Lights&s=A%20Shelly%20dimmer%20links%20to%20its%20own%20Control4%20light%2C%20and%20its%20inputs%20can%20work%20that%20light%20as%20buttons.
+3-shades|img=composer-shade-connections.png&fit=1&t=Shades&s=A%20Shelly%20in%20cover%20mode%20links%20to%20its%20own%20Control4%20shade%2C%20with%20its%20inputs%20bound%20as%20open%20and%20close%20buttons.
+4-calibrate|img=composer-shade.png&fit=1&t=Calibrate%20from%20Composer&s=Start%20a%20cover%27s%20calibration%20from%20Composer%2C%20see%20when%20it%20has%20learned%20its%20travel%2C%20and%20reverse%20it%20if%20the%20wiring%20is%20swapped.
+5-thermostats|img=composer-thermostat.png&fit=1&t=Boost%20and%20valve%20readings&s=Start%20a%20radiator%20boost%20from%20Control4%20programming%2C%20and%20check%20its%20valve%20position%20and%20battery%20level%20in%20conditions.
+6-blu|img=composer-blu.png&fit=1&t=Add%20BLU%20devices&s=Pick%20a%20BLU%20device%20your%20Shelly%20gateway%20found%20nearby%20to%20add%20it%20to%20the%20project.
+7-firmware|img=composer-firmware.png&fit=1&t=Firmware%20at%20a%20glance&s=See%20each%20Shelly%27s%20model%20and%20firmware%2C%20and%20when%20newer%20firmware%20is%20ready%20to%20install.
