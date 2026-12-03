@@ -405,9 +405,12 @@ Leave it blank for a device without one.
 
 #### BLU Device
 
-Shows only on a Shelly that can host BLU devices. After **Add BLU Devices**,
-lists the BLU devices the Shelly found and doesn't have yet. Pick one to add it
-to the Shelly; see [BLU Devices](#blu-devices).
+Shows only on a Shelly that can host BLU devices. Pick ' -- Scan' to have the
+Shelly look for BLU devices for 30 seconds, as **Add BLU Devices** does. While
+it looks, the list shows ' -- Scanning...', ' -- Stop Scan', which ends the scan
+early and lists what it found, and ' -- Abort Scan', which ends it and lists
+nothing. After a scan it lists the BLU devices the Shelly found and doesn't have
+yet. Pick one to add it to the Shelly; see [BLU Devices](#blu-devices).
 
 #### BLU Key
 
@@ -556,10 +559,11 @@ Nothing is ever added unless this action is run.
 
 ### Add BLU Devices
 
-Has the Shelly look for BLU devices nearby for 30 seconds. Press each device's
-button during that time so it sends a report. The Lua tab then says how many it
-found, and **BLU Device** lists them. A Shelly that can't host BLU devices says
-so instead.
+Has the Shelly look for BLU devices nearby for 30 seconds, the same as ' --
+Scan' in **BLU Device**. Put each device in its pairing mode just before, so it
+keeps sending (see [BLU Devices](#blu-devices)). The Lua tab then says how many
+it found, and **BLU Device** lists them. A Shelly that can't host BLU devices
+says so instead.
 
 ### Refresh Device
 
@@ -794,9 +798,20 @@ Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly in Zigbee mode
 can't. For a Gen4, **Zigbee** shows which it is, and **Add BLU Devices** says
 when Zigbee is in the way.
 
-To add one, run **Add BLU Devices**, press the device's button, then pick it in
-**BLU Device**. For a device that encrypts its reports, type its key in **BLU
-Key** first. Devices added in the Shelly app show up the same way.
+To add one, put it in its pairing mode, pick ' -- Scan' in **BLU Device** (or
+run **Add BLU Devices**), then pick it in **BLU Device** once the scan is done.
+In pairing mode a device keeps sending for a minute, which a single press may
+not do long enough for the scan to hear it. On most BLU devices, holding the
+button for 10 seconds starts it; the device's own guide has the steps. For a
+device that encrypts its reports, type its key in **BLU Key** first. Devices
+added in the Shelly app show up the same way.
+
+The Shelly reports a reading, such as motion, light, temperature or humidity,
+only once it has a sensor for it. Current Shelly firmware makes those itself
+once the device sends the reading, and the Shelly app makes them when it adds a
+device. For a device added here, the driver also has the Shelly make any that
+are missing, which older firmware needs. Either way, a reading shows after the
+device first sends it.
 
 Each BLU device gets a **Shelly BLU** driver of its own, which has its button
 links, sensor connections, events and variables; the Shelly BLU documentation

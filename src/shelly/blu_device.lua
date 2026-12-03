@@ -23,6 +23,7 @@ local persist = require("lib.persist")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local values = require("lib.values")
+local Protocol = require("shelly.blu_protocol")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -90,16 +91,7 @@ local TURNS = {
   rotate_right = { key = "right", name = "Rotated Right", says = "is turned right" },
 }
 
-local OBJECTS = {
-  [33] = "motion",
-  [45] = "window",
-  [2] = "temperature",
-  [69] = "temperature",
-  [3] = "humidity",
-  [46] = "humidity",
-  [5] = "illuminance",
-  [63] = "rotation",
-}
+local OBJECTS = Protocol.READINGS
 
 local KINDS = {
   motion = {

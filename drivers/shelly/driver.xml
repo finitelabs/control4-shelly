@@ -167,7 +167,7 @@
       <property>
         <name>BLU Device</name>
         <type>DYNAMIC_LIST</type>
-        <description>Pick a BLU device the Shelly found to add it.</description>
+        <description>Pick ' --  Scan' to look for BLU devices, then a device the Shelly found to add it.</description>
       </property>
       <property>
         <name>BLU Key</name>
