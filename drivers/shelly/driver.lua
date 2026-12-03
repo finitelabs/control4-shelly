@@ -88,11 +88,10 @@ local COIOT_PORT_TRIES = 5
 local COIOT_DEVICE_PORT = 5683
 local gCoiotPort = nil
 local closeCoiot
+local showDeviceActions
 
 --- Show Username and CoIoT Peer only for a Gen1 device, the one generation with a login name that can change and
 --- with CoIoT.
-local showDeviceActions
-
 local function showGen1()
   local gen1 = persist:get(GEN_PERSIST_KEY) == 1
   SetPropertyVisible("Username", gen1)
@@ -723,7 +722,6 @@ function OnDriverInit()
   power:hideLevels()
   battery:restore()
   showGen1()
-  showDeviceActions()
   -- Shown once the device is read, on one that has modes or Zigbee.
   SetPropertyVisible(System.DEVICE_MODE, false)
   SetPropertyVisible(System.ZIGBEE, false)
