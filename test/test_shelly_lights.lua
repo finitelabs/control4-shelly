@@ -288,6 +288,9 @@ T.eq("the uncalibrated flag shows it not calibrated", info.calibrated, false)
 dimmers:changed("light:0", lightStatus(0, { source = "calibration", calibration = { progress = 40 } }))
 info = stateTo(dimBinding.bindingId)
 T.eq("calibrating while the device reports progress", { info.calibrated, info.calibrating }, { false, true })
+dimmers:changed("light:0", lightStatus(0, { source = "calibration" }))
+info = stateTo(dimBinding.bindingId)
+T.eq("a light last set by calibration is not calibrating", { info.calibrated, info.calibrating }, { true, false })
 asked = {}
 RFP[dimBinding.bindingId](dimBinding.bindingId, "CALIBRATE", {})
 T.eq("CALIBRATE calls Light.Calibrate for the light", asked[1], { method = "Light.Calibrate", params = { id = 0 } })
@@ -320,5 +323,68 @@ gen1:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
 T.eq("a device without a method list does not calibrate", stateTo(dimBinding.bindingId).calibrates, false)
 gen1:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
 T.eq("and is asked only once", #asked, 1)
+
+T.section("calibration ends")
+local reads, finished = 0, false
+local watcher = Lights:new(function(method)
+  if method == "Shelly.ListMethods" then
+    return deferred.new():resolve({ methods = { "Light.Calibrate" } })
+  elseif method == "Light.GetStatus" then
+    reads = reads + 1
+    local extra = finished and { source = "calibration" } or { calibration = { progress = 60 } }
+    return deferred.new():resolve(lightStatus(0, extra))
+  end
+  return deferred.new():resolve(nil)
+end)
+watcher:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+local merged = lightStatus(0, { source = "calibration", calibration = { progress = 40 } })
+watcher:changed("light:0", merged)
+T.eq("calibrating", stateTo(dimBinding.bindingId).calibrating, true)
+ShimFireTimers("ShellyLightCalibration0")
+T.eq("the status is read again while calibrating", reads, 1)
+T.eq("and still shows calibrating", stateTo(dimBinding.bindingId).calibrating, true)
+finished = true
+merged.output = false
+watcher:changed("light:0", merged)
+T.eq(
+  "a merged report that keeps the old progress still shows calibrating",
+  stateTo(dimBinding.bindingId).calibrating,
+  true
+)
+ShimFireTimers("ShellyLightCalibration0")
+info = stateTo(dimBinding.bindingId)
+T.eq("the next read ends it", { reads, info.calibrated, info.calibrating }, { 2, true, false })
+ShimFireTimers("ShellyLightCalibration0")
+T.eq("and stops reading", reads, 2)
+
+finished = false
+watcher:changed("light:0", lightStatus(0, { calibration = { progress = 10 } }))
+watcher:lost()
+ShimFireTimers("ShellyLightCalibration0")
+T.eq("a lost connection stops reading", reads, 2)
+
+T.section("method list answers")
+local pending, listAsks = nil, 0
+local late = Lights:new(function(method)
+  if method == "Shelly.ListMethods" then
+    listAsks = listAsks + 1
+    pending = deferred.new()
+    return pending
+  end
+  return deferred.new():resolve(nil)
+end)
+late:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+local first = pending
+late:lost()
+first:resolve({ methods = { "Light.Calibrate" } })
+T.eq("an answer after a lost connection is dropped", late.methods, nil)
+late:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("and the list is asked again", listAsks, 2)
+pending:reject({ code = -103, message = "timed out" })
+T.eq("a failed ask leaves no list", late.methods, nil)
+late:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("so the next sync asks again", listAsks, 3)
+pending:resolve({ methods = { "Light.Calibrate" } })
+T.eq("and takes the answer", late.methods["Light.Calibrate"], true)
 
 T.finish()
