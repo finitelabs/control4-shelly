@@ -260,6 +260,9 @@ function Lights:tell(item)
   }, "NOTIFY")
 end
 
+--- The shortest fade a Shelly takes, in seconds.
+local MIN_FADE_SECONDS = 0.5
+
 --- One component's call for a SET.
 --- @param kind string Its component's kind.
 --- @param id integer
@@ -273,7 +276,8 @@ local function setCall(kind, id, set, on)
     params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
   end
   if set.seconds and set.seconds > 0 then
-    params.transition_duration = set.seconds
+    -- A Shelly refuses the whole set for a shorter fade.
+    params.transition_duration = math.max(MIN_FADE_SECONDS, set.seconds)
   end
   return SET_METHOD[kind], params
 end
