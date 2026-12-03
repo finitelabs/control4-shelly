@@ -9,6 +9,7 @@
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
+local persist = require("lib.persist")
 local deferred = require("deferred")
 local Protocol = require("shelly.blu_protocol")
 local Thermostats = require("shelly.thermostats")
@@ -42,8 +43,13 @@ require("lib.utils")
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
 --- @field scanning boolean Whether a scan runs.
+--- @field scanId integer|nil Which scan was asked for last.
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
 --- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
+--- @field adding table<string, boolean> Each reading the Shelly is making a sensor for, or refused one, as
+--- "addr/obj:idx", until the Shelly lists the sensor; a refused one isn't asked for again until the driver restarts.
+--- @field added table<string, boolean> The addresses of the devices this driver added.
+--- @field busyUntil number|nil When the Shelly's last scan ends, by C4:GetTime(); it can't be cut short.
 local Blu = {}
 Blu.__index = Blu
 
@@ -53,6 +59,9 @@ Blu.NAMESPACE = "blu"
 Blu.SCAN_SECONDS = 30
 local SCAN_GRACE_MS = 5 * ONE_SECOND
 local SCAN_TIMER = "ShellyBluScan"
+
+--- The addresses of the devices this driver added to the Shelly, the only ones it makes sensors for.
+local ADDED_KEY = "ShellyBluAdded"
 
 --- How long before a press its status's packet id may come and still be the press's own. A Shelly can send the status
 --- after the event too; that press goes without one, and the Shelly BLU tells it from another Shelly's by time.
@@ -107,6 +116,10 @@ function Blu:new(call, host)
   instance.scanning = false
   instance.links = nil
   instance.refusals = {}
+  instance.adding = {}
+  local added = persist:get(ADDED_KEY)
+  instance.added = type(added) == "table" and added or {}
+  instance.busyUntil = nil
   return instance
 end
 
@@ -262,19 +275,28 @@ end
 
 -- Sync ---------------------------------------------------------------------------------------------------------------
 
---- Add a button for each button reading a device has reported, as the Shelly lists them.
+--- Add a button for each button reading a device has reported, as the Shelly lists them. For a device this driver
+--- added, also have the Shelly make a sensor for each reading a Shelly BLU shows that it has none for: it reports a
+--- reading only through a sensor, which older firmware doesn't make on its own, and the Shelly app makes only for a
+--- device it adds.
 --- @param device BluHosted
-function Blu:_knownButtons(device)
+function Blu:_knownObjects(device)
   self.call("BTHomeDevice.GetKnownObjects", { id = device.id }):next(function(result)
     if self.devices[device.key] ~= device then
       return nil
     end
     local added = false
     for _, object in ipairs(Select(result, "objects") or {}) do
-      local idx = tointeger(object.idx)
-      if tointeger(object.obj_id) == BUTTON_OBJECT and idx and not device.buttons[idx] then
+      local obj, idx = tointeger(object.obj_id), tointeger(object.idx)
+      if obj == BUTTON_OBJECT and idx and not device.buttons[idx] then
         device.buttons[idx] = true
         added = true
+      elseif obj and idx and Protocol.READINGS[obj] and self.added[device.addr] then
+        if type(object.component) == "string" then
+          self.adding[device.addr .. "/" .. obj .. ":" .. idx] = nil
+        else
+          self:_addSensor(device, obj, idx)
+        end
       end
     end
     if added then
@@ -283,6 +305,31 @@ function Blu:_knownButtons(device)
     return nil
   end, function(err)
     log:debug("Could not list what %s reports: %s", device.name, tostring(err and err.message))
+    return nil
+  end)
+end
+
+--- Have the Shelly make a sensor for one of a device's readings. The Shelly then says a component was added, and the
+--- next read of its components brings the sensor in.
+--- @param device BluHosted
+--- @param obj integer
+--- @param idx integer
+function Blu:_addSensor(device, obj, idx)
+  local key = device.addr .. "/" .. obj .. ":" .. idx
+  if self.adding[key] then
+    return
+  end
+  self.adding[key] = true
+  self.call("BTHome.AddSensor", { config = { addr = device.addr, obj_id = obj, idx = idx } }):next(function(result)
+    log:info("Added %s's %s reading as %s", device.name, Protocol.READINGS[obj], tostring(Select(result, "key")))
+    return nil
+  end, function(err)
+    log:warn(
+      "The Shelly could not add %s's %s reading: %s",
+      device.name,
+      Protocol.READINGS[obj],
+      tostring(Select(err, "message") or err)
+    )
     return nil
   end)
 end
@@ -353,7 +400,12 @@ function Blu:sync(config, status)
     self:_connect(device)
     self:_adopt(device)
     self:_tell(device)
-    self:_knownButtons(device)
+    self:_knownObjects(device)
+  end
+  for i = #self.found, 1, -1 do
+    if byAddr[self.found[i].addr] then
+      table.remove(self.found, i)
+    end
   end
 
   if links ~= self.links then
@@ -413,6 +465,7 @@ function Blu:event(event)
     if event.event == "device_discovered" then
       self:_discovered(event.device)
     elseif event.event == "discovery_done" then
+      self.busyUntil = nil
       self:_scanDone()
     end
     return true
@@ -422,7 +475,7 @@ function Blu:event(event)
     return false
   end
   if event.event == "new_objects" then
-    self:_knownButtons(device)
+    self:_knownObjects(device)
   elseif EVENTS[event.event] then
     -- An event that names no packet takes the status's, only when it came just before and no press had it yet.
     local packet = tointeger(event.packet_id)
@@ -522,33 +575,68 @@ function Blu:_discovered(device)
   log:info("Found %s", Blu.itemOf(found))
 end
 
-function Blu:_scanDone()
+--- End the scan and give onFound what it found.
+--- @param aborted boolean|nil Whether it was aborted, so its finds are dropped.
+function Blu:_scanDone(aborted)
   if not self.scanning then
     return
   end
   self.scanning = false
   CancelTimer(SCAN_TIMER)
   if self.onFound then
-    self.onFound(self.found)
+    self.onFound(self.found, aborted == true)
   end
 end
 
---- Have the Shelly listen for BLU devices. onFound gets what it found once it's done.
---- @param onFound fun(found: BluFound[])
+--- Stop listening before the scan's time is up; onFound gets what it found, or nothing when it's dropped. The Shelly
+--- itself listens on until its time is up, which no method cuts short; what it hears after this is left out.
+--- @param drop boolean|nil Whether to drop what it found.
+--- @return boolean stopped false when no scan runs.
+function Blu:stopScan(drop)
+  if not self.scanning then
+    return false
+  end
+  if drop then
+    self.found = {}
+  end
+  self:_scanDone(drop)
+  return true
+end
+
+--- Have the Shelly listen for BLU devices. onFound gets what it found once it's done, and whether it was aborted.
+--- @param onFound fun(found: BluFound[], aborted: boolean)
 --- @return Deferred started Resolves once the Shelly listens; rejects with the reason it can't, as a sentence.
 function Blu:scan(onFound)
   if self.scanning then
     return deferred.new():reject("The Shelly is already looking for BLU devices")
   end
+  -- A scan stopped early still runs on the Shelly, and its end would end the next one.
+  local wait = self.busyUntil and math.ceil((self.busyUntil - C4:GetTime()) / ONE_SECOND)
+  if wait and wait > 0 then
+    return deferred
+      .new()
+      :reject(string.format("The Shelly is still finishing its last scan; scan again in %d seconds", wait))
+  end
+  -- The scan counts from the ask, so a stop sent before the Shelly answers still ends it.
+  self.scanning = true
+  self.found = {}
+  self.onFound = onFound
+  self.busyUntil = C4:GetTime() + Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS
+  local scanId = (self.scanId or 0) + 1
+  self.scanId = scanId
   return self.call("BTHome.StartDeviceDiscovery", { duration = Blu.SCAN_SECONDS }):next(function()
-    self.scanning = true
-    self.found = {}
-    self.onFound = onFound
-    SetTimer(SCAN_TIMER, Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS, function()
-      self:_scanDone()
-    end)
+    if self.scanning and self.scanId == scanId then
+      SetTimer(SCAN_TIMER, Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS, function()
+        self:_scanDone()
+      end)
+    end
     return nil
   end, function(err)
+    if self.scanId == scanId then
+      self.scanning = false
+      self.onFound = nil
+      self.busyUntil = nil
+    end
     if Select(err, "code") == NO_HANDLER then
       return deferred.new():reject(
         "This Shelly can't host BLU devices. A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can;"
@@ -556,6 +644,23 @@ function Blu:scan(onFound)
       )
     end
     return deferred.new():reject("The Shelly can't look for BLU devices: " .. tostring(Select(err, "message") or err))
+  end)
+end
+
+--- Remove a device from the Shelly. Its Shelly BLU stays in the project and shows offline once no Shelly has it.
+--- @param device BluHosted
+--- @return Deferred removed Rejects with the reason, as a sentence.
+function Blu:remove(device)
+  return self.call("BTHome.DeleteDevice", { id = device.id }):next(function()
+    if self.added[device.addr] then
+      self.added[device.addr] = nil
+      persist:set(ADDED_KEY, self.added)
+    end
+    return nil
+  end, function(err)
+    return deferred
+      .new()
+      :reject("The Shelly could not remove " .. device.name .. ": " .. tostring(Select(err, "message") or err))
   end)
 end
 
@@ -575,6 +680,8 @@ function Blu:add(found, key)
     cfg.key = key
   end
   return self.call("BTHome.AddDevice", { config = cfg }):next(function(result)
+    self.added[found.addr] = true
+    persist:set(ADDED_KEY, self.added)
     for i, have in ipairs(self.found) do
       if have.addr == found.addr then
         table.remove(self.found, i)

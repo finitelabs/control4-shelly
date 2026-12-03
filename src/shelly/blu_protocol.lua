@@ -70,6 +70,19 @@ BluProtocol.CONSUMER_BINDING = 5001
 --- The variable a Shelly BLU keeps its address in, which each Shelly driver reads to find it.
 BluProtocol.ADDRESS_VARIABLE = "ADDRESS"
 
+--- The readings a Shelly BLU shows, by BTHome object id. For a device it added itself, the Shelly driver has the
+--- Shelly make a sensor for any of these the device lacks.
+BluProtocol.READINGS = {
+  [33] = "motion",
+  [45] = "window",
+  [2] = "temperature",
+  [69] = "temperature",
+  [3] = "humidity",
+  [46] = "humidity",
+  [5] = "illuminance",
+  [63] = "rotation",
+}
+
 --- @param device integer
 --- @param command string
 --- @param body table

@@ -366,6 +366,114 @@ end)
 ShimFireTimers()
 T.eq("ends on the driver's own timer", late and #late, 0)
 
+T.section("a scan stopped early")
+answers["BTHome.StartDeviceDiscovery"] = {}
+local stopper = Blu:new(call)
+local kept
+stopper:scan(function(list)
+  kept = list
+end)
+stopper:event({ component = "bthome", event = "device_discovered", device = { addr = "7c:c6:b6:00:00:0b" } })
+T.truthy("stopping keeps what it found", stopper:stopScan(false))
+T.eq("and lists it", kept and #kept, 1)
+T.falsy("no longer scanning", stopper.scanning)
+stopper:event({ component = "bthome", event = "device_discovered", device = { addr = "7c:c6:b6:00:00:0c" } })
+T.eq("what the Shelly hears after isn't listed", #stopper.found, 1)
+T.falsy("stopping again does nothing", stopper:stopScan(false))
+local waitSays
+stopper:scan(function() end):next(nil, function(reason)
+  waitSays = reason
+end)
+T.truthy("a new scan waits for the Shelly's own to end", waitSays and waitSays:find("scan again in", 1, true))
+stopper:event({ component = "bthome", event = "discovery_done", device_count = 1 })
+local dropped, droppedAborted
+stopper:scan(function(list, aborted)
+  dropped, droppedAborted = list, aborted
+end)
+stopper:event({ component = "bthome", event = "device_discovered", device = { addr = "7c:c6:b6:00:00:0d" } })
+T.truthy("aborting", stopper:stopScan(true))
+T.eq("lists nothing", dropped and #dropped, 0)
+T.truthy("and says it was aborted", droppedAborted)
+
+T.section("a sensor for each reading a Shelly BLU shows")
+local MOTION = "7c:c6:b6:00:00:20"
+local known = {
+  { obj_id = 1, idx = 0 },
+  { obj_id = 5, idx = 0 },
+  { obj_id = 33, idx = 0 },
+  { obj_id = 58, idx = 0 },
+  { obj_id = 45, idx = 0, component = "bthomesensor:230" },
+  { obj_id = 240, idx = 0 },
+}
+answers["BTHomeDevice.GetKnownObjects"] = function(params)
+  return { id = params.id, objects = params.id == 220 and known or {} }
+end
+answers["BTHome.AddSensor"] = function(params)
+  return { key = "bthomesensor:" .. (240 + params.config.obj_id) }
+end
+calls = {}
+local sensors = Blu:new(call)
+answers["BTHome.AddDevice"] = { added = "bthomedevice:220" }
+sensors:add({ addr = MOTION, name = "SBMO-003Z" })
+local motionConfig = {
+  ["bthomedevice:220"] = { id = 220, addr = MOTION, name = "SBMO-003Z" },
+  ["bthomesensor:230"] = { id = 230, addr = MOTION, obj_id = 45, idx = 0 },
+}
+sensors:sync(motionConfig, {})
+local added = callsOf("BTHome.AddSensor")
+T.eq("one for each shown reading that has none", #added, 2)
+local byObj = {}
+for _, c in ipairs(added) do
+  byObj[c.params.config.obj_id] = c.params.config
+end
+T.eq("illuminance, by address", byObj[5] and byObj[5].addr, MOTION)
+T.eq("and motion", byObj[33] and byObj[33].idx, 0)
+T.eq("none for the battery, the button or what no Shelly BLU shows", byObj[1] or byObj[58] or byObj[240], nil)
+T.truthy("the button is still taken", sensors.devices["bthomedevice:220"].buttons[0])
+calls = {}
+sensors:sync(motionConfig, {})
+T.eq("not asked again while the Shelly hasn't listed them yet", #callsOf("BTHome.AddSensor"), 0)
+known[2].component, known[3].component = "bthomesensor:245", "bthomesensor:273"
+sensors:sync(motionConfig, {})
+known[2].component, known[3].component = nil, nil
+
+answers["BTHome.AddSensor"] = { code = -103, message = "Resource limit reached" }
+calls = {}
+sensors:sync(motionConfig, {})
+T.eq("asked again once the Shelly no longer has them", #callsOf("BTHome.AddSensor"), 2)
+calls = {}
+sensors:sync(motionConfig, {})
+T.eq("but not again once the Shelly refused", #callsOf("BTHome.AddSensor"), 0)
+
+calls = {}
+local appAdded = Blu:new(call)
+appAdded:sync({ ["bthomedevice:220"] = { id = 220, addr = "7c:c6:b6:00:00:21", name = "Hall Motion" } }, {})
+T.eq("none for a device the driver didn't add", #callsOf("BTHome.AddSensor"), 0)
+T.truthy("whose button is still taken", appAdded.devices["bthomedevice:220"].buttons[0])
+T.truthy("the driver's adds are kept over a restart", Blu:new(call).added[MOTION])
+
+T.section("removing")
+answers["BTHome.DeleteDevice"] = JSON.null
+local removed
+sensors:remove(sensors.devices["bthomedevice:220"]):next(function()
+  removed = true
+end)
+T.eq("by the device's id", callsOf("BTHome.DeleteDevice")[1].params.id, 220)
+T.truthy("and done", removed)
+T.falsy("it's no longer one the driver added", Blu:new(call).added[MOTION])
+answers["BTHome.DeleteDevice"] = { code = -105, message = "busy" }
+local why
+sensors:remove({ id = 221, name = "Porch" }):next(nil, function(reason)
+  why = reason
+end)
+T.eq("a refusal gives the Shelly's reason", why, "The Shelly could not remove Porch: busy")
+
+T.section("a found device the Shelly has since")
+sensors.found = { { addr = MOTION, name = "SBMO-003Z" }, { addr = "7c:c6:b6:00:00:22", name = "SBDW-002C" } }
+sensors:sync(motionConfig, {})
+T.eq("leaves the found list", #sensors.found, 1)
+T.eq("and the rest stay", sensors.found[1].addr, "7c:c6:b6:00:00:22")
+
 print = realPrint
 T.section("sends")
 T.eq("every message goes through the traced send", wrapped, sends)
