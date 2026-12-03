@@ -11,7 +11,6 @@ JSON = require("JSON")
 local log = require("lib.logging")
 local values = require("lib.values")
 local Light = require("lib.light")
-local Types = require("lib.light.types")
 local Adapter = require("shelly.light_adapter")
 local Protocol = require("shelly.light_protocol")
 --#ifdef DRIVERCENTRAL
@@ -29,7 +28,7 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 local adapter = Adapter:new(SHELLY_BINDING)
 
 local light = Light.new(adapter, {
-  api = Types.API,
+  api = 2,
   proxy = PROXY_BINDING,
   links = { top = 300, toggle = 301, bottom = 302 },
   color = true,

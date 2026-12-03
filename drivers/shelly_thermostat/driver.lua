@@ -129,7 +129,7 @@ function Adapter:refresh()
 end
 
 thermostat = Thermostat.new(setmetatable({}, Adapter), {
-  api = Thermostat.API,
+  api = 2,
   outputs = { temperature = 5010 },
 })
 
