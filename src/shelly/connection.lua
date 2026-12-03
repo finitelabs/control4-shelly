@@ -380,6 +380,10 @@ end
 --- @param restored? boolean Whether to fall back on the restored components' config.
 --- @return table result The same table.
 function Connection:_withComponents(result, previous, restored)
+  -- Another device answering at the address is turned away; it doesn't get this one's components.
+  if Select(self.info, "mac") ~= self.componentsMac then
+    return result
+  end
   for _, component in ipairs(self.components) do
     if result[component.key] == nil then
       result[component.key] = previous[component.key]
@@ -390,7 +394,7 @@ function Connection:_withComponents(result, previous, restored)
 end
 
 --- Take the dynamic components a restarted driver kept, so its first sync, before they're read again, doesn't take
---- them for removed. They're dropped when another device answers.
+--- them for removed. They're used only while the device with that MAC answers.
 --- @param mac string|nil The MAC of the device they're from.
 --- @param components table[]|nil Their keys and config, as components lists them.
 function Connection:restoreComponents(mac, components)
@@ -410,11 +414,6 @@ function Connection:_sync()
     if generation ~= self.generation then
       return
     end
-    local mac = Select(info, "mac")
-    if mac ~= self.componentsMac then
-      self.components = {}
-    end
-    self.componentsMac = mac
     self.info = info or {}
     return self.rpc:call("Shelly.GetConfig"):next(function(config)
       if generation ~= self.generation then
@@ -509,7 +508,7 @@ end
 
 --- Read the device's dynamic components, such as the virtual ones made in its app, a page at a time, then hand them to
 --- onComponents. Their config and status join the rest, and a change to which there are or to their config syncs
---- --- again: GetConfig and GetStatus leave out the dynamic ones, such as BLU devices and presence zones. A device that
+--- again: GetConfig and GetStatus leave out the dynamic ones, such as BLU devices and presence zones. A device that
 --- sleeps isn't asked, so it can go back to sleep, and one whose firmware has no dynamic components answers with an
 --- error, which leaves them unread.
 function Connection:loadComponents()
@@ -567,6 +566,7 @@ function Connection:loadComponents()
         end
       end
       self.components = found
+      self.componentsMac = Select(self.info, "mac")
       self.opts.onComponents(self)
       if changed and self.opts.onSync then
         self.opts.onSync(self, false)

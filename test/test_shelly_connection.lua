@@ -113,10 +113,10 @@ local INFO = {
 }
 
 --- Run the connect sequence to Connected on the current socket.
-local function sync(h, status)
+local function sync(h, status, info)
   local s = h.socket()
   s.established(s)
-  s:reply(INFO)
+  s:reply(info or INFO)
   s:reply({ sys = { device = { name = "Porch" } } })
   s:reply(status or { ["switch:0"] = { id = 0, output = false, apower = 0 }, wifi = { rssi = -60 } })
 end
@@ -689,7 +689,25 @@ do
   other.conn:configure("192.0.2.23", "")
   sync(other)
   T.eq("another device's aren't used", other.conn.config["presencezone:200"], nil)
-  T.eq("and are dropped", #other.conn.components, 0)
+
+  local moved = newHarness({ components = true })
+  moved.conn:restoreComponents(INFO.mac, { zone })
+  moved.conn:configure("192.0.2.24", "")
+  local stranger = {}
+  for k, v in pairs(INFO) do
+    stranger[k] = v
+  end
+  stranger.mac = "02000000BEEF"
+  sync(moved, nil, stranger)
+  T.eq("a device answering at the address doesn't get them", moved.conn.config["presencezone:200"], nil)
+  moved.conn:stop()
+  moved.conn:configure("192.0.2.24", "")
+  sync(moved)
+  T.eq(
+    "and they're still there when the driver's own device answers again",
+    Select(moved.conn.config, "presencezone:200", "name"),
+    "Room"
+  )
 end
 
 T.finish()
