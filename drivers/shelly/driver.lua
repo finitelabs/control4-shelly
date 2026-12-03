@@ -1297,6 +1297,10 @@ EC[BluProtocol.SPREAD] = function(params)
     answer("can't host")
     return
   end
+  if Select(connection, "config", "ble", "enable") == false then
+    answer("bluetooth off")
+    return
+  end
   local bluKey = Properties[BLU_KEY]
   blu:spread(addr, bluKey):next(function(result)
     showBluList(blu.found)

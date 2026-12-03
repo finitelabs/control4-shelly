@@ -75,6 +75,7 @@ BluProtocol.SPREAD_RESULTS = {
   ["needs key"] = "heard it, but it encrypts its reports: type its key in that Shelly's BLU Key and try again",
   busy = "was looking for BLU devices already; try again in a minute",
   ["can't host"] = "can't host BLU devices",
+  ["bluetooth off"] = "has Bluetooth turned off; turn it on in the Shelly app to host BLU devices",
   offline = "is not connected",
   unlicensed = "has no active license",
   failed = "could not add it",

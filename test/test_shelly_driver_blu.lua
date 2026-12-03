@@ -565,6 +565,14 @@ printed = {}
 s:answer("BTHome.AddDevice", { added = "bthomedevice:206" })
 T.eq("then answers", answered(), "added")
 T.truthy("and says why it added one", said("as its Shelly BLU asked"))
+config.ble = { enable = false }
+sync(config, status)
+looks = #s:calls("BTHome.StartDeviceDiscovery")
+ExecuteCommand(Protocol.SPREAD, { body = SerializeSafe({ addr = "02:00:00:00:b0:07", device = ASKER }) })
+T.eq("a Shelly with Bluetooth off says so", answered(), "bluetooth off")
+T.eq("without looking", #s:calls("BTHome.StartDeviceDiscovery"), looks)
+config.ble = nil
+sync(config, status)
 
 T.section("a Shelly that can't host")
 printed = {}

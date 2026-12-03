@@ -154,16 +154,11 @@ local function spread()
     log:print("The Shellys are looking for the device already")
     return
   end
-  gSpreading = {}
+  local hosts = {}
   for id in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
-    id = tointeger(id)
-    if id then
-      gSpreading[id] = true
-      Protocol.send(id, Protocol.SPREAD, { addr = device.addr, device = tointeger(C4:GetDeviceID()) })
-    end
+    hosts[#hosts + 1] = tointeger(id)
   end
-  if next(gSpreading) == nil then
-    gSpreading = nil
+  if #hosts == 0 then
     log:print("No Shelly driver is in the project")
     return
   end
@@ -171,8 +166,16 @@ local function spread()
     "Every Shelly looks for the device for %d seconds: press a button on it, or open and close it, while they look",
     Protocol.SCAN_SECONDS
   )
+  gSpreading = {}
+  for _, id in ipairs(hosts) do
+    gSpreading[id] = true
+  end
   SetTimer(SPREAD_TIMER, SPREAD_WAIT_MS, spreadDone)
   showStatus()
+  -- A Shelly driver can answer at once, so every one is waited on before the first is asked.
+  for _, id in ipairs(hosts) do
+    Protocol.send(id, Protocol.SPREAD, { addr = device.addr, device = tointeger(C4:GetDeviceID()) })
+  end
 end
 
 EC[Protocol.SPREAD_RESULT] = function(params)
