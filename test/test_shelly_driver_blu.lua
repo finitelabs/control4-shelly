@@ -389,6 +389,62 @@ sync(config, status)
 T.eq("its Shelly BLU is told it's gone", Select(toldTo(COMPANION, Protocol.GONE), 1, "addr"), HALL)
 T.eq("and its connection goes", bindings:getDynamicBinding(Blu.NAMESPACE, HALL), nil)
 
+T.section("a device only in the dynamic components, as on current firmware")
+local components = {
+  {
+    key = "bthomedevice:200",
+    config = { id = 200, addr = HALL, name = "Hall" },
+    status = { id = 200, rssi = -60, battery = 80 },
+  },
+  {
+    key = "bthomesensor:200",
+    config = { id = 200, addr = HALL, obj_id = 1, idx = 0 },
+    status = { id = 200, value = 80 },
+  },
+}
+s:answer("Shelly.GetComponents", { components = components, offset = 0, total = #components })
+hall = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
+T.eq("gets its connection", hall and hall.displayName, "Hall")
+told = {}
+sync(config, status)
+T.eq(
+  "which a fresh read of the settings, without it, keeps",
+  bindings:getDynamicBinding(Blu.NAMESPACE, HALL) ~= nil,
+  true
+)
+s:answer("Shelly.GetComponents", { components = {}, offset = 0, total = 0 })
+T.eq("until the components say it's gone", bindings:getDynamicBinding(Blu.NAMESPACE, HALL), nil)
+
+T.section("a dynamic-only device over a restart")
+do
+  sync(config, status)
+  s:answer("Shelly.GetComponents", { components = components, offset = 0, total = #components })
+  local before = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
+  ShimResetEvents()
+  ShimRestartDirector()
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  s = sockets[#sockets]
+  sync(config, status)
+  local after = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
+  T.eq(
+    "the first sync, before the components are read, keeps its connection",
+    after and after.bindingId,
+    before and before.bindingId
+  )
+  s:answer("Shelly.GetComponents", { components = components, offset = 0, total = #components })
+  T.eq(
+    "and the read keeps it",
+    Select(bindings:getDynamicBinding(Blu.NAMESPACE, HALL), "bindingId"),
+    before and before.bindingId
+  )
+  s:answer("Shelly.GetComponents", { components = {}, offset = 0, total = 0 })
+end
+
 T.section("a Shelly that can't host")
 printed = {}
 EC.Add_BLU_Devices()
