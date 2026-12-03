@@ -43,6 +43,7 @@ require("lib.utils")
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
 --- @field scanning boolean Whether a scan runs.
+--- @field scanId integer|nil Which scan was asked for last.
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
 --- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
 --- @field adding table<string, boolean> Each reading the Shelly is making a sensor for, or refused one, as
@@ -616,16 +617,26 @@ function Blu:scan(onFound)
       .new()
       :reject(string.format("The Shelly is still finishing its last scan; scan again in %d seconds", wait))
   end
+  -- The scan counts from the ask, so a stop sent before the Shelly answers still ends it.
+  self.scanning = true
+  self.found = {}
+  self.onFound = onFound
+  self.busyUntil = C4:GetTime() + Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS
+  local scanId = (self.scanId or 0) + 1
+  self.scanId = scanId
   return self.call("BTHome.StartDeviceDiscovery", { duration = Blu.SCAN_SECONDS }):next(function()
-    self.busyUntil = C4:GetTime() + Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS
-    self.scanning = true
-    self.found = {}
-    self.onFound = onFound
-    SetTimer(SCAN_TIMER, Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS, function()
-      self:_scanDone()
-    end)
+    if self.scanning and self.scanId == scanId then
+      SetTimer(SCAN_TIMER, Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS, function()
+        self:_scanDone()
+      end)
+    end
     return nil
   end, function(err)
+    if self.scanId == scanId then
+      self.scanning = false
+      self.onFound = nil
+      self.busyUntil = nil
+    end
     if Select(err, "code") == NO_HANDLER then
       return deferred.new():reject(
         "This Shelly can't host BLU devices. A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can;"

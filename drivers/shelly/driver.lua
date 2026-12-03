@@ -1008,16 +1008,18 @@ local function scanForBlu()
         log:print("Found %d BLU device(s); pick one in BLU Device to add it", #found)
       end
     end)
-    :next(function()
-      UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
-      UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
-      log:print(
-        "Looking for BLU devices for %d seconds; put each one in its pairing mode so it keeps sending",
-        Blu.SCAN_SECONDS
-      )
-    end, function(reason)
+    :next(nil, function(reason)
+      showBluList(blu.found)
       log:print("%s", tostring(reason))
     end)
+  if blu.scanning then
+    UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
+    UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+    log:print(
+      "Looking for BLU devices for %d seconds; put each one in its pairing mode so it keeps sending",
+      Blu.SCAN_SECONDS
+    )
+  end
 end
 
 --- Picking a found BLU device adds it to the Shelly, with BLU Key for one that encrypts its reports; picking one the
@@ -1027,12 +1029,13 @@ function OPC.BLU_Device(propertyValue)
   if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
     return
   end
-  if propertyValue == SCANNING_OPTION then
-    return
-  elseif propertyValue == STOP_SCAN_OPTION or propertyValue == ABORT_SCAN_OPTION then
+  if propertyValue == STOP_SCAN_OPTION or propertyValue == ABORT_SCAN_OPTION then
     if not blu:stopScan(propertyValue == ABORT_SCAN_OPTION) then
       showBluList(blu.found)
     end
+    return
+  elseif blu.scanning then
+    UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
     return
   end
   UpdateProperty(BLU_DEVICE, SELECT_OPTION)

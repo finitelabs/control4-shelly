@@ -395,6 +395,21 @@ T.eq(
   lists["BLU Device"],
   "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01)"
 )
+s:notify("NotifyEvent", { events = { { component = "bthome", event = "discovery_done", device_count = 1 } } })
+printed = {}
+OPC.BLU_Device(" --  Scan")
+T.eq("Scanning shows before the Shelly answers", shown["BLU Device"], " --  Scanning...")
+OPC.BLU_Device(" --  Scan")
+T.eq("Scan again while scanning keeps Scanning", shown["BLU Device"], " --  Scanning...")
+T.eq("and doesn't ask the Shelly twice", #s:calls("BTHome.StartDeviceDiscovery"), scans + 3)
+OPC.BLU_Device(" --  Abort Scan")
+T.truthy("Abort before the Shelly answers still stops it", said("nothing is listed"))
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+T.eq(
+  "and the Shelly's answer doesn't bring Scanning back",
+  lists["BLU Device"],
+  "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01)"
+)
 
 T.section("removing a device in BLU Device")
 local deletes = #s:calls("BTHome.DeleteDevice")
