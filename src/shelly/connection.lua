@@ -56,9 +56,10 @@ local STATUS = {
 --- @class ShellyConnection
 --- @field host string The device's address.
 --- @field info table|nil Shelly.GetDeviceInfo's result.
---- @field config table Shelly.GetConfig's result.
+--- @field config table Shelly.GetConfig's result, with each dynamic component's config once read.
 --- @field status table<string, table> Current status by component key.
 --- @field components table[] The device's dynamic components, as Shelly.GetComponents lists them, once read.
+--- @field componentsMac string|nil The MAC of the device the components are from.
 --- @field connected boolean Whether the device answered the last full sync.
 --- @field tlsPort integer|nil The port the device takes encrypted connections on, once it pointed there.
 --- @field opts table The callbacks and settings the connection was created with.
@@ -100,6 +101,23 @@ local function merge(target, delta)
   end
 end
 Connection.merge = merge
+
+local function same(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then
+    return a == b
+  end
+  for k, v in pairs(a) do
+    if not same(v, b[k]) then
+      return false
+    end
+  end
+  for k in pairs(b) do
+    if a[k] == nil then
+      return false
+    end
+  end
+  return true
+end
 
 --- Create a connection.
 --- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onComponents?: fun(conn: ShellyConnection), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
@@ -353,6 +371,33 @@ function Connection:_failed(err)
   self:_scheduleReconnect()
 end
 
+--- Carry the dynamic components' entries from the table a fresh GetConfig or GetStatus result replaces, which leaves
+--- them out, so they stay as last known until the next read of them says otherwise. A config not known yet, after a
+--- restart, comes from the components restored.
+--- @private
+--- @param result table A Shelly.GetConfig or Shelly.GetStatus result.
+--- @param previous table The config or status it replaces.
+--- @param restored? boolean Whether to fall back on the restored components' config.
+--- @return table result The same table.
+function Connection:_withComponents(result, previous, restored)
+  for _, component in ipairs(self.components) do
+    if result[component.key] == nil then
+      result[component.key] = previous[component.key]
+        or (restored and type(component.config) == "table" and RpcClient.stripNulls(component.config) or nil)
+    end
+  end
+  return result
+end
+
+--- Take the dynamic components a restarted driver kept, so its first sync, before they're read again, doesn't take
+--- them for removed. They're dropped when another device answers.
+--- @param mac string|nil The MAC of the device they're from.
+--- @param components table[]|nil Their keys and config, as components lists them.
+function Connection:restoreComponents(mac, components)
+  self.componentsMac = mac
+  self.components = type(components) == "table" and components or {}
+end
+
 --- @private
 function Connection:_sync()
   local generation = self.generation
@@ -365,17 +410,22 @@ function Connection:_sync()
     if generation ~= self.generation then
       return
     end
+    local mac = Select(info, "mac")
+    if mac ~= self.componentsMac then
+      self.components = {}
+    end
+    self.componentsMac = mac
     self.info = info or {}
     return self.rpc:call("Shelly.GetConfig"):next(function(config)
       if generation ~= self.generation then
         return
       end
-      self.config = config or {}
+      self.config = self:_withComponents(config or {}, self.config, true)
       return self.rpc:call("Shelly.GetStatus"):next(function(status)
         if generation ~= self.generation then
           return
         end
-        self.status = status or {}
+        self.status = self:_withComponents(status or {}, self.status)
         self.connected = true
         self.synced = true
         self.wssFailures = 0
@@ -405,7 +455,7 @@ function Connection:refresh()
   local generation = self.generation
   self.rpc:call("Shelly.GetStatus"):next(function(status)
     if generation == self.generation then
-      self.status = status or {}
+      self.status = self:_withComponents(status or {}, self.status)
       if self.opts.onSync then
         self.opts.onSync(self, false)
       end
@@ -442,7 +492,7 @@ function Connection:reloadConfig()
   local generation = self.generation
   self.rpc:call("Shelly.GetConfig"):next(function(config)
     if generation == self.generation then
-      self.config = config or {}
+      self.config = self:_withComponents(config or {}, self.config)
       if self.opts.onSync then
         self.opts.onSync(self, false)
       end
@@ -458,8 +508,10 @@ function Connection:reloadConfig()
 end
 
 --- Read the device's dynamic components, such as the virtual ones made in its app, a page at a time, then hand them to
---- onComponents. Their status joins the rest. A device that sleeps isn't asked, so it can go back to sleep, and one
---- whose firmware has no dynamic components answers with an error, which leaves them unread.
+--- onComponents. Their config and status join the rest, and a change to which there are or to their config syncs
+--- --- again: GetConfig and GetStatus leave out the dynamic ones, such as BLU devices and presence zones. A device that
+--- sleeps isn't asked, so it can go back to sleep, and one whose firmware has no dynamic components answers with an
+--- error, which leaves them unread.
 function Connection:loadComponents()
   if not self.opts.onComponents or self.sleepy or not self:isConnected() then
     return
@@ -480,9 +532,6 @@ function Connection:loadComponents()
       for _, component in ipairs(list) do
         if type(component) == "table" and type(component.key) == "string" then
           found[#found + 1] = component
-          if type(component.status) == "table" then
-            self.status[component.key] = RpcClient.stripNulls(component.status)
-          end
         end
       end
       local total = tointeger(Select(result, "total"))
@@ -490,8 +539,42 @@ function Connection:loadComponents()
       if total and #list > 0 and after < total then
         return page(after)
       end
+      local changed = false
+      local statusChanged = {}
+      local now = {}
+      for _, component in ipairs(found) do
+        now[component.key] = true
+        if type(component.config) == "table" then
+          local config = RpcClient.stripNulls(component.config)
+          if not same(self.config[component.key], config) then
+            self.config[component.key] = config
+            changed = true
+          end
+        end
+        if type(component.status) == "table" then
+          local status = RpcClient.stripNulls(component.status)
+          if not same(self.status[component.key], status) then
+            self.status[component.key] = status
+            statusChanged[#statusChanged + 1] = component.key
+          end
+        end
+      end
+      for _, component in ipairs(self.components) do
+        if not now[component.key] then
+          self.config[component.key] = nil
+          self.status[component.key] = nil
+          changed = true
+        end
+      end
       self.components = found
       self.opts.onComponents(self)
+      if changed and self.opts.onSync then
+        self.opts.onSync(self, false)
+      elseif self.opts.onChange then
+        for _, key in ipairs(statusChanged) do
+          self.opts.onChange(key, self.status[key])
+        end
+      end
       return nil
     end)
   end

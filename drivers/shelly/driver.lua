@@ -75,6 +75,8 @@ local MAC_PERSIST_KEY = "ShellyMac"
 local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 --- The device's generation, once known: 1 for Gen1, which the driver reads over HTTP.
 local GEN_PERSIST_KEY = "ShellyGen"
+--- The device's dynamic components' keys and config, with its MAC, for the first sync after a restart.
+local COMPONENTS_PERSIST_KEY = "ShellyComponents"
 
 --- Where a Gen1 device's CoIoT datagrams arrive: a UDP port of this driver's own, the first free one from
 --- COIOT_BASE_PORT plus the driver's id modulo COIOT_PORT_SPAN, so drivers on one controller don't collide.
@@ -340,6 +342,11 @@ local callbacks = {
   end,
   onComponents = function(conn)
     virtuals:sync(conn.components)
+    local kept = {}
+    for _, component in ipairs(conn.components) do
+      kept[#kept + 1] = { key = component.key, config = component.config }
+    end
+    persist:set(COMPONENTS_PERSIST_KEY, { mac = conn.componentsMac, components = kept })
   end,
   onEvent = function(event)
     battery:event(event)
@@ -410,8 +417,12 @@ local function withCallbacks(extra)
   return extra
 end
 
+local gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" }))
+local keptComponents = persist:get(COMPONENTS_PERSIST_KEY)
+gen2:restoreComponents(Select(keptComponents, "mac"), Select(keptComponents, "components"))
+
 connection = Link:new({
-  gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" })),
+  gen2 = gen2,
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
     coiotPeer = coiotPeer,

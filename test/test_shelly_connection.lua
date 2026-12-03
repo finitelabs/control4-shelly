@@ -617,5 +617,79 @@ do
   sync(h)
   T.eq("a connection with no use for them doesn't ask", h.socket():last().method, "Shelly.GetStatus")
 end
+do
+  T.section("dynamic components join the config, which GetConfig leaves them out of")
+  local h = newHarness({ components = true })
+  h.conn:configure("192.0.2.20", "")
+  sync(h)
+  local s = h.socket()
+  local syncs = #h.syncs
+  local zone = {
+    key = "presencezone:200",
+    config = { id = 200, name = "Room", enable = true },
+    status = { id = 200, value = false, num_objects = 0 },
+  }
+  s:reply({ components = { zone }, offset = 0, total = 1 })
+  T.eq("its config joins the rest", Select(h.conn.config, "presencezone:200", "name"), "Room")
+  T.eq("its status too", Select(h.conn.status, "presencezone:200", "num_objects"), 0)
+  T.eq("and the driver syncs again to see it", #h.syncs, syncs + 1)
+  T.eq("not as a reconnect", h.syncs[#h.syncs], false)
+
+  h.conn:loadComponents()
+  s:reply({ components = { zone }, offset = 0, total = 1 })
+  T.eq("the same again doesn't sync again", #h.syncs, syncs + 1)
+
+  h.conn:reloadConfig()
+  s:reply({ sys = {} })
+  T.eq(
+    "a fresh GetConfig keeps it until the components are read",
+    Select(h.conn.config, "presencezone:200", "name"),
+    "Room"
+  )
+  zone.config.name = "Desk"
+  s:reply({ components = { zone }, offset = 0, total = 1 })
+  T.eq("a changed config is taken", Select(h.conn.config, "presencezone:200", "name"), "Desk")
+  T.eq("and synced", #h.syncs, syncs + 3)
+
+  s:notify('{"src":"dev","method":"NotifyStatus","params":{"presencezone:200":{"value":true,"num_objects":1}}}')
+  local changes = #h.changes
+  h.conn:refresh()
+  s:reply({ wifi = {} })
+  T.eq(
+    "a fresh GetStatus keeps its live status, not the last read's",
+    Select(h.conn.status, "presencezone:200", "value"),
+    true
+  )
+  s:reply({ components = { zone }, offset = 0, total = 1 })
+  T.eq("the read's status is taken", Select(h.conn.status, "presencezone:200", "value"), false)
+  T.eq("and reported as a change", Select(h.changes, changes + 1, "key"), "presencezone:200")
+  T.eq("without a sync", #h.syncs, syncs + 4)
+
+  h.conn:loadComponents()
+  s:reply({ components = {}, offset = 0, total = 0 })
+  T.eq("one that's gone leaves the config", h.conn.config["presencezone:200"], nil)
+  T.eq("and the status", h.conn.status["presencezone:200"], nil)
+  T.eq("and syncs", #h.syncs, syncs + 5)
+end
+do
+  T.section("dynamic components kept over a restart")
+  local zone = { key = "presencezone:200", config = { id = 200, name = "Room" } }
+  local h = newHarness({ components = true })
+  h.conn:restoreComponents(INFO.mac, { zone })
+  h.conn:configure("192.0.2.22", "")
+  sync(h)
+  T.eq(
+    "the first sync has the kept config before they're read",
+    Select(h.conn.config, "presencezone:200", "name"),
+    "Room"
+  )
+
+  local other = newHarness({ components = true })
+  other.conn:restoreComponents("02000000BEEF", { zone })
+  other.conn:configure("192.0.2.23", "")
+  sync(other)
+  T.eq("another device's aren't used", other.conn.config["presencezone:200"], nil)
+  T.eq("and are dropped", #other.conn.components, 0)
+end
 
 T.finish()
