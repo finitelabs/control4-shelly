@@ -1,5 +1,6 @@
 -- Tests for drivers/shelly_shade/driver.lua's side of the Shelly connection that lib.blind's own tests leave out:
--- Calibrated, the Calibrate action, a tilt shown as a louver, and the shade online and offline with the Shelly.
+-- Calibrated, Calibrate and its Device Specific Actions entry, a tilt shown as a louver, and the shade online and
+-- offline with the Shelly.
 --
 -- Run from the driver root:
 --   make test
@@ -83,6 +84,12 @@ T.section("Calibrate")
 proxied = {}
 ExecuteCommand("Calibrate", {})
 T.eq("asks the Shelly driver to calibrate the cover", sentTo(SHELLY), { "CALIBRATE" })
+proxied = {}
+updates["Device Specific Actions"] = nil
+Properties["Device Specific Actions"] = "Calibrate"
+OnPropertyChanged("Device Specific Actions")
+T.eq("so does picking it in Device Specific Actions", sentTo(SHELLY), { "CALIBRATE" })
+T.eq("which goes back to (Select)", updates["Device Specific Actions"], "(Select)")
 
 T.section("commands")
 tell(LIFT, { level = 40, moving = "stopped" })

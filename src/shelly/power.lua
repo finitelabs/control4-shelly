@@ -111,6 +111,9 @@ local function meters(status)
   return type(status) == "table" and tonumber(status.apower) ~= nil
 end
 
+--- The group the levels show under, hidden while none shows.
+Power.LABEL = "Power"
+
 --- @param n integer
 --- @return string inUse
 --- @return string idle
@@ -164,6 +167,7 @@ function Power:hideLevels()
   for n = 1, Power.LEVEL_OUTPUTS do
     showLevels(n, false)
   end
+  C4:SetPropertyAttribs(Power.LABEL, constants.HIDE_PROPERTY)
 end
 
 --- @param item ShellyMeter
@@ -274,9 +278,12 @@ function Power:sync(config, status)
       programming.dropEvent(Power.EVENTS_NAMESPACE, key)
     end
   end
+  local any = false
   for n = 1, Power.LEVEL_OUTPUTS do
     showLevels(n, numbers[n] == true)
+    any = any or numbers[n] == true
   end
+  C4:SetPropertyAttribs(Power.LABEL, any and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
   for key, item in pairs(live) do
     -- A saved reading the output no longer gives, such as returned energy after a firmware change, goes too
     for _, reading in ipairs(READINGS) do

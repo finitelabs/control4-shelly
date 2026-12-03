@@ -94,6 +94,7 @@ T.section("hidden until an output meters")
 power:hideLevels()
 T.eq("In Use Level hidden", attribs["Output 1 In Use Level"], constants.HIDE_PROPERTY)
 T.eq("Idle Level hidden", attribs["Output 4 Idle Level"], constants.HIDE_PROPERTY)
+T.eq("and the Power heading", attribs["Power"], constants.HIDE_PROPERTY)
 
 T.section("variables")
 power:sync(config2pm({ nil, "Kettle" }), {
@@ -110,6 +111,7 @@ T.eq("no returned energy where the device has none", Variables["OUTPUT_1_RETURNE
 T.eq("no variables for an input", Variables["INPUT_1_POWER"], nil)
 T.eq("levels shown for a metering output", attribs["Output 2 In Use Level"], constants.SHOW_PROPERTY)
 T.eq("not for one the device lacks", attribs["Output 3 In Use Level"], constants.HIDE_PROPERTY)
+T.eq("the Power heading shown with them", attribs["Power"], constants.SHOW_PROPERTY)
 
 sets = {}
 power:changed("switch:0", metered(0, { apower = 12.31, current = 0.1049, aenergy = { total = 1234.5678 } }))

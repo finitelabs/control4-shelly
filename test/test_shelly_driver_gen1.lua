@@ -91,6 +91,10 @@ local visible = {}
 function C4:SetPropertyAttribs(name, attrib)
   visible[name] = attrib == 0
 end
+local lists = {}
+function C4:UpdatePropertyList(name, value)
+  lists[name] = value
+end
 
 local proxied = {}
 function C4:SendToProxy(idBinding, command)
@@ -183,7 +187,12 @@ end
 T.truthy("on a UDP listener", udp and udp.udp == true and udp.identifier == "shelly-coiot")
 
 T.section("Gen1: Use This Controller for Updates")
-ExecuteCommand("LUA_ACTION", { ACTION = "Gen1_Use_This_Controller_for_Updates" })
+T.contains(
+  "is in Device Specific Actions on a Gen1",
+  lists["Device Specific Actions"],
+  "Gen1: Use This Controller for Updates"
+)
+OPC.Device_Specific_Actions("Gen1: Use This Controller for Updates")
 T.contains("sets this controller as the peer", waiting("coiot_peer").url, "coiot_peer=192.0.2.1%3A" .. udp.port)
 local peered = {}
 for k, v in pairs(SETTINGS) do

@@ -119,6 +119,8 @@ function System:new(call, onUpdateAvailable, modes)
     -- What an update is doing or did, shown in place of the offer, and whether that is a failure, kept until the next try.
     progress = nil,
     failed = false,
+    -- Called each time Firmware Update is shown, so what follows the offer can follow it.
+    onShown = nil,
     mode = nil,
     modeNames = nil,
     changingTo = nil,
@@ -155,6 +157,9 @@ function System:_show()
     end
   end
   UpdateProperty(System.FIRMWARE_UPDATE, text or "")
+  if self.onShown then
+    self.onShown()
+  end
 end
 
 --- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told.

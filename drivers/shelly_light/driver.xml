@@ -95,8 +95,30 @@
         <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
       </property>
       <!-- #endif -->
+      <property>
+        <name>Device</name>
+        <type>LABEL</type>
+        <default>Device Settings</default>
+      </property>
+      <property>
+        <name>Device Specific Actions</name>
+        <type>DYNAMIC_LIST</type>
+        <description>Pick an action for this light; it lists only what its Shelly can do.</description>
+      </property>
+      <property>
+        <name>Calibrated</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+        <description>'Yes' once the dimmer has learned its load; 'No' until it is calibrated.</description>
+      </property>
     </properties>
-    <commands/>
+    <commands>
+      <command>
+        <name>Calibrate</name>
+        <description>Calibrate NAME</description>
+      </command>
+    </commands>
     <actions>
       <!-- #ifdef DRIVERCENTRAL -->
       <action>

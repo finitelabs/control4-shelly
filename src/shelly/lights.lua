@@ -22,12 +22,17 @@ require("lib.utils")
 --- @field config table<string, table> Its components' config, by component key.
 --- @field status table<string, table> Its components' last status, by component key.
 --- @field white boolean|nil A joined light's part last lit or set: true for its whites, false for its color.
+--- @field watching boolean|nil Whether its calibration is being read again.
 
 --- @class ShellyLights
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @field connected fun(): boolean Whether the device is connected.
 --- @field items table<string, ShellyLightItem> The lights, by connection key.
 --- @field parts table<string, ShellyLightItem> The lights, by each of their component keys.
+--- @field methods table<string, boolean>|nil The device's RPC methods, once asked while connected.
+--- @field reading boolean|nil Whether the method list is being asked for.
+--- @field replace fun(key: string, status: table) Replaces a component's whole status.
+--- @field generation integer Counts lost connections, so an answer from an older one is dropped.
 local Lights = {}
 Lights.__index = Lights
 
@@ -35,6 +40,13 @@ Lights.BINDINGS_NAMESPACE = "light"
 
 -- The order lights are numbered in, by kind.
 local KIND_ORDER = { light = 1, rgb = 2, rgbw = 3, cct = 4, rgbcct = 5 }
+
+-- The JSON-RPC error code for a method the device doesn't have.
+local NO_SUCH_METHOD = -32601
+
+-- How often a calibrating dimmer's status is read again, and the timer that does it, by light id.
+local CALIBRATION_READ_MS = 5000
+local CALIBRATION_TIMER = "ShellyLightCalibration"
 
 -- The RPC method that sets each kind of component.
 local SET_METHOD = { light = "Light.Set", rgb = "RGB.Set", rgbw = "RGBW.Set", cct = "CCT.Set" }
@@ -95,13 +107,19 @@ end
 
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
+--- @param replace? fun(key: string, status: table) Replaces a component's whole status, as a full status report
+--- would; when not given, the lights take it alone.
 --- @return ShellyLights lights
-function Lights:new(call, connected)
+function Lights:new(call, connected, replace)
   local instance = setmetatable({}, self)
   instance.call = call
   instance.connected = connected or function()
     return true
   end
+  instance.replace = replace or function(key, status)
+    instance:changed(key, status)
+  end
+  instance.generation = 0
   instance.items = {}
   instance.parts = {}
   return instance
@@ -125,17 +143,48 @@ local function whiteRange(item)
   return DEFAULT_MIN_K, DEFAULT_MAX_K
 end
 
+--- Whether a dimmer can learn its load, whether it has, and whether it is learning it now. A device says so in its
+--- method list, and an uncalibrated or calibrating one in its status too, which covers a list not yet read.
+--- @param item ShellyLightItem
+--- @param methods table<string, boolean>|nil
+--- @return boolean calibrates
+--- @return boolean|nil calibrated
+--- @return boolean|nil calibrating
+function Lights.calibration(item, methods)
+  if item.kind ~= "light" then
+    return false, nil, nil
+  end
+  local status = item.status["light:" .. item.id]
+  local uncalibrated = false
+  local flags = Select(status, "flags")
+  if type(flags) == "table" then
+    for _, flag in ipairs(flags) do
+      uncalibrated = uncalibrated or flag == "uncalibrated"
+    end
+  end
+  local calibrating = type(Select(status, "calibration")) == "table"
+  if not (Select(methods, "Light.Calibrate") or uncalibrated or calibrating) then
+    return false, nil, nil
+  end
+  return true, not (uncalibrated or calibrating), calibrating
+end
+
 --- @param item ShellyLightItem
 --- @param maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
+--- @param methods table<string, boolean>|nil The device's RPC methods, once read.
 --- @return ShellyLightInfo
-function Lights.info(item, maxFadeMs)
+function Lights.info(item, maxFadeMs, methods)
   local minK, maxK = whiteRange(item)
+  local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
   return {
     kind = item.kind,
     color = item.kind == "rgb" or item.kind == "rgbw" or item.kind == "rgbcct",
     minK = minK,
     maxK = maxK,
     maxFadeMs = maxFadeMs,
+    calibrates = calibrates,
+    calibrated = calibrated,
+    calibrating = calibrating,
   }
 end
 
@@ -255,7 +304,7 @@ function Lights:tell(item)
     return
   end
   SendToProxy(item.bindingId, Protocol.STATE, {
-    light = SerializeSafe(Lights.info(item, self.maxFadeMs)),
+    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.methods)),
     state = SerializeSafe(state),
   }, "NOTIFY")
 end
@@ -370,6 +419,94 @@ function Lights:set(item, set)
   end
 end
 
+--- Have a dimmer learn its load. The device dims through its range, and reports the result in its status.
+--- @param item ShellyLightItem
+function Lights:calibrate(item)
+  if not Lights.calibration(item, self.methods) then
+    log:warn("%s: not calibrating, the Shelly can't calibrate this light", item.name)
+    return
+  end
+  if not self.connected() then
+    log:warn("%s: not calibrating, the Shelly is not connected", item.name)
+    return
+  end
+  log:print("%s: calibrating; the light dims through its range to learn its load", item.name)
+  self.call("Light.Calibrate", { id = item.id }):next(nil, function(err)
+    log:warn("%s: the Shelly refused to calibrate: %s", item.name, tostring(err and err.message))
+    return nil
+  end)
+end
+
+--- Read the device's method list once per connection, when it has a dimmer, then tell the lights what it shows.
+function Lights:_readMethods()
+  if self.methods or self.reading then
+    return
+  end
+  local dims = false
+  for _, item in pairs(self.items) do
+    dims = dims or item.kind == "light"
+  end
+  if not dims then
+    return
+  end
+  self.reading = true
+  local generation = self.generation
+  self.call("Shelly.ListMethods", {}):next(function(result)
+    if generation ~= self.generation then
+      return
+    end
+    local methods = {}
+    local list = Select(result, "methods")
+    for _, method in ipairs(type(list) == "table" and list or {}) do
+      methods[method] = true
+    end
+    self.reading, self.methods = false, methods
+    for _, item in pairs(self.items) do
+      self:tell(item)
+    end
+  end, function(err)
+    if generation ~= self.generation then
+      return nil
+    end
+    log:info("The Shelly did not list its methods: %s", tostring(err and err.message))
+    -- A device without the method has no list to read again; any other failure is read again at the next sync.
+    self.reading = false
+    if Select(err, "code") == NO_SUCH_METHOD then
+      self.methods = {}
+    end
+    return nil
+  end)
+end
+
+--- While a dimmer calibrates, read its status again now and then: the device may drop the progress from its status
+--- without a report that says so, and a merged report would keep it.
+--- @param item ShellyLightItem
+function Lights:_watch(item)
+  local key = "light:" .. item.id
+  if item.watching or item.kind ~= "light" or type(Select(item.status, key, "calibration")) ~= "table" then
+    return
+  end
+  item.watching = true
+  SetTimer(CALIBRATION_TIMER .. item.id, CALIBRATION_READ_MS, function()
+    item.watching = false
+    if self.items[key] ~= item or not self.connected() then
+      return
+    end
+    local generation = self.generation
+    self.call("Light.GetStatus", { id = item.id }):next(function(status)
+      if generation == self.generation and self.items[key] == item and type(status) == "table" then
+        self.replace(key, status)
+      end
+    end, function(err)
+      log:debug("%s: the Shelly did not report the calibration: %s", item.name, tostring(err and err.message))
+      if generation == self.generation then
+        self:_watch(item)
+      end
+      return nil
+    end)
+  end)
+end
+
 --- Add or rename a light's connection, and take its Shelly Light's messages.
 --- @param key string
 --- @param kind ShellyLightKind
@@ -395,6 +532,8 @@ function Lights:_add(key, kind, id, name)
       self:set(item, DeserializeSafe(Select(params, "body")))
     elseif command == Protocol.REFRESH then
       self:tell(item)
+    elseif command == Protocol.CALIBRATE then
+      self:calibrate(item)
     end
   end
   OBC[binding.bindingId] = function(_, _, bound)
@@ -485,7 +624,9 @@ function Lights:sync(config, status)
   end
   for _, item in pairs(self.items) do
     self:tell(item)
+    self:_watch(item)
   end
+  self:_readMethods()
 end
 
 --- Tell a light's Shelly Light about a component's new status, when it is one of its parts.
@@ -496,12 +637,20 @@ function Lights:changed(key, status)
   if item and type(status) == "table" then
     item.status[key] = status
     self:tell(item)
+    self:_watch(item)
   end
 end
 
 --- The device can't be reached: tell every Shelly Light.
 function Lights:lost()
+  -- Firmware may change while it is away.
+  self.methods, self.reading = nil, false
+  self.generation = self.generation + 1
   for _, item in pairs(self.items) do
+    if item.watching then
+      CancelTimer(CALIBRATION_TIMER .. item.id)
+      item.watching = false
+    end
     if item.bindingId then
       SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
     end

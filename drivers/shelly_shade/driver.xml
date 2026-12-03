@@ -108,6 +108,11 @@
         <description>'Yes' once the cover has learned its travel, so it has a position.</description>
       </property>
       <property>
+        <name>Device Specific Actions</name>
+        <type>DYNAMIC_LIST</type>
+        <description>Pick an action for this shade; it lists only what its Shelly can do.</description>
+      </property>
+      <property>
         <name>Reverse Direction</name>
         <type>LIST</type>
         <items>
@@ -126,10 +131,6 @@
       </command>
     </commands>
     <actions>
-      <action>
-        <name>Calibrate</name>
-        <command>Calibrate</command>
-      </action>
       <!-- #ifdef DRIVERCENTRAL -->
       <action>
         <name>Diagnostics Snapshot</name>

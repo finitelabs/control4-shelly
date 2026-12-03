@@ -46,9 +46,47 @@ local light = Light.new(adapter, {
 -- Whether the Shelly driver has told this light where it is since the last load, bind or loss.
 local gConnected = false
 
+-- The light's calibration, as the Shelly driver last told it.
+--- @type { calibrates: boolean, calibrated: boolean|nil, calibrating: boolean|nil }
+local gCalibration = { calibrates = false }
+
+local DEVICE_PROPERTIES = { "Device", "Device Specific Actions", "Calibrated" }
+local DEVICE_ACTIONS = "Device Specific Actions"
+local SELECT_OPTION = "(Select)"
+local CALIBRATE_ACTION = "Calibrate"
+local NOT_CALIBRATED = "Not calibrated: pick Calibrate in Device Specific Actions"
+
 --- @param status string
 local function updateStatus(status)
   UpdateProperty("Driver Status", status)
+end
+
+--- The status while connected: calibration that still needs doing shows over plain "Connected".
+--- @return string
+local function connectedStatus()
+  if gCalibration.calibrating then
+    return "Calibrating"
+  elseif gCalibration.calibrates and gCalibration.calibrated == false then
+    return NOT_CALIBRATED
+  end
+  return "Connected"
+end
+
+--- Show the Device group only on a light whose Shelly can calibrate it, with whether it is.
+--- @param info ShellyLightInfo
+local function showCalibration(info)
+  gCalibration = {
+    calibrates = info.calibrates == true,
+    calibrated = info.calibrated,
+    calibrating = info.calibrating == true,
+  }
+  for _, name in ipairs(DEVICE_PROPERTIES) do
+    C4:SetPropertyAttribs(name, gCalibration.calibrates and 0 or 1)
+  end
+  if gCalibration.calibrates then
+    local shown = gCalibration.calibrating and "Calibrating" or (gCalibration.calibrated and "Yes" or "No")
+    UpdateProperty("Calibrated", shown)
+  end
 end
 
 --- Show the light's power and energy, while it meters.
@@ -105,6 +143,9 @@ function OnDriverLateInit()
   end
   gInitialized = true
   updateStatus("Disconnected")
+  UpdatePropertyList(DEVICE_ACTIONS, SELECT_OPTION .. "," .. CALIBRATE_ACTION)
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  showCalibration({ calibrates = false })
   light:start()
 end
 
@@ -180,6 +221,34 @@ function OPC.Log_Level(propertyValue)
   log:setLogLevel(propertyValue)
 end
 
+function OPC.Device_Specific_Actions(propertyValue)
+  log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
+  if not gInitialized or propertyValue ~= CALIBRATE_ACTION then
+    return
+  end
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  EC.Calibrate()
+end
+
+---------------------------------------------------------------------------
+-- Actions
+---------------------------------------------------------------------------
+
+--- Have the dimmer learn its load: it dims through its range, and shows Calibrated 'Yes' once done.
+function EC.Calibrate()
+  log:trace("EC.Calibrate()")
+  if not gConnected then
+    log:print("Not calibrating: the Shelly driver has not reached the light")
+    return
+  end
+  if not gCalibration.calibrates then
+    log:print("Not calibrating: this light's Shelly can't calibrate it")
+    return
+  end
+  log:print("Calibrating; the light dims through its range to learn its load")
+  SendToProxy(SHELLY_BINDING, Protocol.CALIBRATE, {}, "NOTIFY")
+end
+
 ---------------------------------------------------------------------------
 -- The Shelly connection
 ---------------------------------------------------------------------------
@@ -197,9 +266,12 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     return
   end
   light:declare(adapter:declare(info))
-  if not gConnected then
-    gConnected = true
-    updateStatus("Connected")
+  local before = gConnected and connectedStatus() or nil
+  showCalibration(info)
+  gConnected = true
+  local status = connectedStatus()
+  if status ~= before then
+    updateStatus(status)
   end
   light:report(adapter:report(state))
   showMetering(state)

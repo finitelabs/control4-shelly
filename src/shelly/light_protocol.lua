@@ -8,6 +8,7 @@
 --- Shelly Light to Shelly driver:
 ---   ENTITY_COMMAND    { body = ShellyLightSet } Put the light somewhere.
 ---   REFRESH_STATE     {} Send UPDATE_STATE now, when the device is reached.
+---   CALIBRATE         {} Have the dimmer learn its load (Light.Calibrate), on a light whose info says it calibrates.
 
 --- @class ShellyLightInfo
 --- @field kind ShellyLightKind
@@ -15,6 +16,9 @@
 --- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
 --- @field maxK integer|nil Its coolest white in Kelvin.
 --- @field maxFadeMs integer|nil The longest fade the device runs, on one that has a limit below the proxy's.
+--- @field calibrates boolean The device can learn the light's load: a dimmer that has Light.Calibrate.
+--- @field calibrated boolean|nil Whether it has learned it, on a light that calibrates.
+--- @field calibrating boolean|nil Whether it is learning it now, on a light that calibrates.
 
 --- @class ShellyLightState
 --- @field on boolean
@@ -45,6 +49,7 @@ LightProtocol.STATE = "UPDATE_STATE"
 LightProtocol.OFFLINE = "UPDATE_DISCONNECT"
 LightProtocol.SET = "ENTITY_COMMAND"
 LightProtocol.REFRESH = "REFRESH_STATE"
+LightProtocol.CALIBRATE = "CALIBRATE"
 
 --- The Shelly Light's driver file, which the Shelly driver adds for each light.
 LightProtocol.FILE = "shelly_light.c4z"

@@ -136,9 +136,9 @@
       </property>
       <!-- #endif -->
       <property>
-        <name>Device Settings</name>
+        <name>Connection</name>
         <type>LABEL</type>
-        <default>Device Settings</default>
+        <default>Connection Settings</default>
       </property>
       <property>
         <name>Device</name>
@@ -165,18 +165,6 @@
         <password>true</password>
       </property>
       <property>
-        <name>BLU Device</name>
-        <type>DYNAMIC_LIST</type>
-        <description>Pick ' --  Scan' to look for BLU devices, a [  ] device to add it, or an [X] device to remove it.</description>
-      </property>
-      <property>
-        <name>BLU Key</name>
-        <type>STRING</type>
-        <default/>
-        <description>An encrypted BLU device's key, from the Shelly app.</description>
-        <password>true</password>
-      </property>
-      <property>
         <name>Webhook Port</name>
         <type>STRING</type>
         <default/>
@@ -189,7 +177,35 @@
         <readonly>true</readonly>
       </property>
       <property>
+        <name>Encrypted Connection</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Signal Strength</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Device Settings</name>
+        <type>LABEL</type>
+        <default>Device Settings</default>
+      </property>
+      <property>
+        <name>Device Specific Actions</name>
+        <type>DYNAMIC_LIST</type>
+        <description>Pick an action for this Shelly; it lists only what this device can do.</description>
+      </property>
+      <property>
         <name>Model</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>MAC Address</name>
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
@@ -218,31 +234,6 @@
         <description>The firmware 'Update Firmware' installs.</description>
       </property>
       <property>
-        <name>CoIoT Peer</name>
-        <type>STRING</type>
-        <default/>
-        <readonly>true</readonly>
-        <description>Where a Gen1 Shelly sends its CoIoT updates.</description>
-      </property>
-      <property>
-        <name>Encrypted Connection</name>
-        <type>STRING</type>
-        <default/>
-        <readonly>true</readonly>
-      </property>
-      <property>
-        <name>Signal Strength</name>
-        <type>STRING</type>
-        <default/>
-        <readonly>true</readonly>
-      </property>
-      <property>
-        <name>MAC Address</name>
-        <type>STRING</type>
-        <default/>
-        <readonly>true</readonly>
-      </property>
-      <property>
         <name>Device Mode</name>
         <type>DYNAMIC_LIST</type>
         <description>The Shelly's mode; changing it restarts the Shelly.</description>
@@ -253,6 +244,35 @@
         <default/>
         <readonly>true</readonly>
         <description>For a Shelly that can run Zigbee. While it does, it hosts no BLU devices.</description>
+      </property>
+      <property>
+        <name>CoIoT Peer</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+        <description>Where a Gen1 Shelly sends its CoIoT updates.</description>
+      </property>
+      <property>
+        <name>BLU</name>
+        <type>LABEL</type>
+        <default>BLU Settings</default>
+      </property>
+      <property>
+        <name>BLU Device</name>
+        <type>DYNAMIC_LIST</type>
+        <description>Pick ' --  Scan' to look for BLU devices, a [  ] device to add it, or an [X] device to remove it.</description>
+      </property>
+      <property>
+        <name>BLU Key</name>
+        <type>STRING</type>
+        <default/>
+        <description>An encrypted BLU device's key, from the Shelly app.</description>
+        <password>true</password>
+      </property>
+      <property>
+        <name>Power</name>
+        <type>LABEL</type>
+        <default>Power Settings</default>
       </property>
       <property>
         <name>Output 1 In Use Level</name>
@@ -331,18 +351,6 @@
       <action>
         <name>Set Up Connected Devices</name>
         <command>Set_Up_Connected_Devices</command>
-      </action>
-      <action>
-        <name>Update Firmware</name>
-        <command>Update_Firmware</command>
-      </action>
-      <action>
-        <name>Restart Device</name>
-        <command>Restart_Device</command>
-      </action>
-      <action>
-        <name>Gen1: Use This Controller for Updates</name>
-        <command>Gen1_Use_This_Controller_for_Updates</command>
       </action>
       <!-- #ifdef DRIVERCENTRAL -->
       <action>

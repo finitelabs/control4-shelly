@@ -43,7 +43,9 @@ Navigator, keypads and programming like any other Control4 blind.
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
+  <!-- #ifdef DRIVERCENTRAL -->
   - [Driver Actions](#driver-actions)
+  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
 - [Support](#support)
@@ -73,10 +75,11 @@ Connected Devices** action on the Shelly driver does the same on demand. To set
 one up by hand, add this driver and bind its **Shelly** connection to a **Shade
 N** or **Shade N Tilt** connection of the Shelly driver.
 
-Calibrate the cover in the Shelly app, or with [Calibrate](#calibrate), before
-using it. A cover that has not learned its travel opens, closes and stops, and
-shows only open, closed or part way; once calibrated it shows its level and can
-be sent to any level.
+Calibrate the cover in the Shelly app, or with 'Calibrate' in
+[Device Specific Actions](#device-specific-actions), before using it. A cover
+that has not learned its travel opens, closes and stops, and shows only open,
+closed or part way; once calibrated it shows its level and can be sent to any
+level.
 
 **Driver Status** reads `Connected` once the Shelly driver has told the shade
 where it is. While the Shelly can't be reached the shade shows offline in
@@ -194,7 +197,19 @@ address is removed.
 #### Calibrated (read-only)
 
 `Yes` once the cover has learned its travel, so it has a position; `No` until
-then. See [Calibrate](#calibrate).
+then. See 'Calibrate' in [Device Specific Actions](#device-specific-actions).
+
+#### Device Specific Actions
+
+Pick an action for this shade; it goes back to `(Select)` once the action
+starts.
+
+- 'Calibrate': has the cover learn its travel. The motor runs it to one end and
+  back, and the cover has a position once it is done.
+
+> [!WARNING]
+> The cover moves end to end while it calibrates. Make sure nothing is in its
+> way.
 
 #### Reverse Direction \[ **_No_** | Yes | Level Only \]
 
@@ -203,9 +218,9 @@ then. See [Calibrate](#calibrate).
 Shelly app's own direction setting is the better fix where it does the job; this
 one is for a shade already set up and programmed.
 
-## Driver Actions
-
 <!-- #ifdef DRIVERCENTRAL -->
+
+## Driver Actions
 
 ### Diagnostics Snapshot
 
@@ -213,15 +228,6 @@ Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
 Monitoring is Enabled.
 
 <!-- #endif -->
-
-### Calibrate
-
-Has the cover learn its travel: the motor runs it to one end and back, and the
-cover has a position once it is done.
-
-> [!WARNING]
-> The cover moves end to end while it calibrates. Make sure nothing is in its
-> way.
 
 ## Connections
 
@@ -237,8 +243,9 @@ shows as a louver.
 
 # <span style="color:#4594D1">Programming</span>
 
-The shade's events, conditionals, variables and commands are Control4's own for
-a blind.
+The shade's events, conditionals and variables are Control4's own for a blind.
+Its commands are a blind's, plus **Calibrate**, which does what 'Calibrate' in
+[Device Specific Actions](#device-specific-actions) does.
 
 # <span style="color:#4594D1">Support</span>
 

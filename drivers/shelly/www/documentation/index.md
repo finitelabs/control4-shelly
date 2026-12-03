@@ -52,7 +52,10 @@ reports to the driver when it wakes instead; see
   - [Driver Properties](#driver-properties)
     - [Cloud Settings](#cloud-settings)
     - [Driver Settings](#driver-settings)
+    - [Connection Settings](#connection-settings)
     - [Device Settings](#device-settings)
+    - [BLU Settings](#blu-settings)
+    - [Power Settings](#power-settings)
   - [Driver Actions](#driver-actions)
   - [Connections](#connections)
   - [Battery Shellys](#battery-shellys)
@@ -110,6 +113,7 @@ of a multi-channel controller.
 - On, off and level, with ramps
 - Full color and tunable white where the light has them
 - Power and energy variables on a light that meters
+- Calibration from Composer or programming, on a dimmer that learns its load
 
 ## Shelly Shade
 
@@ -366,7 +370,7 @@ address is removed.
 
 <!-- #endif -->
 
-### Device Settings
+### Connection Settings
 
 #### Device
 
@@ -403,25 +407,6 @@ unless it was changed on the device's web page.
 The device's password, if one is set in the Shelly app or the device's web page.
 Leave it blank for a device without one.
 
-#### BLU Device
-
-Shows only on a Shelly that can host BLU devices. It lists the BLU devices the
-Shelly has, each marked [X], then those the last scan found that it doesn't have
-yet, each marked [ ]. Pick a [ ] device to add it to the Shelly, or an [X]
-device to remove it; see [BLU Devices](#blu-devices).
-
-Pick ' -- Scan' to have the Shelly look for BLU devices for 30 seconds. While it
-looks, the list shows ' -- Scanning...', ' -- Stop Scan', which ends the scan
-early and lists what it found, and ' -- Abort Scan', which ends it and lists
-nothing new.
-
-#### BLU Key
-
-Shows with **BLU Device**. For a BLU device that encrypts its reports, its key
-from the Shelly app, typed before picking the device in **BLU Device**. The
-driver clears it as soon as a device is picked, whether the add works or not,
-and never writes it to the log.
-
 #### Webhook Port
 
 Shows only for a battery Shelly. The port on the controller that the device
@@ -451,9 +436,49 @@ Displays the state of the connection to the device:
   Shelly took the address. The driver stops talking to it and looks for its own
   device on the network.
 
+#### Encrypted Connection (read-only)
+
+Displays `Yes` when the driver is connected to the device over an encrypted
+connection, and `No` otherwise. The driver picks this on its own: a Shelly that
+came with firmware 2.0 or later takes only encrypted connections, and there is
+nothing to set.
+
+#### Signal Strength (read-only)
+
+Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
+
+### Device Settings
+
+#### Device Specific Actions
+
+Pick an action for this Shelly. The list holds only what this device can do, and
+goes back to `(Select)` once an action starts. It hides when the device has
+none.
+
+- 'Update Firmware': shows while the Shelly offers newer firmware. Checks for
+  new firmware, then has the Shelly install the newest on **Firmware Channel**.
+  The Shelly restarts once the update is in, and the driver reconnects and shows
+  the new version in **Firmware**. The Lua tab and **Firmware Update** show its
+  progress. The driver never updates a Shelly unless this is picked.
+- 'Restart Device': shows on any Shelly that doesn't sleep. Restarts the Shelly.
+  The driver reconnects once it is back.
+- 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes
+  this controller the device's CoIoT peer, so it reports changes at once. Pick
+  'Restart Device' afterwards; the device takes the peer only when it restarts.
+  The device then stops multicasting CoIoT, so other systems reading it, such as
+  home automation hubs, lose its pushed changes. See
+  [Gen1 Shellys](#gen1-shellys).
+
+'Update Firmware' and 'Restart Device' can also be run from programming, as can
+**Refresh Device**; see [Commands](#commands).
+
 #### Model (read-only)
 
 Displays the device's model and generation, as the device reports it.
+
+#### MAC Address (read-only)
+
+Displays the device's hardware address.
 
 #### Firmware (read-only)
 
@@ -470,31 +495,9 @@ Shelly's reason until the next check or update.
 
 #### Firmware Channel \[ **_Stable_** | Beta \]
 
-The firmware **Update Firmware** installs. `Beta` takes a beta when the Shelly
-offers one newer than its stable firmware, and stable otherwise.
-
-#### CoIoT Peer (read-only)
-
-Shows only for a Gen1 Shelly. Where it sends CoIoT changes: `multicast` when no
-peer is set, which is how it comes, or the peer's address. After **Gen1: Use
-This Controller for Updates** it shows the new peer followed by
-`, after a restart` until the driver reads the device again; see
-[Gen1 Shellys](#gen1-shellys).
-
-#### Encrypted Connection (read-only)
-
-Displays `Yes` when the driver is connected to the device over an encrypted
-connection, and `No` otherwise. The driver picks this on its own: a Shelly that
-came with firmware 2.0 or later takes only encrypted connections, and there is
-nothing to set.
-
-#### Signal Strength (read-only)
-
-Displays the device's Wi-Fi signal in dBm, updated as the device reports it.
-
-#### MAC Address (read-only)
-
-Displays the device's hardware address.
+The firmware 'Update Firmware' in **Device Specific Actions** installs. `Beta`
+takes a beta when the Shelly offers one newer than its stable firmware, and
+stable otherwise.
 
 #### Device Mode
 
@@ -536,6 +539,40 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 Shows only on a Shelly that can run Zigbee, such as a Gen4. Displays `On`, with
 its network state when the Shelly gives one, or `Off`. While it is on, the
 Shelly hosts no BLU devices; see [BLU Devices](#blu-devices).
+
+#### CoIoT Peer (read-only)
+
+Shows only for a Gen1 Shelly. Where it sends CoIoT changes: `multicast` when no
+peer is set, which is how it comes, or the peer's address. After 'Gen1: Use This
+Controller for Updates' it shows the new peer followed by `, after a restart`
+until the driver reads the device again; see [Gen1 Shellys](#gen1-shellys).
+
+### BLU Settings
+
+Shows only on a Shelly that can host BLU devices.
+
+#### BLU Device
+
+Shows only on a Shelly that can host BLU devices. It lists the BLU devices the
+Shelly has, each marked [X], then those the last scan found that it doesn't have
+yet, each marked [ ]. Pick a [ ] device to add it to the Shelly, or an [X]
+device to remove it; see [BLU Devices](#blu-devices).
+
+Pick ' -- Scan' to have the Shelly look for BLU devices for 30 seconds. While it
+looks, the list shows ' -- Scanning...', ' -- Stop Scan', which ends the scan
+early and lists what it found, and ' -- Abort Scan', which ends it and lists
+nothing new.
+
+#### BLU Key
+
+Shows with **BLU Device**. For a BLU device that encrypts its reports, its key
+from the Shelly app, typed before picking the device in **BLU Device**. The
+driver clears it as soon as a device is picked, whether the add works or not,
+and never writes it to the log.
+
+### Power Settings
+
+Shows only while an output meters power.
 
 #### Output N In Use Level / Output N Idle Level \[ 0 - 4000, default: **_0_** \]
 
@@ -592,30 +629,6 @@ one of those drivers.
   in this room, named after the device.
 
 A driver whose part is gone stays in the project, unbound.
-
-### Update Firmware
-
-Checks for new firmware, then has the Shelly install the newest on **Firmware
-Channel**. The Shelly restarts once the update is in, and the driver reconnects
-and shows the new version in **Firmware**. The Lua tab and **Firmware Update**
-show its progress. Nothing happens when the Shelly offers nothing newer.
-
-The driver never updates a Shelly unless this action is run.
-
-### Restart Device
-
-Restarts the Shelly. The driver reconnects once it is back.
-
-**Refresh Device**, **Update Firmware** and **Restart Device** can also be run
-from programming; see [Commands](#commands).
-
-### Gen1: Use This Controller for Updates
-
-For a Gen1 Shelly only: makes this controller the device's CoIoT peer, so it
-reports changes at once. Run **Restart Device** afterwards; the device takes the
-peer only when it restarts. The device then stops multicasting CoIoT, so other
-systems reading it, such as home automation hubs, lose its pushed changes. On
-any other Shelly this action does nothing. See [Gen1 Shellys](#gen1-shellys).
 
 <!-- #ifndef DRIVERCENTRAL -->
 
@@ -922,11 +935,12 @@ ways, and reads the device again on each:
   set, which is how it comes, it multicasts these messages, and other systems
   such as home automation hubs may read them. The driver never changes that on
   its own, nor a peer that points at another host. To have the device send to
-  this controller instead, run **Gen1: Use This Controller for Updates**, then
-  **Restart Device** once: the device takes a new peer only when it restarts.
-  The device then stops multicasting, so other systems reading it lose its
-  pushed changes. If the driver's own port changes later, it moves its peer to
-  the new port. **CoIoT Peer** shows where the device sends.
+  this controller instead, pick 'Gen1: Use This Controller for Updates' in
+  **Device Specific Actions**, then 'Restart Device' once: the device takes a
+  new peer only when it restarts. The device then stops multicasting, so other
+  systems reading it lose its pushed changes. If the driver's own port changes
+  later, it moves its peer to the new port. **CoIoT Peer** shows where the
+  device sends.
 - **Action URLs.** When no CoIoT message arrives within 2 minutes of connecting,
   the driver puts its own URL in each of the device's button and output actions
   that has none, pointing at the controller and carrying the driver's key. When
@@ -1015,8 +1029,8 @@ awake. A Button1 press told by its action fires once, not again when the read
 counts it. A call with the driver's key from a new address moves **IP Address**
 there, unless it holds a host name. If the controller's address or **Webhook
 Port** changes, wake the device again so the driver can move its URLs. The
-driver never sets the CoIoT peer of a battery Shelly unless **Gen1: Use This
-Controller for Updates** runs.
+driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
+Controller for Updates' runs.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
 connection, Motion Detected and Motion Cleared, `ILLUMINANCE` and `BATTERY`,
