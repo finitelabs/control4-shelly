@@ -19,6 +19,9 @@
 ---               bound to none.
 ---   BLU_REFRESH { addr, device } To every Shelly driver, by device id, after a start: each one that has the device
 ---               sends BLU_STATE to `device`.
+--- Shelly BLU to every Shelly driver, and back:
+---   BLU_SPREAD  { addr, device } Look for the device and add it, when the Shelly can hear it and doesn't have it.
+---   BLU_SPREAD_RESULT { addr, host, hostName, result } To `device`: how that went, one of BluProtocol.SPREAD_RESULTS.
 
 --- @class BluState
 --- @field addr string
@@ -59,6 +62,23 @@ BluProtocol.REFRESH = "REFRESH_STATE"
 BluProtocol.ASK = "BLU_REFRESH"
 BluProtocol.REFUSED = "BLU_REFUSED"
 BluProtocol.ADOPT = "BLU_ADOPT"
+BluProtocol.SPREAD = "BLU_SPREAD"
+--- How long a Shelly listens for BLU devices, in seconds.
+BluProtocol.SCAN_SECONDS = 30
+BluProtocol.SPREAD_RESULT = "BLU_SPREAD_RESULT"
+
+--- What a Shelly driver answers BLU_SPREAD with, and what each means, as the Shelly BLU logs it.
+BluProtocol.SPREAD_RESULTS = {
+  added = "added it",
+  has = "has it already",
+  ["not heard"] = "did not hear it",
+  ["needs key"] = "heard it, but it encrypts its reports: type its key in that Shelly's BLU Key and try again",
+  busy = "was looking for BLU devices already; try again in a minute",
+  ["can't host"] = "can't host BLU devices",
+  offline = "is not connected",
+  unlicensed = "has no active license",
+  failed = "could not add it",
+}
 
 --- The Shelly BLU's driver file, and the Shelly driver's, which a Shelly BLU asks after a start.
 BluProtocol.FILE = "shelly_blu.c4z"

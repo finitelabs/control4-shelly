@@ -109,18 +109,23 @@
         <description>The BLU device's address, given by the Shelly driver this one is bound to.</description>
       </property>
       <property>
-        <name>Last Host</name>
+        <name>Device Specific Actions</name>
+        <type>DYNAMIC_LIST</type>
+        <description>'Add to Shellys in Range' has every Shelly look for the device for 30 seconds and add it when it hears it, so each one reports it. Press a button on the device, or open and close it, while they look.</description>
+      </property>
+      <property>
+        <name>Heard By</name>
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>The Shelly that heard the device last.</description>
+        <description>Every Shelly that has the device, strongest signal first. Each one reports it, whichever Shelly it is bound to.</description>
       </property>
       <property>
         <name>Signal</name>
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>The signal that Shelly heard it at.</description>
+        <description>The signal the Shelly that heard it last heard it at.</description>
       </property>
     </properties>
     <commands/>

@@ -536,6 +536,36 @@ do
   s:answer("Shelly.GetComponents", { components = {}, offset = 0, total = 0 })
 end
 
+T.section("a Shelly BLU asks every Shelly to add its device")
+local ASKER = 9001
+local function answered()
+  local list = toldTo(ASKER, Protocol.SPREAD_RESULT)
+  return Select(list, #list, "result")
+end
+sync(config, status)
+told = {}
+local looks = #s:calls("BTHome.StartDeviceDiscovery")
+ExecuteCommand(Protocol.SPREAD, { body = SerializeSafe({ addr = HALL, device = ASKER }) })
+T.eq("one the Shelly has: it says so", answered(), "has")
+T.eq("without looking", #s:calls("BTHome.StartDeviceDiscovery"), looks)
+T.eq("naming this Shelly", Select(toldTo(ASKER, Protocol.SPREAD_RESULT), 1, "host"), C4:GetDeviceID())
+ExecuteCommand(Protocol.SPREAD, { body = SerializeSafe({ addr = "02:00:00:00:b0:06", device = ASKER }) })
+T.eq("another it looks for", #s:calls("BTHome.StartDeviceDiscovery"), looks + 1)
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+T.eq("BLU Device shows it looking", shown["BLU Device"], " --  Scanning...")
+s:notify("NotifyEvent", {
+  events = {
+    { component = "bthome", event = "device_discovered", device = { addr = "02:00:00:00:b0:06", local_name = "SBBT" } },
+    { component = "bthome", event = "discovery_done", device_count = 1 },
+  },
+})
+local asked = s:calls("BTHome.AddDevice")
+T.eq("and adds it when it hears it", Select(asked, #asked, "params", "config", "addr"), "02:00:00:00:b0:06")
+printed = {}
+s:answer("BTHome.AddDevice", { added = "bthomedevice:206" })
+T.eq("then answers", answered(), "added")
+T.truthy("and says why it added one", said("as its Shelly BLU asked"))
+
 T.section("a Shelly that can't host")
 printed = {}
 OPC.BLU_Device(" --  Scan")

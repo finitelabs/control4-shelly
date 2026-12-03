@@ -1267,6 +1267,56 @@ EC[BluProtocol.REFUSED] = function(params)
   end
 end
 
+--- A Shelly BLU asks every Shelly driver to look for its device and add it, so every Shelly in range reports it.
+EC[BluProtocol.SPREAD] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.SPREAD, params)
+  local body = BluProtocol.read(params)
+  local addr, to = Select(body, "addr"), tointeger(Select(body, "device"))
+  if type(addr) ~= "string" or not to then
+    return
+  end
+  local function answer(result)
+    BluProtocol.send(to, BluProtocol.SPREAD_RESULT, {
+      addr = addr,
+      host = tointeger(C4:GetDeviceID()),
+      hostName = C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly",
+      result = result,
+    })
+  end
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    answer("unlicensed")
+    return
+  end
+  --#endif
+  if not connection:isConnected() then
+    answer("offline")
+    return
+  end
+  if system.zigbee or Select(connection, "config", "bthome") == nil then
+    answer("can't host")
+    return
+  end
+  local bluKey = Properties[BLU_KEY]
+  blu:spread(addr, bluKey):next(function(result)
+    showBluList(blu.found)
+    if result == "added" then
+      log:print("Added the BLU device %s, as its Shelly BLU asked", addr)
+      if not IsEmpty(bluKey) then
+        UpdateProperty(BLU_KEY, "")
+      end
+      connection:reloadConfig()
+      connection:refresh()
+    end
+    answer(result)
+  end)
+  if blu.scanning then
+    UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
+    UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+    log:print("Looking for the BLU device %s for %d seconds, as its Shelly BLU asked", addr, Blu.SCAN_SECONDS)
+  end
+end
+
 --- Another Shelly driver asks this one to bind its Shelly BLU for a device.
 EC[BluProtocol.ADOPT] = function(params)
   log:trace("EC.%s(%s)", BluProtocol.ADOPT, params)

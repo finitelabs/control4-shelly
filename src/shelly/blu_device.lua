@@ -150,7 +150,8 @@ local KINDS = {
 }
 
 --- @param onStatus? fun(online: boolean) Told when the first Shelly has the device, and when the last lets it go.
---- @param onHost? fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it; both may be set later.
+--- @param onHost? fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it, and when a Shelly lets
+--- it go; both may be nil.
 --- @return ShellyBluDevice
 function BluDevice:new(onStatus, onHost)
   local instance = setmetatable({}, self)
@@ -166,6 +167,29 @@ end
 --- @return boolean
 function BluDevice:online()
   return next(self.hosts) ~= nil
+end
+
+--- The Shellys that have the device, strongest signal first, each with the signal it last heard it at.
+--- @return string
+function BluDevice:heardBy()
+  local list = {}
+  for _, host in pairs(self.hosts) do
+    list[#list + 1] = host
+  end
+  table.sort(list, function(a, b)
+    if (a.rssi ~= nil) ~= (b.rssi ~= nil) then
+      return a.rssi ~= nil
+    end
+    if a.rssi and a.rssi ~= b.rssi then
+      return a.rssi > b.rssi
+    end
+    return a.name < b.name
+  end)
+  local shown = {}
+  for _, host in ipairs(list) do
+    shown[#shown + 1] = host.rssi and string.format("%s (%d dBm)", host.name, round(host.rssi, 0)) or host.name
+  end
+  return table.concat(shown, ", ")
 end
 
 -- Buttons ------------------------------------------------------------------------------------------------------------
@@ -433,10 +457,8 @@ function BluDevice:_heard(body)
   if rssi then
     values:update("SIGNAL", round(rssi, 0), "NUMBER")
   end
-  if self.lastHost ~= host or rssi then
-    self.lastHost = host
-    self.onHost(entry.name, entry.rssi)
-  end
+  self.lastHost = host
+  self.onHost(entry.name, entry.rssi)
   return host
 end
 
@@ -542,6 +564,8 @@ function BluDevice:gone(body)
   if self.lastHost == host then
     self.lastHost = nil
   end
+  local last = self.lastHost and self.hosts[self.lastHost]
+  self.onHost(last and last.name, last and last.rssi)
   if not self:online() then
     log:info("No Shelly has the device now")
     self.onStatus(false)

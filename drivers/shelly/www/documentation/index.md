@@ -741,7 +741,8 @@ A connection for each BLU device the Shelly hosts, named as the Shelly app names
 the device, or BLU 1, BLU 2 and so on when it has none, which a Shelly BLU
 driver binds to (see [Set Up Connected Devices](#set-up-connected-devices)). It
 gives the Shelly BLU the device's address. A device on several Shellys is bound
-on one of them; the others report to the same Shelly BLU without a binding.
+on one of them, which only sets the Shelly BLU up: every one of them reports to
+it without a binding.
 
 ### Temperature / Humidity (provider, dynamic)
 
@@ -828,9 +829,10 @@ covers them. The driver adds it on its own (see
 device's [BLU connection](#blu-device-shelly-blu). A device added to more than
 one Shelly, so each can hear it from where it sits, still has one Shelly BLU:
 every Shelly that hosts the device reports to it, and a press that several of
-them hear is acted on once. Removing a device from a Shelly, or the Shelly's
-driver, leaves its Shelly BLU in the project; it shows offline once no Shelly
-has the device.
+them hear is acted on once. Its **Heard By** lists those Shellys, and its
+`Add to Shellys in Range` action has every Shelly look for the device and add
+it. Removing a device from a Shelly, or the Shelly's driver, leaves its Shelly
+BLU in the project; it shows offline once no Shelly has the device.
 
 A BLU button can also be linked straight to the Shelly's outputs in the Shelly
 app. The Shelly acts on those links itself, and the driver leaves them alone:

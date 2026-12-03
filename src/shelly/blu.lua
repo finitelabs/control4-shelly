@@ -50,13 +50,14 @@ require("lib.utils")
 --- "addr/obj:idx", until the Shelly lists the sensor; a refused one isn't asked for again until the driver restarts.
 --- @field added table<string, boolean> The addresses of the devices this driver added.
 --- @field busyUntil number|nil When the Shelly's last scan ends, by C4:GetTime(); it can't be cut short.
+--- @field cantHost boolean|nil Whether the Shelly said, at the last scan, that it has no BLU gateway.
 local Blu = {}
 Blu.__index = Blu
 
 Blu.NAMESPACE = "blu"
 
 --- How long a scan listens, in seconds, and how long past that the driver waits for the Shelly to say it's done.
-Blu.SCAN_SECONDS = 30
+Blu.SCAN_SECONDS = Protocol.SCAN_SECONDS
 local SCAN_GRACE_MS = 5 * ONE_SECOND
 local SCAN_TIMER = "ShellyBluScan"
 
@@ -637,7 +638,8 @@ function Blu:scan(onFound)
       self.onFound = nil
       self.busyUntil = nil
     end
-    if Select(err, "code") == NO_HANDLER then
+    self.cantHost = Select(err, "code") == NO_HANDLER
+    if self.cantHost then
       return deferred.new():reject(
         "This Shelly can't host BLU devices. A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can;"
           .. " a Gen2 Plus, the original BLU Gateway and a Gen4 in Zigbee mode can't"
@@ -662,6 +664,53 @@ function Blu:remove(device)
       .new()
       :reject("The Shelly could not remove " .. device.name .. ": " .. tostring(Select(err, "message") or err))
   end)
+end
+
+--- Look for a device and add it, when the Shelly hears it and doesn't have it yet. Resolves with one of
+--- Protocol.SPREAD_RESULTS's keys; never rejects.
+--- @param addr string
+--- @param key string|nil Its encryption key, as hex, used when the device encrypts its reports.
+--- @return Deferred result
+function Blu:spread(addr, key)
+  addr = addrOf(addr) or ""
+  for _, have in pairs(self.devices) do
+    if have.addr == addr then
+      return deferred.new():resolve("has")
+    end
+  end
+  if self.scanning or (self.busyUntil and self.busyUntil > C4:GetTime()) then
+    return deferred.new():resolve("busy")
+  end
+  local result = deferred.new()
+  self
+    :scan(function(found, aborted)
+      if aborted then
+        result:resolve("busy")
+        return
+      end
+      for _, each in ipairs(found) do
+        if each.addr == addr then
+          if each.encrypted and IsEmpty(key) then
+            result:resolve("needs key")
+            return
+          end
+          self:add(each, key):next(function()
+            result:resolve("added")
+          end, function(reason)
+            log:print("%s", tostring(reason))
+            result:resolve("failed")
+          end)
+          return
+        end
+      end
+      result:resolve("not heard")
+    end)
+    :next(nil, function(reason)
+      log:print("%s", tostring(reason))
+      result:resolve(self.cantHost and "can't host" or "failed")
+      return nil
+    end)
+  return result
 end
 
 --- Add a found device to the Shelly.
