@@ -91,8 +91,8 @@ For a device that more than one Shelly is in range of, pick
 `Add to Shellys in Range` in **Device Specific Actions**: every Shelly looks for
 the device for 30 seconds and adds it if it hears it. Press a button on the
 device, or open and close it, while they look, so it keeps sending. The Lua tab
-says what each Shelly did. A device that encrypts its reports needs its key
-typed in each Shelly's **BLU Key** first.
+says what each Shelly did. A device that encrypts its reports is not added this
+way: add it on each Shelly in the Shelly driver's **BLU Device**, with its key.
 
 **Driver Status** reads `Online` while a Shelly that hosts the device can be
 reached, and `Offline: no Shelly has the device` once none can, as after the

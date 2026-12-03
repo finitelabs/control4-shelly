@@ -1301,14 +1301,10 @@ EC[BluProtocol.SPREAD] = function(params)
     answer("bluetooth off")
     return
   end
-  local bluKey = Properties[BLU_KEY]
-  blu:spread(addr, bluKey):next(function(result)
+  blu:spread(addr):next(function(result)
     showBluList(blu.found)
     if result == "added" then
       log:print("Added the BLU device %s, as its Shelly BLU asked", addr)
-      if not IsEmpty(bluKey) then
-        UpdateProperty(BLU_KEY, "")
-      end
       connection:reloadConfig()
       connection:refresh()
     end

@@ -666,12 +666,11 @@ function Blu:remove(device)
   end)
 end
 
---- Look for a device and add it, when the Shelly hears it and doesn't have it yet. Resolves with one of
---- Protocol.SPREAD_RESULTS's keys; never rejects.
+--- Look for a device and add it, when the Shelly hears it and doesn't have it yet. One that encrypts its reports is
+--- left for the installer to add with its key. Resolves with one of Protocol.SPREAD_RESULTS's keys; never rejects.
 --- @param addr string
---- @param key string|nil Its encryption key, as hex, used when the device encrypts its reports.
 --- @return Deferred result
-function Blu:spread(addr, key)
+function Blu:spread(addr)
   addr = addrOf(addr) or ""
   for _, have in pairs(self.devices) do
     if have.addr == addr then
@@ -685,16 +684,16 @@ function Blu:spread(addr, key)
   self
     :scan(function(found, aborted)
       if aborted then
-        result:resolve("busy")
+        result:resolve("stopped")
         return
       end
       for _, each in ipairs(found) do
         if each.addr == addr then
-          if each.encrypted and IsEmpty(key) then
+          if each.encrypted then
             result:resolve("needs key")
             return
           end
-          self:add(each, key):next(function()
+          self:add(each):next(function()
             result:resolve("added")
           end, function(reason)
             log:print("%s", tostring(reason))

@@ -476,9 +476,9 @@ T.eq("and the rest stay", sensors.found[1].addr, "7c:c6:b6:00:00:22")
 
 T.section("adding a device its Shelly BLU asks for")
 local WANT = "7c:c6:b6:00:00:30"
-local function spreadOn(blu, addr, key, heard)
+local function spreadOn(blu, addr, heard)
   local result
-  blu:spread(addr, key):next(function(r)
+  blu:spread(addr):next(function(r)
     result = r
   end)
   for _, device in ipairs(heard or {}) do
@@ -490,26 +490,29 @@ end
 calls = {}
 answers["BTHome.StartDeviceDiscovery"] = {}
 answers["BTHome.AddDevice"] = { added = "bthomedevice:230" }
-T.eq("one the Shelly hears is added", spreadOn(Blu:new(call), WANT:upper(), nil, { { addr = WANT:upper() } }), "added")
+T.eq("one the Shelly hears is added", spreadOn(Blu:new(call), WANT:upper(), { { addr = WANT:upper() } }), "added")
 T.eq("by its address", callsOf("BTHome.AddDevice")[1].params.config.addr, WANT)
-T.eq("one it doesn't hear isn't", spreadOn(Blu:new(call), WANT, nil, { { addr = "7c:c6:b6:00:00:31" } }), "not heard")
+T.eq("one it doesn't hear isn't", spreadOn(Blu:new(call), WANT, { { addr = "7c:c6:b6:00:00:31" } }), "not heard")
+local adds = #callsOf("BTHome.AddDevice")
 T.eq(
-  "an encrypted one needs that Shelly's BLU Key",
-  spreadOn(Blu:new(call), WANT, "", { { addr = WANT, encrypted = true } }),
+  "an encrypted one is left to add by hand",
+  spreadOn(Blu:new(call), WANT, { { addr = WANT, encrypted = true } }),
   "needs key"
 )
-T.eq(
-  "and is added with it",
-  spreadOn(Blu:new(call), WANT, "00112233445566778899aabbccddeeff", { { addr = WANT, encrypted = true } }),
-  "added"
-)
-T.eq("with the key", callsOf("BTHome.AddDevice")[2].params.config.key, "00112233445566778899aabbccddeeff")
+T.eq("and isn't added", #callsOf("BTHome.AddDevice"), adds)
+local stopping = Blu:new(call)
+local stoppedAs
+stopping:spread(WANT):next(function(r)
+  stoppedAs = r
+end)
+stopping:stopScan(true)
+T.eq("a scan aborted on the Shelly says so", stoppedAs, "stopped")
 T.eq("one the Shelly has already", spreadOn(hostA, HALL), "has")
 local busy = Blu:new(call)
 busy:scan(function() end)
 T.eq("not while the Shelly looks already", spreadOn(busy, WANT), "busy")
 answers["BTHome.AddDevice"] = { code = -105, message = "full" }
-T.eq("a refused add", spreadOn(Blu:new(call), WANT, nil, { { addr = WANT } }), "failed")
+T.eq("a refused add", spreadOn(Blu:new(call), WANT, { { addr = WANT } }), "failed")
 answers["BTHome.StartDeviceDiscovery"] = { code = 404, message = "No handler for BTHome.StartDeviceDiscovery" }
 T.eq("a Shelly with no BLU gateway", spreadOn(Blu:new(call), WANT), "can't host")
 answers["BTHome.StartDeviceDiscovery"] = { code = -114, message = "bluetooth_disabled" }

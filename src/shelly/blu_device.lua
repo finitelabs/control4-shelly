@@ -562,7 +562,14 @@ function BluDevice:gone(body)
   end
   self.hosts[host] = nil
   if self.lastHost == host then
+    -- The strongest of the rest stands in until one reports again.
     self.lastHost = nil
+    for id, entry in pairs(self.hosts) do
+      local best = self.lastHost and self.hosts[self.lastHost]
+      if best == nil or (entry.rssi or -math.huge) > (best.rssi or -math.huge) then
+        self.lastHost = id
+      end
+    end
   end
   local last = self.lastHost and self.hosts[self.lastHost]
   self.onHost(last and last.name, last and last.rssi)
