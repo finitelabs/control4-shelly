@@ -41,6 +41,7 @@ Navigator, keypads and programming like any other Control4 light.
     - [Cloud Settings](#cloud-settings)
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
+    - [Device Settings](#device-settings)
   <!-- #ifdef DRIVERCENTRAL -->
   - [Driver Actions](#driver-actions)
   <!-- #endif -->
@@ -67,6 +68,7 @@ Navigator, keypads and programming like any other Control4 light.
 - Full color and tunable white on a light that has them
 - Keypad button links with LEDs that follow the light
 - Power and energy variables on a Shelly that meters its lights
+- Calibration from Composer or programming, on a dimmer that learns its load
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -79,6 +81,11 @@ its **Shelly** connection to a **Light N** connection of the Shelly driver.
 **Driver Status** reads `Connected` once the Shelly driver has told the light
 where it is. While the Shelly can't be reached the light shows offline in
 Navigator and keeps its last level.
+
+A dimmer that learns its load, such as a Gen4 Dimmer, needs calibrating once
+before it dims smoothly. Until it is, **Driver Status** reads
+`Not calibrated: pick Calibrate in Device Specific Actions`; see
+[Device Settings](#device-settings).
 
 The light offers what its channel has: brightness on every light, the color
 wheel on a color light, and color temperature on a tunable white light. A light
@@ -115,7 +122,9 @@ any item of this driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the current status of the driver.
+Displays the current status of the driver: `Connected`, `Disconnected`,
+`Calibrating`, or `Not calibrated: pick Calibrate in Device Specific Actions` on
+a dimmer that has not learned its load.
 
 #### Driver Version (read-only)
 
@@ -193,6 +202,27 @@ address is removed.
 
 <!-- #endif -->
 
+### Device Settings
+
+Shows only on a dimmer whose Shelly can learn its load, such as a Gen4 Dimmer.
+
+#### Device Specific Actions
+
+Pick an action for this light; it goes back to `(Select)` once the action
+starts.
+
+- 'Calibrate': has the dimmer learn its load. The light dims through its range,
+  and **Calibrated** reads `Yes` once it is done. It can also be run from
+  programming with the **Calibrate** command.
+
+> [!NOTE]
+> The light turns on and changes level by itself while it calibrates.
+
+#### Calibrated (read-only)
+
+`Yes` once the dimmer has learned its load, `Calibrating` while it learns, and
+`No` until it is calibrated.
+
 <!-- #ifdef DRIVERCENTRAL -->
 
 ## Driver Actions
@@ -222,7 +252,9 @@ with the button's LEDs following the light.
 
 # <span style="color:#4594D1">Programming</span>
 
-The light's events, conditionals and commands are Control4's own for a light.
+The light's events and conditionals are Control4's own for a light. Its commands
+are a light's, plus **Calibrate** on a dimmer that learns its load, which does
+what 'Calibrate' in [Device Specific Actions](#device-specific-actions) does.
 
 ## Variables
 

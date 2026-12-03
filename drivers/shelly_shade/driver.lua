@@ -22,6 +22,9 @@ local updateSettings = require("lib.update-settings")
 gInitialized = false
 
 local PROXY_BINDING = 5001
+local DEVICE_ACTIONS = "Device Specific Actions"
+local SELECT_OPTION = "(Select)"
+local CALIBRATE_ACTION = "Calibrate"
 local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 
 local blind = Blind.new(PROXY_BINDING, {
@@ -76,6 +79,8 @@ function OnDriverLateInit()
     OnPropertyChanged(p)
   end
   gInitialized = true
+  UpdatePropertyList(DEVICE_ACTIONS, SELECT_OPTION .. "," .. CALIBRATE_ACTION)
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
   blind:load()
   updateStatus("Disconnected")
   SendToProxy(PROXY_BINDING, "ONLINE_CHANGED", { STATE = false }, "NOTIFY")
@@ -159,6 +164,15 @@ local DIRECTIONS = { No = "normal", Yes = "reversed", ["Level Only"] = "level" }
 function OPC.Reverse_Direction(propertyValue)
   log:trace("OPC.Reverse_Direction('%s')", propertyValue)
   blind:setDirection(DIRECTIONS[propertyValue] or "normal")
+end
+
+function OPC.Device_Specific_Actions(propertyValue)
+  log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
+  if not gInitialized or propertyValue ~= CALIBRATE_ACTION then
+    return
+  end
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  EC.Calibrate()
 end
 
 ---------------------------------------------------------------------------

@@ -216,6 +216,15 @@ T.eq("an offer already there at start isn't announced", firedCount(3), 0)
 notify("NotifyStatus", { sys = { uptime = 50 } })
 T.eq("nor when the device reports again", firedCount(3), 0)
 
+T.section("Device Specific Actions")
+T.eq(
+  "lists Update Firmware while firmware is offered",
+  lists["Device Specific Actions"],
+  "(Select),Update Firmware,Restart Device"
+)
+T.eq("and shows", attribs["Device Specific Actions"], 0)
+T.eq("with no Gen1 action on a Gen4", lists["Device Specific Actions"]:find("Gen1", 1, true), nil)
+
 T.section("a new offer")
 notify("NotifyStatus", { sys = { available_updates = { stable = { version = "1.8.0" } } } })
 T.eq("is shown", Properties["Firmware Update"], "1.8.0 available")
@@ -309,6 +318,23 @@ T.section("Restart Device")
 ExecuteCommand("Restart_Device", {})
 T.eq("Restart Device reboots the Shelly", lastSent().method, "Shelly.Reboot")
 s:reply(nil)
+
+T.section("Device Specific Actions, when nothing is offered")
+T.eq("Update Firmware leaves the list", lists["Device Specific Actions"], "(Select),Restart Device")
+OPC.Device_Specific_Actions("Restart Device")
+T.eq("picking Restart Device reboots the Shelly", lastSent().method, "Shelly.Reboot")
+T.eq("and the list goes back to its idle item", Properties["Device Specific Actions"], "(Select)")
+s:reply(nil)
+notify("NotifyStatus", { sys = { available_updates = { stable = { version = "1.9.0" } } } })
+T.eq(
+  "a new offer brings Update Firmware back",
+  lists["Device Specific Actions"],
+  "(Select),Update Firmware,Restart Device"
+)
+OPC.Device_Specific_Actions("Update Firmware")
+T.eq("and picking it checks for the update", lastSent().method, "Shelly.CheckForUpdate")
+s:reply({})
+notify("NotifyStatus", { sys = { available_updates = {} } })
 
 T.section("Device Mode")
 T.eq("shown on a Shelly with modes", attribs["Device Mode"], 0)
@@ -417,6 +443,7 @@ connect("1.8.0", nil, zigbeeConfig, { zigbee = { network_state = "joined" } })
 T.eq("shown on one with it", attribs["Zigbee"], 0)
 T.eq("with its network state", Properties["Zigbee"], "On (joined)")
 T.eq("and BLU Device hidden while it runs", attribs["BLU Device"], 1)
+T.eq("and the BLU heading", attribs["BLU"], 1)
 sentBefore = #s.sent
 printed = {}
 OPC.BLU_Device(" --  Scan")
@@ -426,6 +453,7 @@ restarted()
 connect("1.8.0", nil, { bthome = {}, zigbee = { enable = false }, sys = {} }, {})
 T.eq("off shows Off", Properties["Zigbee"], "Off")
 T.eq("and BLU Device comes back", attribs["BLU Device"], 0)
+T.eq("and the BLU heading", attribs["BLU"], 0)
 
 T.section("actions while not connected")
 s.closedByRemote(s)

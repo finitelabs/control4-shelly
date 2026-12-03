@@ -35,6 +35,15 @@ end
 
 local SHELLY = 5002
 
+local attribs = {}
+function C4:SetPropertyAttribs(name, attrib)
+  attribs[name] = attrib
+end
+local lists = {}
+function C4:UpdatePropertyList(name, value)
+  lists[name] = value
+end
+
 local ok, err = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly_light/driver.lua", "oss")
   OnDriverInit()
@@ -45,15 +54,27 @@ local light = Light.made[#Light.made]
 T.eq("disconnected until the Shelly driver speaks", updates["Driver Status"], "Disconnected")
 T.eq("and asks it for the state", lastTo(SHELLY), "REFRESH_STATE")
 
-local function state(over)
+local function state(over, info)
   local s = { on = true, brightness = 50, power = 7.06, energy = 1.2346 }
   for k, v in pairs(over or {}) do
     s[k] = v
   end
+  local i = { kind = "light", color = false }
+  for k, v in pairs(info or {}) do
+    i[k] = v
+  end
   ReceivedFromProxy(SHELLY, "UPDATE_STATE", {
-    light = SerializeSafe({ kind = "light", color = false }),
+    light = SerializeSafe(i),
     state = SerializeSafe(s),
   })
+end
+local function sentTo(id, command)
+  for i = #proxied, 1, -1 do
+    if proxied[i].id == id and proxied[i].command == command then
+      return true
+    end
+  end
+  return false
 end
 
 T.section("UPDATE_STATE")
@@ -78,5 +99,41 @@ T.eq("an unbind does too", light.online, false)
 proxied = {}
 OBC[SHELLY](SHELLY, "SHELLY_LIGHT", true)
 T.eq("a bind asks for the state", lastTo(SHELLY), "REFRESH_STATE")
+
+T.section("calibration")
+T.eq("Device Specific Actions holds Calibrate", lists["Device Specific Actions"], "(Select),Calibrate")
+state()
+T.eq("the Device group hidden on a light that can't calibrate", attribs["Device"], 1)
+T.eq("with Calibrated", attribs["Calibrated"], 1)
+T.eq("and Device Specific Actions", attribs["Device Specific Actions"], 1)
+proxied = {}
+ExecuteCommand("Calibrate", {})
+T.eq("Calibrate sends nothing there", sentTo(SHELLY, "CALIBRATE"), false)
+state({}, { calibrates = true, calibrated = false })
+T.eq("shown on one that can", { attribs["Device"], attribs["Calibrated"], attribs["Device Specific Actions"] }, {
+  0,
+  0,
+  0,
+})
+T.eq("Calibrated says No", updates["Calibrated"], "No")
+T.eq("the status asks for it", updates["Driver Status"], "Not calibrated: pick Calibrate in Device Specific Actions")
+updates["Device Specific Actions"] = nil
+proxied = {}
+Properties["Device Specific Actions"] = "Calibrate"
+OnPropertyChanged("Device Specific Actions")
+T.eq("picking Calibrate sends CALIBRATE", sentTo(SHELLY, "CALIBRATE"), true)
+T.eq("and goes back to (Select)", updates["Device Specific Actions"], "(Select)")
+proxied = {}
+ExecuteCommand("Calibrate", {})
+T.eq("the Calibrate command sends it too", sentTo(SHELLY, "CALIBRATE"), true)
+state({}, { calibrates = true, calibrated = false, calibrating = true })
+T.eq("Calibrated says Calibrating while it runs", updates["Calibrated"], "Calibrating")
+T.eq("and so does the status", updates["Driver Status"], "Calibrating")
+state({}, { calibrates = true, calibrated = true })
+T.eq("Yes once done", updates["Calibrated"], "Yes")
+T.eq("and the status is Connected", updates["Driver Status"], "Connected")
+state({}, { calibrates = true, calibrated = false })
+ReceivedFromProxy(SHELLY, "UPDATE_DISCONNECT", {})
+T.eq("an uncalibrated light that goes offline shows it", updates["Driver Status"], "Disconnected")
 
 T.finish()

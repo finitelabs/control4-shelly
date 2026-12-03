@@ -251,8 +251,74 @@ T.eq("a light the device lost loses its connection", bindings:getDynamicBinding(
 T.eq("and its Shelly Light is told", lastTo(strip.bindingId).command, "UPDATE_DISCONNECT")
 T.eq("the signature follows", lights:signature(), "light:0,light:1")
 T.eq("a Shelly Light for each light now", #lights:needs("Porch"), 2)
-local lone = Lights:new(function() end)
+local lone = Lights:new(function()
+  return deferred.new():resolve({ methods = {} })
+end)
 lone:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
 T.eq("one light alone is named as the driver", lone:needs("Porch")[1].name, "Porch")
+
+T.section("calibration")
+local asked, listed = {}, { "Light.Set", "Light.Calibrate" }
+local dimmers = Lights:new(function(method, params)
+  asked[#asked + 1] = { method = method, params = params }
+  if method == "Shelly.ListMethods" then
+    return deferred.new():resolve({ methods = listed })
+  end
+  return deferred.new():resolve(nil)
+end)
+local function methodsAsked()
+  local n = 0
+  for _, c in ipairs(asked) do
+    n = n + (c.method == "Shelly.ListMethods" and 1 or 0)
+  end
+  return n
+end
+proxied = {}
+dimmers:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+local dimBinding = bindings:getDynamicBinding("light", "light:0")
+local info = stateTo(dimBinding.bindingId)
+T.eq("a dimmer listing Light.Calibrate calibrates", info.calibrates, true)
+T.eq("and is calibrated without the flag", info.calibrated, true)
+T.eq("the methods are asked once", methodsAsked(), 1)
+dimmers:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("not again at the next sync", methodsAsked(), 1)
+dimmers:changed("light:0", lightStatus(0, { flags = { "uncalibrated" } }))
+info = stateTo(dimBinding.bindingId)
+T.eq("the uncalibrated flag shows it not calibrated", info.calibrated, false)
+dimmers:changed("light:0", lightStatus(0, { source = "calibration", calibration = { progress = 40 } }))
+info = stateTo(dimBinding.bindingId)
+T.eq("calibrating while the device reports progress", { info.calibrated, info.calibrating }, { false, true })
+asked = {}
+RFP[dimBinding.bindingId](dimBinding.bindingId, "CALIBRATE", {})
+T.eq("CALIBRATE calls Light.Calibrate for the light", asked[1], { method = "Light.Calibrate", params = { id = 0 } })
+
+dimmers:lost()
+listed = { "Light.Set" }
+asked = {}
+dimmers:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("a lost connection asks the methods again", methodsAsked(), 1)
+info = stateTo(dimBinding.bindingId)
+T.eq("a dimmer without Light.Calibrate does not calibrate", info.calibrates, false)
+asked = {}
+RFP[dimBinding.bindingId](dimBinding.bindingId, "CALIBRATE", {})
+T.eq("and CALIBRATE calls nothing", #asked, 0)
+dimmers:changed("light:0", lightStatus(0, { flags = { "uncalibrated" } }))
+T.eq("but an uncalibrated flag shows it can", stateTo(dimBinding.bindingId).calibrates, true)
+
+local colors = Lights:new(function(method)
+  asked[#asked + 1] = { method = method }
+  return deferred.new():resolve({ methods = { "Light.Calibrate" } })
+end)
+asked = {}
+colors:sync({ ["rgb:0"] = { id = 0 } }, { ["rgb:0"] = lightStatus(0, { rgb = { 1, 2, 3 } }) })
+T.eq("a device without a dimmer is not asked", #asked, 0)
+local gen1 = Lights:new(function(method)
+  asked[#asked + 1] = { method = method }
+  return deferred.new():reject({ code = -32601, message = "a Gen1 Shelly has no " .. method })
+end)
+gen1:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("a device without a method list does not calibrate", stateTo(dimBinding.bindingId).calibrates, false)
+gen1:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = lightStatus(0) })
+T.eq("and is asked only once", #asked, 1)
 
 T.finish()

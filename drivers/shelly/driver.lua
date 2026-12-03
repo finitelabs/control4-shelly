@@ -91,10 +91,15 @@ local closeCoiot
 
 --- Show Username and CoIoT Peer only for a Gen1 device, the one generation with a login name that can change and
 --- with CoIoT.
+local showDeviceActions
+
 local function showGen1()
   local gen1 = persist:get(GEN_PERSIST_KEY) == 1
   SetPropertyVisible("Username", gen1)
   SetPropertyVisible("CoIoT Peer", gen1)
+  if showDeviceActions then
+    showDeviceActions()
+  end
 end
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
@@ -126,9 +131,10 @@ local gBluHosted = {}
 --- Shows the Shelly's BLU devices and what a scan found in BLU Device; set where it's defined, below.
 local showBluList
 
---- Show BLU Device and BLU Key only on a Shelly that can host BLU devices.
+--- Show BLU Device and BLU Key, and their group, only on a Shelly that can host BLU devices.
 --- @param shown boolean
 local function showBluProperties(shown)
+  C4:SetPropertyAttribs("BLU", shown and 0 or 1)
   SetPropertyVisible(BLU_DEVICE, shown)
   SetPropertyVisible(BLU_KEY, shown)
 end
@@ -227,6 +233,12 @@ local function showSignal(wifi)
   UpdateProperty("Signal Strength", rssi and string.format("%d dBm", rssi) or "")
 end
 
+--- The actions Device Specific Actions lists, each only while it applies to this Shelly.
+local DEVICE_ACTIONS = "Device Specific Actions"
+local UPDATE_FIRMWARE_ACTION = "Update Firmware"
+local RESTART_ACTION = "Restart Device"
+local COIOT_ACTION = "Gen1: Use This Controller for Updates"
+
 local connection
 local setUpDue
 local groupRemoved
@@ -276,6 +288,27 @@ local power = Power:new(function()
   return gInitialized == true
 end)
 local battery
+
+--- List what Device Specific Actions can do for this Shelly now, and hide it when that is nothing.
+function showDeviceActions()
+  if not battery then
+    return
+  end
+  local items = { SELECT_OPTION }
+  if system:offered() then
+    items[#items + 1] = UPDATE_FIRMWARE_ACTION
+  end
+  if not battery.battery then
+    items[#items + 1] = RESTART_ACTION
+  end
+  if persist:get(GEN_PERSIST_KEY) == 1 then
+    items[#items + 1] = COIOT_ACTION
+  end
+  UpdatePropertyList(DEVICE_ACTIONS, table.concat(items, ","))
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  SetPropertyVisible(DEVICE_ACTIONS, #items > 1)
+end
+system.onShown = showDeviceActions
 
 local callbacks = {
   onStatus = function(text, connected)
@@ -335,6 +368,7 @@ local callbacks = {
       C4:FireEventByID(EVENT.CONNECTED)
     end
     battery:synced(conn, connected)
+    showDeviceActions()
   end,
   onChange = function(key, status)
     if key == "wifi" then
@@ -687,6 +721,7 @@ function OnDriverInit()
   power:hideLevels()
   battery:restore()
   showGen1()
+  showDeviceActions()
   -- Shown once the device is read, on one that has modes or Zigbee.
   SetPropertyVisible(System.DEVICE_MODE, false)
   SetPropertyVisible(System.ZIGBEE, false)
@@ -1309,6 +1344,22 @@ function EC.Gen1_Use_This_Controller_for_Updates()
   )
   if not connection.gen1:useForCoiot() then
     log:warn("Could not listen for CoIoT, so the Shelly's peer is left as it is")
+  end
+end
+
+--- Picking an action runs it, and the list goes back to its idle item so the same action can be picked again.
+function OPC.Device_Specific_Actions(propertyValue)
+  log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
+  if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
+    return
+  end
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  if propertyValue == UPDATE_FIRMWARE_ACTION then
+    EC.Update_Firmware()
+  elseif propertyValue == RESTART_ACTION then
+    EC.Restart_Device()
+  elseif propertyValue == COIOT_ACTION then
+    EC.Gen1_Use_This_Controller_for_Updates()
   end
 end
 

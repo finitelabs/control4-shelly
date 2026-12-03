@@ -188,6 +188,8 @@ T.truthy("loads and starts", ok, err)
 T.eq("the port is hidden for a device not known to sleep", hidden["Webhook Port"], 1)
 T.eq("no listener yet", #servers, 0)
 
+T.eq("Device Specific Actions shows for a Shelly not known to sleep", hidden["Device Specific Actions"], 0)
+
 T.section("first wake")
 local s = sync()
 local foreign = { id = 1, name = "garage", event = "temperature.change", cid = 0, enable = true, urls = { "http://x" } }
@@ -203,6 +205,7 @@ T.eq(
   "http://192.0.2.1:" .. servers[1] .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}&k=" .. hookKey
 )
 T.eq("with the driver's own key", #hookKey, 32)
+T.eq("a sleeping Shelly has no Restart Device, so Device Specific Actions hides", hidden["Device Specific Actions"], 1)
 T.eq("for its component", calls[3].params.cid, 0)
 T.eq("named with the driver's prefix", calls[3].params.name, "c4-" .. C4:GetDeviceID() .. "-temperature0-change")
 T.eq("temperature read", Variables["TEMPERATURE_C"], "21")
