@@ -30,6 +30,17 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- @type integer|nil
 local gDuplicateOf = nil
 
+local DEVICE_ACTIONS = "Device Specific Actions"
+local SELECT_OPTION = "(Select)"
+local SPREAD_ACTION = "Add to Shellys in Range"
+local SPREAD_TIMER = "ShellyBluSpread"
+--- How long the Shelly drivers have to answer: a scan's length, and time to add the device.
+local SPREAD_WAIT_MS = 45 * ONE_SECOND
+
+--- The Shelly drivers asked to add the device that haven't answered yet, while they look.
+--- @type table<integer, boolean>|nil
+local gSpreading = nil
+
 --- The device, told its status and host once the handlers below are set.
 local device = BluDevice:new()
 
@@ -40,6 +51,8 @@ local function showStatus()
   local status
   if not device.addr then
     status = "Not set up: bind it to a BLU device's connection on a Shelly driver"
+  elseif gSpreading then
+    status = "Looking for the device on every Shelly"
   elseif gDuplicateOf then
     status = string.format(
       "Another Shelly BLU (%s) is this device; remove this one",
@@ -56,8 +69,8 @@ end
 device.onStatus = function()
   showStatus()
 end
-device.onHost = function(name, rssi)
-  UpdateProperty("Last Host", name or "")
+device.onHost = function(_, rssi)
+  UpdateProperty("Heard By", device:heardBy())
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end
 
@@ -121,6 +134,64 @@ local function forMe(body)
   return not gDuplicateOf
 end
 
+--- Stop waiting for the Shelly drivers' answers, naming any that didn't.
+local function spreadDone()
+  CancelTimer(SPREAD_TIMER)
+  for id in pairs(gSpreading or {}) do
+    log:print("%s did not answer", C4:GetDeviceDisplayName(id) or tostring(id))
+  end
+  gSpreading = nil
+  showStatus()
+end
+
+--- Ask every Shelly driver to look for the device and add it, so every Shelly in range reports it.
+local function spread()
+  if not device.addr then
+    log:print("Not set up yet: bind it to a BLU device's connection on a Shelly driver first")
+    return
+  end
+  if gSpreading then
+    log:print("The Shellys are looking for the device already")
+    return
+  end
+  local hosts = {}
+  for id in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
+    hosts[#hosts + 1] = tointeger(id)
+  end
+  if #hosts == 0 then
+    log:print("No Shelly driver is in the project")
+    return
+  end
+  log:print(
+    "Every Shelly looks for the device for %d seconds: press a button on it, or open and close it, while they look",
+    Protocol.SCAN_SECONDS
+  )
+  gSpreading = {}
+  for _, id in ipairs(hosts) do
+    gSpreading[id] = true
+  end
+  SetTimer(SPREAD_TIMER, SPREAD_WAIT_MS, spreadDone)
+  showStatus()
+  -- A Shelly driver can answer at once, so every one is waited on before the first is asked.
+  for _, id in ipairs(hosts) do
+    Protocol.send(id, Protocol.SPREAD, { addr = device.addr, device = tointeger(C4:GetDeviceID()) })
+  end
+end
+
+EC[Protocol.SPREAD_RESULT] = function(params)
+  local body = Protocol.read(params)
+  local host = tointeger(Select(body, "host"))
+  if not gSpreading or not host or Select(body, "addr") ~= device.addr then
+    return
+  end
+  gSpreading[host] = nil
+  local result = tostring(Select(body, "result"))
+  log:print("%s %s", tostring(Select(body, "hostName") or host), Protocol.SPREAD_RESULTS[result] or result)
+  if next(gSpreading) == nil then
+    spreadDone()
+  end
+end
+
 ---------------------------------------------------------------------------
 -- Lifecycle
 ---------------------------------------------------------------------------
@@ -151,6 +222,8 @@ function OnDriverLateInit()
     OnPropertyChanged(p)
   end
   gInitialized = true
+  UpdatePropertyList(DEVICE_ACTIONS, SELECT_OPTION .. "," .. SPREAD_ACTION)
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
   showAddress()
   askHosts()
   SetTimer(PRIMARY_TIMER, PRIMARY_CHECK_MS, function()
@@ -224,6 +297,15 @@ function OPC.Log_Mode(propertyValue)
     UpdateProperty("Log Mode", "Off", true)
   end)
   OnPropertyChanged("Log Level")
+end
+
+function OPC.Device_Specific_Actions(propertyValue)
+  log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
+  if not gInitialized or propertyValue ~= SPREAD_ACTION then
+    return
+  end
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  spread()
 end
 
 function OPC.Log_Level(propertyValue)

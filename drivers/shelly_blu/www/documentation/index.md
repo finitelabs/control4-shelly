@@ -68,7 +68,9 @@ that several of them hear is acted on once.
   button links
 - Motion and door or window sensors as contact sensors
 - Temperature, humidity, illuminance and battery readings
-- One driver per device, however many Shellys hear it
+- One driver per device, however many Shellys hear it, with the Shellys that
+  hear it and their signal
+- One action adds the device to every Shelly in range
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -81,8 +83,16 @@ hand, add this driver and bind its **Shelly** connection to the device's
 connection on the Shelly driver.
 
 The Shelly BLU knows its device by its Bluetooth address, which the Shelly
-driver it is bound to gives it. Unbound, it keeps its address, and every Shelly
-that hosts the device goes on reporting to it.
+driver it is bound to gives it. The binding only sets it up: every Shelly that
+hosts the device reports to it, bound or not, and unbound it keeps its address.
+**Heard By** lists those Shellys.
+
+For a device that more than one Shelly is in range of, pick
+`Add to Shellys in Range` in **Device Specific Actions**: every Shelly looks for
+the device for 30 seconds and adds it if it hears it. Press a button on the
+device, or open and close it, while they look, so it keeps sending. The Lua tab
+says what each Shelly did. A device that encrypts its reports is not added this
+way: add it on each Shelly in the Shelly driver's **BLU Device**, with its key.
 
 **Driver Status** reads `Online` while a Shelly that hosts the device can be
 reached, and `Offline: no Shelly has the device` once none can, as after the
@@ -205,9 +215,17 @@ address is removed.
 
 The BLU device's address, given by the Shelly driver this one is bound to.
 
-#### Last Host (read-only)
+#### Device Specific Actions
 
-The Shelly that heard the device last, by its driver's name.
+`Add to Shellys in Range` has every Shelly in the project look for the device
+for 30 seconds and add it when it hears it, so each one reports it. **Driver
+Status** reads `Looking for the device on every Shelly` until each one answers,
+and the Lua tab says what each did.
+
+#### Heard By (read-only)
+
+Every Shelly that has the device, by its driver's name, strongest signal first,
+each with the signal it last heard the device at.
 
 #### Signal (read-only)
 

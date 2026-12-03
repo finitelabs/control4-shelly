@@ -107,7 +107,7 @@ T.truthy("loads and starts", ok, err)
 T.truthy("says it isn't set up", (shown["Driver Status"] or ""):find("Not set up", 1, true))
 T.eq("and asks the Shelly driver bound to it", sentTo(Protocol.CONSUMER_BINDING), Protocol.REFRESH)
 state(HOST_A)
-T.falsy("a report before it has an address is dropped", shown["Last Host"])
+T.falsy("a report before it has an address is dropped", shown["Heard By"])
 
 T.section("its address")
 ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
@@ -129,7 +129,7 @@ T.section("a Shelly's report")
 proxied = {}
 state(HOST_A)
 T.eq("online", shown["Driver Status"], "Online")
-T.eq("the Shelly that heard it", shown["Last Host"], "Hall Shelly")
+T.eq("the Shelly that heard it", shown["Heard By"], "Hall Shelly (-60 dBm)")
 T.eq("at its signal", shown["Signal"], "-60 dBm")
 T.eq("SIGNAL", Variables["SIGNAL"], "-60")
 T.eq("BATTERY", Variables["BATTERY"], "90")
@@ -173,13 +173,13 @@ now = now + 5000
 from(HOST_A, Protocol.EVENT, { event = "rotate_left", idx = 0, packet = 11 })
 T.eq("a turn adds its event and fires it", firedCount("button:0:left"), 1)
 
-T.section("the last Shelly to hear it")
+T.section("the Shellys that hear it")
 state(HOST_B, { rssi = -80 })
-T.eq("switches", shown["Last Host"], "Garage Shelly")
+T.eq("listed strongest first", shown["Heard By"], "Hall Shelly (-65 dBm), Garage Shelly (-80 dBm)")
 T.eq("with its signal", shown["Signal"], "-80 dBm")
 T.eq("SIGNAL too", Variables["SIGNAL"], "-80")
 press(HOST_A, 12)
-T.eq("a press heard counts", shown["Last Host"], "Hall Shelly")
+T.eq("a press heard counts", shown["Signal"], "-65 dBm")
 
 T.section("battery")
 fired = {}
@@ -192,8 +192,12 @@ T.eq("once until it recovers", firedCount("batterylow"), 1)
 T.section("a Shelly removed")
 from(HOST_A, Protocol.GONE, {})
 T.eq("online while another has it", shown["Driver Status"], "Online")
+T.eq("which is all it is heard by", shown["Heard By"], "Garage Shelly (-80 dBm)")
+T.eq("and whose signal shows", shown["Signal"], "-80 dBm")
+T.eq("in SIGNAL too", Variables["SIGNAL"], "-80")
 from(HOST_B, Protocol.GONE, {})
 T.eq("offline once none has it", shown["Driver Status"], "Offline: no Shelly has the device")
+T.eq("heard by none", shown["Heard By"], "")
 from(HOST_B, Protocol.STATE, { addr = "7c:c6:b6:00:00:09", rssi = -50 })
 T.eq("another device's report is not this one's", shown["Driver Status"], "Offline: no Shelly has the device")
 state(HOST_B)
@@ -324,5 +328,40 @@ now = now + 100
 press(HOST_A, 100)
 T.eq("the first removed, it takes over", firedCount("button:0:pressed"), 1)
 T.eq("and is Online", shown["Driver Status"], "Online")
+
+T.section("add to Shellys in range")
+ShimSetDevices(HOSTS)
+devices = {}
+local function pick(action)
+  Properties["Device Specific Actions"] = action
+  OnPropertyChanged("Device Specific Actions")
+end
+pick("Add to Shellys in Range")
+local spreads = {}
+for _, d in ipairs(devices) do
+  if d.command == Protocol.SPREAD then
+    spreads[#spreads + 1] = d.to .. "=" .. tostring(d.body.addr) .. ">" .. tostring(d.body.device)
+  end
+end
+table.sort(spreads)
+T.eq(
+  "asks every Shelly driver to add the device",
+  table.concat(spreads, ","),
+  HOST_A .. "=" .. ADDR .. ">" .. ME .. "," .. HOST_B .. "=" .. ADDR .. ">" .. ME
+)
+T.eq("the list goes back to (Select)", shown["Device Specific Actions"], "(Select)")
+T.eq("says they look", shown["Driver Status"], "Looking for the device on every Shelly")
+devices = {}
+pick("Add to Shellys in Range")
+T.eq("not again while they look", #devices, 0)
+from(HOST_A, Protocol.SPREAD_RESULT, { result = "has" })
+T.eq("still looking until each answers", shown["Driver Status"], "Looking for the device on every Shelly")
+from(HOST_A, Protocol.SPREAD_RESULT, { addr = "7c:c6:b6:00:00:09", result = "added" })
+from(HOST_B, Protocol.SPREAD_RESULT, { result = "added" })
+T.eq("done once every Shelly answers", shown["Driver Status"], "Online")
+pick("Add to Shellys in Range")
+from(HOST_A, Protocol.SPREAD_RESULT, { result = "not heard" })
+ShimFireTimers("ShellyBluSpread")
+T.eq("or when the wait is up", shown["Driver Status"], "Online")
 
 T.finish()

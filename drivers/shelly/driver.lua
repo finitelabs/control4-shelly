@@ -1014,6 +1014,12 @@ function showBluList(found)
   UpdateProperty(BLU_DEVICE, SELECT_OPTION)
 end
 
+--- Show BLU Device as scanning, with its Stop Scan and Abort Scan options.
+local function showScanning()
+  UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
+  UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+end
+
 --- Have the Shelly look for BLU devices nearby, and list the ones it doesn't have yet in BLU Device.
 local function scanForBlu()
   --#ifdef DRIVERCENTRAL
@@ -1048,8 +1054,7 @@ local function scanForBlu()
       log:print("%s", tostring(reason))
     end)
   if blu.scanning then
-    UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
-    UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+    showScanning()
     log:print(
       "Looking for BLU devices for %d seconds; put each one in its pairing mode so it keeps sending",
       Blu.SCAN_SECONDS
@@ -1264,6 +1269,55 @@ EC[BluProtocol.REFUSED] = function(params)
       GROUPS[3].asked = true
       setUpDue(false)
     end)
+  end
+end
+
+--- A Shelly BLU asks every Shelly driver to look for its device and add it, so every Shelly in range reports it.
+EC[BluProtocol.SPREAD] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.SPREAD, params)
+  local body = BluProtocol.read(params)
+  local addr, to = Select(body, "addr"), tointeger(Select(body, "device"))
+  if type(addr) ~= "string" or not to then
+    return
+  end
+  local function answer(result)
+    BluProtocol.send(to, BluProtocol.SPREAD_RESULT, {
+      addr = addr,
+      host = tointeger(C4:GetDeviceID()),
+      hostName = C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly",
+      result = result,
+    })
+  end
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    answer("unlicensed")
+    return
+  end
+  --#endif
+  if not connection:isConnected() then
+    answer("offline")
+    return
+  end
+  if system.zigbee or Select(connection, "config", "bthome") == nil then
+    answer("can't host")
+    return
+  end
+  if Select(connection, "config", "ble", "enable") == false then
+    answer("bluetooth off")
+    return
+  end
+  blu:spread(addr):next(function(result)
+    showBluList(blu.found)
+    if result == "added" then
+      log:print("Added the BLU device %s, as its Shelly BLU asked", addr)
+      connection:reloadConfig()
+      connection:refresh()
+    end
+    answer(result)
+  end)
+  if blu.scanning then
+    showScanning()
+    log:print("Looking for the BLU device %s for %d seconds, as its Shelly BLU asked", addr, Blu.SCAN_SECONDS)
   end
 end
 
