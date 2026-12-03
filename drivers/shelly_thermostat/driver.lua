@@ -26,7 +26,7 @@ gInitialized = false
 local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 
 --- How long a new target shows before a report that disagrees is taken. A BLU TRV takes a call through its
---- gateway, which Shelly says can take up to a minute, and reports the change after.
+--- gateway, which can take up to a minute, and reports the change after.
 local TARGET_WAIT_MS = 90 * 1000
 
 --- The id a boost command carries. The thermostat's command ids start at 1, so a refused boost is never taken for
