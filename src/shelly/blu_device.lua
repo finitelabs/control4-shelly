@@ -572,6 +572,9 @@ function BluDevice:gone(body)
     end
   end
   local last = self.lastHost and self.hosts[self.lastHost]
+  if last and last.rssi then
+    values:update("SIGNAL", round(last.rssi, 0), "NUMBER")
+  end
   self.onHost(last and last.name, last and last.rssi)
   if not self:online() then
     log:info("No Shelly has the device now")

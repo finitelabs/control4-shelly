@@ -1014,6 +1014,12 @@ function showBluList(found)
   UpdateProperty(BLU_DEVICE, SELECT_OPTION)
 end
 
+--- Show BLU Device as scanning, with its Stop Scan and Abort Scan options.
+local function showScanning()
+  UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
+  UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+end
+
 --- Have the Shelly look for BLU devices nearby, and list the ones it doesn't have yet in BLU Device.
 local function scanForBlu()
   --#ifdef DRIVERCENTRAL
@@ -1048,8 +1054,7 @@ local function scanForBlu()
       log:print("%s", tostring(reason))
     end)
   if blu.scanning then
-    UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
-    UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+    showScanning()
     log:print(
       "Looking for BLU devices for %d seconds; put each one in its pairing mode so it keeps sending",
       Blu.SCAN_SECONDS
@@ -1311,8 +1316,7 @@ EC[BluProtocol.SPREAD] = function(params)
     answer(result)
   end)
   if blu.scanning then
-    UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
-    UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+    showScanning()
     log:print("Looking for the BLU device %s for %d seconds, as its Shelly BLU asked", addr, Blu.SCAN_SECONDS)
   end
 end
