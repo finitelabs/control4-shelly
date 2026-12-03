@@ -129,11 +129,8 @@ function Adapter:refresh()
 end
 
 thermostat = Thermostat.new(setmetatable({}, Adapter), {
-  api = 1,
+  api = 2,
   outputs = { temperature = 5010 },
-  setpoints = { "heat" },
-  hvacModes = { "Heat" },
-  hvacStates = { "Off", "Heat" },
 })
 
 --- The valve can't be reached.
