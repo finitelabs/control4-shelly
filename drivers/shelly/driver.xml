@@ -167,7 +167,7 @@
       <property>
         <name>BLU Device</name>
         <type>DYNAMIC_LIST</type>
-        <description>Pick ' --  Scan' to look for BLU devices, then a device the Shelly found to add it.</description>
+        <description>Pick ' --  Scan' to look for BLU devices, a [  ] device to add it, or an [X] device to remove it.</description>
       </property>
       <property>
         <name>BLU Key</name>
@@ -323,10 +323,6 @@
       <action>
         <name>Find and Add Shellys</name>
         <command>Find_and_Add_Shellys</command>
-      </action>
-      <action>
-        <name>Add BLU Devices</name>
-        <command>Add_BLU_Devices</command>
       </action>
       <action>
         <name>Refresh Device</name>

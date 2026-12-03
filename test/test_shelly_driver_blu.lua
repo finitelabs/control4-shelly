@@ -1,5 +1,5 @@
 -- Tests for drivers/shelly/driver.lua's BLU wiring: a connection and a Shelly BLU set up for each BLU device on sync,
--- what the Shelly hears sent to that Shelly BLU, Add BLU Devices and BLU Device adding what the Shelly found, the key
+-- what the Shelly hears sent to that Shelly BLU, BLU Device scanning, adding what the Shelly found and removing what it has, the key
 -- kept out of the log, and the Shelly BLUs told when the driver goes.
 --
 -- Run from the driver root:
@@ -157,7 +157,6 @@ local ok, err = T.capture(function()
   ShimLateInit()
 end)
 T.truthy("loads and starts", ok, err)
-T.truthy("has Add BLU Devices", type(EC.Add_BLU_Devices) == "function")
 T.eq("BLU Device hidden until the Shelly says it can host", attribs["BLU Device"], 1)
 T.eq("and offers Scan from the start", lists["BLU Device"], "(Select), --  Scan")
 T.eq("and BLU Key", attribs["BLU Key"], 1)
@@ -262,8 +261,8 @@ told = {}
 ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION }) })
 T.eq("is told the device", #toldTo(COMPANION, Protocol.STATE), 1)
 
-T.section("Add BLU Devices")
-EC.Add_BLU_Devices()
+T.section("Scan in BLU Device")
+OPC.BLU_Device(" --  Scan")
 local start = s:calls("BTHome.StartDeviceDiscovery")[1]
 T.eq("asks the Shelly to look", start and start.params.duration, 30)
 s:answer("BTHome.StartDeviceDiscovery", JSON.null)
@@ -291,37 +290,41 @@ s:notify("NotifyEvent", {
 T.eq(
   "lists what it found in BLU Device",
   lists["BLU Device"],
-  "(Select), --  Scan,SBMO-003Z (02:00:00:00:b0:03),SBHT-003C (02:00:00:00:b0:04) encrypted"
+  "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01),[  ] SBMO-003Z (02:00:00:00:b0:03),[  ] SBHT-003C (02:00:00:00:b0:04) encrypted"
 )
 T.truthy("and says so", said("Found 2 BLU device(s)"))
 
 T.section("BLU Device")
 Properties["BLU Key"] = ""
-OPC.BLU_Device("SBHT-003C (02:00:00:00:b0:04) encrypted")
+OPC.BLU_Device("[  ] SBHT-003C (02:00:00:00:b0:04) encrypted")
 T.eq("an encrypted one isn't added without its key", #s:calls("BTHome.AddDevice"), 0)
 T.truthy("and says where to type it", said("type its key from the Shelly app in BLU Key"))
 local secret = "0123456789abcdef0123456789abcdef"
 printed = {}
 Properties["BLU Key"] = secret
 OnPropertyChanged("BLU Key")
-OPC.BLU_Device("SBHT-003C (02:00:00:00:b0:04) encrypted")
+OPC.BLU_Device("[  ] SBHT-003C (02:00:00:00:b0:04) encrypted")
 local add = s:calls("BTHome.AddDevice")[1]
 T.eq("adds it with its key", add and add.params.config.key, secret)
 local reloads = #s:calls("Shelly.GetConfig")
 s:answer("BTHome.AddDevice", { added = "bthomedevice:202" })
 T.truthy("says it's added", said("Added SBHT-003C"))
 T.eq("clears the key", shown["BLU Key"], "")
-T.eq("drops it from the list", lists["BLU Device"], "(Select), --  Scan,SBMO-003Z (02:00:00:00:b0:03)")
+T.eq(
+  "drops it from the list",
+  lists["BLU Device"],
+  "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01),[  ] SBMO-003Z (02:00:00:00:b0:03)"
+)
 T.eq("and reads the Shelly's settings again", #s:calls("Shelly.GetConfig"), reloads + 1)
 T.falsy("the key is never logged", said(secret))
 shown["BLU Key"] = nil
 Properties["BLU Key"] = secret
-OPC.BLU_Device("SBMO-003Z (02:00:00:00:b0:03)")
+OPC.BLU_Device("[  ] SBMO-003Z (02:00:00:00:b0:03)")
 T.eq("a key left there is cleared when one that doesn't encrypt is picked", shown["BLU Key"], "")
 local plain = s:calls("BTHome.AddDevice")[2]
 T.eq("which is added without it", plain and plain.params.config.key, nil)
 s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
-EC.Add_BLU_Devices()
+OPC.BLU_Device(" --  Scan")
 s:answer("BTHome.StartDeviceDiscovery", JSON.null)
 s:notify("NotifyEvent", {
   events = {
@@ -336,7 +339,7 @@ s:notify("NotifyEvent", {
 printed = {}
 shown["BLU Key"] = nil
 Properties["BLU Key"] = secret
-OPC.BLU_Device("SBBT-002C (02:00:00:00:b0:05) encrypted")
+OPC.BLU_Device("[  ] SBBT-002C (02:00:00:00:b0:05) encrypted")
 s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
 T.truthy("an add that fails says why", said("Too many devices"))
 T.eq("and clears the key too", shown["BLU Key"], "")
@@ -359,7 +362,11 @@ OPC.BLU_Device(" --  Scanning...")
 T.eq("picking Scanning does nothing", lists["BLU Device"], " --  Scanning..., --  Stop Scan, --  Abort Scan")
 T.eq("and Scanning is what BLU Device shows", shown["BLU Device"], " --  Scanning...")
 OPC.BLU_Device(" --  Stop Scan")
-T.eq("Stop Scan lists what it found so far", lists["BLU Device"], "(Select), --  Scan,SBDW-002C (02:00:00:00:b0:06)")
+T.eq(
+  "Stop Scan lists what it found so far",
+  lists["BLU Device"],
+  "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01),[  ] SBDW-002C (02:00:00:00:b0:06)"
+)
 printed = {}
 OPC.BLU_Device(" --  Scan")
 T.truthy("a scan right after waits for the Shelly's own to end", said("scan again in"))
@@ -376,10 +383,33 @@ s:notify("NotifyEvent", {
   },
 })
 OPC.BLU_Device(" --  Abort Scan")
-T.eq("Abort Scan lists nothing", lists["BLU Device"], "(Select), --  Scan")
+T.eq(
+  "Abort Scan lists nothing new",
+  lists["BLU Device"],
+  "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01)"
+)
 T.truthy("and says so", said("nothing is listed"))
 OPC.BLU_Device(" --  Stop Scan")
-T.eq("Stop Scan with no scan shows the list again", lists["BLU Device"], "(Select), --  Scan")
+T.eq(
+  "Stop Scan with no scan shows the list again",
+  lists["BLU Device"],
+  "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01)"
+)
+
+T.section("removing a device in BLU Device")
+local deletes = #s:calls("BTHome.DeleteDevice")
+OPC.BLU_Device("[X] Back Door (02:00:00:00:b0:02)")
+local delete = s:calls("BTHome.DeleteDevice")[deletes + 1]
+T.eq("asks the Shelly to remove it", delete and delete.params.id, 201)
+printed = {}
+s:answer("BTHome.DeleteDevice", JSON.null)
+T.truthy("and says so", said("Removed Back Door from the Shelly"))
+T.eq("BLU Device goes back to its idle item", shown["BLU Device"], "(Select)")
+
+printed = {}
+OPC.BLU_Device("[X] Hall (02:00:00:00:b0:01)")
+s:answer("BTHome.DeleteDevice", nil, { code = -105, message = "busy" })
+T.truthy("a refused removal says why", said("The Shelly could not remove Hall: busy"))
 
 T.section("a Shelly BLU that is another device's")
 ShimSetDevices({
@@ -493,7 +523,7 @@ end
 
 T.section("a Shelly that can't host")
 printed = {}
-EC.Add_BLU_Devices()
+OPC.BLU_Device(" --  Scan")
 s:answer("BTHome.StartDeviceDiscovery", nil, { code = 404, message = "No handler for BTHome.StartDeviceDiscovery" })
 T.truthy("says so", said("can't host BLU devices"))
 sync({ ["input:0"] = { id = 0, type = "button" }, sys = {} }, { ["input:0"] = { id = 0 } })

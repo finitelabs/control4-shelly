@@ -105,19 +105,26 @@ local SELECT_OPTION = "(Select)"
 local BLU_DEVICE = "BLU Device"
 local BLU_KEY = "BLU Key"
 
---- BLU Device's items besides the found devices: Scan starts a scan, which shows Scanning until it's done; Stop Scan
---- ends it early and lists what it found, and Abort Scan ends it and lists nothing.
+--- BLU Device lists each device the Shelly has, marked HOSTED_MARK, and each one the last scan found that it doesn't,
+--- marked FOUND_MARK; picking one removes or adds it. Scan starts a scan, which shows Scanning until it's done; Stop
+--- Scan ends it early and lists what it found, and Abort Scan ends it and lists nothing new.
 local SCAN_OPTION = " --  Scan"
 local SCANNING_OPTION = " --  Scanning..."
 local STOP_SCAN_OPTION = " --  Stop Scan"
 local ABORT_SCAN_OPTION = " --  Abort Scan"
+local HOSTED_MARK = "[X] "
+local FOUND_MARK = "[  ] "
 
 --- The BLU devices the last scan found, by the item BLU Device shows for each.
 --- @type table<string, BluFound>
 local gBluFound = {}
 
---- Shows what a BLU scan found in BLU Device; set where it's defined, below.
-local showBluFound
+--- The BLU devices the Shelly has, by the item BLU Device shows for each.
+--- @type table<string, BluHosted>
+local gBluHosted = {}
+
+--- Shows the Shelly's BLU devices and what a scan found in BLU Device; set where it's defined, below.
+local showBluList
 
 --- Show BLU Device and BLU Key only on a Shelly that can host BLU devices.
 --- @param shown boolean
@@ -314,6 +321,7 @@ local callbacks = {
     gas:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
     blu:sync(conn.config, conn.status)
+    showBluList(blu.found)
     showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
     lights:sync(conn.config, conn.status)
     if shades:sync(conn.config, conn.status) then
@@ -699,7 +707,7 @@ function OnDriverLateInit()
     return
   end
   events:restoreEvents()
-  showBluFound(blu.found)
+  showBluList(blu.found)
 
   -- Fire OnPropertyChanged once per property to set initial globals. The router runs each
   -- handler in its own xpcall and reports a failure itself, so one property's error doesn't
@@ -940,13 +948,28 @@ function EC.Find_and_Add_Shellys()
   end)
 end
 
---- Show what a BLU scan found in BLU Device, after Scan.
+--- Show the Shelly's BLU devices and what the last scan found in BLU Device, unless a scan runs.
 --- @param found BluFound[]
-function showBluFound(found)
-  gBluFound = {}
+function showBluList(found)
+  if blu.scanning then
+    return
+  end
+  gBluFound, gBluHosted = {}, {}
+  local hosted = {}
+  for _, device in pairs(blu.devices) do
+    hosted[#hosted + 1] = device
+  end
+  table.sort(hosted, function(a, b)
+    return a.name == b.name and a.addr < b.addr or a.name < b.name
+  end)
   local items = { SELECT_OPTION, SCAN_OPTION }
+  for _, device in ipairs(hosted) do
+    local item = HOSTED_MARK .. Blu.itemOf(device)
+    gBluHosted[item] = device
+    items[#items + 1] = item
+  end
   for _, device in ipairs(found) do
-    local item = Blu.itemOf(device)
+    local item = FOUND_MARK .. Blu.itemOf(device)
     if not gBluFound[item] then
       gBluFound[item] = device
       items[#items + 1] = item
@@ -976,7 +999,7 @@ local function scanForBlu()
   end
   blu
     :scan(function(found, aborted)
-      showBluFound(found)
+      showBluList(found)
       if aborted then
         log:print("Stopped looking for BLU devices; nothing is listed")
       elseif #found == 0 then
@@ -997,13 +1020,8 @@ local function scanForBlu()
     end)
 end
 
---- The same as Scan in BLU Device.
-function EC.Add_BLU_Devices()
-  log:trace("EC.Add_BLU_Devices()")
-  scanForBlu()
-end
-
---- Picking a found BLU device adds it to the Shelly, with BLU Key for one that encrypts its reports.
+--- Picking a found BLU device adds it to the Shelly, with BLU Key for one that encrypts its reports; picking one the
+--- Shelly has removes it.
 function OPC.BLU_Device(propertyValue)
   log:trace("OPC.BLU_Device('%s')", propertyValue)
   if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
@@ -1013,13 +1031,23 @@ function OPC.BLU_Device(propertyValue)
     return
   elseif propertyValue == STOP_SCAN_OPTION or propertyValue == ABORT_SCAN_OPTION then
     if not blu:stopScan(propertyValue == ABORT_SCAN_OPTION) then
-      showBluFound(blu.found)
+      showBluList(blu.found)
     end
     return
   end
   UpdateProperty(BLU_DEVICE, SELECT_OPTION)
   if propertyValue == SCAN_OPTION then
     scanForBlu()
+    return
+  end
+  local hosted = gBluHosted[propertyValue]
+  if hosted then
+    blu:remove(hosted):next(function()
+      log:print("Removed %s from the Shelly", hosted.name)
+      connection:loadComponents()
+    end, function(reason)
+      log:print("%s", tostring(reason))
+    end)
     return
   end
   local found = gBluFound[propertyValue]
@@ -1036,8 +1064,8 @@ function OPC.BLU_Device(propertyValue)
   local bluKey = found.encrypted and Properties[BLU_KEY] or nil
   UpdateProperty(BLU_KEY, "")
   blu:add(found, bluKey):next(function(key)
-    log:print("Added %s as %s", propertyValue, tostring(key))
-    showBluFound(blu.found)
+    log:print("Added %s as %s", Blu.itemOf(found), tostring(key))
+    showBluList(blu.found)
     connection:reloadConfig()
     connection:refresh()
   end, function(reason)

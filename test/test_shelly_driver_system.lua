@@ -419,8 +419,8 @@ T.eq("with its network state", Properties["Zigbee"], "On (joined)")
 T.eq("and BLU Device hidden while it runs", attribs["BLU Device"], 1)
 sentBefore = #s.sent
 printed = {}
-ExecuteCommand("Add_BLU_Devices", {})
-T.eq("Add BLU Devices sends nothing", #s.sent, sentBefore)
+OPC.BLU_Device(" --  Scan")
+T.eq("Scan sends nothing", #s.sent, sentBefore)
 T.truthy("and says why", said("turn Zigbee off in the Shelly app to add BLU devices"))
 restarted()
 connect("1.8.0", nil, { bthome = {}, zigbee = { enable = false }, sys = {} }, {})

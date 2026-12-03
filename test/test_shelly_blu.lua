@@ -452,6 +452,28 @@ T.eq("none for a device the driver didn't add", #callsOf("BTHome.AddSensor"), 0)
 T.truthy("whose button is still taken", appAdded.devices["bthomedevice:220"].buttons[0])
 T.truthy("the driver's adds are kept over a restart", Blu:new(call).added[MOTION])
 
+T.section("removing")
+answers["BTHome.DeleteDevice"] = JSON.null
+local removed
+sensors:remove(sensors.devices["bthomedevice:220"]):next(function()
+  removed = true
+end)
+T.eq("by the device's id", callsOf("BTHome.DeleteDevice")[1].params.id, 220)
+T.truthy("and done", removed)
+T.falsy("it's no longer one the driver added", Blu:new(call).added[MOTION])
+answers["BTHome.DeleteDevice"] = { code = -105, message = "busy" }
+local why
+sensors:remove({ id = 221, name = "Porch" }):next(nil, function(reason)
+  why = reason
+end)
+T.eq("a refusal gives the Shelly's reason", why, "The Shelly could not remove Porch: busy")
+
+T.section("a found device the Shelly has since")
+sensors.found = { { addr = MOTION, name = "SBMO-003Z" }, { addr = "7c:c6:b6:00:00:22", name = "SBDW-002C" } }
+sensors:sync(motionConfig, {})
+T.eq("leaves the found list", #sensors.found, 1)
+T.eq("and the rest stay", sensors.found[1].addr, "7c:c6:b6:00:00:22")
+
 print = realPrint
 T.section("sends")
 T.eq("every message goes through the traced send", wrapped, sends)

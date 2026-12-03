@@ -401,6 +401,11 @@ function Blu:sync(config, status)
     self:_tell(device)
     self:_knownObjects(device)
   end
+  for i = #self.found, 1, -1 do
+    if byAddr[self.found[i].addr] then
+      table.remove(self.found, i)
+    end
+  end
 
   if links ~= self.links then
     if links > 0 then
@@ -628,6 +633,23 @@ function Blu:scan(onFound)
       )
     end
     return deferred.new():reject("The Shelly can't look for BLU devices: " .. tostring(Select(err, "message") or err))
+  end)
+end
+
+--- Remove a device from the Shelly. Its Shelly BLU stays in the project and shows offline once no Shelly has it.
+--- @param device BluHosted
+--- @return Deferred removed Rejects with the reason, as a sentence.
+function Blu:remove(device)
+  return self.call("BTHome.DeleteDevice", { id = device.id }):next(function()
+    if self.added[device.addr] then
+      self.added[device.addr] = nil
+      persist:set(ADDED_KEY, self.added)
+    end
+    return nil
+  end, function(err)
+    return deferred
+      .new()
+      :reject("The Shelly could not remove " .. device.name .. ": " .. tostring(Select(err, "message") or err))
   end)
 end
 
