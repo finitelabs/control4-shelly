@@ -115,7 +115,9 @@ function Discovery.devices(answers)
     for _, s in ipairs(Mdns.services(answers, service)) do
       local id = s.name:lower()
       local suffix = id:match("%-(%x+)$")
-      if generation == 2 or (id:sub(1, 6) == "shelly" and suffix) then
+      -- A Gen1 id runs straight on from "shelly" (shelly1-, shellyplug-s-); "shelly-" is a host name
+      -- another firmware gave a reflashed unit.
+      if generation == 2 or (id:match("^shelly%w") and suffix) then
         local mac = Discovery.macOf(suffix)
         local key = mac or id
         if not byKey[key] then

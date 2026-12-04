@@ -90,6 +90,13 @@ found = Discovery.devices({ answers[2] })
 T.eq("found", #found, 1)
 T.eq("Gen2 from TXT", found[1].gen, 2)
 
+T.section("a reflashed Shelly under HTTP is not a Gen1 Shelly")
+do
+  local reflashed = "shelly-1-mini-gen3-433520"
+  local heard = { { ip = "192.0.2.40", data = answer(HTTP, reflashed, reflashed, "192.0.2.40", {}) } }
+  T.eq("a shelly- host name is left out", #Discovery.devices(heard), 0)
+end
+
 T.section("a withdrawn answer is not a device")
 do
   local full = PLUS .. "." .. SHELLY
