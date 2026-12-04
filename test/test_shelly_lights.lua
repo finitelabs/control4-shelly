@@ -181,9 +181,13 @@ T.eq("a fade shorter than the Shelly takes goes as its shortest", sent[1].params
 sent = setOn(dimmer, { on = false, seconds = 0.25 })
 T.eq("an off too", sent[1].params.transition_duration, 0.5)
 sent = setOn(dimmer, { on = true, brightness = 0.2 })
-T.eq("never below 1 when on, and no time when there is none", sent[1].params, { id = 0, on = true, brightness = 1 })
+T.eq(
+  "never below 1 when on, and the shortest fade when there is no time",
+  sent[1].params,
+  { id = 0, on = true, brightness = 1, transition_duration = 0.5 }
+)
 sent = setOn(dimmer, { on = false, brightness = 50 })
-T.eq("an off keeps the level", sent[1].params, { id = 0, on = false })
+T.eq("an off keeps the level, and fades its shortest too", sent[1].params, { id = 0, on = false, transition_duration = 0.5 })
 sent = setOn(rgbw, { on = true, rgb = { 10, 20, 30 } })
 T.eq("an RGBW color goes with its white off", sent[1].method .. " " .. tostring(sent[1].params.white), "RGBW.Set 0")
 T.eq("the color as sent", sent[1].params.rgb, { 10, 20, 30 })

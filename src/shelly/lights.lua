@@ -324,10 +324,9 @@ local function setCall(kind, id, set, on)
   if on and set.brightness then
     params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
   end
-  if set.seconds and set.seconds > 0 then
-    -- A Shelly refuses the whole set for a shorter fade.
-    params.transition_duration = math.max(MIN_FADE_SECONDS, set.seconds)
-  end
+  -- Always sent: with none the Shelly fades over its own Transition Duration (3 s by default), and it refuses the
+  -- whole set for a fade shorter than its shortest.
+  params.transition_duration = math.max(MIN_FADE_SECONDS, set.seconds or 0)
   return SET_METHOD[kind], params
 end
 
