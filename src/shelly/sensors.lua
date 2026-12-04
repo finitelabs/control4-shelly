@@ -9,7 +9,8 @@
 ---   events, and a Zone N Objects variable with the number of people in it.
 --- - window:N: a CONTACT_SENSOR connection, Opened while the door or window is open, and Opened and Closed events.
 --- - motion:N: a CONTACT_SENSOR connection, Opened while it detects motion, and Detected and Cleared events.
---- - illuminance:N: an Illuminance variable in lux, where the device reports lux.
+--- - illuminance:N: an Illuminance variable in lux, where the device reports lux, and an Illumination variable (Dark,
+---   Twilight or Bright) with Illumination Dark, Twilight and Bright events, where it reports its light level.
 --- - devicepower:0: a Battery variable in percent, and a Battery Low event.
 --- - wifi: a Signal variable in dBm.
 ---
@@ -54,7 +55,9 @@ require("lib.utils")
 --- @class ShellySensors
 --- @field measurements table<string, ShellyMeasurement> The temperature and humidity sensors, by component key.
 --- @field contacts table<string, ShellySensorContact> The flood, presence, contact and motion sensors, by component key.
---- @field readings table<string, integer> The illuminance sensors and presence zones' numbers, by component key.
+--- @field readings table<string, integer> The illuminance sensors' numbers, by component key.
+--- @field illumination table<string, string> The illuminance sensors' last light level (dark, twilight or bright), by
+---   component key.
 --- @field battery number|nil The battery's last percent.
 --- @field batteryLow boolean|nil Whether the battery counts as low; nil until its first reading.
 local Sensors = {}
@@ -163,6 +166,9 @@ local CONTACTS = {
   },
 }
 
+--- Each light level an illuminance sensor reports, as its variable shows it.
+local ILLUMINATION = { dark = "Dark", twilight = "Twilight", bright = "Bright" }
+
 -- The variables this module owns, so those a device no longer gives go, even after a restart.
 local OWNED = {
   "^Temperature [CF]$",
@@ -171,6 +177,8 @@ local OWNED = {
   "^Humidity %d+$",
   "^Illuminance$",
   "^Illuminance %d+$",
+  "^Illumination$",
+  "^Illumination %d+$",
   "^Zone %d+ Objects$",
   "^Smoke Muted$",
   "^Smoke %d+ Muted$",
@@ -236,6 +244,7 @@ function Sensors:new()
   instance.measurements = {}
   instance.contacts = {}
   instance.readings = {}
+  instance.illumination = {}
   instance.battery = nil
   instance.batteryLow = nil
   return instance
@@ -319,8 +328,14 @@ end
 
 --- Keep each sensor's number and last state, so a restart picks them up.
 function Sensors:_save()
-  local state =
-    { measurements = {}, contacts = {}, readings = {}, battery = self.battery, batteryLow = self.batteryLow }
+  local state = {
+    measurements = {},
+    contacts = {},
+    readings = {},
+    illumination = {},
+    battery = self.battery,
+    batteryLow = self.batteryLow,
+  }
   for key, item in pairs(self.measurements) do
     if item.number then
       state.measurements[key] = { number = item.number, value = item.value }
@@ -333,6 +348,9 @@ function Sensors:_save()
   end
   for key, number in pairs(self.readings) do
     state.readings[key] = number
+  end
+  for key, level in pairs(self.illumination) do
+    state.illumination[key] = level
   end
   persist:set(STATE_KEY, state)
 end
@@ -370,6 +388,11 @@ function Sensors:restore()
   for key, number in pairs(type(state.readings) == "table" and state.readings or {}) do
     if split(key) == "illuminance" and tointeger(number) then
       self.readings[key] = tointeger(number)
+    end
+  end
+  for key, level in pairs(type(state.illumination) == "table" and state.illumination or {}) do
+    if split(key) == "illuminance" and ILLUMINATION[level] then
+      self.illumination[key] = level
     end
   end
   self.battery = tonumber(state.battery)
@@ -450,6 +473,29 @@ local function reportIlluminance(number, status)
   end
 end
 
+--- Show an illuminance sensor's light level; a change from the last one kept fires its event.
+--- @param key string
+--- @param number integer
+--- @param status table|nil
+--- @return boolean changed Whether its light level changed.
+function Sensors:_reportIllumination(key, number, status)
+  local level = type(status) == "table" and status.illumination or nil
+  if not ILLUMINATION[level] then
+    return false
+  end
+  values:update(numbered("Illumination", number, false), ILLUMINATION[level], "STRING")
+  local before = self.illumination[key]
+  if level == before then
+    return false
+  end
+  self.illumination[key] = level
+  if before ~= nil then
+    log:info("%s: %s", numbered("Illumination", number, false), ILLUMINATION[level])
+    events:fire(Sensors.EVENTS_NAMESPACE, key .. ":" .. level)
+  end
+  return true
+end
+
 --- @param status table|nil
 function Sensors:_reportBattery(status)
   local percent = tonumber(Select(status, "battery", "percent"))
@@ -502,7 +548,7 @@ function Sensors:sync(config, status)
   end
 
   local liveVariables = {}
-  local liveMeasurements, liveContacts = {}, {}
+  local liveMeasurements, liveContacts, liveIllumination = {}, {}, {}
   for kind, keys in pairs(byKind) do
     local numbers = numberOf(keys)
     for key, number in pairs(numbers) do
@@ -548,6 +594,20 @@ function Sensors:sync(config, status)
         end
         self.readings[key] = number
         reportIlluminance(number, status[key])
+        if ILLUMINATION[Select(status, key, "illumination")] then
+          local name = own or numbered("Illumination", number, false)
+          liveIllumination[key] = true
+          liveVariables[numbered("Illumination", number, false)] = true
+          for _, level in ipairs({ "dark", "twilight", "bright" }) do
+            events:getOrAddEvent(
+              Sensors.EVENTS_NAMESPACE,
+              key .. ":" .. level,
+              name .. " " .. ILLUMINATION[level],
+              "When " .. name .. " becomes " .. level
+            )
+          end
+          self:_reportIllumination(key, number, status[key])
+        end
       end
     end
   end
@@ -593,10 +653,17 @@ function Sensors:sync(config, status)
       self.readings[key] = nil
     end
   end
+  for key, _ in pairs(self.illumination) do
+    if not seen[key] then
+      self.illumination[key] = nil
+    end
+  end
   -- Saved events and variables outlive a restart, while this module's tables start empty, so drop any no sensor gives
   for key, _ in pairs(Select(events:getEvents(), Sensors.EVENTS_NAMESPACE) or {}) do
     local component = key:match("^(.+):[a-z]+$")
-    local keep = (key == BATTERY_LOW_EVENT and liveVariables["Battery"]) or liveContacts[component]
+    local keep = (key == BATTERY_LOW_EVENT and liveVariables["Battery"])
+      or liveContacts[component]
+      or liveIllumination[component]
     if not keep then
       programming.dropEvent(Sensors.EVENTS_NAMESPACE, key)
     end
@@ -640,6 +707,9 @@ function Sensors:changed(key, status)
   local number = self.readings[key]
   if number then
     reportIlluminance(number, status)
+    if self:_reportIllumination(key, number, status) then
+      self:_save()
+    end
   end
   if key == BATTERY_KEY then
     local battery, low = self.battery, self.batteryLow

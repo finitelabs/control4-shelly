@@ -275,6 +275,45 @@ local dark = Sensors:new()
 dark:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "dark" } })
 T.eq("no variable when the device gives only words", Variables["Illuminance"], nil)
 
+T.section("illumination")
+-- As a Presence Gen4 reports it: a light level and no lux.
+local light = Sensors:new()
+fired = {}
+light:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "twilight" } })
+T.eq("the light level shows", Variables["Illumination"], "Twilight")
+T.eq("still no lux", Variables["Illuminance"], nil)
+T.eq("the first level fires nothing", #fired, 0)
+T.eq("Illumination Dark named", Select(eventOf("illuminance:0:dark"), "name"), "Illumination Dark")
+T.truthy("and Twilight", eventOf("illuminance:0:twilight"))
+T.truthy("and Bright", eventOf("illuminance:0:bright"))
+light:changed("illuminance:0", { id = 0, illumination = "dark" })
+T.eq("follows a change", Variables["Illumination"], "Dark")
+T.truthy("and fires Illumination Dark", firedOnly("illuminance:0:dark"))
+fired = {}
+light:changed("illuminance:0", { id = 0, illumination = "dark" })
+T.eq("the same level fires nothing", #fired, 0)
+light:changed("illuminance:0", { id = 0, illumination = "dusk" })
+T.eq("a level it doesn't know changes nothing", Variables["Illumination"], "Dark")
+T.eq("and fires nothing", #fired, 0)
+local relit = Sensors:new()
+relit:restore()
+relit:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "bright" } })
+T.eq("after a restart", Variables["Illumination"], "Bright")
+T.truthy("a change from the level kept fires", firedOnly("illuminance:0:bright"))
+fired = {}
+relit:sync(
+  { ["illuminance:0"] = { id = 0 }, ["illuminance:1"] = { id = 1 } },
+  { ["illuminance:0"] = { id = 0, illumination = "bright" }, ["illuminance:1"] = { id = 1, illumination = "dark" } }
+)
+T.eq("a second sensor is numbered", Variables["Illumination 2"], "Dark")
+T.eq("named so", Select(eventOf("illuminance:1:dark"), "name"), "Illumination 2 Dark")
+T.eq("and its first level fires nothing", #fired, 0)
+relit:sync({}, {})
+T.eq("a sensor gone loses its variable", Variables["Illumination"], nil)
+T.eq("as does the second", Variables["Illumination 2"], nil)
+T.eq("and its events", eventOf("illuminance:0:dark"), nil)
+T.eq("all of them", eventOf("illuminance:1:bright"), nil)
+
 T.section("battery and signal")
 local battery = Sensors:new()
 fired = {}
