@@ -78,8 +78,11 @@ function C4:SetPropertyAttribs(name, attrib)
   attribs[name] = attrib
 end
 local lists = {}
-function C4:UpdatePropertyList(name, value)
+-- What Composer shows picked as a list arrives: nothing, when it comes without a value.
+local picked = {}
+function C4:UpdatePropertyList(name, value, selected)
   lists[name] = value
+  picked[name] = selected
 end
 function C4:UpdateProperty(name, value)
   Properties[name] = value
@@ -223,6 +226,7 @@ T.eq(
   "(Select),Update Firmware,Restart Device"
 )
 T.eq("and shows", attribs["Device Specific Actions"], 0)
+T.eq("arriving with its idle item picked", picked["Device Specific Actions"], "(Select)")
 T.eq("with no Gen1 action on a Gen4", lists["Device Specific Actions"]:find("Gen1", 1, true), nil)
 
 T.section("a new offer")
@@ -340,6 +344,7 @@ T.section("Device Mode")
 T.eq("shown on a Shelly with modes", attribs["Device Mode"], 0)
 T.eq("listing them by label", lists["Device Mode"], "Cover,Switches")
 T.eq("at the mode it's in", Properties["Device Mode"], "Switches")
+T.eq("which the list arrives with, so Composer shows it after a reload", picked["Device Mode"], "Switches")
 T.truthy("its outputs have relay connections", bindings:getDynamicBinding(Outputs.BINDINGS_NAMESPACE, "switch:0"))
 sentBefore = #s.sent
 Properties["Device Mode"] = "Switches"

@@ -1,0 +1,23 @@
+--- Fills a DYNAMIC_LIST property in Composer together with the item it shows picked.
+local PropertyList = {}
+
+--- Show a DYNAMIC_LIST's items with one of them picked.
+---
+--- Composer shows nothing picked after a list arrives without a value, while Director keeps the value it had, and
+--- `UpdateProperty` sends no value that hasn't changed. So after a reload the list and its value go out together.
+--- @param name string
+--- @param items string[] The items, in order.
+--- @param value string The item shown picked.
+function PropertyList.show(name, items, value)
+  local list = table.concat(items, ",")
+  PropertyLists = PropertyLists or {}
+  if PropertyLists[name] == list and Properties[name] == value then
+    return
+  end
+  -- UpdateProperty checks a DYNAMIC_LIST's value against the list recorded here.
+  PropertyLists[name] = list
+  C4:UpdatePropertyList(name, list, value)
+  UpdateProperty(name, value)
+end
+
+return PropertyList

@@ -41,6 +41,7 @@ local Shades = require("shelly.shades")
 local Thermostats = require("shelly.thermostats")
 local System = require("shelly.system")
 local Virtuals = require("shelly.virtuals")
+local PropertyList = require("shelly.property_list")
 local updateSettings = require("lib.update-settings")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
@@ -305,8 +306,7 @@ function showDeviceActions()
   if persist:get(GEN_PERSIST_KEY) == 1 then
     items[#items + 1] = COIOT_ACTION
   end
-  UpdatePropertyList(DEVICE_ACTIONS, table.concat(items, ","))
-  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  PropertyList.show(DEVICE_ACTIONS, items, SELECT_OPTION)
   SetPropertyVisible(DEVICE_ACTIONS, #items > 1)
 end
 system.onShown = showDeviceActions
@@ -578,8 +578,7 @@ local function showFound(found)
       items[#items + 1] = item
     end
   end
-  UpdatePropertyList(DEVICE, table.concat(items, ","))
-  UpdateProperty(DEVICE, SELECT_OPTION)
+  PropertyList.show(DEVICE, items, SELECT_OPTION)
 end
 
 --- Point IP Address at where the driver's device answers now, once it was lost where it was. A
@@ -1010,14 +1009,12 @@ function showBluList(found)
       items[#items + 1] = item
     end
   end
-  UpdatePropertyList(BLU_DEVICE, table.concat(items, ","))
-  UpdateProperty(BLU_DEVICE, SELECT_OPTION)
+  PropertyList.show(BLU_DEVICE, items, SELECT_OPTION)
 end
 
 --- Show BLU Device as scanning, with its Stop Scan and Abort Scan options.
 local function showScanning()
-  UpdatePropertyList(BLU_DEVICE, table.concat({ SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, ","))
-  UpdateProperty(BLU_DEVICE, SCANNING_OPTION)
+  PropertyList.show(BLU_DEVICE, { SCANNING_OPTION, STOP_SCAN_OPTION, ABORT_SCAN_OPTION }, SCANNING_OPTION)
 end
 
 --- Have the Shelly look for BLU devices nearby, and list the ones it doesn't have yet in BLU Device.
