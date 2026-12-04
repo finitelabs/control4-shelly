@@ -626,11 +626,12 @@ function Blu:_bluetoothOn()
   if self.observerOff then
     config.observer = { enable = true }
   end
+  local what = self.bluetoothOff and "Bluetooth" or "Bluetooth observer"
   return self.call("BLE.SetConfig", { config = config }):next(function(result)
     self.bluetoothOff = false
     self.observerOff = false
     self.turnedBluetoothOn = true
-    log:print("The Shelly's Bluetooth was off; turned it on to host BLU devices")
+    log:print("The Shelly's %s was off; turned it on to host BLU devices", what)
     if Select(result, "restart_required") == true then
       return deferred.new():reject({
         bluetooth = true,
@@ -657,7 +658,7 @@ function Blu:_withBluetooth(method, params)
   local function call()
     return self.call(method, params)
   end
-  if self.bluetoothOff then
+  if self.bluetoothOff or self.observerOff then
     return self:_bluetoothOn():next(call)
   end
   return call():next(nil, function(err)

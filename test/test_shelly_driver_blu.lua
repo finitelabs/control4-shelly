@@ -620,6 +620,22 @@ OPC.BLU_Device(" --  Scan")
 T.eq("once restarted it looks without turning anything on", #s:calls("BLE.SetConfig"), setConfigs0 + 1)
 s:answer("BTHome.StartDeviceDiscovery", JSON.null)
 s:notify("NotifyEvent", { events = { { component = "bthome", event = "discovery_done", device_count = 0 } } })
+
+T.section("A Shelly with Bluetooth on but its observer off")
+config.ble = { enable = true, observer = { enable = false } }
+sync(config, status)
+setConfigs0 = #s:calls("BLE.SetConfig")
+looks = #s:calls("BTHome.StartDeviceDiscovery")
+printed = {}
+OPC.BLU_Device(" --  Scan")
+turnOn = s:calls("BLE.SetConfig")
+T.eq("turns its observer on first", Select(turnOn, #turnOn, "params", "config", "observer", "enable"), true)
+T.eq("before it looks", #s:calls("BTHome.StartDeviceDiscovery"), looks)
+s:answer("BLE.SetConfig", { restart_required = false })
+T.truthy("says it turned the observer on", said("Bluetooth observer was off; turned it on"))
+T.eq("then looks", #s:calls("BTHome.StartDeviceDiscovery"), looks + 1)
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+s:notify("NotifyEvent", { events = { { component = "bthome", event = "discovery_done", device_count = 0 } } })
 config.ble = nil
 sync(config, status)
 
