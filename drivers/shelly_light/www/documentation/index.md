@@ -94,8 +94,9 @@ with white, the light drives the color channels only: picking a color turns the
 white channel off, and a light lit by its white channel alone shows as white.
 Presets, Dim-To-Warm, ramp rates, scenes and button colors are set on the light
 in Composer's Lighting tab as for any Control4 light; the Shelly runs each fade
-itself. A Shelly's shortest fade is half a second, so a rate under 500 ms, such
-as the default Click Rate Up of 250 ms, fades over half a second.
+itself. A Gen2 or later Shelly's shortest fade is half a second, so a rate under
+500 ms, such as the default Click Rate Up of 250 ms, fades over half a second. A
+Gen1 light takes any rate, and changes at once on a rate of 0.
 
 ## Driver Properties
 

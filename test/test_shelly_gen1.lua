@@ -384,6 +384,11 @@ do
     Gen1.request("Light.Set", { id = 0, on = true, transition_duration = 60 }),
     "/light/0?turn=on&transition=5000"
   )
+  T.eq(
+    "a 0 fade goes as 0, which a Gen1 light takes as an instant change",
+    Gen1.request("Light.Set", { id = 0, on = false, transition_duration = 0 }),
+    "/light/0?turn=off&transition=0"
+  )
   T.eq("restart", Gen1.request("Shelly.Reboot"), "/reboot")
   T.eq("mode", Gen1.request("Shelly.SetProfile", { name = "roller" }), "/settings?mode=roller")
   T.eq("update", Gen1.request("Shelly.Update", { stage = "stable" }), "/ota?update=true")

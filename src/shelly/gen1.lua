@@ -849,10 +849,10 @@ end
 Gen1.MAX_TRANSITION_MS = 5000
 
 --- @param seconds any
---- @return integer|nil ms Clamped to what a Gen1 light takes.
+--- @return integer|nil ms Clamped to what a Gen1 light takes; 0 is an instant change.
 local function ms(seconds)
   local s = tonumber(seconds)
-  return s and s > 0 and math.min(Gen1.MAX_TRANSITION_MS, math.floor(s * 1000 + 0.5)) or nil
+  return s and s >= 0 and math.min(Gen1.MAX_TRANSITION_MS, math.floor(s * 1000 + 0.5)) or nil
 end
 
 --- @param value any

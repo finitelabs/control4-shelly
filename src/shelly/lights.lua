@@ -105,6 +105,9 @@ local function ownName(value)
   return type(value) == "string" and value:match("%S") and value or nil
 end
 
+--- The shortest fade a Gen2 or later light takes; it refuses a shorter one, 0 included.
+Lights.MIN_FADE_MS = 500
+
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @param replace? fun(key: string, status: table) Replaces a component's whole status, as a full status report
@@ -120,6 +123,7 @@ function Lights:new(call, connected, replace)
     instance:changed(key, status)
   end
   instance.generation = 0
+  instance.minFadeMs = Lights.MIN_FADE_MS
   instance.items = {}
   instance.parts = {}
   return instance
@@ -171,9 +175,10 @@ end
 
 --- @param item ShellyLightItem
 --- @param maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
+--- @param minFadeMs integer The shortest fade the device takes; 0 when it changes at once.
 --- @param methods table<string, boolean>|nil The device's RPC methods, once read.
 --- @return ShellyLightInfo
-function Lights.info(item, maxFadeMs, methods)
+function Lights.info(item, maxFadeMs, minFadeMs, methods)
   local minK, maxK = whiteRange(item)
   local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
   return {
@@ -182,6 +187,7 @@ function Lights.info(item, maxFadeMs, methods)
     minK = minK,
     maxK = maxK,
     maxFadeMs = maxFadeMs,
+    minFadeMs = minFadeMs > 0 and minFadeMs or nil,
     calibrates = calibrates,
     calibrated = calibrated,
     calibrating = calibrating,
@@ -304,13 +310,10 @@ function Lights:tell(item)
     return
   end
   SendToProxy(item.bindingId, Protocol.STATE, {
-    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.methods)),
+    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.minFadeMs, self.methods)),
     state = SerializeSafe(state),
   }, "NOTIFY")
 end
-
---- The shortest fade a Shelly takes, in seconds.
-local MIN_FADE_SECONDS = 0.5
 
 --- One component's call for a SET.
 --- @param kind string Its component's kind.
@@ -324,10 +327,9 @@ local function setCall(kind, id, set, on)
   if on and set.brightness then
     params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
   end
-  if set.seconds and set.seconds > 0 then
-    -- A Shelly refuses the whole set for a shorter fade.
-    params.transition_duration = math.max(MIN_FADE_SECONDS, set.seconds)
-  end
+  -- Always sent: with none the Shelly fades over its own Transition Duration (3 s by default). The light library
+  -- never asks less than the device's shortest, which it is told in the light's info.
+  params.transition_duration = set.seconds or 0
   return SET_METHOD[kind], params
 end
 
