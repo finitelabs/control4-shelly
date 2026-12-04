@@ -344,7 +344,16 @@ T.section("Device Mode")
 T.eq("shown on a Shelly with modes", attribs["Device Mode"], 0)
 T.eq("listing them by label", lists["Device Mode"], "Cover,Switches")
 T.eq("at the mode it's in", Properties["Device Mode"], "Switches")
-T.eq("which the list arrives with, so Composer shows it after a reload", picked["Device Mode"], "Switches")
+T.eq("which the list arrives with", picked["Device Mode"], "Switches")
+
+T.section("Device Mode after a reload")
+-- A reload forgets the lists sent, while Director keeps the property's value.
+PropertyLists = nil
+picked["Device Mode"] = nil
+restarted()
+connect("1.6.0", "switch", SWITCH_CONFIG, { ["switch:0"] = { id = 0 }, ["switch:1"] = { id = 1 }, sys = {} })
+T.eq("the value is unchanged", Properties["Device Mode"], "Switches")
+T.eq("and still arrives with the list, so Composer shows it", picked["Device Mode"], "Switches")
 T.truthy("its outputs have relay connections", bindings:getDynamicBinding(Outputs.BINDINGS_NAMESPACE, "switch:0"))
 sentBefore = #s.sent
 Properties["Device Mode"] = "Switches"
