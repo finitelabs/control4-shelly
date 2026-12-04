@@ -76,6 +76,40 @@ local uncalibrated = { aspect = "lift", position = false, go = false, stop = tru
 tell(uncalibrated, { moving = "stopped" })
 T.eq("a cover that lost its position is not calibrated", updates["Calibrated"], "No")
 T.eq("and the proxy is told it has no level", last(PROXY, "SET_HAS_LEVEL").HAS_LEVEL, false)
+local log = require("lib.logging")
+local warned = {}
+local warn = log.warn
+function log:warn(text, ...)
+  warned[#warned + 1] = string.format(text, ...)
+end
+local stopped = {}
+for k, v in pairs(uncalibrated) do
+  stopped[k] = v
+end
+stopped.calibrationStopped = "implausible_power_consumption_in_close_dir"
+tell(stopped, { moving = "stopped" })
+T.eq(
+  "a calibration that stopped says why",
+  updates["Calibrated"],
+  "No: calibration stopped (the motor's power draw looked wrong while closing; check the motor and its wiring)"
+)
+T.eq("and logs it", #warned, 1)
+T.contains("with the device's reason", warned[1], "implausible_power_consumption_in_close_dir")
+tell(stopped, { moving = "stopped" })
+T.eq("once", #warned, 1)
+stopped.calibrationStopped = "something_new"
+tell(stopped, { moving = "stopped" })
+T.eq(
+  "a reason it doesn't know shows as the device gives it",
+  updates["Calibrated"],
+  "No: calibration stopped (something_new)"
+)
+tell(uncalibrated, { moving = "stopped" })
+T.eq("until the next calibration starts", updates["Calibrated"], "No")
+tell(LIFT, { level = 40, moving = "stopped" })
+T.eq("or succeeds", updates["Calibrated"], "Yes")
+log.warn = warn
+tell(uncalibrated, { moving = "stopped" })
 proxied = {}
 ReceivedFromProxy(SHELLY, "UPDATE_STATE", { entity = "{", state = "{" })
 T.eq("a state it can't read changes nothing", #proxied, 0)

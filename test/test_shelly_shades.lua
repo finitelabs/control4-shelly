@@ -168,6 +168,26 @@ T.eq("an end is the cover stopped there", state, { level = 100, moving = "stoppe
 shades:changed("cover:0", coverStatus({ state = "calibrating", current_pos = 100 }))
 _, state = toldTo(lift.bindingId)
 T.eq("while calibrating, nothing of its travel is told", state, {})
+
+T.section("a calibration that stopped")
+local aborted = { "cal_abort:implausible_power_consumption_in_close_dir" }
+shades:changed("cover:0", coverStatus({ state = "closed", current_pos = nil, pos_control = false, errors = aborted }))
+info = toldTo(lift.bindingId)
+T.eq("the shade is told why", info.calibrationStopped, "implausible_power_consumption_in_close_dir")
+info = toldTo(tilt.bindingId)
+T.eq("and so is its tilt", info and info.calibrationStopped, "implausible_power_consumption_in_close_dir")
+shades:changed(
+  "cover:0",
+  coverStatus({ state = "stopped", current_pos = nil, pos_control = false, errors = { "overtemp" } })
+)
+T.eq("another error is no reason", toldTo(lift.bindingId).calibrationStopped, nil)
+shades:changed(
+  "cover:0",
+  coverStatus({ state = "calibrating", current_pos = nil, pos_control = false, errors = aborted })
+)
+T.eq("not while the next calibration runs", toldTo(lift.bindingId).calibrationStopped, nil)
+shades:changed("cover:0", coverStatus({ errors = aborted }))
+T.eq("nor once the cover is calibrated", toldTo(lift.bindingId).calibrationStopped, nil)
 proxied = {}
 shades:changed("switch:0", { id = 0, output = true })
 T.eq("another component's report tells no shade", #proxied, 0)
