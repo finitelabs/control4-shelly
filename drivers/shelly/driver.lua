@@ -204,6 +204,14 @@ local function learnMac(info)
   return nil
 end
 
+--- A device version as released versions read: pre-release builds append a build tag, as
+--- 1.2.2-i4g3prod0, which the same build reports as 1.3.3 once released. Betas keep their suffix.
+--- @param ver any
+--- @return string
+local function shortVersion(ver)
+  return (tostring(ver or ""):gsub("%-%w*prod%d*$", ""))
+end
+
 --- Show the identity the device reported on connect.
 --- @param conn ShellyConnection The connection that just synced.
 local function showDevice(conn)
@@ -211,7 +219,7 @@ local function showDevice(conn)
   local model = IsEmpty(info.app) and tostring(info.model or "")
     or string.format("%s (Gen%s)", info.app, info.gen or "?")
   UpdateProperty("Model", model)
-  UpdateProperty("Firmware", tostring(info.ver or ""))
+  UpdateProperty("Firmware", shortVersion(info.ver))
   UpdateProperty("MAC Address", tostring(info.mac or ""))
   UpdateProperty("Encrypted Connection", conn.tlsPort and "Yes" or "No")
 end
@@ -238,6 +246,12 @@ local DEVICE_ACTIONS = "Device Specific Actions"
 local UPDATE_FIRMWARE_ACTION = "Update Firmware"
 local RESTART_ACTION = "Restart Device"
 local COIOT_ACTION = "Gen1: Use This Controller for Updates"
+
+--- Driver Status apart from a restart the device waits for: Online, or the license's state.
+local gDriverStatus = nil
+
+--- Whether the device has settings it applies only once restarted.
+local gRestartNeeded = false
 
 local connection
 local setUpDue
@@ -311,6 +325,34 @@ function showDeviceActions()
 end
 system.onShown = showDeviceActions
 
+--- Show Driver Status, with the restart the device waits for while it is Online.
+--- @param text string|nil Online, or the license's state; nil keeps the last.
+local function showDriverStatus(text)
+  gDriverStatus = text or gDriverStatus
+  if gDriverStatus == nil then
+    return
+  end
+  if gDriverStatus == "Online" and gRestartNeeded then
+    local how = (battery and battery.battery) and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
+    UpdateProperty("Driver Status", string.format("Online: restart needed (%s to apply)", how))
+  else
+    UpdateProperty("Driver Status", gDriverStatus)
+  end
+end
+
+--- Note whether the device waits for a restart to apply its settings.
+--- @param needed any The device's restart_required; anything but a boolean says nothing.
+local function showRestartNeeded(needed)
+  if type(needed) ~= "boolean" or needed == gRestartNeeded then
+    return
+  end
+  gRestartNeeded = needed
+  if needed then
+    log:print("The Shelly needs a restart to apply changed settings")
+  end
+  showDriverStatus()
+end
+
 local callbacks = {
   onStatus = function(text, connected)
     if text == Connection.STATUS.SLEEPING and battery.failure then
@@ -346,6 +388,9 @@ local callbacks = {
       showGen1()
     end
     showDevice(conn)
+    if connected then
+      showRestartNeeded(Select(conn.status, "sys", "restart_required"))
+    end
     showSignal(conn.status.wifi)
     system:sync(conn.info, conn.config, conn.status, connected)
     outputs:sync(conn.config, conn.status)
@@ -374,6 +419,8 @@ local callbacks = {
   onChange = function(key, status)
     if key == "wifi" then
       showSignal(status)
+    elseif key == "sys" then
+      showRestartNeeded(Select(status, "restart_required"))
     end
     system:changed(key, status)
     outputs:changed(key, status)
@@ -404,6 +451,9 @@ local callbacks = {
   onEvent = function(event)
     battery:event(event)
     if event.event == "config_changed" then
+      if event.component == "sys" and event.restart_required == true then
+        showRestartNeeded(true)
+      end
       connection:reloadConfig()
     elseif event.component == "sys" and (event.event == "component_added" or event.event == "component_removed") then
       connection:loadComponents()
@@ -760,10 +810,10 @@ function OnDriverLateInit()
   end, true)
   --#endif
   gInitialized = true
-  UpdateProperty("Driver Status", "Online")
+  showDriverStatus("Online")
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(function(licensed)
-    UpdateProperty("Driver Status", licensed and "Online" or drivercentral.UNLICENSED_STATUS)
+    showDriverStatus(licensed and "Online" or drivercentral.UNLICENSED_STATUS)
     if licensed then
       battery:restore()
       start()
