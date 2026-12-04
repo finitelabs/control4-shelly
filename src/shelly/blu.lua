@@ -51,6 +51,9 @@ require("lib.utils")
 --- @field added table<string, boolean> The addresses of the devices this driver added.
 --- @field busyUntil number|nil When the Shelly's last scan ends, by C4:GetTime(); it can't be cut short.
 --- @field cantHost boolean|nil Whether the Shelly said, at the last scan, that it has no BLU gateway.
+--- @field bluetoothOff boolean|nil Whether the Shelly's config, at the last sync, had its Bluetooth off.
+--- @field turnedBluetoothOn boolean|nil Whether this driver turned the Shelly's Bluetooth on since it started.
+--- @field bluetoothFailed boolean|nil Whether the last scan failed because the Shelly's Bluetooth wouldn't turn on.
 local Blu = {}
 Blu.__index = Blu
 
@@ -70,6 +73,9 @@ local PACKET_FRESH_MS = ONE_SECOND
 
 --- The error a Shelly gives for a method it doesn't have.
 local NO_HANDLER = 404
+
+--- What a Shelly says to a Bluetooth call while its Bluetooth is off.
+local BLUETOOTH_STOPPED = "Bluetooth is stopped"
 
 --- The button reading, which an older Shelly gave a sensor for, and the battery's, which the device reports itself.
 local BUTTON_OBJECT = 58
@@ -348,6 +354,8 @@ end
 function Blu:sync(config, status)
   config = type(config) == "table" and config or {}
   status = type(status) == "table" and status or {}
+  -- The config read before the driver turned Bluetooth on still says off; a Shelly turned off since says so on a call.
+  self.bluetoothOff = Select(config, "ble", "enable") == false and not self.turnedBluetoothOn
 
   local byAddr, links = {}, 0
   local was = self.devices
@@ -604,6 +612,43 @@ function Blu:stopScan(drop)
   return true
 end
 
+--- Turn the Shelly's Bluetooth on, which hosting BLU devices needs. It takes effect without a restart.
+--- @return Deferred on Rejects with { bluetooth = true, message }, the reason as a sentence.
+function Blu:_bluetoothOn()
+  return self.call("BLE.SetConfig", { config = { enable = true } }):next(function()
+    self.bluetoothOff = false
+    self.turnedBluetoothOn = true
+    log:print("The Shelly's Bluetooth was off; turned it on to host BLU devices")
+    return nil
+  end, function(err)
+    return deferred.new():reject({
+      bluetooth = true,
+      message = "its Bluetooth is off and could not be turned on ("
+        .. tostring(Select(err, "message") or err)
+        .. "); turn it on in the Shelly app",
+    })
+  end)
+end
+
+--- Call a method that needs the Shelly's Bluetooth, turning it on first when it's off.
+--- @param method string
+--- @param params table
+--- @return Deferred result
+function Blu:_withBluetooth(method, params)
+  local function call()
+    return self.call(method, params)
+  end
+  if self.bluetoothOff then
+    return self:_bluetoothOn():next(call)
+  end
+  return call():next(nil, function(err)
+    if not tostring(Select(err, "message") or ""):find(BLUETOOTH_STOPPED, 1, true) then
+      return deferred.new():reject(err)
+    end
+    return self:_bluetoothOn():next(call)
+  end)
+end
+
 --- Have the Shelly listen for BLU devices. onFound gets what it found once it's done, and whether it was aborted.
 --- @param onFound fun(found: BluFound[], aborted: boolean)
 --- @return Deferred started Resolves once the Shelly listens; rejects with the reason it can't, as a sentence.
@@ -625,7 +670,7 @@ function Blu:scan(onFound)
   self.busyUntil = C4:GetTime() + Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS
   local scanId = (self.scanId or 0) + 1
   self.scanId = scanId
-  return self.call("BTHome.StartDeviceDiscovery", { duration = Blu.SCAN_SECONDS }):next(function()
+  return self:_withBluetooth("BTHome.StartDeviceDiscovery", { duration = Blu.SCAN_SECONDS }):next(function()
     if self.scanning and self.scanId == scanId then
       SetTimer(SCAN_TIMER, Blu.SCAN_SECONDS * ONE_SECOND + SCAN_GRACE_MS, function()
         self:_scanDone()
@@ -639,6 +684,7 @@ function Blu:scan(onFound)
       self.busyUntil = nil
     end
     self.cantHost = Select(err, "code") == NO_HANDLER
+    self.bluetoothFailed = Select(err, "bluetooth") == true
     if self.cantHost then
       return deferred.new():reject(
         "This Shelly can't host BLU devices. A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can;"
@@ -706,7 +752,7 @@ function Blu:spread(addr)
     end)
     :next(nil, function(reason)
       log:print("%s", tostring(reason))
-      result:resolve(self.cantHost and "can't host" or "failed")
+      result:resolve(self.cantHost and "can't host" or self.bluetoothFailed and "bluetooth off" or "failed")
       return nil
     end)
   return result
@@ -727,7 +773,7 @@ function Blu:add(found, key)
     end
     cfg.key = key
   end
-  return self.call("BTHome.AddDevice", { config = cfg }):next(function(result)
+  return self:_withBluetooth("BTHome.AddDevice", { config = cfg }):next(function(result)
     self.added[found.addr] = true
     persist:set(ADDED_KEY, self.added)
     for i, have in ipairs(self.found) do
