@@ -65,3 +65,12 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Gen1 relays, plugs, dimmers and other Gen1 devices with outputs no longer have
   a Temperature connection. It showed the device's own internal temperature, not
   the room's.
+
+<!-- #ifdef OSS -->
+
+- Fixed the Prerelease Update Channel installing an older release when a newer
+  beta was out.
+- Fixed Update Drivers going back to an older release after Update Channel was
+  set to Production.
+
+<!-- #endif -->

@@ -1,4 +1,4 @@
-<!-- Copyright 2026 Finite Labs, LLC. All rights reserved. -->
+<!-- Copyright 2026 Finite Labs, LLC. Licensed under the GNU AGPL-3.0. -->
 
 # <span style="color:#4594D1">Shelly</span>
 
@@ -1123,3 +1123,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Gen1 relays, plugs, dimmers and other Gen1 devices with outputs no longer have
   a Temperature connection. It showed the device's own internal temperature, not
   the room's.
+- Fixed the Prerelease Update Channel installing an older release when a newer
+  beta was out.
+- Fixed Update Drivers going back to an older release after Update Channel was
+  set to Production.
