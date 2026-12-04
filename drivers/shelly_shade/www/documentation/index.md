@@ -199,6 +199,11 @@ address is removed.
 `Yes` once the cover has learned its travel, so it has a position; `No` until
 then. See 'Calibrate' in [Device Specific Actions](#device-specific-actions).
 
+If the device stopped the last calibration, this says why, for example
+`No: calibration stopped (the motor's power draw looked wrong while closing; check the motor and its wiring)`,
+and the reason is logged. A reason the driver doesn't know shows as the device
+gives it. It reads plain `No` again once a new calibration starts.
+
 #### Device Specific Actions
 
 Pick an action for this shade; it goes back to `(Select)` once the action

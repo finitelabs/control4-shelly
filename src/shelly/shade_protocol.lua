@@ -20,6 +20,7 @@
 --- @field stop boolean It takes a stop.
 --- @field ends boolean It takes open and close of its own.
 --- @field calibrated boolean The cover knows its travel, so has a position.
+--- @field calibrationStopped string|nil Why the cover's last calibration stopped, as the device gives it, until the next one starts or succeeds.
 
 --- @class ShellyShadeState
 --- @field level number|nil 0 closed to 100 open; absent while not known.

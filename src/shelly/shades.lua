@@ -78,6 +78,26 @@ local function calibrated(status)
   return Select(status, "pos_control") == true
 end
 
+--- Why the cover's last calibration stopped, while it isn't calibrated and isn't calibrating again.
+--- @param status table|nil
+--- @return string|nil reason The device's reason, as it gives it after "cal_abort:".
+local function calibrationStopped(status)
+  if calibrated(status) or Select(status, "state") == "calibrating" then
+    return nil
+  end
+  local errors = Select(status, "errors")
+  if type(errors) ~= "table" then
+    return nil
+  end
+  for _, e in ipairs(errors) do
+    local reason = type(e) == "string" and e:match("^cal_abort:(.+)$")
+    if reason then
+      return reason
+    end
+  end
+  return nil
+end
+
 --- @param status table|nil
 --- @return boolean
 local function traveling(status)
@@ -90,6 +110,7 @@ end
 --- @return ShellyShadeInfo
 function Shades.info(item)
   local known = calibrated(item.status)
+  local stopped = calibrationStopped(item.status)
   if item.aspect == "tilt" then
     return {
       aspect = "tilt",
@@ -98,9 +119,18 @@ function Shades.info(item)
       stop = true,
       ends = false,
       calibrated = known,
+      calibrationStopped = stopped,
     }
   end
-  return { aspect = "lift", position = known, go = known, stop = true, ends = true, calibrated = known }
+  return {
+    aspect = "lift",
+    position = known,
+    go = known,
+    stop = true,
+    ends = true,
+    calibrated = known,
+    calibrationStopped = stopped,
+  }
 end
 
 --- @param value any

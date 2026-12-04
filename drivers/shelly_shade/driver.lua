@@ -39,6 +39,31 @@ local blind = Blind.new(PROXY_BINDING, {
 
 -- Whether the Shelly driver has told this shade where it is since the last load, bind or loss.
 local gConnected = false
+--- The reason the cover's last calibration stopped that was last logged.
+local gCalibrationStopped = nil
+
+--- What the device's reasons for stopping a calibration mean; any other shows as it is.
+local CALIBRATION_STOPPED = {
+  implausible_power_consumption_in_close_dir = "the motor's power draw looked wrong while closing; check the motor and its wiring",
+  implausible_power_consumption_in_open_dir = "the motor's power draw looked wrong while opening; check the motor and its wiring",
+}
+
+--- The Calibrated property's text for a cover's info, logging a calibration that stopped once.
+--- @param info ShellyShadeInfo
+--- @return string
+local function calibratedText(info)
+  local reason = info.calibrated ~= true and info.calibrationStopped or nil
+  if reason ~= gCalibrationStopped then
+    gCalibrationStopped = reason
+    if reason then
+      log:warn("The cover's calibration stopped: %s (%s)", CALIBRATION_STOPPED[reason] or reason, reason)
+    end
+  end
+  if info.calibrated == true then
+    return "Yes"
+  end
+  return reason and string.format("No: calibration stopped (%s)", CALIBRATION_STOPPED[reason] or reason) or "No"
+end
 
 --- @param status string
 local function updateStatus(status)
@@ -227,7 +252,7 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     SendToProxy(PROXY_BINDING, "ONLINE_CHANGED", { STATE = true }, "NOTIFY")
   end
   if info.calibrated ~= nil then
-    UpdateProperty("Calibrated", info.calibrated == true and "Yes" or "No")
+    UpdateProperty("Calibrated", calibratedText(info))
   end
   blind:declare(info)
   local refused = tointeger(Select(tParams, "refused"))
