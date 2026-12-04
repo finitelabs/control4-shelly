@@ -211,7 +211,11 @@ Selects which release channel automatic updates pull from. Default is
 
 #### Driver Status (read-only)
 
-Displays the current status of the driver.
+Displays the current status of the driver. When the Shelly has changed settings
+it applies only after a restart, it reads
+`Online: restart needed ('Restart Device' to apply)` (on a battery Shelly,
+`restart the Shelly`) and the driver logs it once; it returns to `Online` once
+the Shelly has restarted.
 
 #### Driver Version (read-only)
 
@@ -359,7 +363,8 @@ Displays the device's hardware address.
 
 #### Firmware (read-only)
 
-Displays the device's installed firmware version.
+Displays the device's installed firmware version, such as `1.3.3` or
+`2.2.2-beta1`. A pre-release build's tag (as in `1.2.2-i4g3prod0`) is left off.
 
 #### Firmware Update (read-only)
 
