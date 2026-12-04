@@ -333,7 +333,7 @@ local function showDriverStatus(text)
     return
   end
   if gDriverStatus == "Online" and gRestartNeeded then
-    local how = (battery and battery.battery) and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
+    local how = battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
     UpdateProperty("Driver Status", string.format("Online: restart needed (%s to apply)", how))
   else
     UpdateProperty("Driver Status", gDriverStatus)
