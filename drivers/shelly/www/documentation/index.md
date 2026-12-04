@@ -1068,6 +1068,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window 2 opens, and when it closes.                                                                                                                     |
 | Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion detects motion, and when it no longer does.                                                                                                           |
 | Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                |
+| Illumination Dark / Twilight / Bright             | Fires when a light sensor that reports a light level, such as a Presence Gen4's, reaches that level.                                                                           |
 | Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                       |
 | Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                       |
 | Gas Detected / Gas Cleared                        | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                            |
@@ -1118,6 +1119,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | `Temperature C` / `Temperature F`                              | Number                    | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`.        |
 | `Humidity`                                                     | Number                    | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                                  |
 | `Illuminance`                                                  | Number                    | The light level in lux.                                                                        |
+| `Illumination`                                                 | String                    | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                               |
 | `Zone {N} Objects`                                             | Number                    | The number of people in presence zone N.                                                       |
 | `Battery`                                                      | Number                    | The battery's charge in percent.                                                               |
 | `Signal`                                                       | Number                    | The Wi-Fi signal in dBm.                                                                       |
