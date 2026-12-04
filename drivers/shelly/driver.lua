@@ -204,8 +204,8 @@ local function learnMac(info)
   return nil
 end
 
---- A device version as released versions read: pre-release builds append a build tag, as
---- 1.2.2-i4g3prod0, which the same build reports as 1.3.3 once released. Betas keep their suffix.
+--- A device version as released versions read: some builds append a build tag, as 1.2.2-i4g3prod0,
+--- which other models' firmware doesn't. Betas keep their suffix.
 --- @param ver any
 --- @return string
 local function shortVersion(ver)
