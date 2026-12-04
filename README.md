@@ -761,11 +761,11 @@ A Gen2 Pro, Gen3 or Gen4 Shelly can hold virtual components, made in the Shelly
 app or by a script. The driver reads them when it connects, and again whenever
 the device says one was added or removed:
 
-- a boolean, number, text or enum component gets a variable named `VIRTUAL_` and
-  its name in capitals, with each run of other characters as one `_`, such as
-  `VIRTUAL_GATE_STATUS` for "Gate status". One with no name is `VIRTUAL_` and
-  its type and ID, such as `VIRTUAL_TEXT_201`. Of two names that come out the
-  same, the lower ID keeps it and the other ends in its ID;
+- a boolean, number, text or enum component gets a variable named `Virtual` and
+  its name, each word capitalized and each run of other characters as one space,
+  such as `Virtual Gate Status` for "Gate status". One with no name is `Virtual`
+  and its type and ID, such as `Virtual Text 201`. Of two names that come out
+  the same, the lower ID keeps it and the other ends in its ID;
 - setting that variable from programming sets the component on the Shelly. A
   value the Shelly refuses, a number that isn't one, or a text that isn't one of
   an enum's options puts the variable back. Setting an enum's variable to empty
@@ -827,15 +827,15 @@ A Gen1 device with outputs reports its own temperature, which isn't the room's,
 so it gets no Temperature connection. Some models add their own parts:
 
 - **1L:** its two inputs follow the kinds set for them on its relay.
-- **Uni:** its analog input's voltage goes to `ANALOG_1_VOLTAGE`. Its add-on
+- **Uni:** its analog input's voltage goes to `Analog 1 Voltage`. Its add-on
   temperature probes and humidity sensor get Temperature and Humidity
   connections, as Gen2 add-on sensors do; one that can't read shows no reading.
   An input set to Detached reads as a switch input.
 - **EM:** its one relay is Output 1, and each of its two channels gives the
-  `CHANNEL_{N}_` variables, with reactive power. A channel without a clamp, or
+  `Channel {N}` variables, with reactive power. A channel without a clamp, or
   one the device says doesn't read, has no readings, and keeps its energy
   totals. Toggle turns its relay on or off from the state the driver last saw.
-- **Gas:** a Gas connection, the `GAS_` variables and the gas events, and
+- **Gas:** a Gas connection, the `Gas` variables and the gas events, and
   commands to open and close its valve, start its self-test and mute or unmute
   its alarm. Its alarm actions get the driver's URL like the output actions.
 
@@ -868,11 +868,11 @@ can read them only while they are awake. They get:
 - **Flood:** a Flood connection, Flood Detected and Flood Cleared, and
   Temperature.
 - **Door/Window 2:** a Door/Window connection, Door/Window Opened and
-  Door/Window Closed, Temperature, and `ILLUMINANCE`.
+  Door/Window Closed, Temperature, and `Illuminance`.
 - **Button1:** an Input 1 Button link and the Input 1 press events: single,
   double, triple and long.
 
-Each shows `BATTERY` and fires Battery Low as a Gen2 battery Shelly does (see
+Each shows `Battery` and fires Battery Low as a Gen2 battery Shelly does (see
 [Battery Shellys](#battery-shellys)), but these update only when the driver
 reads the device while it is awake: an action URL call carries no battery level.
 Each shows `Sleeping` in **Connection Status** while asleep, keeping its last
@@ -899,7 +899,7 @@ driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
 Controller for Updates' runs.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
-connection, Motion Detected and Motion Cleared, `ILLUMINANCE` and `BATTERY`,
+connection, Motion Detected and Motion Cleared, `Illuminance` and `Battery`,
 and, when no CoIoT message reaches the controller, its `motion_on` and
 `motion_off` actions pointed at it, as with a powered Gen1 Shelly's actions.
 
@@ -961,47 +961,47 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 
 <div style="font-size: small">
 
-| Variable                                                          | Type                      | Description                                                                                    |
-| ----------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `OUTPUT_{N}_STATE`                                                | Boolean                   | Whether output N is on.                                                                        |
-| `OUTPUT_{N}_POWER` / `_VOLTAGE` / `_CURRENT`                      | Number                    | Watts to 0.1 W, volts and amps, for an output that meters power.                               |
-| `OUTPUT_{N}_ENERGY` / `_RETURNED_ENERGY`                          | Number                    | Energy used, and returned to the grid where measured, in kWh.                                  |
-| `OUTPUT_{N}_IN_USE`                                               | Boolean                   | Whether output N is in use by its levels; absent while both levels are 0.                      |
-| `COUNTER_{N}`                                                     | Number                    | The total count of an input set to Count.                                                      |
-| `INPUT_{N}_PERCENT`                                               | Number                    | The reading of an input set to Analog, in percent.                                             |
-| `COUNTER_{N}_VALUE` / `INPUT_{N}_VALUE`                           | Number                    | A Count or Analog input's reading in the unit set in the Shelly app, where its scaling is set. |
-| `COUNTER_{N}_FREQUENCY`                                           | Number                    | The pulse rate of an input set to Count, in Hz.                                                |
-| `SMOKE_MUTED`                                                     | Boolean                   | Whether a Plus Smoke's alarm is muted. A second sensor's is `SMOKE_2_MUTED`.                   |
-| `VIRTUAL_{NAME}`                                                  | Boolean, Number or String | A virtual component's value; set it to set the component (see Virtual Components).             |
-| `TEMPERATURE_C` / `TEMPERATURE_F`                                 | Number                    | The temperature to 0.1°. A second sensor's are `TEMPERATURE_2_C` and `TEMPERATURE_2_F`.        |
-| `HUMIDITY`                                                        | Number                    | Relative humidity to 0.1%. A second sensor's is `HUMIDITY_2`.                                  |
-| `ILLUMINANCE`                                                     | Number                    | The light level in lux.                                                                        |
-| `ZONE_{N}_OBJECTS`                                                | Number                    | The number of people in presence zone N.                                                       |
-| `BATTERY`                                                         | Number                    | The battery's charge in percent.                                                               |
-| `SIGNAL`                                                          | Number                    | The Wi-Fi signal in dBm.                                                                       |
-| `METER_PHASE_{P}_POWER` / `_APPARENT_POWER`                       | Number                    | Active power in W and apparent power in VA of phase P, to 0.1.                                 |
-| `METER_PHASE_{P}_VOLTAGE` / `_CURRENT`                            | Number                    | Volts to 0.1 V and amps to 0.001 A of phase P.                                                 |
-| `METER_PHASE_{P}_POWER_FACTOR` / `_FREQUENCY`                     | Number                    | Power factor to 0.01 and frequency to 0.1 Hz of phase P.                                       |
-| `METER_PHASE_{P}_ENERGY` / `_RETURNED_ENERGY`                     | Number                    | Energy phase P has used and returned, in kWh.                                                  |
-| `METER_TOTAL_POWER` / `_APPARENT_POWER` / `_CURRENT`              | Number                    | The three phases together.                                                                     |
-| `METER_NEUTRAL_CURRENT`                                           | Number                    | The current on the neutral, for a meter that measures it.                                      |
-| `METER_TOTAL_ENERGY` / `_RETURNED_ENERGY`                         | Number                    | Energy all three phases have used and returned, in kWh.                                        |
-| `CHANNEL_{N}_POWER` / `_APPARENT_POWER` / `_VOLTAGE` / `_CURRENT` | Number                    | A single-circuit meter's channel N, rounded as for a phase.                                    |
-| `CHANNEL_{N}_POWER_FACTOR` / `_FREQUENCY`                         | Number                    | Power factor and frequency of channel N.                                                       |
-| `CHANNEL_{N}_ENERGY` / `_RETURNED_ENERGY`                         | Number                    | Energy channel N has used and returned, in kWh.                                                |
-| `CHANNEL_{N}_REACTIVE_POWER`                                      | Number                    | Reactive power of channel N to 0.1, in the unit a Gen1 EM reports (its docs say W).            |
-| `ANALOG_{N}_VOLTAGE`                                              | Number                    | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                                     |
-| `GAS_ALARM`                                                       | String                    | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                        |
-| `GAS_CONCENTRATION`                                               | Number                    | The gas concentration in ppm, while the device says it is valid.                               |
-| `GAS_SENSOR` / `GAS_SELF_TEST`                                    | String                    | The gas sensor's state (warmup, normal, fault) and its self-test's.                            |
-| `GAS_VALVE`                                                       | String                    | The gas valve's state, such as opened, closed or not_connected.                                |
+| Variable                                                       | Type                      | Description                                                                                    |
+| -------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Output {N} State`                                             | Boolean                   | Whether output N is on.                                                                        |
+| `Output {N} Power` / `Voltage` / `Current`                     | Number                    | Watts to 0.1 W, volts and amps, for an output that meters power.                               |
+| `Output {N} Energy` / `Returned Energy`                        | Number                    | Energy used, and returned to the grid where measured, in kWh.                                  |
+| `Output {N} In Use`                                            | Boolean                   | Whether output N is in use by its levels; absent while both levels are 0.                      |
+| `Counter {N}`                                                  | Number                    | The total count of an input set to Count.                                                      |
+| `Input {N} Percent`                                            | Number                    | The reading of an input set to Analog, in percent.                                             |
+| `Counter {N} Value` / `Input {N} Value`                        | Number                    | A Count or Analog input's reading in the unit set in the Shelly app, where its scaling is set. |
+| `Counter {N} Frequency`                                        | Number                    | The pulse rate of an input set to Count, in Hz.                                                |
+| `Smoke Muted`                                                  | Boolean                   | Whether a Plus Smoke's alarm is muted. A second sensor's is `Smoke 2 Muted`.                   |
+| `Virtual {Name}`                                               | Boolean, Number or String | A virtual component's value; set it to set the component (see Virtual Components).             |
+| `Temperature C` / `Temperature F`                              | Number                    | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`.        |
+| `Humidity`                                                     | Number                    | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                                  |
+| `Illuminance`                                                  | Number                    | The light level in lux.                                                                        |
+| `Zone {N} Objects`                                             | Number                    | The number of people in presence zone N.                                                       |
+| `Battery`                                                      | Number                    | The battery's charge in percent.                                                               |
+| `Signal`                                                       | Number                    | The Wi-Fi signal in dBm.                                                                       |
+| `Meter Phase {P} Power` / `Apparent Power`                     | Number                    | Active power in W and apparent power in VA of phase P, to 0.1.                                 |
+| `Meter Phase {P} Voltage` / `Current`                          | Number                    | Volts to 0.1 V and amps to 0.001 A of phase P.                                                 |
+| `Meter Phase {P} Power Factor` / `Frequency`                   | Number                    | Power factor to 0.01 and frequency to 0.1 Hz of phase P.                                       |
+| `Meter Phase {P} Energy` / `Returned Energy`                   | Number                    | Energy phase P has used and returned, in kWh.                                                  |
+| `Meter Total Power` / `Apparent Power` / `Current`             | Number                    | The three phases together.                                                                     |
+| `Meter Neutral Current`                                        | Number                    | The current on the neutral, for a meter that measures it.                                      |
+| `Meter Total Energy` / `Returned Energy`                       | Number                    | Energy all three phases have used and returned, in kWh.                                        |
+| `Channel {N} Power` / `Apparent Power` / `Voltage` / `Current` | Number                    | A single-circuit meter's channel N, rounded as for a phase.                                    |
+| `Channel {N} Power Factor` / `Frequency`                       | Number                    | Power factor and frequency of channel N.                                                       |
+| `Channel {N} Energy` / `Returned Energy`                       | Number                    | Energy channel N has used and returned, in kWh.                                                |
+| `Channel {N} Reactive Power`                                   | Number                    | Reactive power of channel N to 0.1, in the unit a Gen1 EM reports (its docs say W).            |
+| `Analog {N} Voltage`                                           | Number                    | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                                     |
+| `Gas Alarm`                                                    | String                    | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                        |
+| `Gas Concentration`                                            | Number                    | The gas concentration in ppm, while the device says it is valid.                               |
+| `Gas Sensor` / `Gas Self Test`                                 | String                    | The gas sensor's state (warmup, normal, fault) and its self-test's.                            |
+| `Gas Valve`                                                    | String                    | The gas valve's state, such as opened, closed or not_connected.                                |
 
 </div>
 
 > **Note:** `{N}` is the output, input, zone or channel number, from 1, and
 > `{P}` is phase A, B or C. A second three-phase meter's variables start
-> `METER_2_`. Each variable changes only when its rounded value does, and one
-> the device no longer reports is removed.
+> `Meter 2`. Each variable changes only when its rounded value does, and one the
+> device no longer reports is removed.
 
 ## Commands
 

@@ -86,8 +86,8 @@ end
 --- @param state ShellyLightState
 local function showMetering(state)
   local readings = {
-    { name = "POWER", value = tonumber(state.power), format = "%.1f" },
-    { name = "ENERGY", value = tonumber(state.energy), format = "%.3f" },
+    { name = "Power", value = tonumber(state.power), format = "%.1f" },
+    { name = "Energy", value = tonumber(state.energy), format = "%.3f" },
   }
   for _, reading in ipairs(readings) do
     if reading.value then

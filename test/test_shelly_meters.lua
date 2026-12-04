@@ -68,42 +68,42 @@ local meters = Meters:new()
 
 T.section("a three-phase meter")
 meters:sync({}, { ["em:0"] = em(), ["emdata:0"] = emdata(), ["switch:0"] = { id = 0, output = false }, sys = {} })
-T.eq("phase power", shown("METER_PHASE_A_POWER"), "250")
-T.eq("phase apparent power", shown("METER_PHASE_B_APPARENT_POWER"), "260")
-T.eq("phase voltage, to 0.1 V", shown("METER_PHASE_C_VOLTAGE"), "230")
-T.eq("phase current, to the mA", shown("METER_PHASE_A_CURRENT"), "1.234")
-T.eq("power factor, to 0.01", shown("METER_PHASE_A_POWER_FACTOR"), "0.96")
-T.eq("frequency", shown("METER_PHASE_A_FREQUENCY"), "50")
-T.eq("neutral current", shown("METER_NEUTRAL_CURRENT"), "0.1")
-T.eq("total current", shown("METER_TOTAL_CURRENT"), "3.702")
-T.eq("total power", shown("METER_TOTAL_POWER"), "750.1")
-T.eq("total apparent power", shown("METER_TOTAL_APPARENT_POWER"), "780")
-T.eq("phase energy in kWh", shown("METER_PHASE_B_ENERGY"), "2.5")
-T.eq("phase returned energy in kWh", shown("METER_PHASE_B_RETURNED_ENERGY"), "0.01")
-T.eq("total energy in kWh", shown("METER_TOTAL_ENERGY"), "7.5")
-T.eq("total returned energy in kWh", shown("METER_TOTAL_RETURNED_ENERGY"), "0.01")
-T.eq("nothing for the switch", shown("CHANNEL_1_POWER"), nil)
+T.eq("phase power", shown("Meter Phase A Power"), "250")
+T.eq("phase apparent power", shown("Meter Phase B Apparent Power"), "260")
+T.eq("phase voltage, to 0.1 V", shown("Meter Phase C Voltage"), "230")
+T.eq("phase current, to the mA", shown("Meter Phase A Current"), "1.234")
+T.eq("power factor, to 0.01", shown("Meter Phase A Power Factor"), "0.96")
+T.eq("frequency", shown("Meter Phase A Frequency"), "50")
+T.eq("neutral current", shown("Meter Neutral Current"), "0.1")
+T.eq("total current", shown("Meter Total Current"), "3.702")
+T.eq("total power", shown("Meter Total Power"), "750.1")
+T.eq("total apparent power", shown("Meter Total Apparent Power"), "780")
+T.eq("phase energy in kWh", shown("Meter Phase B Energy"), "2.5")
+T.eq("phase returned energy in kWh", shown("Meter Phase B Returned Energy"), "0.01")
+T.eq("total energy in kWh", shown("Meter Total Energy"), "7.5")
+T.eq("total returned energy in kWh", shown("Meter Total Returned Energy"), "0.01")
+T.eq("nothing for the switch", shown("Channel 1 Power"), nil)
 
 T.section("pushed readings")
 local before = #sets
 meters:changed("em:0", em({ a_act_power = 250.01 }))
 T.eq("a change below the rounding sets nothing", #sets, before)
 meters:changed("em:0", em({ a_act_power = 300.0, total_act_power = 800.0 }))
-T.eq("a new phase power", shown("METER_PHASE_A_POWER"), "300")
-T.eq("and total", shown("METER_TOTAL_POWER"), "800")
+T.eq("a new phase power", shown("Meter Phase A Power"), "300")
+T.eq("and total", shown("Meter Total Power"), "800")
 local status = emdata()
 status.total_act = 7600.0
 meters:changed("emdata:0", status)
-T.eq("new total energy", shown("METER_TOTAL_ENERGY"), "7.6")
+T.eq("new total energy", shown("Meter Total Energy"), "7.6")
 meters:changed("em:1", em())
-T.eq("a meter not synced sets nothing", shown("METER_2_TOTAL_POWER"), nil)
+T.eq("a meter not synced sets nothing", shown("Meter 2 Total Power"), nil)
 
 T.section("a reading the device stops giving")
 local noNeutral = em()
 noNeutral.n_current = nil
 meters:changed("em:0", noNeutral)
-T.eq("is removed", shown("METER_NEUTRAL_CURRENT"), nil)
-T.eq("while the others stay", shown("METER_TOTAL_POWER"), "750.1")
+T.eq("is removed", shown("Meter Neutral Current"), nil)
+T.eq("while the others stay", shown("Meter Total Power"), "750.1")
 
 T.section("a profile change to single circuits")
 meters:sync({}, {
@@ -112,16 +112,16 @@ meters:sync({}, {
   ["em1data:0"] = em1data(0, 1234.0),
   ["em1data:1"] = em1data(1, 0.0),
 })
-T.eq("channel 1 power", shown("CHANNEL_1_POWER"), "100")
-T.eq("channel 2 power", shown("CHANNEL_2_POWER"), "200")
-T.eq("channel voltage", shown("CHANNEL_1_VOLTAGE"), "120")
-T.eq("channel energy in kWh", shown("CHANNEL_1_ENERGY"), "1.234")
-T.eq("channel returned energy", shown("CHANNEL_2_RETURNED_ENERGY"), "0")
-T.eq("the three-phase meter's variables go", shown("METER_TOTAL_POWER"), nil)
-T.eq("its energy too", shown("METER_TOTAL_ENERGY"), nil)
+T.eq("channel 1 power", shown("Channel 1 Power"), "100")
+T.eq("channel 2 power", shown("Channel 2 Power"), "200")
+T.eq("channel voltage", shown("Channel 1 Voltage"), "120")
+T.eq("channel energy in kWh", shown("Channel 1 Energy"), "1.234")
+T.eq("channel returned energy", shown("Channel 2 Returned Energy"), "0")
+T.eq("the three-phase meter's variables go", shown("Meter Total Power"), nil)
+T.eq("its energy too", shown("Meter Total Energy"), nil)
 local left = {}
 for name, value in pairs(values:getValues()) do
-  if name:match("^METER_") and not value.deleted then
+  if name:match("^Meter ") and not value.deleted then
     left[#left + 1] = name
   end
 end
@@ -129,18 +129,18 @@ T.eq("none of them left", table.concat(left, ","), "")
 
 T.section("a second three-phase meter")
 meters:sync({}, { ["em:0"] = em(), ["em:1"] = em({ total_act_power = 10.0 }) })
-T.eq("is numbered", shown("METER_2_TOTAL_POWER"), "10")
-T.eq("the first keeps the plain names", shown("METER_TOTAL_POWER"), "750.1")
-T.eq("and the channels go", shown("CHANNEL_1_POWER"), nil)
+T.eq("is numbered", shown("Meter 2 Total Power"), "10")
+T.eq("the first keeps the plain names", shown("Meter Total Power"), "750.1")
+T.eq("and the channels go", shown("Channel 1 Power"), nil)
 
 T.section("after a restart")
 do
   local restarted = Meters:new()
   restarted:sync({}, { ["em1:0"] = em1(0, 5.0) })
-  T.eq("a saved meter the device no longer has goes", shown("METER_2_TOTAL_POWER"), nil)
-  T.eq("and the plain one", shown("METER_PHASE_A_POWER"), nil)
-  T.eq("the one it has shows", shown("CHANNEL_1_POWER"), "5")
-  T.eq("without its energy, which it doesn't give", shown("CHANNEL_1_ENERGY"), nil)
+  T.eq("a saved meter the device no longer has goes", shown("Meter 2 Total Power"), nil)
+  T.eq("and the plain one", shown("Meter Phase A Power"), nil)
+  T.eq("the one it has shows", shown("Channel 1 Power"), "5")
+  T.eq("without its energy, which it doesn't give", shown("Channel 1 Energy"), nil)
 end
 
 T.section("a channel that reports reactive power")
@@ -148,25 +148,25 @@ do
   local gen1 = Meters:new()
   local channel = { id = 0, act_power = 1520.44, reactive_power = -85.24, voltage = 231.6 }
   gen1:sync({}, { ["em1:0"] = channel })
-  T.eq("reactive power", shown("CHANNEL_1_REACTIVE_POWER"), "-85.2")
-  T.eq("power", shown("CHANNEL_1_POWER"), "1520.4")
+  T.eq("reactive power", shown("Channel 1 Reactive Power"), "-85.2")
+  T.eq("power", shown("Channel 1 Power"), "1520.4")
   gen1:sync({}, { ["em1:0"] = em1(0, 5.0) })
-  T.eq("one that doesn't has none", shown("CHANNEL_1_REACTIVE_POWER"), nil)
+  T.eq("one that doesn't has none", shown("Channel 1 Reactive Power"), nil)
 end
 
 T.section("an analog input's voltage")
 do
   local analog = Meters:new()
   analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 11.314 } })
-  T.eq("the first add-on input is 1", shown("ANALOG_1_VOLTAGE"), "11.31")
+  T.eq("the first add-on input is 1", shown("Analog 1 Voltage"), "11.31")
   analog:changed("voltmeter:100", { id = 100, voltage = 3.3 })
-  T.eq("a new reading", shown("ANALOG_1_VOLTAGE"), "3.3")
+  T.eq("a new reading", shown("Analog 1 Voltage"), "3.3")
   analog:changed("voltmeter:100", { id = 100 })
-  T.eq("one with no reading goes", shown("ANALOG_1_VOLTAGE"), nil)
+  T.eq("one with no reading goes", shown("Analog 1 Voltage"), nil)
   analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 1 }, ["voltmeter:101"] = { id = 101, voltage = 2 } })
-  T.eq("the second is 2", shown("ANALOG_2_VOLTAGE"), "2")
+  T.eq("the second is 2", shown("Analog 2 Voltage"), "2")
   Meters:new():sync({}, {})
-  T.eq("after a restart without it, it goes", shown("ANALOG_2_VOLTAGE"), nil)
+  T.eq("after a restart without it, it goes", shown("Analog 2 Voltage"), nil)
 end
 
 T.finish()

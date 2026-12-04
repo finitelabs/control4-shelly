@@ -187,9 +187,9 @@ T.eq("connected while awake", Properties["Connection Status"], "Connected")
 T.eq("model", Properties["Model"], "ShellyHT (Gen1)")
 T.truthy("a temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
 T.truthy("and a humidity one", bindings:getDynamicBinding("measurement", "humidity:0"))
-T.eq("temperature read", Variables["TEMPERATURE_C"], "22")
-T.eq("humidity read", Variables["HUMIDITY"], "57")
-T.eq("battery read", Variables["BATTERY"], "71")
+T.eq("temperature read", Variables["Temperature C"], "22")
+T.eq("humidity read", Variables["Humidity"], "57")
+T.eq("battery read", Variables["Battery"], "71")
 T.truthy("listens for its calls", port())
 T.falsy("no Webhook calls for a Gen1 device", waiting("rpc"))
 answer("/settings/actions$", ACTIONS)
@@ -208,12 +208,12 @@ ShimFireTimers()
 answer("/status$", nil, 0)
 T.eq("one read it doesn't answer shows Sleeping", Properties["Connection Status"], "Sleeping")
 T.eq("which fires no Lost Connection", #fired, lost)
-T.eq("keeps the last reading", Variables["TEMPERATURE_C"], "22")
+T.eq("keeps the last reading", Variables["Temperature C"], "22")
 
 T.section("a report call while it sleeps")
 T.eq("answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"), "200")
-T.eq("the temperature reaches its variable", Variables["TEMPERATURE_C"], "19.5")
-T.eq("and the humidity", Variables["HUMIDITY"], "60")
+T.eq("the temperature reaches its variable", Variables["Temperature C"], "19.5")
+T.eq("and the humidity", Variables["Humidity"], "60")
 T.eq(
   "and the device is read while it may still be awake, its status first",
   requests[#requests].url,
@@ -222,7 +222,7 @@ T.eq(
 answer("/status$", nil, 0)
 T.eq("already asleep", Properties["Connection Status"], "Sleeping")
 T.eq("a call without the driver's key refused", call("k=wrong&u=C&a=report_url?hum=1&temp=1.00"), "403")
-T.eq("and changes nothing", Variables["TEMPERATURE_C"], "19.5")
+T.eq("and changes nothing", Variables["Temperature C"], "19.5")
 
 T.section("after a restart")
 do
@@ -237,7 +237,7 @@ do
   T.truthy("loads again", restarted, restartErr)
   T.truthy("listens before the device is reached", port())
   T.eq("a call is still taken", call("k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=18.00&id=x"), "200")
-  T.eq("its reading reaches its variable before the device is reached", Variables["TEMPERATURE_C"], "18")
+  T.eq("its reading reaches its variable before the device is reached", Variables["Temperature C"], "18")
   ShimLateInit()
   local first = waiting("/shelly$")
   if first then
@@ -263,8 +263,8 @@ do
   })
   T.eq("read while awake", Properties["Connection Status"], "Connected")
   T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
-  T.eq("which tells no reading", Variables["TEMPERATURE_C"], nil)
-  T.eq("the humidity still read", Variables["HUMIDITY"], "58")
+  T.eq("which tells no reading", Variables["Temperature C"], nil)
+  T.eq("the humidity still read", Variables["Humidity"], "58")
 end
 
 T.section("a sleeping device that moved")

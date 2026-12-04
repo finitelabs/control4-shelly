@@ -4,10 +4,10 @@
 --- - button: a BUTTON_LINK connection that taps and holds as a keypad button does (DO_PUSH then DO_CLICK, or
 ---   DO_RELEASE after a long press), plus Pressed, Released, Double Pressed, Triple Pressed and Long Pressed events,
 ---   and Short Then Long Pressed and Long Then Short Pressed on a button the device tells those of.
---- - count: a COUNTER_N variable with the device's total count and COUNTER_N_FREQUENCY with its pulse rate in Hz, plus
----   COUNTER_N_VALUE with the device's own scaling of the total where one is set on it, and a Count Changed event
+--- - count: a Counter N variable with the device's total count and Counter N Frequency with its pulse rate in Hz, plus
+---   Counter N Value with the device's own scaling of the total where one is set on it, and a Count Changed event
 ---   when the total rises (a reset fires nothing).
---- - analog: an INPUT_N_PERCENT variable with the device's reading in percent, plus INPUT_N_VALUE with the device's
+--- - analog: an Input N Percent variable with the device's reading in percent, plus Input N Value with the device's
 ---   own scaling of it where one is set on it, and a Changed event.
 ---
 --- A count or analog input's event fires when the device reports a new total or reading, which it does once the change
@@ -45,7 +45,7 @@ require("lib.utils")
 --- @field type string count or analog.
 --- @field number integer Its number, from 1.
 --- @field name string Its event's name: the device's, or Input N+1.
---- @field variable string Its variable: COUNTER_N for a count input, INPUT_N_PERCENT for an analog one.
+--- @field variable string Its variable: Counter N for a count input, Input N Percent for an analog one.
 --- @field field fun(status: table): number|nil Its value in the component's status.
 --- @field value number|nil Its last value shown; nil until the device says.
 
@@ -183,19 +183,19 @@ end
 --- event.
 local READINGS = {
   count = {
-    variable = "COUNTER_%d",
+    variable = "Counter %d",
     field = function(status)
       return tonumber(Select(status, "counts", "total"))
     end,
     extras = {
       {
-        variable = "COUNTER_%d_VALUE",
+        variable = "Counter %d Value",
         field = function(status)
           return tonumber(Select(status, "counts", "xtotal"))
         end,
       },
       {
-        variable = "COUNTER_%d_FREQUENCY",
+        variable = "Counter %d Frequency",
         field = function(status)
           return tonumber(status.freq)
         end,
@@ -209,13 +209,13 @@ local READINGS = {
     },
   },
   analog = {
-    variable = "INPUT_%d_PERCENT",
+    variable = "Input %d Percent",
     field = function(status)
       return tonumber(status.percent)
     end,
     extras = {
       {
-        variable = "INPUT_%d_VALUE",
+        variable = "Input %d Value",
         field = function(status)
           return tonumber(status.xpercent)
         end,
@@ -362,11 +362,11 @@ function Inputs:sync(config, status)
     end
   end
   for name, value in pairs(values:getValues()) do
-    local reading = name:match("^COUNTER_%d+$")
-      or name:match("^COUNTER_%d+_VALUE$")
-      or name:match("^COUNTER_%d+_FREQUENCY$")
-      or name:match("^INPUT_%d+_PERCENT$")
-      or name:match("^INPUT_%d+_VALUE$")
+    local reading = name:match("^Counter %d+$")
+      or name:match("^Counter %d+ Value$")
+      or name:match("^Counter %d+ Frequency$")
+      or name:match("^Input %d+ Percent$")
+      or name:match("^Input %d+ Value$")
     if reading and not live[name] and not Select(value, "deleted") then
       values:delete(name)
     end

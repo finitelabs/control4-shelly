@@ -1,4 +1,4 @@
---- The Shelly's switch outputs: a RELAY connection, an OUTPUT_N_STATE variable and On and Off events for each
+--- The Shelly's switch outputs: a RELAY connection, an Output N State variable and On and Off events for each
 --- switch component (switch:0 is Output 1).
 ---
 --- A command shows its new state on the connection at once and sends it; the variable and the events follow only the
@@ -49,7 +49,7 @@ end
 --- @param id integer
 --- @return string
 local function variableOf(id)
-  return string.format("OUTPUT_%d_STATE", id + 1)
+  return string.format("Output %d State", id + 1)
 end
 
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.

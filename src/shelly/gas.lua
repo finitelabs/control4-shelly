@@ -1,9 +1,9 @@
 --- The Shelly's gas sensor (gas:0) and its valve (valve:0):
 ---
 --- - a Gas CONTACT_SENSOR connection, Opened while the sensor says there is a mild or heavy leak;
---- - GAS_ALARM (none, mild, heavy, test or unknown), GAS_CONCENTRATION (ppm, while the device says it is valid),
----   GAS_SENSOR (warmup, normal, fault or unknown) and GAS_SELF_TEST (not_completed, completed, running or pending)
----   variables, and GAS_VALVE (closed, opened, closing, opening, checking, failure, not_connected or unknown) where the
+--- - Gas Alarm (none, mild, heavy, test or unknown), Gas Concentration (ppm, while the device says it is valid),
+---   Gas Sensor (warmup, normal, fault or unknown) and Gas Self Test (not_completed, completed, running or pending)
+---   variables, and Gas Valve (closed, opened, closing, opening, checking, failure, not_connected or unknown) where the
 ---   device reports a valve;
 --- - Gas Detected, Gas Heavy Leak, Gas Cleared, Gas Self-Test Passed and Gas Sensor Fault events, fired on a change the
 ---   driver sees. The first state after the driver loads is no change, so it fires nothing.
@@ -44,7 +44,7 @@ local EVENTS = {
   { key = "fault", name = "Gas Sensor Fault", says = "reports a sensor fault" },
 }
 
-local VARIABLES = { "GAS_ALARM", "GAS_CONCENTRATION", "GAS_SENSOR", "GAS_SELF_TEST" }
+local VARIABLES = { "Gas Alarm", "Gas Concentration", "Gas Sensor", "Gas Self Test" }
 
 --- @return ShellyGas gas
 function Gas:new()
@@ -92,21 +92,21 @@ end
 function Gas:_report(status)
   local alarm, sensor = status.alarm_state, status.sensor_state
   if type(alarm) == "string" then
-    values:update("GAS_ALARM", alarm, "STRING")
+    values:update("Gas Alarm", alarm, "STRING")
   end
   if type(sensor) == "string" then
-    values:update("GAS_SENSOR", sensor, "STRING")
+    values:update("Gas Sensor", sensor, "STRING")
   end
   if type(status.self_test_state) == "string" then
-    values:update("GAS_SELF_TEST", status.self_test_state, "STRING")
+    values:update("Gas Self Test", status.self_test_state, "STRING")
   end
   local ppm = tofinite(tonumber(status.ppm))
   if ppm then
-    values:update("GAS_CONCENTRATION", ppm, "NUMBER")
+    values:update("Gas Concentration", ppm, "NUMBER")
   else
-    local saved = values:getValue("GAS_CONCENTRATION")
+    local saved = values:getValue("Gas Concentration")
     if saved and not saved.deleted then
-      values:delete("GAS_CONCENTRATION")
+      values:delete("Gas Concentration")
     end
   end
 
@@ -155,7 +155,7 @@ end
 local function reportValve(status)
   local state = Select(status, "state")
   if type(state) == "string" then
-    values:update("GAS_VALVE", state, "STRING")
+    values:update("Gas Valve", state, "STRING")
   end
 end
 
@@ -198,7 +198,7 @@ function Gas:sync(config, status)
   if status[Gas.VALVE_KEY] ~= nil then
     reportValve(status[Gas.VALVE_KEY])
   else
-    deleteIfSet("GAS_VALVE")
+    deleteIfSet("Gas Valve")
   end
 end
 

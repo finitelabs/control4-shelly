@@ -88,12 +88,12 @@ end
 --- @param waiting number|nil
 local function updateReadings(state, waiting)
   -- -1 while the valve has no position, as when it isn't calibrated.
-  values:update("VALVE_POSITION", state.valve and round(state.valve, 0) or -1, "NUMBER")
+  values:update("Valve Position", state.valve and round(state.valve, 0) or -1, "NUMBER")
   if state.battery then
-    values:update("BATTERY_LEVEL", round(state.battery, 0), "NUMBER")
+    values:update("Battery Level", round(state.battery, 0), "NUMBER")
   end
   if state.boosting ~= nil then
-    values:update("BOOST_ACTIVE", state.boosting, "BOOL")
+    values:update("Boost Active", state.boosting, "BOOL")
   end
   local errors = {}
   for _, err in ipairs(state.errors or {}) do

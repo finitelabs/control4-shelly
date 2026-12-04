@@ -1,15 +1,15 @@
 --- One BLU (Bluetooth) device as a Shelly BLU shows it, from what each Shelly that hosts it reports
 --- (shelly.blu_protocol):
 ---
---- - BATTERY in percent and a Battery Low event; SIGNAL, the dBm the last Shelly to hear it heard it at.
+--- - Battery in percent and a Battery Low event; Signal, the dBm the last Shelly to hear it heard it at.
 --- - A BUTTON_LINK connection for each button, with Pressed, Double Pressed, Triple Pressed, Long Pressed, Long
 ---   Double Pressed and Long Triple Pressed events, and Rotated Left and Rotated Right once it reports a turn.
 --- - Each reading, by its BTHome object id:
 ---   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, and Motion Detected and Motion Cleared.
 ---   - window (45): a CONTACT_SENSOR connection, Opened while open, and Opened and Closed events.
----   - temperature (2, 69): a TEMPERATURE_VALUE connection and TEMPERATURE_C and TEMPERATURE_F.
----   - humidity (3, 46): a HUMIDITY_VALUE connection and HUMIDITY.
----   - illuminance (5): ILLUMINANCE in lux.
+---   - temperature (2, 69): a TEMPERATURE_VALUE connection and Temperature C and Temperature F.
+---   - humidity (3, 46): a HUMIDITY_VALUE connection and Humidity.
+---   - illuminance (5): Illuminance in lux.
 ---   - rotation (63): ROTATION in degrees.
 ---   A second reading of a kind is numbered from 2. Other readings aren't shown.
 ---
@@ -111,11 +111,11 @@ local KINDS = {
     class = "TEMPERATURE_VALUE",
     scale = "CELSIUS",
     variables = function(prefix)
-      return { prefix .. "_C", prefix .. "_F" }
+      return { prefix .. " C", prefix .. " F" }
     end,
     show = function(prefix, celsius)
-      values:update(prefix .. "_C", round(celsius, 1), "NUMBER")
-      values:update(prefix .. "_F", round(c2f(celsius), 1), "NUMBER")
+      values:update(prefix .. " C", round(celsius, 1), "NUMBER")
+      values:update(prefix .. " F", round(c2f(celsius), 1), "NUMBER")
     end,
   },
   humidity = {
@@ -335,7 +335,7 @@ end
 --- @param item BluDeviceSensor
 --- @return string prefix
 local function prefixOf(item)
-  return KINDS[item.kind].label:upper() .. (item.suffix == "" and "" or ("_" .. item.suffix))
+  return KINDS[item.kind].label .. (item.suffix == "" and "" or (" " .. item.suffix))
 end
 
 --- @param item BluDeviceSensor
@@ -416,7 +416,7 @@ function BluDevice:_battery(percent)
     return
   end
   percent = round(percent, 0)
-  values:update("BATTERY", percent, "NUMBER")
+  values:update("Battery", percent, "NUMBER")
   events:getOrAddEvent(
     BluDevice.EVENTS_NAMESPACE,
     "batterylow",
@@ -455,7 +455,7 @@ function BluDevice:_heard(body)
     self.onStatus(true)
   end
   if rssi then
-    values:update("SIGNAL", round(rssi, 0), "NUMBER")
+    values:update("Signal", round(rssi, 0), "NUMBER")
   end
   self.lastHost = host
   self.onHost(entry.name, entry.rssi)
@@ -573,7 +573,7 @@ function BluDevice:gone(body)
   end
   local last = self.lastHost and self.hosts[self.lastHost]
   if last and last.rssi then
-    values:update("SIGNAL", round(last.rssi, 0), "NUMBER")
+    values:update("Signal", round(last.rssi, 0), "NUMBER")
   end
   self.onHost(last and last.name, last and last.rssi)
   if not self:online() then

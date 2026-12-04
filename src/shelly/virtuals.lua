@@ -7,8 +7,8 @@
 ---   press, and pressed from programming with the driver's Press Virtual Button command.
 --- - group:N only gathers other components in the device's app, so it gets nothing.
 ---
---- A variable is named VIRTUAL_ and the component's name, in capitals with each run of other characters as one _, or
---- VIRTUAL_ and its type and id where it has no name. A second component whose name comes out the same takes its id
+--- A variable is named Virtual and the component's name, each word capitalized and each run of other characters as one
+--- space, or Virtual and its type and id where it has no name. A second component whose name comes out the same takes its id
 --- on the end, and a name already held stays with its holder. A component renamed on the device gets a variable of
 --- the new name in place of the old one. Events are kept by component, so they keep their programming through a rename.
 
@@ -121,12 +121,15 @@ local function ownName(cfg)
   return type(name) == "string" and name:match("%S") and name or nil
 end
 
---- A variable name from a component's name: capitals, with each run of other characters as one _.
+--- A variable name from a component's name: each word capitalized, with each run of other characters as one space.
 --- @param name string
 --- @return string|nil
 local function variableName(name)
-  local upper = string.upper(name):gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
-  return upper ~= "" and ("VIRTUAL_" .. upper) or nil
+  local words = {}
+  for word in name:gmatch("%w+") do
+    words[#words + 1] = word:sub(1, 1):upper() .. word:sub(2):lower()
+  end
+  return #words > 0 and ("Virtual " .. table.concat(words, " ")) or nil
 end
 
 --- The value a variable shows for a component's value: an enum with none shows as empty.
@@ -164,7 +167,7 @@ end
 --- the variable goes back to its saved value. The first sync replaces these with the components' own.
 function Virtuals:restore()
   for name, saved in pairs(values:getValues()) do
-    if name:match("^VIRTUAL_") and saved.varType and not saved.deleted then
+    if name:match("^Virtual ") and saved.varType and not saved.deleted then
       values:setCallback(name, function(text)
         log:warn("Not setting %s to %s: the device has not been reached", name, tostring(text))
         values:update(name, saved.value, saved.varType, nil, nil, { property = false })
@@ -278,7 +281,7 @@ function Virtuals:sync(components)
   for _, c in ipairs(valued) do
     local own = ownName(c.config)
     c.name = own or (TYPES[c.kind].label .. " " .. c.id)
-    c.base = own and variableName(own) or ("VIRTUAL_" .. string.upper(c.kind) .. "_" .. c.id)
+    c.base = own and variableName(own) or ("Virtual " .. TYPES[c.kind].label .. " " .. c.id)
     wanted[c.key] = c
   end
   -- A component that holds its name keeps it.
@@ -292,7 +295,7 @@ function Virtuals:sync(components)
   for _, c in ipairs(valued) do
     local item = self.items[c.key]
     if not c.variable and item and claimed[c.base] and item.variable ~= c.base then
-      local suffixed = item.variable:sub(1, #c.base + 1) == c.base .. "_"
+      local suffixed = item.variable:sub(1, #c.base + 1) == c.base .. " "
       if suffixed and not claimed[item.variable] then
         claimed[item.variable], c.variable = c.key, item.variable
       end
@@ -300,7 +303,7 @@ function Virtuals:sync(components)
   end
   for _, c in ipairs(valued) do
     if not c.variable then
-      local candidates = { c.base, c.base .. "_" .. c.id, c.base .. "_" .. string.upper(c.kind) .. "_" .. c.id }
+      local candidates = { c.base, c.base .. " " .. c.id, c.base .. " " .. TYPES[c.kind].label .. " " .. c.id }
       for _, name in ipairs(candidates) do
         if not claimed[name] then
           c.variable = name
@@ -309,7 +312,7 @@ function Virtuals:sync(components)
       end
       local n = 2
       while not c.variable do
-        local name = candidates[3] .. "_" .. n
+        local name = candidates[3] .. " " .. n
         if not claimed[name] then
           c.variable = name
         end
@@ -394,7 +397,7 @@ function Virtuals:sync(components)
   -- Saved variables and events outlive a restart, while this module's tables start empty, so drop any no component
   -- gives.
   for name, value in pairs(values:getValues()) do
-    if name:match("^VIRTUAL_") and not liveVariables[name] and not Select(value, "deleted") then
+    if name:match("^Virtual ") and not liveVariables[name] and not Select(value, "deleted") then
       values:delete(name)
     end
   end
