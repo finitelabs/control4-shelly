@@ -762,10 +762,10 @@ app or by a script. The driver reads them when it connects, and again whenever
 the device says one was added or removed:
 
 - a boolean, number, text or enum component gets a variable named `Virtual` and
-  its name, each word capitalized and each run of other characters as one space,
-  such as `Virtual Gate Status` for "Gate status". One with no name is `Virtual`
-  and its type and ID, such as `Virtual Text 201`. Of two names that come out
-  the same, the lower ID keeps it and the other ends in its ID;
+  its name as written, with each run of other characters as one space, such as
+  `Virtual Gate status` for "Gate status". One with no name is `Virtual` and its
+  type and ID, such as `Virtual Text 201`. Of two names that come out the same,
+  the lower ID keeps it and the other ends in its ID;
 - setting that variable from programming sets the component on the Shelly. A
   value the Shelly refuses, a number that isn't one, or a text that isn't one of
   an enum's options puts the variable back. Setting an enum's variable to empty

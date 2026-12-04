@@ -90,7 +90,7 @@ end
 T.section("on sync")
 local virtuals = Virtuals:new(call)
 virtuals:sync(components())
-T.eq("a boolean's variable takes its name", Variables["Virtual Gate Status"], "0")
+T.eq("a boolean's variable takes its name", Variables["Virtual Gate status"], "0")
 T.eq("a number's", Variables["Virtual Savings"], "12.5")
 T.eq("a text with no name takes its type and id", Variables["Virtual Text 201"], "hello")
 T.eq("an enum's shows its option", Variables["Virtual Mode"], "home")
@@ -106,7 +106,7 @@ T.eq("the command lists the buttons", table.concat(virtuals:buttonNames(), ","),
 T.section("the device changes a value")
 fired = {}
 virtuals:changed("boolean:200", { value = true, source = "WS_in", last_update_ts = 1 })
-T.eq("the variable follows", Variables["Virtual Gate Status"], "1")
+T.eq("the variable follows", Variables["Virtual Gate status"], "1")
 T.truthy("and fires Changed", firedOnly("boolean:200:changed"))
 fired = {}
 virtuals:changed("boolean:200", { value = true, source = "WS_in", last_update_ts = 2 })
@@ -126,11 +126,11 @@ virtuals:changed("number:200", { value = 40 })
 T.truthy("the device's report fires Changed", firedOnly("number:200:changed"))
 
 calls = {}
-program("Virtual Gate Status", "0")
+program("Virtual Gate status", "0")
 T.eq("a boolean sets with Boolean.Set", Select(calls, 1, "method"), "Boolean.Set")
 T.eq("as a boolean", Select(calls, 1, "params", "value"), false)
 calls[1].d:reject({ code = -103, message = "Invalid argument" })
-T.eq("one the device refuses goes back", Variables["Virtual Gate Status"], "1")
+T.eq("one the device refuses goes back", Variables["Virtual Gate status"], "1")
 
 calls = {}
 program("Virtual Text 201", "world")
@@ -186,8 +186,8 @@ local renamed = components()
 renamed[1].config.name = "Front gate"
 renamed[1].status.value = true
 virtuals:sync(renamed)
-T.eq("a renamed component's variable follows its name", Variables["Virtual Front Gate"], "1")
-T.eq("and the old one goes", Variables["Virtual Gate Status"], nil)
+T.eq("a renamed component's variable follows its name", Variables["Virtual Front gate"], "1")
+T.eq("and the old one goes", Variables["Virtual Gate status"], nil)
 T.eq("its event keeps its key and takes the name", Select(eventOf("boolean:200:changed"), "name"), "Front gate Changed")
 local twice = components({
   { key = "boolean:205", config = { id = 205, name = "Front-gate!" }, status = { value = false } },
@@ -195,8 +195,8 @@ local twice = components({
 twice[1].config.name = "Front gate"
 twice[1].status.value = true
 virtuals:sync(twice)
-T.eq("of two names that come out the same, the lower id keeps it", Variables["Virtual Front Gate"], "1")
-T.eq("and the other ends in its id", Variables["Virtual Front Gate 205"], "0")
+T.eq("of two names that come out the same, the lower id keeps it", Variables["Virtual Front gate"], "1")
+T.eq("and the other ends in its id", Variables["Virtual Front gate 205"], "0")
 
 local textEvent = Select(eventOf("text:201:changed"), "eventId")
 programmed[textEvent] = true
@@ -213,7 +213,7 @@ T.eq("and leaves the command's list", #virtuals:buttonNames(), 0)
 T.section("after a restart")
 local again = Virtuals:new(call)
 again:sync({})
-T.eq("a saved variable no component gives goes", Variables["Virtual Front Gate"], nil)
+T.eq("a saved variable no component gives goes", Variables["Virtual Front gate"], nil)
 T.eq("and a saved event", eventOf("boolean:200:changed"), nil)
 
 T.section("a saved variable written before the device answers")

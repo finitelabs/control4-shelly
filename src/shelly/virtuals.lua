@@ -7,7 +7,7 @@
 ---   press, and pressed from programming with the driver's Press Virtual Button command.
 --- - group:N only gathers other components in the device's app, so it gets nothing.
 ---
---- A variable is named Virtual and the component's name, each word capitalized and each run of other characters as one
+--- A variable is named Virtual and the component's name as the user wrote it, with each run of other characters as one
 --- space, or Virtual and its type and id where it has no name. A second component whose name comes out the same takes its id
 --- on the end, and a name already held stays with its holder. A component renamed on the device gets a variable of
 --- the new name in place of the old one. Events are kept by component, so they keep their programming through a rename.
@@ -121,13 +121,13 @@ local function ownName(cfg)
   return type(name) == "string" and name:match("%S") and name or nil
 end
 
---- A variable name from a component's name: each word capitalized, with each run of other characters as one space.
+--- A variable name from a component's name as the user wrote it, with each run of other characters as one space.
 --- @param name string
 --- @return string|nil
 local function variableName(name)
   local words = {}
   for word in name:gmatch("%w+") do
-    words[#words + 1] = word:sub(1, 1):upper() .. word:sub(2):lower()
+    words[#words + 1] = word
   end
   return #words > 0 and ("Virtual " .. table.concat(words, " ")) or nil
 end
