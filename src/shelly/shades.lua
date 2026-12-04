@@ -388,7 +388,7 @@ function Shades:sync(config, status)
         SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
       end
       log:info("The Shelly no longer has %s; removing its shade connection", key)
-      bindings:deleteBinding(Shades.BINDINGS_NAMESPACE, key)
+      bindings:retireBinding(Shades.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
       removed = true
     end

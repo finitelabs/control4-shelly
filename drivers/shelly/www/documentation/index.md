@@ -536,8 +536,10 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 
 > [!WARNING]
 > A mode change deletes the Shelly's webhooks and schedules, including any made
-> in the Shelly app. Bindings and programming on connections the new mode
-> doesn't have are lost with them.
+> in the Shelly app. A connection the new mode doesn't have is removed with its
+> bindings; a change back to a mode that has it brings the connection back with
+> its bindings, while the device at the other end is still there and not bound
+> to something else meanwhile.
 
 #### Zigbee (read-only)
 
@@ -658,8 +660,10 @@ Monitoring is Enabled.
 The driver adds a connection for each output and input the Shelly has, once it
 first reaches the device, and keeps them in step with the device: renaming an
 output or input in the Shelly app renames its connection, and one the device no
-longer has is removed. Bindings stay in place through a rename. Each is named
-from the device's name for it, or by its number, from 1, when it has none.
+longer has is removed. Bindings stay in place through a rename, and come back
+with a connection the device has again, as after a device mode or input type
+change and back. Each is named from the device's name for it, or by its number,
+from 1, when it has none.
 
 ### Output N (provider, dynamic)
 

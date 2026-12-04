@@ -184,7 +184,7 @@ function Gas:sync(config, status)
   else
     if bindings:getDynamicBinding(Gas.NAMESPACE, Gas.KEY) then
       log:info("The Shelly has no gas sensor; removing its connection")
-      bindings:deleteBinding(Gas.NAMESPACE, Gas.KEY)
+      bindings:retireBinding(Gas.NAMESPACE, Gas.KEY)
     end
     self.bindingId, self.detected, self.alarm, self.sensor, self.selfTest = nil, nil, nil, nil, nil
 
