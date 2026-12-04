@@ -76,6 +76,7 @@ BluProtocol.SPREAD_RESULTS = {
   busy = "was looking for BLU devices already; try again in a minute",
   stopped = "stopped looking before it was done",
   ["can't host"] = "can't host BLU devices",
+  ["restart needed"] = "turned its Bluetooth on, which works once it restarts; restart it, then try again",
   ["bluetooth off"] = "has Bluetooth off and could not turn it on; turn it on in the Shelly app to host BLU devices",
   offline = "is not connected",
   unlicensed = "has no active license",

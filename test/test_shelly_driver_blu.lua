@@ -594,6 +594,35 @@ T.truthy("and says to turn it on in the Shelly app", said("turn it on in the She
 config.ble = nil
 sync(config, status)
 
+T.section("An older Shelly whose Bluetooth turns on only once restarted")
+-- Its config has an observer, off too, and BLE.SetConfig answers that it needs a restart.
+config.ble = { enable = true }
+sync(config, status)
+config.ble = { enable = false, rpc = { enable = true }, observer = { enable = false } }
+sync(config, status)
+looks = #s:calls("BTHome.StartDeviceDiscovery")
+local setConfigs0 = #s:calls("BLE.SetConfig")
+printed = {}
+told = {}
+ExecuteCommand(Protocol.SPREAD, { body = SerializeSafe({ addr = "02:00:00:00:b0:07", device = ASKER }) })
+turnOn = s:calls("BLE.SetConfig")
+T.eq("asks for it", #turnOn, setConfigs0 + 1)
+T.eq("turns Bluetooth on", Select(turnOn, #turnOn, "params", "config", "enable"), true)
+T.eq("with its observer", Select(turnOn, #turnOn, "params", "config", "observer", "enable"), true)
+s:answer("BLE.SetConfig", { restart_required = true })
+T.eq("doesn't look before the restart", #s:calls("BTHome.StartDeviceDiscovery"), looks)
+T.eq("answers that it needs a restart", answered(), "restart needed")
+T.truthy("and says to restart it", said("pick 'Restart Device', then try again"))
+config.ble = { enable = true, rpc = { enable = true }, observer = { enable = true } }
+sync(config, status)
+printed = {}
+OPC.BLU_Device(" --  Scan")
+T.eq("once restarted it looks without turning anything on", #s:calls("BLE.SetConfig"), setConfigs0 + 1)
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+s:notify("NotifyEvent", { events = { { component = "bthome", event = "discovery_done", device_count = 0 } } })
+config.ble = nil
+sync(config, status)
+
 T.section("Scan and add in BLU Device with Bluetooth stopped")
 printed = {}
 local setConfigs = #s:calls("BLE.SetConfig")
