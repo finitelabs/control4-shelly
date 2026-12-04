@@ -52,8 +52,10 @@ require("lib.utils")
 --- @field busyUntil number|nil When the Shelly's last scan ends, by C4:GetTime(); it can't be cut short.
 --- @field cantHost boolean|nil Whether the Shelly said, at the last scan, that it has no BLU gateway.
 --- @field bluetoothOff boolean|nil Whether the Shelly's config, at the last sync, had its Bluetooth off.
+--- @field observerOff boolean|nil Whether the Shelly's config, at the last sync, had its Bluetooth observer off.
 --- @field turnedBluetoothOn boolean|nil Whether this driver turned the Shelly's Bluetooth on since it started.
 --- @field bluetoothFailed boolean|nil Whether the last scan failed because the Shelly's Bluetooth wouldn't turn on.
+--- @field restartNeeded boolean|nil Whether the last scan failed because the Bluetooth it turned on waits for a restart.
 local Blu = {}
 Blu.__index = Blu
 
@@ -355,7 +357,11 @@ function Blu:sync(config, status)
   config = type(config) == "table" and config or {}
   status = type(status) == "table" and status or {}
   -- The config read before the driver turned Bluetooth on still says off; a Shelly turned off since says so on a call.
+  if Select(config, "ble", "enable") == true then
+    self.turnedBluetoothOn = nil
+  end
   self.bluetoothOff = Select(config, "ble", "enable") == false and not self.turnedBluetoothOn
+  self.observerOff = Select(config, "ble", "observer", "enable") == false and not self.turnedBluetoothOn
 
   local byAddr, links = {}, 0
   local was = self.devices
@@ -612,13 +618,27 @@ function Blu:stopScan(drop)
   return true
 end
 
---- Turn the Shelly's Bluetooth on, which hosting BLU devices needs. It takes effect without a restart.
---- @return Deferred on Rejects with { bluetooth = true, message }, the reason as a sentence.
+--- Turn the Shelly's Bluetooth on, with its observer where it has one, which hosting BLU devices needs. Newer
+--- firmware applies it at once; older firmware only once the Shelly restarts.
+--- @return Deferred on Rejects with { bluetooth = true, restart = boolean|nil, message }, the reason as a sentence.
 function Blu:_bluetoothOn()
-  return self.call("BLE.SetConfig", { config = { enable = true } }):next(function()
+  local config = { enable = true }
+  if self.observerOff then
+    config.observer = { enable = true }
+  end
+  local what = self.bluetoothOff and "Bluetooth" or "Bluetooth observer"
+  return self.call("BLE.SetConfig", { config = config }):next(function(result)
     self.bluetoothOff = false
+    self.observerOff = false
     self.turnedBluetoothOn = true
-    log:print("The Shelly's Bluetooth was off; turned it on to host BLU devices")
+    log:print("The Shelly's %s was off; turned it on to host BLU devices", what)
+    if Select(result, "restart_required") == true then
+      return deferred.new():reject({
+        bluetooth = true,
+        restart = true,
+        message = "its Bluetooth is now on but works only once the Shelly restarts; pick 'Restart Device', then try again",
+      })
+    end
     return nil
   end, function(err)
     return deferred.new():reject({
@@ -638,7 +658,7 @@ function Blu:_withBluetooth(method, params)
   local function call()
     return self.call(method, params)
   end
-  if self.bluetoothOff then
+  if self.bluetoothOff or self.observerOff then
     return self:_bluetoothOn():next(call)
   end
   return call():next(nil, function(err)
@@ -685,6 +705,7 @@ function Blu:scan(onFound)
     end
     self.cantHost = Select(err, "code") == NO_HANDLER
     self.bluetoothFailed = Select(err, "bluetooth") == true
+    self.restartNeeded = Select(err, "restart") == true
     if self.cantHost then
       return deferred.new():reject(
         "This Shelly can't host BLU devices. A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can;"
@@ -752,7 +773,12 @@ function Blu:spread(addr)
     end)
     :next(nil, function(reason)
       log:print("%s", tostring(reason))
-      result:resolve(self.cantHost and "can't host" or self.bluetoothFailed and "bluetooth off" or "failed")
+      result:resolve(
+        self.cantHost and "can't host"
+          or self.restartNeeded and "restart needed"
+          or self.bluetoothFailed and "bluetooth off"
+          or "failed"
+      )
       return nil
     end)
   return result
