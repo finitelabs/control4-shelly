@@ -12,6 +12,7 @@ JSON = require("JSON")
 local log = require("lib.logging")
 local Blind = require("lib.blind")
 local Protocol = require("shelly.shade_protocol")
+local PropertyList = require("shelly.property_list")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -79,8 +80,7 @@ function OnDriverLateInit()
     OnPropertyChanged(p)
   end
   gInitialized = true
-  UpdatePropertyList(DEVICE_ACTIONS, SELECT_OPTION .. "," .. CALIBRATE_ACTION)
-  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  PropertyList.show(DEVICE_ACTIONS, { SELECT_OPTION, CALIBRATE_ACTION }, SELECT_OPTION)
   blind:load()
   updateStatus("Disconnected")
   SendToProxy(PROXY_BINDING, "ONLINE_CHANGED", { STATE = false }, "NOTIFY")

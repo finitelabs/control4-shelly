@@ -15,6 +15,7 @@ local events = require("lib.events")
 local values = require("lib.values")
 local BluDevice = require("shelly.blu_device")
 local Protocol = require("shelly.blu_protocol")
+local PropertyList = require("shelly.property_list")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -222,8 +223,7 @@ function OnDriverLateInit()
     OnPropertyChanged(p)
   end
   gInitialized = true
-  UpdatePropertyList(DEVICE_ACTIONS, SELECT_OPTION .. "," .. SPREAD_ACTION)
-  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  PropertyList.show(DEVICE_ACTIONS, { SELECT_OPTION, SPREAD_ACTION }, SELECT_OPTION)
   showAddress()
   askHosts()
   SetTimer(PRIMARY_TIMER, PRIMARY_CHECK_MS, function()

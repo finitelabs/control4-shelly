@@ -5,6 +5,7 @@
 --- full, and each part of the driver rebuilds from what it finds.
 
 local log = require("lib.logging")
+local PropertyList = require("shelly.property_list")
 
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
@@ -379,12 +380,10 @@ function System:_syncMode(info, connected)
       for i, name in ipairs(names) do
         labels[i] = System.labelOf(name)
       end
-      UpdatePropertyList(System.DEVICE_MODE, table.concat(labels, ","))
-      UpdateProperty(System.DEVICE_MODE, self:modeLabel())
+      PropertyList.show(System.DEVICE_MODE, labels, self:modeLabel())
     end, function(err)
       log:warn("Could not list the Shelly's modes: %s", messageOf(err))
-      UpdatePropertyList(System.DEVICE_MODE, System.labelOf(mode))
-      UpdateProperty(System.DEVICE_MODE, System.labelOf(mode))
+      PropertyList.show(System.DEVICE_MODE, { System.labelOf(mode) }, System.labelOf(mode))
     end)
   else
     UpdateProperty(System.DEVICE_MODE, System.labelOf(mode))

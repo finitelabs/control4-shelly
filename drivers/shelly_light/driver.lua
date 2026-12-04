@@ -13,6 +13,7 @@ local values = require("lib.values")
 local Light = require("lib.light")
 local Adapter = require("shelly.light_adapter")
 local Protocol = require("shelly.light_protocol")
+local PropertyList = require("shelly.property_list")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -135,8 +136,7 @@ function OnDriverLateInit()
   end
   gInitialized = true
   updateStatus("Disconnected")
-  UpdatePropertyList(DEVICE_ACTIONS, SELECT_OPTION .. "," .. CALIBRATE_ACTION)
-  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  PropertyList.show(DEVICE_ACTIONS, { SELECT_OPTION, CALIBRATE_ACTION }, SELECT_OPTION)
   showCalibration({ calibrates = false })
   light:start()
 end
