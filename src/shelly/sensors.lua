@@ -628,7 +628,7 @@ function Sensors:sync(config, status)
   for key, _ in pairs(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE)) do
     if not liveMeasurements[key] then
       log:info("%s is gone; removing its connection", key)
-      bindings:deleteBinding(Sensors.MEASUREMENT_NAMESPACE, key)
+      bindings:retireBinding(Sensors.MEASUREMENT_NAMESPACE, key)
       self.measurements[key] = nil
     end
   end
@@ -640,7 +640,7 @@ function Sensors:sync(config, status)
   for key, _ in pairs(bindings:getDynamicBindings(Sensors.CONTACT_NAMESPACE)) do
     if not liveContacts[key] then
       log:info("%s is gone; removing its connection", key)
-      bindings:deleteBinding(Sensors.CONTACT_NAMESPACE, key)
+      bindings:retireBinding(Sensors.CONTACT_NAMESPACE, key)
     end
   end
   for key, _ in pairs(self.contacts) do

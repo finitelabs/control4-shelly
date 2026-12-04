@@ -282,14 +282,14 @@ end
 --- @param key string
 function Inputs:_removeContact(key)
   log:info("%s is no longer a switch input; removing its contact connection", key)
-  bindings:deleteBinding(Inputs.CONTACT_NAMESPACE, key)
+  bindings:retireBinding(Inputs.CONTACT_NAMESPACE, key)
   self.contacts[key] = nil
 end
 
 --- @param key string
 function Inputs:_removeButton(key)
   log:info("%s is no longer a button input; removing its button link and events", key)
-  bindings:deleteBinding(Inputs.BUTTON_NAMESPACE, key)
+  bindings:retireBinding(Inputs.BUTTON_NAMESPACE, key)
   for _, e in ipairs(BUTTON_EVENTS) do
     programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
   end

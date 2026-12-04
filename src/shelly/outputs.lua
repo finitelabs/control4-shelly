@@ -224,7 +224,7 @@ end
 function Outputs:_remove(key)
   local id = idOf(key)
   log:info("The Shelly no longer has %s; removing its connection", key)
-  bindings:deleteBinding(Outputs.BINDINGS_NAMESPACE, key)
+  bindings:retireBinding(Outputs.BINDINGS_NAMESPACE, key)
   programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":on")
   programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":off")
   if id then

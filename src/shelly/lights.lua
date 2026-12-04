@@ -620,7 +620,7 @@ function Lights:sync(config, status)
         SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
       end
       log:info("The Shelly no longer has %s; removing its light connection", key)
-      bindings:deleteBinding(Lights.BINDINGS_NAMESPACE, key)
+      bindings:retireBinding(Lights.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
     end
   end

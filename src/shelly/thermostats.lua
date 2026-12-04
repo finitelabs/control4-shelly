@@ -403,7 +403,7 @@ function Thermostats:sync(config, status)
       end
       CancelTimer("ThermostatHeard" .. key)
       log:info("The Shelly no longer has %s; removing its thermostat connection", key)
-      bindings:deleteBinding(Thermostats.BINDINGS_NAMESPACE, key)
+      bindings:retireBinding(Thermostats.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
       removed = true
     end
