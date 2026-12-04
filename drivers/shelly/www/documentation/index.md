@@ -685,6 +685,12 @@ A button link for each input set to Button in the Shelly app. Bind it to a
 keypad button's link, or to anything that takes one, and a press acts as a press
 of that button: a tap as a tap, a long press as a hold until release.
 
+> [!TIP]
+> On a Gen2 or later dimmer, set an input whose button link drives the dimmer's
+> own light to Detached in the Shelly app. Otherwise the dimmer dims the light
+> itself while the button is held and Control4 ramps it too, so a hold doesn't
+> dim smoothly.
+
 Changing an input's type in the Shelly app swaps its connection for the new
 type's. Count and analog inputs get no connection; their readings go to
 variables and events instead (see Programming).
