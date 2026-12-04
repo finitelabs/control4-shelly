@@ -208,29 +208,29 @@ T.eq("with the driver's own key", #hookKey, 32)
 T.eq("a sleeping Shelly has no Restart Device, so Device Specific Actions hides", hidden["Device Specific Actions"], 1)
 T.eq("for its component", calls[3].params.cid, 0)
 T.eq("named with the driver's prefix", calls[3].params.name, "c4-" .. C4:GetDeviceID() .. "-temperature0-change")
-T.eq("temperature read", Variables["TEMPERATURE_C"], "21")
+T.eq("temperature read", Variables["Temperature C"], "21")
 
 T.section("asleep")
 local lostBefore = #fired
 s.closedByRemote(s)
 T.eq("shows Sleeping", Properties["Connection Status"], "Sleeping")
 T.eq("no reconnect timer", Timer["ShellyReconnect"], nil)
-T.eq("keeps the last reading", Variables["TEMPERATURE_C"], "21")
+T.eq("keeps the last reading", Variables["Temperature C"], "21")
 T.eq("fires no Lost Connection", #fired, lostBefore)
 
 T.section("a webhook while asleep")
 local sockets0 = #sockets
 T.eq("answers the device", webhook("c=temperature:0&e=change&tC=19.5&tF=67.1"), "200")
-T.eq("the reading reaches its variable", Variables["TEMPERATURE_C"], "19.5")
+T.eq("the reading reaches its variable", Variables["Temperature C"], "19.5")
 T.eq("and wakes the connection", #sockets, sockets0 + 1)
 T.eq("refuses one without the driver's key", webhook("c=temperature:0&e=change&tC=5&k=" .. ("0"):rep(32)), "403")
-T.eq("which changes nothing", Variables["TEMPERATURE_C"], "19.5")
+T.eq("which changes nothing", Variables["Temperature C"], "19.5")
 socket().offline(socket())
 T.eq("asleep again when the socket is gone", Properties["Connection Status"], "Sleeping")
 
 T.section("set again after a wake")
 webhook("c=humidity:0&e=change&rh=50")
-T.eq("humidity read", Variables["HUMIDITY"], "50")
+T.eq("humidity read", Variables["Humidity"], "50")
 s = sync()
 local hooks = {}
 for _, call in ipairs(calls) do
@@ -312,7 +312,7 @@ OPC.Webhook_Port("41000")
 T.eq("listens on the new port", servers[#servers], 41000)
 T.eq("nothing sent while asleep", s:last().method, "Webhook.Create")
 T.eq("the old port still answers the webhooks that call it", webhook("c=temperature:0&e=change&tC=18"), "200")
-T.eq("which wake the driver", Variables["TEMPERATURE_C"], "18")
+T.eq("which wake the driver", Variables["Temperature C"], "18")
 s = sync()
 calls = answerHooks(s, hooks)
 T.eq("on the next wake, points its own at the new port", methods(calls), "Webhook.List,Webhook.Update,Webhook.Update")
@@ -335,7 +335,7 @@ do
   T.truthy("loads again", restarted, restartErr)
   T.eq("listens before the device is reached", servers[before + 1], 41000)
   T.eq("still answers a webhook", webhook("c=temperature:0&e=change&tC=17"), "200")
-  T.eq("whose reading reaches its variable before the device is reached", Variables["TEMPERATURE_C"], "17")
+  T.eq("whose reading reaches its variable before the device is reached", Variables["Temperature C"], "17")
 end
 
 T.section("a port another service holds")
@@ -396,7 +396,7 @@ do
   T.eq("which the driver follows", Properties["IP Address"], "192.0.2.40")
   T.eq("and wakes there", socket().url, "ws://192.0.2.40/rpc")
   T.eq("once", #sockets, before + 1)
-  T.eq("the reading reaches its variable", Variables["TEMPERATURE_C"], "14")
+  T.eq("the reading reaches its variable", Variables["Temperature C"], "14")
   socket().offline(socket())
 
   Properties["IP Address"] = ""
@@ -406,7 +406,7 @@ do
     "200"
   )
   T.eq("and sets it", Properties["IP Address"], "192.0.2.41")
-  T.eq("its reading too", Variables["TEMPERATURE_C"], "13")
+  T.eq("its reading too", Variables["Temperature C"], "13")
 
   Properties["IP Address"] = "shelly-ht.local"
   local printed = {}
@@ -417,7 +417,7 @@ do
   local answered = webhook("c=temperature:0&e=change&tC=12", "192.0.2.42", port)
   print = realPrint
   T.eq("for a device given by host name, a report is answered", answered, "200")
-  T.eq("and its reading read", Variables["TEMPERATURE_C"], "12")
+  T.eq("and its reading read", Variables["Temperature C"], "12")
   T.eq("the host name stays", Properties["IP Address"], "shelly-ht.local")
   T.falsy("and no move is logged", table.concat(printed, "\n"):find("now; following it", 1, true))
 end

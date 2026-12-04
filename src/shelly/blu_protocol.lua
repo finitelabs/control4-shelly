@@ -1,7 +1,7 @@
 --- What the Shelly driver and a Shelly BLU say to each other. A Shelly BLU is one BLU (Bluetooth) device, keyed by its
 --- Bluetooth address; any Shelly that hosts the device reports it, so one Shelly BLU can hear from several Shelly
 --- drivers. Every Shelly driver that hosts the device sends to its Shelly BLU by device id (SendToDevice), found
---- through the ADDRESS variable each Shelly BLU keeps. The Shelly driver that set the Shelly BLU up is also bound to it
+--- through the Address variable each Shelly BLU keeps. The Shelly driver that set the Shelly BLU up is also bound to it
 --- (class SHELLY_BLU), which gives it its address. Every message is one parameter, body, a serialized table.
 ---
 --- Shelly driver to Shelly BLU, each with addr = its address and host = the Shelly driver's device id:
@@ -90,7 +90,7 @@ BluProtocol.HOST_FILE = "shelly.c4z"
 BluProtocol.CONSUMER_BINDING = 5001
 
 --- The variable a Shelly BLU keeps its address in, which each Shelly driver reads to find it.
-BluProtocol.ADDRESS_VARIABLE = "ADDRESS"
+BluProtocol.ADDRESS_VARIABLE = "Address"
 
 --- The readings a Shelly BLU shows, by BTHome object id. For a device it added itself, the Shelly driver has the
 --- Shelly make a sensor for any of these the device lacks.

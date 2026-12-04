@@ -1,10 +1,10 @@
 --- Power metering for the Shelly's outputs (switch:0 is Output 1), for each one whose status reports apower:
 ---
---- - OUTPUT_N_POWER (W), OUTPUT_N_VOLTAGE (V), OUTPUT_N_CURRENT (A) and OUTPUT_N_ENERGY (kWh) variables, plus
----   OUTPUT_N_RETURNED_ENERGY (kWh) on a device that reports returned energy. Each is set only when its rounded value
+--- - Output N Power (W), Output N Voltage (V), Output N Current (A) and Output N Energy (kWh) variables, plus
+---   Output N Returned Energy (kWh) on a device that reports returned energy. Each is set only when its rounded value
 ---   changes.
 --- - In Use and Idle events, fired when the power crosses the output's Output N In Use Level or Output N Idle Level,
----   and an OUTPUT_N_IN_USE variable that holds the state, unknown until the output's first reading and absent while
+---   and an Output N In Use variable that holds the state, unknown until the output's first reading and absent while
 ---   both levels are 0.
 ---
 --- An output that doesn't meter power gets none of these, and an output that stops metering, or goes away, loses them.
@@ -39,28 +39,28 @@ Power.LEVEL_OUTPUTS = 4
 --- Each variable: its name's suffix, how it reads the component's status, and how it is rounded.
 local READINGS = {
   {
-    suffix = "POWER",
+    suffix = "Power",
     format = "%.1f",
     field = function(status)
       return tonumber(status.apower)
     end,
   },
   {
-    suffix = "VOLTAGE",
+    suffix = "Voltage",
     format = "%.1f",
     field = function(status)
       return tonumber(status.voltage)
     end,
   },
   {
-    suffix = "CURRENT",
+    suffix = "Current",
     format = "%.3f",
     field = function(status)
       return tonumber(status.current)
     end,
   },
   {
-    suffix = "ENERGY",
+    suffix = "Energy",
     format = "%.3f",
     field = function(status)
       local wh = tonumber(Select(status, "aenergy", "total"))
@@ -68,7 +68,7 @@ local READINGS = {
     end,
   },
   {
-    suffix = "RETURNED_ENERGY",
+    suffix = "Returned Energy",
     format = "%.3f",
     field = function(status)
       local wh = tonumber(Select(status, "ret_aenergy", "total"))
@@ -77,7 +77,7 @@ local READINGS = {
   },
 }
 
-local IN_USE = "IN_USE"
+local IN_USE = "In Use"
 
 local SUFFIXES = { [IN_USE] = true }
 for _, reading in ipairs(READINGS) do
@@ -88,7 +88,7 @@ end
 --- @param suffix string
 --- @return string
 local function variableName(number, suffix)
-  return string.format("OUTPUT_%d_%s", number, suffix)
+  return string.format("Output %d %s", number, suffix)
 end
 
 --- @param name string
@@ -267,7 +267,7 @@ function Power:sync(config, status)
     numbers[item.number] = true
   end
   for name, value in pairs(values:getValues()) do
-    local n, suffix = name:match("^OUTPUT_(%d+)_([A-Z_]+)$")
+    local n, suffix = name:match("^Output (%d+) (.+)$")
     if SUFFIXES[suffix] and not numbers[tointeger(n)] and not Select(value, "deleted") then
       values:delete(name)
     end

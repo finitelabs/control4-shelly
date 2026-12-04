@@ -262,8 +262,8 @@ what 'Calibrate' in [Device Specific Actions](#device-specific-actions) does.
 
 | Variable | Type   | Description                                                               |
 | -------- | ------ | ------------------------------------------------------------------------- |
-| `POWER`  | Number | The light's power in watts, on a Shelly that meters its lights.           |
-| `ENERGY` | Number | The energy the light has used in kWh, on a Shelly that meters its lights. |
+| `Power`  | Number | The light's power in watts, on a Shelly that meters its lights.           |
+| `Energy` | Number | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
 </div>
 

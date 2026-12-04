@@ -1,18 +1,18 @@
 --- The Shelly's energy meters, as variables kept by component key:
 ---
---- - em:N, a three-phase meter: for each phase P (A, B and C), METER_PHASE_P_POWER (W), METER_PHASE_P_APPARENT_POWER
----   (VA), METER_PHASE_P_VOLTAGE (V), METER_PHASE_P_CURRENT (A), METER_PHASE_P_POWER_FACTOR and
----   METER_PHASE_P_FREQUENCY (Hz); then METER_NEUTRAL_CURRENT, METER_TOTAL_CURRENT, METER_TOTAL_POWER and
----   METER_TOTAL_APPARENT_POWER.
---- - emdata:N, that meter's energy in kWh: METER_PHASE_P_ENERGY and METER_PHASE_P_RETURNED_ENERGY for each phase, then
----   METER_TOTAL_ENERGY and METER_TOTAL_RETURNED_ENERGY.
---- - em1:N, a single-circuit meter: CHANNEL_N_POWER, CHANNEL_N_APPARENT_POWER, CHANNEL_N_VOLTAGE, CHANNEL_N_CURRENT,
----   CHANNEL_N_POWER_FACTOR and CHANNEL_N_FREQUENCY, where N is its id plus 1, and CHANNEL_N_REACTIVE_POWER (var) on a
+--- - em:N, a three-phase meter: for each phase P (A, B and C), Meter Phase P Power (W), Meter Phase P Apparent Power
+---   (VA), Meter Phase P Voltage (V), Meter Phase P Current (A), Meter Phase P Power Factor and
+---   Meter Phase P Frequency (Hz); then Meter Neutral Current, Meter Total Current, Meter Total Power and
+---   Meter Total Apparent Power.
+--- - emdata:N, that meter's energy in kWh: Meter Phase P Energy and Meter Phase P Returned Energy for each phase, then
+---   Meter Total Energy and Meter Total Returned Energy.
+--- - em1:N, a single-circuit meter: Channel N Power, Channel N Apparent Power, Channel N Voltage, Channel N Current,
+---   Channel N Power Factor and Channel N Frequency, where N is its id plus 1, and Channel N Reactive Power (var) on a
 ---   meter that reports it.
---- - em1data:N, that channel's energy in kWh: CHANNEL_N_ENERGY and CHANNEL_N_RETURNED_ENERGY.
---- - voltmeter:N, an analog input's voltage: ANALOG_N_VOLTAGE (V), where N counts add-on inputs from 100 as 1.
+--- - em1data:N, that channel's energy in kWh: Channel N Energy and Channel N Returned Energy.
+--- - voltmeter:N, an analog input's voltage: Analog N Voltage (V), where N counts add-on inputs from 100 as 1.
 ---
---- A second three-phase meter's variables start METER_2_, and so on. Each variable is set only when its rounded value
+--- A second three-phase meter's variables start Meter 2, and so on. Each variable is set only when its rounded value
 --- changes. One whose reading the device stops giving, as it does for a reading it can't take, is removed, and so is
 --- every variable of a meter that goes away, including those saved before a restart.
 
@@ -31,21 +31,21 @@ local PHASES = { "a", "b", "c" }
 
 --- Each instantaneous reading: its field's name after any phase prefix, its variable's suffix, and how it is rounded.
 local INSTANT = {
-  { field = "act_power", suffix = "POWER", format = "%.1f" },
-  { field = "aprt_power", suffix = "APPARENT_POWER", format = "%.1f" },
-  { field = "voltage", suffix = "VOLTAGE", format = "%.1f" },
-  { field = "current", suffix = "CURRENT", format = "%.3f" },
-  { field = "pf", suffix = "POWER_FACTOR", format = "%.2f" },
-  { field = "freq", suffix = "FREQUENCY", format = "%.1f" },
-  { field = "reactive_power", suffix = "REACTIVE_POWER", format = "%.1f" },
+  { field = "act_power", suffix = "Power", format = "%.1f" },
+  { field = "aprt_power", suffix = "Apparent Power", format = "%.1f" },
+  { field = "voltage", suffix = "Voltage", format = "%.1f" },
+  { field = "current", suffix = "Current", format = "%.3f" },
+  { field = "pf", suffix = "Power Factor", format = "%.2f" },
+  { field = "freq", suffix = "Frequency", format = "%.1f" },
+  { field = "reactive_power", suffix = "Reactive Power", format = "%.1f" },
 }
 
 --- A three-phase meter's totals and neutral.
 local EM_TOTALS = {
-  { field = "n_current", suffix = "NEUTRAL_CURRENT", format = "%.3f" },
-  { field = "total_current", suffix = "TOTAL_CURRENT", format = "%.3f" },
-  { field = "total_act_power", suffix = "TOTAL_POWER", format = "%.1f" },
-  { field = "total_aprt_power", suffix = "TOTAL_APPARENT_POWER", format = "%.1f" },
+  { field = "n_current", suffix = "Neutral Current", format = "%.3f" },
+  { field = "total_current", suffix = "Total Current", format = "%.3f" },
+  { field = "total_act_power", suffix = "Total Power", format = "%.1f" },
+  { field = "total_aprt_power", suffix = "Total Apparent Power", format = "%.1f" },
 }
 
 -- The device counts energy in Wh; the variables show kWh, as the outputs' do.
@@ -54,13 +54,13 @@ local ENERGY_FORMAT = "%.3f"
 --- @param id integer
 --- @return string
 local function meterPrefix(id)
-  return id == 0 and "METER_" or string.format("METER_%d_", id + 1)
+  return id == 0 and "Meter " or string.format("Meter %d ", id + 1)
 end
 
 --- @param id integer
 --- @return string
 local function channelPrefix(id)
-  return string.format("CHANNEL_%d_", id + 1)
+  return string.format("Channel %d ", id + 1)
 end
 
 --- Each metering kind: every variable it can give, as { name, field, format, scale }.
@@ -70,7 +70,7 @@ local KINDS = {
     for _, phase in ipairs(PHASES) do
       for _, reading in ipairs(INSTANT) do
         list[#list + 1] = {
-          name = prefix .. "PHASE_" .. phase:upper() .. "_" .. reading.suffix,
+          name = prefix .. "Phase " .. phase:upper() .. " " .. reading.suffix,
           field = phase .. "_" .. reading.field,
           format = reading.format,
         }
@@ -84,12 +84,12 @@ local KINDS = {
   emdata = function(id)
     local prefix, list = meterPrefix(id), {}
     for _, phase in ipairs(PHASES) do
-      local named = prefix .. "PHASE_" .. phase:upper()
-      list[#list + 1] = { name = named .. "_ENERGY", field = phase .. "_total_act_energy", scale = 1000 }
-      list[#list + 1] = { name = named .. "_RETURNED_ENERGY", field = phase .. "_total_act_ret_energy", scale = 1000 }
+      local named = prefix .. "Phase " .. phase:upper()
+      list[#list + 1] = { name = named .. " Energy", field = phase .. "_total_act_energy", scale = 1000 }
+      list[#list + 1] = { name = named .. " Returned Energy", field = phase .. "_total_act_ret_energy", scale = 1000 }
     end
-    list[#list + 1] = { name = prefix .. "TOTAL_ENERGY", field = "total_act", scale = 1000 }
-    list[#list + 1] = { name = prefix .. "TOTAL_RETURNED_ENERGY", field = "total_act_ret", scale = 1000 }
+    list[#list + 1] = { name = prefix .. "Total Energy", field = "total_act", scale = 1000 }
+    list[#list + 1] = { name = prefix .. "Total Returned Energy", field = "total_act_ret", scale = 1000 }
     return list
   end,
   em1 = function(id)
@@ -102,13 +102,13 @@ local KINDS = {
   em1data = function(id)
     local prefix = channelPrefix(id)
     return {
-      { name = prefix .. "ENERGY", field = "total_act_energy", scale = 1000 },
-      { name = prefix .. "RETURNED_ENERGY", field = "total_act_ret_energy", scale = 1000 },
+      { name = prefix .. "Energy", field = "total_act_energy", scale = 1000 },
+      { name = prefix .. "Returned Energy", field = "total_act_ret_energy", scale = 1000 },
     }
   end,
   voltmeter = function(id)
     local n = id >= 100 and id - 99 or id + 1
-    return { { name = string.format("ANALOG_%d_VOLTAGE", n), field = "voltage", format = "%.2f" } }
+    return { { name = string.format("Analog %d Voltage", n), field = "voltage", format = "%.2f" } }
   end,
 }
 
@@ -128,7 +128,7 @@ end
 --- @param name string
 --- @return boolean
 local function ours(name)
-  return name:match("^METER_") ~= nil or name:match("^CHANNEL_%d+_") ~= nil or name:match("^ANALOG_%d+_VOLTAGE$") ~= nil
+  return name:match("^Meter ") ~= nil or name:match("^Channel %d+ ") ~= nil or name:match("^Analog %d+ Voltage$") ~= nil
 end
 
 --- @param variable table

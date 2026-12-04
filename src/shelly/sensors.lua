@@ -1,21 +1,21 @@
 --- The Shelly's sensors, each kept by its component key:
 ---
---- - temperature:N: a TEMPERATURE_VALUE connection and TEMPERATURE_C and TEMPERATURE_F variables.
---- - humidity:N: a HUMIDITY_VALUE connection and a HUMIDITY variable.
+--- - temperature:N: a TEMPERATURE_VALUE connection and Temperature C and Temperature F variables.
+--- - humidity:N: a HUMIDITY_VALUE connection and a Humidity variable.
 --- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, and Flood Detected and Flood Cleared events.
 --- - smoke:N: a CONTACT_SENSOR connection, Opened while it detects smoke, Smoke Detected and Smoke Cleared events, and a
----   SMOKE_MUTED variable, true while its alarm is muted.
+---   Smoke Muted variable, true while its alarm is muted.
 --- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
----   events, and a ZONE_N_OBJECTS variable with the number of people in it.
+---   events, and a Zone N Objects variable with the number of people in it.
 --- - window:N: a CONTACT_SENSOR connection, Opened while the door or window is open, and Opened and Closed events.
 --- - motion:N: a CONTACT_SENSOR connection, Opened while it detects motion, and Detected and Cleared events.
---- - illuminance:N: an ILLUMINANCE variable in lux, where the device reports lux.
---- - devicepower:0: a BATTERY variable in percent, and a Battery Low event.
---- - wifi: a SIGNAL variable in dBm.
+--- - illuminance:N: an Illuminance variable in lux, where the device reports lux.
+--- - devicepower:0: a Battery variable in percent, and a Battery Low event.
+--- - wifi: a Signal variable in dBm.
 ---
 --- Each is numbered by its component id's range: the device's own count from 1 (id 0 is 1), add-ons from id 100 and zones
 --- from id 200 count from 1 again, and a number already taken goes to the next free one. Number 1 takes the plain names
---- (Temperature, TEMPERATURE_C, Flood) and the others are numbered, so an add-on never renames the device's own; an
+--- (Temperature, Temperature C, Flood) and the others are numbered, so an add-on never renames the device's own; an
 --- add-on alone in its second slot is number 2, and removing an add-on can renumber another's variables. Connections are
 --- kept by component key, so a renumbering keeps their bindings. Zones are always numbered. A connection or event takes
 --- the device's own name for its component when it has one; variables keep their numbered names.
@@ -88,14 +88,14 @@ local MEASURED = {
       return tonumber(status.tC)
     end,
     show = function(number, status, celsius)
-      local suffix = number == 1 and "" or ("_" .. number)
-      values:update("TEMPERATURE" .. suffix .. "_C", round(celsius, 1), "NUMBER")
+      local suffix = number == 1 and "" or (" " .. number)
+      values:update("Temperature" .. suffix .. " C", round(celsius, 1), "NUMBER")
       local fahrenheit = tonumber(status.tF) or c2f(celsius)
-      values:update("TEMPERATURE" .. suffix .. "_F", round(fahrenheit, 1), "NUMBER")
+      values:update("Temperature" .. suffix .. " F", round(fahrenheit, 1), "NUMBER")
     end,
     variables = function(number)
-      local suffix = number == 1 and "" or ("_" .. number)
-      return { "TEMPERATURE" .. suffix .. "_C", "TEMPERATURE" .. suffix .. "_F" }
+      local suffix = number == 1 and "" or (" " .. number)
+      return { "Temperature" .. suffix .. " C", "Temperature" .. suffix .. " F" }
     end,
   },
   humidity = {
@@ -106,10 +106,10 @@ local MEASURED = {
       return tonumber(status.rh)
     end,
     show = function(number, _, percent)
-      values:update("HUMIDITY" .. (number == 1 and "" or ("_" .. number)), round(percent, 1), "NUMBER")
+      values:update("Humidity" .. (number == 1 and "" or (" " .. number)), round(percent, 1), "NUMBER")
     end,
     variables = function(number)
-      return { "HUMIDITY" .. (number == 1 and "" or ("_" .. number)) }
+      return { "Humidity" .. (number == 1 and "" or (" " .. number)) }
     end,
   },
 }
@@ -165,17 +165,17 @@ local CONTACTS = {
 
 -- The variables this module owns, so those a device no longer gives go, even after a restart.
 local OWNED = {
-  "^TEMPERATURE_[CF]$",
-  "^TEMPERATURE_%d+_[CF]$",
-  "^HUMIDITY$",
-  "^HUMIDITY_%d+$",
-  "^ILLUMINANCE$",
-  "^ILLUMINANCE_%d+$",
-  "^ZONE_%d+_OBJECTS$",
-  "^SMOKE_MUTED$",
-  "^SMOKE_%d+_MUTED$",
-  "^BATTERY$",
-  "^SIGNAL$",
+  "^Temperature [CF]$",
+  "^Temperature %d+ [CF]$",
+  "^Humidity$",
+  "^Humidity %d+$",
+  "^Illuminance$",
+  "^Illuminance %d+$",
+  "^Zone %d+ Objects$",
+  "^Smoke Muted$",
+  "^Smoke %d+ Muted$",
+  "^Battery$",
+  "^Signal$",
 }
 
 --- @param key any
@@ -227,7 +227,7 @@ end
 --- @param number integer
 --- @return string
 local function smokeMuted(number)
-  return number == 1 and "SMOKE_MUTED" or ("SMOKE_" .. number .. "_MUTED")
+  return number == 1 and "Smoke Muted" or ("Smoke " .. number .. " Muted")
 end
 
 --- @return ShellySensors sensors
@@ -436,7 +436,7 @@ function Sensors:_reportContact(item, status)
   if item.kind == "presencezone" then
     local count = tointeger(status.num_objects)
     if count then
-      values:update("ZONE_" .. item.number .. "_OBJECTS", count, "NUMBER")
+      values:update("Zone " .. item.number .. " Objects", count, "NUMBER")
     end
   end
 end
@@ -446,7 +446,7 @@ end
 local function reportIlluminance(number, status)
   local lux = type(status) == "table" and tonumber(status.lux) or nil
   if lux and tofinite(lux) then
-    values:update("ILLUMINANCE" .. (number == 1 and "" or ("_" .. number)), round(lux, 0), "NUMBER")
+    values:update("Illuminance" .. (number == 1 and "" or (" " .. number)), round(lux, 0), "NUMBER")
   end
 end
 
@@ -457,7 +457,7 @@ function Sensors:_reportBattery(status)
     return
   end
   percent = round(percent, 0)
-  values:update("BATTERY", percent, "NUMBER")
+  values:update("Battery", percent, "NUMBER")
   self.battery = percent
   if self.batteryLow == nil then
     self.batteryLow = percent <= Sensors.BATTERY_LOW_PERCENT
@@ -474,7 +474,7 @@ end
 local function reportSignal(wifi)
   local rssi = type(wifi) == "table" and tonumber(wifi.rssi) or nil
   if rssi and tofinite(rssi) then
-    values:update("SIGNAL", round(rssi, 0), "NUMBER")
+    values:update("Signal", round(rssi, 0), "NUMBER")
   end
 end
 
@@ -510,12 +510,12 @@ function Sensors:sync(config, status)
       if MEASURED[kind] then
         local item = self:_addMeasurement(key, own or numbered(MEASURED[kind].name, number, false), number)
         liveMeasurements[key] = true
-        local suffix = number == 1 and "" or ("_" .. number)
+        local suffix = number == 1 and "" or (" " .. number)
         if kind == "temperature" then
-          liveVariables["TEMPERATURE" .. suffix .. "_C"] = true
-          liveVariables["TEMPERATURE" .. suffix .. "_F"] = true
+          liveVariables["Temperature" .. suffix .. " C"] = true
+          liveVariables["Temperature" .. suffix .. " F"] = true
         else
-          liveVariables["HUMIDITY" .. suffix] = true
+          liveVariables["Humidity" .. suffix] = true
         end
         if item then
           self:_reportMeasurement(item, status[key])
@@ -534,7 +534,7 @@ function Sensors:sync(config, status)
           )
         end
         if kind == "presencezone" then
-          liveVariables["ZONE_" .. number .. "_OBJECTS"] = true
+          liveVariables["Zone " .. number .. " Objects"] = true
         elseif kind == "smoke" then
           -- Kept while the sensor is, though a wake may report the alarm alone.
           liveVariables[smokeMuted(number)] = true
@@ -544,7 +544,7 @@ function Sensors:sync(config, status)
         end
       elseif kind == "illuminance" then
         if tonumber(Select(status, key, "lux")) then
-          liveVariables["ILLUMINANCE" .. (number == 1 and "" or ("_" .. number))] = true
+          liveVariables["Illuminance" .. (number == 1 and "" or (" " .. number))] = true
         end
         self.readings[key] = number
         reportIlluminance(number, status[key])
@@ -553,7 +553,7 @@ function Sensors:sync(config, status)
   end
 
   if status[BATTERY_KEY] ~= nil and tonumber(Select(status, BATTERY_KEY, "battery", "percent")) then
-    liveVariables.BATTERY = true
+    liveVariables["Battery"] = true
     events:getOrAddEvent(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT, "Battery Low", "When the battery falls to low")
     self:_reportBattery(status[BATTERY_KEY])
   else
@@ -561,7 +561,7 @@ function Sensors:sync(config, status)
     self.batteryLow = nil
   end
   if tonumber(Select(status, "wifi", "rssi")) then
-    liveVariables.SIGNAL = true
+    liveVariables["Signal"] = true
     reportSignal(status.wifi)
   end
 
@@ -596,7 +596,7 @@ function Sensors:sync(config, status)
   -- Saved events and variables outlive a restart, while this module's tables start empty, so drop any no sensor gives
   for key, _ in pairs(Select(events:getEvents(), Sensors.EVENTS_NAMESPACE) or {}) do
     local component = key:match("^(.+):[a-z]+$")
-    local keep = (key == BATTERY_LOW_EVENT and liveVariables.BATTERY) or liveContacts[component]
+    local keep = (key == BATTERY_LOW_EVENT and liveVariables["Battery"]) or liveContacts[component]
     if not keep then
       programming.dropEvent(Sensors.EVENTS_NAMESPACE, key)
     end

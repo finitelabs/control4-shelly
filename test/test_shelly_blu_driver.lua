@@ -43,7 +43,12 @@ function C4:FireEventByID(id)
   fired[#fired + 1] = id
 end
 local shown = {}
+-- Signal the property ever showed without its unit: the Signal variable writing over it.
+local signalBare = false
 function C4:UpdateProperty(name, value)
+  if name == "Signal" and value ~= "" and not tostring(value):find("dBm", 1, true) then
+    signalBare = true
+  end
   shown[name] = value
   Properties[name] = value
 end
@@ -114,7 +119,7 @@ ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
   body = SerializeSafe({ addr = ADDR:upper(), host = HOST_A, name = "Hall" }),
 })
 T.eq("shown", shown["Bluetooth Address"], ADDR)
-T.eq("in ADDRESS, where the Shelly drivers look", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
+T.eq("in Address, where the Shelly drivers look", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
 T.eq("offline until a Shelly reports it", shown["Driver Status"], "Offline: no Shelly has the device")
 local asked = {}
 for _, d in ipairs(devices) do
@@ -131,9 +136,10 @@ state(HOST_A)
 T.eq("online", shown["Driver Status"], "Online")
 T.eq("the Shelly that heard it", shown["Heard By"], "Hall Shelly (-60 dBm)")
 T.eq("at its signal", shown["Signal"], "-60 dBm")
-T.eq("SIGNAL", Variables["SIGNAL"], "-60")
-T.eq("BATTERY", Variables["BATTERY"], "90")
-T.eq("ILLUMINANCE", Variables["ILLUMINANCE"], "120")
+T.eq("Signal", Variables["Signal"], "-60")
+T.falsy("which never writes over the Signal property", signalBare)
+T.eq("Battery", Variables["Battery"], "90")
+T.eq("Illuminance", Variables["Illuminance"], "120")
 local button = bindings:getDynamicBinding("button", "0")
 local window = bindings:getDynamicBinding("contact", "45:0")
 T.eq("a button link", button and button.displayName, "Button")
@@ -177,7 +183,7 @@ T.section("the Shellys that hear it")
 state(HOST_B, { rssi = -80 })
 T.eq("listed strongest first", shown["Heard By"], "Hall Shelly (-65 dBm), Garage Shelly (-80 dBm)")
 T.eq("with its signal", shown["Signal"], "-80 dBm")
-T.eq("SIGNAL too", Variables["SIGNAL"], "-80")
+T.eq("Signal too", Variables["Signal"], "-80")
 press(HOST_A, 12)
 T.eq("a press heard counts", shown["Signal"], "-65 dBm")
 
@@ -194,7 +200,7 @@ from(HOST_A, Protocol.GONE, {})
 T.eq("online while another has it", shown["Driver Status"], "Online")
 T.eq("which is all it is heard by", shown["Heard By"], "Garage Shelly (-80 dBm)")
 T.eq("and whose signal shows", shown["Signal"], "-80 dBm")
-T.eq("in SIGNAL too", Variables["SIGNAL"], "-80")
+T.eq("in Signal too", Variables["Signal"], "-80")
 from(HOST_B, Protocol.GONE, {})
 T.eq("offline once none has it", shown["Driver Status"], "Offline: no Shelly has the device")
 T.eq("heard by none", shown["Heard By"], "")

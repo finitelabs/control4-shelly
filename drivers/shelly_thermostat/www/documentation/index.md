@@ -244,12 +244,12 @@ thermostat, with these as well.
 
 ## Variables
 
-| Variable       | Type   | Description                                                                                  |
-| -------------- | ------ | -------------------------------------------------------------------------------------------- |
-| Connected      | BOOL   | True while the Shelly driver reaches the valve                                               |
-| VALVE_POSITION | NUMBER | How far the valve is open, 0 to 100; -1 while unknown, such as on a valve not yet calibrated |
-| BATTERY_LEVEL  | NUMBER | The valve's battery, 0 to 100                                                                |
-| BOOST_ACTIVE   | BOOL   | Whether a boost is running; a Gen1 TRV only, as the driver doesn't read a BLU TRV's boost    |
+| Variable         | Type   | Description                                                                                  |
+| ---------------- | ------ | -------------------------------------------------------------------------------------------- |
+| `Connected`      | BOOL   | True while the Shelly driver reaches the valve                                               |
+| `Valve Position` | NUMBER | How far the valve is open, 0 to 100; -1 while unknown, such as on a valve not yet calibrated |
+| `Battery Level`  | NUMBER | The valve's battery, 0 to 100                                                                |
+| `Boost Active`   | BOOL   | Whether a boost is running; a Gen1 TRV only, as the driver doesn't read a BLU TRV's boost    |
 
 ## Commands
 
