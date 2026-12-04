@@ -565,14 +565,61 @@ printed = {}
 s:answer("BTHome.AddDevice", { added = "bthomedevice:206" })
 T.eq("then answers", answered(), "added")
 T.truthy("and says why it added one", said("as its Shelly BLU asked"))
+local STOPPED = { code = -114, message = "Cannot start discovery : Precondition failed: Bluetooth is stopped!" }
 config.ble = { enable = false }
 sync(config, status)
 looks = #s:calls("BTHome.StartDeviceDiscovery")
+printed = {}
+told = {}
 ExecuteCommand(Protocol.SPREAD, { body = SerializeSafe({ addr = "02:00:00:00:b0:07", device = ASKER }) })
-T.eq("a Shelly with Bluetooth off says so", answered(), "bluetooth off")
-T.eq("without looking", #s:calls("BTHome.StartDeviceDiscovery"), looks)
+local turnOn = s:calls("BLE.SetConfig")
+T.eq("a Shelly with Bluetooth off has it turned on", Select(turnOn, 1, "params", "config", "enable"), true)
+T.eq("before it looks", #s:calls("BTHome.StartDeviceDiscovery"), looks)
+s:answer("BLE.SetConfig", { restart_required = false })
+T.truthy("says it turned it on", said("Bluetooth was off; turned it on"))
+T.eq("then looks", #s:calls("BTHome.StartDeviceDiscovery"), looks + 1)
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+s:notify("NotifyEvent", { events = { { component = "bthome", event = "discovery_done", device_count = 0 } } })
+T.eq("and answers what it found", answered(), "not heard")
+sync(config, status)
+T.eq("the settings read before it turned it on don't turn it on again", #s:calls("BLE.SetConfig"), 1)
+printed = {}
+told = {}
+ExecuteCommand(Protocol.SPREAD, { body = SerializeSafe({ addr = "02:00:00:00:b0:07", device = ASKER }) })
+s:answer("BTHome.StartDeviceDiscovery", nil, STOPPED)
+T.eq("one turned off since is turned on when the Shelly says so", #s:calls("BLE.SetConfig"), 2)
+s:answer("BLE.SetConfig", nil, { code = -1, message = "Internal error" })
+T.eq("one that won't turn on says so", answered(), "bluetooth off")
+T.truthy("and says to turn it on in the Shelly app", said("turn it on in the Shelly app"))
 config.ble = nil
 sync(config, status)
+
+T.section("Scan and add in BLU Device with Bluetooth stopped")
+printed = {}
+local setConfigs = #s:calls("BLE.SetConfig")
+looks = #s:calls("BTHome.StartDeviceDiscovery")
+OPC.BLU_Device(" --  Scan")
+s:answer("BTHome.StartDeviceDiscovery", nil, STOPPED)
+T.eq("Scan turns Bluetooth on", #s:calls("BLE.SetConfig"), setConfigs + 1)
+s:answer("BLE.SetConfig", { restart_required = false })
+T.eq("and looks again", #s:calls("BTHome.StartDeviceDiscovery"), looks + 2)
+s:answer("BTHome.StartDeviceDiscovery", JSON.null)
+T.eq("which shows as scanning", shown["BLU Device"], " --  Scanning...")
+T.falsy("without the Shelly's error", said("Bluetooth is stopped"))
+s:notify("NotifyEvent", {
+  events = {
+    { component = "bthome", event = "device_discovered", device = { addr = "02:00:00:00:b0:09", local_name = "SBMO" } },
+    { component = "bthome", event = "discovery_done", device_count = 1 },
+  },
+})
+OPC.BLU_Device("[  ] SBMO (02:00:00:00:b0:09)")
+local adds = #s:calls("BTHome.AddDevice")
+s:answer("BTHome.AddDevice", nil, STOPPED)
+T.eq("an add turns Bluetooth on too", #s:calls("BLE.SetConfig"), setConfigs + 2)
+s:answer("BLE.SetConfig", { restart_required = false })
+T.eq("and adds it again", #s:calls("BTHome.AddDevice"), adds + 1)
+s:answer("BTHome.AddDevice", { added = "bthomedevice:207" })
+T.truthy("which says it's added", said("Added SBMO"))
 
 T.section("a Shelly that can't host")
 printed = {}

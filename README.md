@@ -682,6 +682,11 @@ Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly in Zigbee mode
 can't. For a Gen4, **Zigbee** shows which it is, and ' -- Scan' in **BLU
 Device** says when Zigbee is in the way.
 
+Hosting BLU devices needs the Shelly's Bluetooth on. When it is off, a scan or
+an add, from **BLU Device** or a Shelly BLU's `Add to Shellys in Range`, turns
+it on first, with no restart, and the Lua tab says so. If the Shelly won't turn
+it on, the Lua tab says to turn it on in the Shelly app.
+
 To add one, put it in its pairing mode, pick ' -- Scan' in **BLU Device**, then
 pick it, marked [ ], once the scan is done. To remove one from the Shelly, pick
 it, marked [X]. In pairing mode a device keeps sending for a minute, which a
