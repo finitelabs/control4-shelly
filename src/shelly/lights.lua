@@ -105,6 +105,9 @@ local function ownName(value)
   return type(value) == "string" and value:match("%S") and value or nil
 end
 
+--- The shortest fade a Gen2 or later light takes; it refuses a shorter one, 0 included.
+Lights.MIN_FADE_MS = 500
+
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @param replace? fun(key: string, status: table) Replaces a component's whole status, as a full status report
@@ -120,6 +123,7 @@ function Lights:new(call, connected, replace)
     instance:changed(key, status)
   end
   instance.generation = 0
+  instance.minFadeMs = Lights.MIN_FADE_MS
   instance.items = {}
   instance.parts = {}
   return instance
@@ -309,24 +313,22 @@ function Lights:tell(item)
   }, "NOTIFY")
 end
 
---- The shortest fade a Shelly takes, in seconds.
-local MIN_FADE_SECONDS = 0.5
-
 --- One component's call for a SET.
 --- @param kind string Its component's kind.
 --- @param id integer
 --- @param set { brightness: number|nil, seconds: number|nil } The SET's level and time; on is its own argument.
 --- @param on boolean
+--- @param minSeconds number The shortest fade the device takes.
 --- @return string method
 --- @return table params
-local function setCall(kind, id, set, on)
+local function setCall(kind, id, set, on, minSeconds)
   local params = { id = id, on = on }
   if on and set.brightness then
     params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
   end
   -- Always sent: with none the Shelly fades over its own Transition Duration (3 s by default), and it refuses the
   -- whole set for a fade shorter than its shortest.
-  params.transition_duration = math.max(MIN_FADE_SECONDS, set.seconds or 0)
+  params.transition_duration = math.max(minSeconds, set.seconds or 0)
   return SET_METHOD[kind], params
 end
 
@@ -350,7 +352,7 @@ function Lights:calls(item, set)
   end
   local out = {}
   local function add(kind, extra)
-    local method, params = setCall(kind, item.id, set, on)
+    local method, params = setCall(kind, item.id, set, on, self.minFadeMs / 1000)
     for k, v in pairs(extra or {}) do
       params[k] = v
     end
@@ -389,7 +391,7 @@ function Lights:calls(item, set)
   end
   -- Only one part is lit at a time.
   if Select(item.status, other, "output") == true then
-    local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
+    local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false, self.minFadeMs / 1000)
     out[#out + 1] = { method = SET_METHOD[otherKind], params = params }
   end
   return out

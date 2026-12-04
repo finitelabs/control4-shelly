@@ -187,7 +187,17 @@ T.eq(
   { id = 0, on = true, brightness = 1, transition_duration = 0.5 }
 )
 sent = setOn(dimmer, { on = false, brightness = 50 })
-T.eq("an off keeps the level, and fades its shortest too", sent[1].params, { id = 0, on = false, transition_duration = 0.5 })
+T.eq(
+  "an off keeps the level, and fades its shortest too",
+  sent[1].params,
+  { id = 0, on = false, transition_duration = 0.5 }
+)
+lights.minFadeMs = 0
+sent = setOn(dimmer, { on = true, brightness = 100 })
+T.eq("a device that changes at once gets no fade when there is no time", sent[1].params.transition_duration, 0)
+sent = setOn(dimmer, { on = false, seconds = 0.25 })
+T.eq("and its short fades as asked", sent[1].params.transition_duration, 0.25)
+lights.minFadeMs = Lights.MIN_FADE_MS
 sent = setOn(rgbw, { on = true, rgb = { 10, 20, 30 } })
 T.eq("an RGBW color goes with its white off", sent[1].method .. " " .. tostring(sent[1].params.white), "RGBW.Set 0")
 T.eq("the color as sent", sent[1].params.rgb, { 10, 20, 30 })
