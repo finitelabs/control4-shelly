@@ -42,6 +42,12 @@ T.eq("a dimmer dims, in whole percent", { device.dims, device.levelSteps }, { tr
 T.eq("with no color or whites", { device.color, device.cct }, { false, nil })
 T.eq("and fades itself", device.fade.kind, "device")
 T.eq("as long as the proxy asks, with no limit given", device.fade.maxMs, nil)
+T.eq("and as short, with no shortest given", device.fade.minMs, nil)
+T.eq(
+  "never shorter than the device's shortest",
+  Adapter:new(5002):declare({ kind = "light", minFadeMs = 500 }).fade.minMs,
+  500
+)
 T.eq(
   "a Gen1 light's fades are capped at its limit",
   Adapter:new(5002):declare({ kind = "light", maxFadeMs = 5000 }).fade.maxMs,

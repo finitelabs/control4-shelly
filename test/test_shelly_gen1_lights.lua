@@ -67,7 +67,7 @@ T.eq(
   set(strip, { on = true, rgb = { 0, 0, 255 }, brightness = 40, seconds = 1 })[1],
   "/color/0?turn=on&red=0&green=0&blue=255&white=0&gain=40&transition=1000"
 )
-T.eq("off", set(strip, { on = false })[1], "/color/0?turn=off")
+T.eq("off", set(strip, { on = false })[1], "/color/0?turn=off&transition=0")
 
 T.section("the same RGBW2 in white")
 local white = { mode = "white", lights = { { name = "Cove" }, {}, {}, {} } }
@@ -80,7 +80,7 @@ local cove = bindings:getDynamicBinding("light", "light:0")
 T.truthy("a Shelly Light per channel", cove and bindings:getDynamicBinding("light", "light:3"))
 _, state = stateTo(cove.bindingId)
 T.eq("each dimmed", { state.on, state.brightness }, { true, 35 })
-T.eq("set at /white", set(cove, { on = true, brightness = 80 })[1], "/white/0?turn=on&brightness=80")
+T.eq("set at /white", set(cove, { on = true, brightness = 80 })[1], "/white/0?turn=on&brightness=80&transition=0")
 
 T.section("a Duo")
 load({ type = "SHBDUO-1", num_meters = 1 }, { lights = { { name = "Lamp" } } }, {
@@ -95,7 +95,7 @@ T.eq("its white", { state.on, state.brightness, state.ct }, { true, 50, 3000 })
 T.eq(
   "a white goes to /light, kept to its range",
   set(lamp, { on = true, ct = 10000, brightness = 20 })[1],
-  "/light/0?turn=on&brightness=20&temp=6500"
+  "/light/0?turn=on&brightness=20&temp=6500&transition=0"
 )
 
 -- The same lights fed by a Gen1 connection, as the driver wires them: a sync on each change of settings, a change
@@ -280,7 +280,7 @@ RFP[globe.bindingId](globe.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({
 T.eq(
   "a white is kept to that range, in white mode",
   answer("/light/0", {}).url,
-  "http://192.0.2.27/light/0?turn=on&mode=white&temp=3000"
+  "http://192.0.2.27/light/0?turn=on&mode=white&temp=3000&transition=0"
 )
 conn:stop()
 

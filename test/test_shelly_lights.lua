@@ -122,6 +122,11 @@ T.eq("a dimmer has no color", info.color or info.minK or false, false)
 T.eq("its on and brightness", { state.on, state.brightness }, { true, 40 })
 T.eq("its power and energy in kWh", { state.power, state.energy }, { 12.5, 1.5 })
 T.eq("and no fade limit on a device without one", info.maxFadeMs, nil)
+T.eq("a Gen2 or later device's shortest fade goes with it", info.minFadeMs, 500)
+lights.minFadeMs = 0
+lights:tell(lights.items["light:0"])
+T.eq("none on a device that changes at once", (stateTo(dimmer.bindingId) or {}).minFadeMs, nil)
+lights.minFadeMs = Lights.MIN_FADE_MS
 lights.maxFadeMs = 5000
 lights:tell(lights.items["light:0"])
 local limited = stateTo(dimmer.bindingId)
@@ -176,28 +181,14 @@ end
 local sent = setOn(dimmer, { on = true, brightness = 49.6, seconds = 2 })
 T.eq("a dimmer level goes as Light.Set", sent[1].method, "Light.Set")
 T.eq("in whole percent, over its time", sent[1].params, { id = 0, on = true, brightness = 50, transition_duration = 2 })
-sent = setOn(dimmer, { on = true, brightness = 100, seconds = 0.25 })
-T.eq("a fade shorter than the Shelly takes goes as its shortest", sent[1].params.transition_duration, 0.5)
-sent = setOn(dimmer, { on = false, seconds = 0.25 })
-T.eq("an off too", sent[1].params.transition_duration, 0.5)
 sent = setOn(dimmer, { on = true, brightness = 0.2 })
 T.eq(
-  "never below 1 when on, and the shortest fade when there is no time",
+  "never below 1 when on, and a 0 fade when there is no time, not the Shelly's own",
   sent[1].params,
-  { id = 0, on = true, brightness = 1, transition_duration = 0.5 }
+  { id = 0, on = true, brightness = 1, transition_duration = 0 }
 )
 sent = setOn(dimmer, { on = false, brightness = 50 })
-T.eq(
-  "an off keeps the level, and fades its shortest too",
-  sent[1].params,
-  { id = 0, on = false, transition_duration = 0.5 }
-)
-lights.minFadeMs = 0
-sent = setOn(dimmer, { on = true, brightness = 100 })
-T.eq("a device that changes at once gets no fade when there is no time", sent[1].params.transition_duration, 0)
-sent = setOn(dimmer, { on = false, seconds = 0.25 })
-T.eq("and its short fades as asked", sent[1].params.transition_duration, 0.25)
-lights.minFadeMs = Lights.MIN_FADE_MS
+T.eq("an off keeps the level", sent[1].params, { id = 0, on = false, transition_duration = 0 })
 sent = setOn(rgbw, { on = true, rgb = { 10, 20, 30 } })
 T.eq("an RGBW color goes with its white off", sent[1].method .. " " .. tostring(sent[1].params.white), "RGBW.Set 0")
 T.eq("the color as sent", sent[1].params.rgb, { 10, 20, 30 })

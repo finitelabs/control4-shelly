@@ -175,9 +175,10 @@ end
 
 --- @param item ShellyLightItem
 --- @param maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
+--- @param minFadeMs integer The shortest fade the device takes; 0 when it changes at once.
 --- @param methods table<string, boolean>|nil The device's RPC methods, once read.
 --- @return ShellyLightInfo
-function Lights.info(item, maxFadeMs, methods)
+function Lights.info(item, maxFadeMs, minFadeMs, methods)
   local minK, maxK = whiteRange(item)
   local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
   return {
@@ -186,6 +187,7 @@ function Lights.info(item, maxFadeMs, methods)
     minK = minK,
     maxK = maxK,
     maxFadeMs = maxFadeMs,
+    minFadeMs = minFadeMs > 0 and minFadeMs or nil,
     calibrates = calibrates,
     calibrated = calibrated,
     calibrating = calibrating,
@@ -308,7 +310,7 @@ function Lights:tell(item)
     return
   end
   SendToProxy(item.bindingId, Protocol.STATE, {
-    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.methods)),
+    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.minFadeMs, self.methods)),
     state = SerializeSafe(state),
   }, "NOTIFY")
 end
@@ -318,17 +320,16 @@ end
 --- @param id integer
 --- @param set { brightness: number|nil, seconds: number|nil } The SET's level and time; on is its own argument.
 --- @param on boolean
---- @param minSeconds number The shortest fade the device takes.
 --- @return string method
 --- @return table params
-local function setCall(kind, id, set, on, minSeconds)
+local function setCall(kind, id, set, on)
   local params = { id = id, on = on }
   if on and set.brightness then
     params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
   end
-  -- Always sent: with none the Shelly fades over its own Transition Duration (3 s by default), and it refuses the
-  -- whole set for a fade shorter than its shortest.
-  params.transition_duration = math.max(minSeconds, set.seconds or 0)
+  -- Always sent: with none the Shelly fades over its own Transition Duration (3 s by default). The light library
+  -- never asks less than the device's shortest, which it is told in the light's info.
+  params.transition_duration = set.seconds or 0
   return SET_METHOD[kind], params
 end
 
@@ -352,7 +353,7 @@ function Lights:calls(item, set)
   end
   local out = {}
   local function add(kind, extra)
-    local method, params = setCall(kind, item.id, set, on, self.minFadeMs / 1000)
+    local method, params = setCall(kind, item.id, set, on)
     for k, v in pairs(extra or {}) do
       params[k] = v
     end
@@ -391,7 +392,7 @@ function Lights:calls(item, set)
   end
   -- Only one part is lit at a time.
   if Select(item.status, other, "output") == true then
-    local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false, self.minFadeMs / 1000)
+    local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
     out[#out + 1] = { method = SET_METHOD[otherKind], params = params }
   end
   return out

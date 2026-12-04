@@ -16,6 +16,7 @@
 --- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
 --- @field maxK integer|nil Its coolest white in Kelvin.
 --- @field maxFadeMs integer|nil The longest fade the device runs, on one that has a limit below the proxy's.
+--- @field minFadeMs integer|nil The shortest fade the device takes, on one that refuses a shorter one, 0 included.
 --- @field calibrates boolean The device can learn the light's load: a dimmer that has Light.Calibrate.
 --- @field calibrated boolean|nil Whether it has learned it, on a light that calibrates.
 --- @field calibrating boolean|nil Whether it is learning it now, on a light that calibrates.
@@ -33,7 +34,7 @@
 --- @field brightness number|nil 1 to 100; absent to leave it.
 --- @field rgb integer[]|nil A color to show.
 --- @field ct integer|nil A white to show, in Kelvin.
---- @field seconds number|nil How long the change takes; absent for the device's own time.
+--- @field seconds number|nil How long the change takes; absent for an instant change.
 
 --- @alias ShellyLightKind
 --- | "light" # One dimmed channel: light:N.

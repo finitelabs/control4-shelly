@@ -146,7 +146,7 @@ T.eq("a report reaches the light", last.id == light0.bindingId and last.command,
 T.eq("with the merged status", DeserializeSafe(last.params.state).brightness, 75)
 ReceivedFromProxy(light0.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ on = true, brightness = 20 }) })
 T.eq("a SET goes to the device as Light.Set", s.sent[#s.sent].method, "Light.Set")
-T.eq("for its component", s.sent[#s.sent].params, { id = 0, on = true, brightness = 20 })
+T.eq("for its component", s.sent[#s.sent].params, { id = 0, on = true, brightness = 20, transition_duration = 0 })
 
 T.section("a profile change")
 result = { kept = 1, rebound = 0, spares = 0, added = 0, failed = 1, missing = {} }
