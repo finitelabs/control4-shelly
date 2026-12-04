@@ -43,7 +43,12 @@ function C4:FireEventByID(id)
   fired[#fired + 1] = id
 end
 local shown = {}
+-- Signal the property ever showed without its unit: the Signal variable writing over it.
+local signalBare = false
 function C4:UpdateProperty(name, value)
+  if name == "Signal" and value ~= "" and not tostring(value):find("dBm", 1, true) then
+    signalBare = true
+  end
   shown[name] = value
   Properties[name] = value
 end
@@ -132,6 +137,7 @@ T.eq("online", shown["Driver Status"], "Online")
 T.eq("the Shelly that heard it", shown["Heard By"], "Hall Shelly (-60 dBm)")
 T.eq("at its signal", shown["Signal"], "-60 dBm")
 T.eq("Signal", Variables["Signal"], "-60")
+T.falsy("which never writes over the Signal property", signalBare)
 T.eq("Battery", Variables["Battery"], "90")
 T.eq("Illuminance", Variables["Illuminance"], "120")
 local button = bindings:getDynamicBinding("button", "0")

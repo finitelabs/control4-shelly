@@ -10,7 +10,7 @@
 ---   - temperature (2, 69): a TEMPERATURE_VALUE connection and Temperature C and Temperature F.
 ---   - humidity (3, 46): a HUMIDITY_VALUE connection and Humidity.
 ---   - illuminance (5): Illuminance in lux.
----   - rotation (63): ROTATION in degrees.
+---   - rotation (63): Rotation in degrees.
 ---   A second reading of a kind is numbered from 2. Other readings aren't shown.
 ---
 --- A press sends DO_PUSH then DO_CLICK on its connection, and a long press DO_PUSH then DO_RELEASE, as a keypad
@@ -455,7 +455,7 @@ function BluDevice:_heard(body)
     self.onStatus(true)
   end
   if rssi then
-    values:update("Signal", round(rssi, 0), "NUMBER")
+    values:update("Signal", round(rssi, 0), "NUMBER", nil, nil, { property = false })
   end
   self.lastHost = host
   self.onHost(entry.name, entry.rssi)
@@ -573,7 +573,7 @@ function BluDevice:gone(body)
   end
   local last = self.lastHost and self.hosts[self.lastHost]
   if last and last.rssi then
-    values:update("Signal", round(last.rssi, 0), "NUMBER")
+    values:update("Signal", round(last.rssi, 0), "NUMBER", nil, nil, { property = false })
   end
   self.onHost(last and last.name, last and last.rssi)
   if not self:online() then

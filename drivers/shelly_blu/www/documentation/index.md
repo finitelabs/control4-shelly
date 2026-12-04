@@ -287,15 +287,15 @@ A temperature or humidity connection for each such reading the device gives.
 
 <div style="font-size: small">
 
-| Variable                          | Type   | Description                                                                    |
-| --------------------------------- | ------ | ------------------------------------------------------------------------------ |
-| `Battery`                         | Number | The device's battery in percent.                                               |
-| `Signal`                          | Number | The signal the last Shelly heard it at, in dBm.                                |
-| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading adds `_2`, as in `Temperature 2 C`. |
-| `Humidity`                        | Number | The device's relative humidity.                                                |
-| `Illuminance`                     | Number | The light level in lux.                                                        |
-| `ROTATION`                        | Number | The device's tilt in degrees.                                                  |
-| `Address`                         | String | The device's Bluetooth address.                                                |
+| Variable                          | Type   | Description                                                                      |
+| --------------------------------- | ------ | -------------------------------------------------------------------------------- |
+| `Battery`                         | Number | The device's battery in percent.                                                 |
+| `Signal`                          | Number | The signal the last Shelly heard it at, in dBm.                                  |
+| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
+| `Humidity`                        | Number | The device's relative humidity.                                                  |
+| `Illuminance`                     | Number | The light level in lux.                                                          |
+| `Rotation`                        | Number | The device's tilt in degrees.                                                    |
+| `Address`                         | String | The device's Bluetooth address.                                                  |
 
 </div>
 
