@@ -1,7 +1,10 @@
 --- Finding the Shellys on the network by mDNS, and reading each Gen2 or later device's own name.
 ---
 --- One UDP socket on a free port asks for _shelly._tcp and _http._tcp, twice in case a packet is
---- lost, and reads what comes back for two seconds without blocking. Each Gen2 or later device
+--- lost, and reads what comes back for two seconds without blocking. A Gen1 device answers only a
+--- question asked from the mDNS port, so the same questions also go out through the controller's
+--- own UDP server on 5353 and a multicast connection, while the search runs and only one driver's
+--- search holds them; its answers come in through OnServerDataIn. Each Gen2 or later device
 --- found is then asked for Shelly.GetDeviceInfo over HTTP, which needs no password, for the name
 --- set on it, unless the caller needs only addresses and MACs. A search asked for while one runs
 --- gets that one's answer.
@@ -48,11 +51,42 @@ local TIMER = "ShellyDiscovery"
 
 local Discovery = {}
 
+--- The identifier OnServerDataIn sees for the mDNS port's answers, and the connection asked from it.
+Discovery.LISTENER = "shelly-mdns"
+local GROUP_BINDING = 6100
+
 --- Opens the UDP socket a search asks from; a test puts its own in place.
 --- @return table|nil udp A LuaSocket UDP object, or nil when UDP is not available.
 function Discovery.openUdp()
   local ok, socket = pcall(require, "socket")
   return ok and type(socket) == "table" and socket.udp and socket.udp() or nil
+end
+
+--- Asks from the mDNS port through the controller: its UDP server on 5353 and a multicast connection to the group.
+--- A test puts its own in place.
+--- @return boolean opened False while another driver's search holds the port.
+function Discovery.openGroup()
+  local ok = C4:CreateServer(Mdns.PORT, "", true, Discovery.LISTENER)
+  if not ok then
+    return false
+  end
+  C4:CreateNetworkConnection(GROUP_BINDING, Mdns.ADDRESS, "MULTICAST")
+  C4:NetConnect(GROUP_BINDING, Mdns.PORT, "MULTICAST")
+  return true
+end
+
+--- Sends one question from the mDNS port; a test puts its own in place.
+--- @param question string
+function Discovery.sendGroup(question)
+  C4:SendToNetwork(GROUP_BINDING, Mdns.PORT, question)
+end
+
+--- Stops asking from the mDNS port; a test puts its own in place.
+function Discovery.closeGroup()
+  pcall(function()
+    C4:NetDisconnect(GROUP_BINDING, Mdns.PORT)
+    C4:DestroyServer(Mdns.PORT)
+  end)
 end
 
 --- Reads a device's Shelly.GetDeviceInfo; a test puts its own in place. A unit that accepts only encrypted
@@ -85,7 +119,7 @@ end
 
 --- The search under way: its socket, the deferred its callers wait on, and whether any caller
 --- wants the devices' names.
---- @type { udp: table, done: Deferred, names: boolean }|nil
+--- @type { udp: table, done: Deferred, names: boolean, answers: table, group: boolean }|nil
 local gSearch = nil
 
 --- @param value any
@@ -203,9 +237,13 @@ local function named(found)
   return done
 end
 
---- @param search { udp: table }
+--- @param search { udp: table, group: boolean }
 local function close(search)
   pcall(search.udp.close, search.udp)
+  if search.group then
+    Discovery.closeGroup()
+    search.group = false
+  end
   CancelTimer(TIMER)
   if gSearch == search then
     gSearch = nil
@@ -213,14 +251,36 @@ local function close(search)
 end
 
 --- @param udp table
+--- @param group boolean Also ask from the mDNS port.
 --- @return boolean sent
 --- @return any err
-local function ask(udp)
+local function ask(udp, group)
   local sent, err = udp:sendto(Mdns.query(SHELLY_SERVICE), Mdns.ADDRESS, Mdns.PORT)
   if sent then
     sent, err = udp:sendto(Mdns.query(HTTP_SERVICE), Mdns.ADDRESS, Mdns.PORT)
   end
+  if sent and group then
+    Discovery.sendGroup(Mdns.query(SHELLY_SERVICE))
+    Discovery.sendGroup(Mdns.query(HTTP_SERVICE))
+  end
   return sent ~= nil, err
+end
+
+--- An answer that came in on the mDNS port while a search runs.
+--- @param data any
+--- @param ip any
+--- @param port any
+function Discovery.heard(data, ip, port)
+  local search = gSearch
+  if
+    search
+    and search.group
+    and type(data) == "string"
+    and tonumber(port) == Mdns.PORT
+    and #search.answers < MAX_ANSWERS
+  then
+    search.answers[#search.answers + 1] = { data = data, ip = tostring(ip) }
+  end
 end
 
 --- Look for Shellys.
@@ -239,14 +299,21 @@ function Discovery.search(opts)
   end
   udp:settimeout(0)
   udp:setsockname("*", 0)
-  local sent, err = ask(udp)
+  local group = Discovery.openGroup()
+  if not group then
+    log:debug("Another driver's search holds the mDNS port; a Gen1 Shelly may not answer this one")
+  end
+  local sent, err = ask(udp, group)
   if not sent then
     pcall(udp.close, udp)
+    if group then
+      Discovery.closeGroup()
+    end
     return done:reject(tostring(err))
   end
-  local search = { udp = udp, done = done, names = names }
-  gSearch = search
   local answers, elapsed = {}, 0
+  local search = { udp = udp, done = done, names = names, answers = answers, group = group }
+  gSearch = search
   SetTimer(TIMER, READ_MS, function()
     while true do
       local data, ip, port = udp:receivefrom()
@@ -259,7 +326,7 @@ function Discovery.search(opts)
     end
     elapsed = elapsed + READ_MS
     if elapsed == REPEAT_MS then
-      ask(udp)
+      ask(udp, search.group)
     end
     if elapsed < WINDOW_MS then
       return
