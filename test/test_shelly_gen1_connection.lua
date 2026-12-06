@@ -653,7 +653,7 @@ do
   T.truthy("Refresh Device asks /shelly too", h.waiting()[1] and h.waiting()[1]:find("/shelly$"))
   h.answer(updated)
   h.answer(settings())
-  T.eq("and is a full read", h.syncs[#h.syncs], true)
+  T.eq("and is a plain read, so Connected doesn't fire", h.syncs[#h.syncs], false)
   T.eq("which sets nothing up again on a device that didn't restart", #h.waiting(), 0)
   h.conn:stop()
 end

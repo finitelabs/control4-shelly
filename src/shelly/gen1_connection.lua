@@ -563,7 +563,7 @@ function Gen1Connection:reloadAll(restarted)
         if generation ~= self.generation then
           return
         end
-        self:_takeSettings(settings, true)
+        self:_takeSettings(settings, restarted == true)
         if restarted and not self.sleepy then
           -- A reset device lost its peer and its action URLs; they are set up as after connecting.
           self.coiotHeard = false

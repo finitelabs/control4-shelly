@@ -243,6 +243,28 @@ local fakeUdp = {
 Discovery.openUdp = function()
   return fakeUdp
 end
+-- A search from a driver whose device websocket is connected leaves that connection alone.
+do
+  local WebSocket = require("drivers-common-public.module.websocket")
+  local ws = WebSocket:new("ws://192.0.2.10:80/rpc")
+  local wsBinding
+  for i = 6100, 6199 do
+    if C4:GetBindingAddress(i) == "192.0.2.10" then
+      wsBinding = i
+    end
+  end
+  local createServer = C4.CreateServer
+  C4.CreateServer = function()
+    return true
+  end
+  T.truthy("the mDNS port opens", Discovery.openGroup())
+  Discovery.closeGroup()
+  C4.CreateServer = createServer
+  T.truthy("the websocket took a connection", wsBinding ~= nil)
+  T.eq("which still goes to its Shelly", C4:GetBindingAddress(wsBinding), "192.0.2.10")
+  ws:delete()
+end
+
 -- Asking from the mDNS port has its own section.
 Discovery.openGroup = function()
   return false

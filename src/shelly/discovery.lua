@@ -53,7 +53,8 @@ local Discovery = {}
 
 --- The identifier OnServerDataIn sees for the mDNS port's answers, and the connection asked from it.
 Discovery.LISTENER = "shelly-mdns"
-local GROUP_BINDING = 6100
+-- Outside 6100-6199, where the device websocket takes its connection.
+local GROUP_BINDING = 6300
 
 --- Opens the UDP socket a search asks from; a test puts its own in place.
 --- @return table|nil udp A LuaSocket UDP object, or nil when UDP is not available.
