@@ -800,7 +800,12 @@ function Gen1.status(status, settings, shelly)
 
   local wifi = list(status.wifi_sta)
   out.wifi = { rssi = tonumber(wifi.rssi), sta_ip = wifi.ip, ssid = wifi.ssid }
-  out.sys = { uptime = tonumber(status.uptime), available_updates = Gen1.updates(status.update) }
+  local state = Select(status, "update", "status")
+  out.sys = {
+    uptime = tonumber(status.uptime),
+    available_updates = Gen1.updates(status.update),
+    update_state = type(state) == "string" and state or nil,
+  }
   return out
 end
 

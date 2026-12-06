@@ -22,6 +22,9 @@ System.ZIGBEE = "Zigbee"
 System.UP_TO_DATE = "Up to date"
 System.UPDATE_TIMER = "ShellyFirmwareUpdate"
 System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
+--- Seconds a Gen1 device has to show it is updating after it took the request; a reading after that which isn't
+--- updating, with no restart, is an update that didn't run.
+System.GEN1_START_S = 20
 
 --- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
 --- @class ShellyModes
@@ -216,6 +219,7 @@ function System:sync(info, config, status, connected)
       self.progress = nil
     end
   end
+  self:_seeUpdateState(Select(status, "sys", "update_state"))
   self:_offer(Select(status, "sys", "available_updates"))
   self:_syncMode(info, connected)
   self:_syncZigbee(config, status)
@@ -227,6 +231,7 @@ end
 function System:changed(key, status)
   if key == "sys" then
     self:_seeUptime(Select(status, "uptime"))
+    self:_seeUpdateState(Select(status, "update_state"))
     self:_offer(Select(status, "available_updates"))
   elseif key == "zigbee" then
     self:_showZigbee(status)
@@ -249,6 +254,24 @@ local OTA = {
   end,
 }
 
+--- A Gen1 device's own update state. It tells no update events, and one that can't fetch the firmware goes back
+--- from updating to pending without restarting, sometimes before a reading shows it updating.
+--- @param state string|nil "updating", "pending", "idle" or "unknown"; nil from a Gen2 or later device.
+function System:_seeUpdateState(state)
+  if not self.updatingTo or self.restarted or type(state) ~= "string" then
+    return
+  end
+  if state == "updating" then
+    self.deviceUpdating = true
+  elseif self.deviceUpdating or (self.gen1AskedAt and os.time() - self.gen1AskedAt >= System.GEN1_START_S) then
+    log:warn("The Shelly stopped updating to %s without installing it", self.updatingTo)
+    self.progress = "Update failed: the Shelly couldn't download it"
+    self.failed = true
+    self:_endUpdate()
+    self:_show()
+  end
+end
+
 --- An uptime lower than the last one read means the device restarted.
 --- @param uptime any
 function System:_seeUptime(uptime)
@@ -266,6 +289,8 @@ end
 --- @param version string
 function System:_beginUpdate(version)
   self.updatingTo = version
+  self.deviceUpdating = false
+  self.gen1AskedAt = nil
   self.restarted = false
   SetTimer(System.UPDATE_TIMER, System.UPDATE_TIMEOUT_MS, function()
     log:warn("Couldn't confirm the update to %s; check the Shelly's firmware", tostring(self.updatingTo))
@@ -281,6 +306,8 @@ function System:_endUpdate()
   CancelTimer(System.UPDATE_TIMER)
   self.updatingTo = nil
   self.restarted = false
+  self.deviceUpdating = false
+  self.gen1AskedAt = nil
 end
 
 --- A device event.
@@ -331,7 +358,14 @@ function System:update()
     self.progress = "Updating to " .. v
     self.failed = false
     self:_show()
-    return self.call("Shelly.Update", { stage = stage }):next(nil, function(err)
+    return self.call("Shelly.Update", { stage = stage }):next(function(result)
+      -- Only a Gen1 device answers with its update state.
+      local state = Select(result, "status")
+      if self.updatingTo == v and type(state) == "string" then
+        self.gen1AskedAt = os.time()
+        self.deviceUpdating = state == "updating"
+      end
+    end, function(err)
       if lost(err) then
         log:info("The connection dropped before the Shelly answered the update; the reconnect will tell")
         return

@@ -199,4 +199,69 @@ T.eq("a label names its mode", pro:modeOf("Two Tunable White Lights"), "cctx2")
 T.eq("as does the device's own name", pro:modeOf("rgbcct"), "rgbcct")
 T.eq("a value naming no mode names none", pro:modeOf("Cover"), nil)
 
+T.section("a Gen1 device that goes back to pending without restarting failed its update")
+do
+  local function gen1Updating(answer)
+    local u = System:new(function(method)
+      if method == "Shelly.CheckForUpdate" then
+        return deferred.new():resolve({ stable = { version = "1.14.0" } })
+      end
+      return deferred.new():resolve(method == "Shelly.Update" and answer or nil)
+    end, function() end)
+    u:sync({ ver = "1.11.8" }, {}, { sys = { uptime = 500, update_state = "pending" } }, true)
+    u:update()
+    return u
+  end
+  local u = gen1Updating({ status = "updating" })
+  T.eq("the device took the update", u.updatingTo, "1.14.0")
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("back to pending with no restart: a failure", u.failed, true)
+  T.eq("said so", shown[System.FIRMWARE_UPDATE], "Update failed: the Shelly couldn't download it")
+  T.eq("and no longer waited on", u.updatingTo, nil)
+  T.truthy("so it can be tried again", u:update())
+
+  u = gen1Updating(nil)
+  u:changed("sys", { uptime = 501, update_state = "pending" })
+  T.eq("still pending before the device said updating: keeps waiting", u.updatingTo, "1.14.0")
+  u:changed("sys", { uptime = 502, update_state = "updating" })
+  u:changed("sys", { uptime = 520, update_state = "updating" })
+  T.eq("updating keeps waiting", u.updatingTo, "1.14.0")
+  u:changed("sys", { uptime = 523, update_state = "idle" })
+  T.eq("then idle with no restart: a failure", u.failed, true)
+
+  u = gen1Updating({ status = "updating" })
+  u:changed("sys", { uptime = 520, update_state = "updating" })
+  u:sync({ ver = "1.11.8" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
+  T.eq(
+    "a restart on the old version is the restart's failure, not this one",
+    shown[System.FIRMWARE_UPDATE],
+    "Update did not finish"
+  )
+  u = gen1Updating({ status = "updating" })
+  u:sync({ ver = "1.14.0" }, {}, { sys = { uptime = 3, update_state = "idle" } }, true)
+  T.eq("restarted on the new version: done", u.failed, false)
+  T.eq("and nothing shown as failed", u.updatingTo, nil)
+
+  local realTime, now = os.time, 1000
+  os.time = function()
+    return now
+  end
+  u = gen1Updating({ status = "pending" })
+  u:changed("sys", { uptime = 505, update_state = "pending" })
+  T.eq("never seen updating: waits out its start", u.updatingTo, "1.14.0")
+  now = now + System.GEN1_START_S
+  u:changed("sys", { uptime = 525, update_state = "pending" })
+  T.eq("still pending after it: a failure", u.failed, true)
+  T.eq("said so too", shown[System.FIRMWARE_UPDATE], "Update failed: the Shelly couldn't download it")
+  os.time = realTime
+
+  local g2 = System:new(function(method)
+    return deferred.new():resolve(method == "Shelly.CheckForUpdate" and { stable = { version = "1.7.0" } } or nil)
+  end, function() end)
+  g2:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 100 } }, true)
+  g2:update()
+  g2:changed("sys", { uptime = 105 })
+  T.eq("a Gen2 device, with no update state, keeps waiting", g2.updatingTo, "1.7.0")
+end
+
 T.finish()
