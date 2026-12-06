@@ -414,7 +414,7 @@ function Gen1Connection:_take(raw)
     self.awaitingMode = nil
     now = Gen1.status(raw, self.settings, self.shelly)
     if restarted then
-      self:reloadConfig()
+      self:reloadAll()
     end
   end
   local keys = {}
@@ -504,7 +504,8 @@ end
 --- @private
 --- Take new settings: the components and their status follow them, as a mode change needs.
 --- @param settings table /settings
-function Gen1Connection:_takeSettings(settings)
+--- @param full? boolean Read with /shelly after a restart, so told as a full read.
+function Gen1Connection:_takeSettings(settings, full)
   self.settings = settings
   self.info = Gen1.info(self.shelly, settings)
   self.config = Gen1.config(settings, self.raw, self.shelly)
@@ -518,7 +519,7 @@ function Gen1Connection:_takeSettings(settings)
   end
   self:_showPeer()
   if self.opts.onSync then
-    self.opts.onSync(self, false)
+    self.opts.onSync(self, full == true)
   end
 end
 
@@ -541,13 +542,49 @@ function Gen1Connection:reloadConfig()
   end)
 end
 
+--- Read /shelly and the settings again, as after a restart between readings, which may have brought new firmware or
+--- a reset.
+function Gen1Connection:reloadAll()
+  if not self.connected then
+    return
+  end
+  local generation = self.generation
+  self
+    :_get("/shelly")
+    :next(function(shelly)
+      if generation ~= self.generation then
+        return
+      end
+      if type(shelly) == "table" and type(shelly.type) == "string" then
+        self.shelly = shelly
+      end
+      return self:_get("/settings"):next(function(settings)
+        if generation ~= self.generation then
+          return
+        end
+        self:_takeSettings(settings, true)
+        if not self.sleepy then
+          -- A reset device lost its peer and its action URLs; they are set up as after connecting.
+          self.coiotHeard = false
+          self:_setUpCoiot()
+          self:setUpActions(false)
+        end
+      end)
+    end)
+    :next(nil, function(err)
+      if generation == self.generation then
+        log:warn("Could not read the Shelly again after it restarted: %s", tostring(Select(err, "message")))
+      end
+    end)
+end
+
 --- Read the device in full again.
 function Gen1Connection:refresh()
   if not self.connected then
     self:connect()
     return
   end
-  self:reloadConfig()
+  self:reloadAll()
 end
 
 --- @param path string

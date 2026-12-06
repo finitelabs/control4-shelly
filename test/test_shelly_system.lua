@@ -255,6 +255,16 @@ do
   T.eq("said so too", shown[System.FIRMWARE_UPDATE], "Update failed: the Shelly couldn't download it")
   os.time = realTime
 
+  u = gen1Updating({ status = "updating" })
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  u:sync({ ver = "1.14.0" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
+  T.eq("updated another way after failing: the failure is cleared", u.failed, false)
+  T.eq("and no longer shown", shown[System.FIRMWARE_UPDATE] ~= "Update failed: the Shelly couldn't download it", true)
+  u = gen1Updating({ status = "updating" })
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  u:sync({ ver = "1.11.8" }, {}, { sys = { uptime = 2, update_state = "pending" } }, true)
+  T.eq("a restart on the same version keeps the failure", u.failed, true)
+
   local g2 = System:new(function(method)
     return deferred.new():resolve(method == "Shelly.CheckForUpdate" and { stable = { version = "1.7.0" } } or nil)
   end, function() end)

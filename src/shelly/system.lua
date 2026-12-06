@@ -198,6 +198,7 @@ end
 --- @param status table Shelly.GetStatus
 --- @param connected boolean Read in full after connecting, so after any restart.
 function System:sync(info, config, status, connected)
+  local before = self.version
   self.version = type(Select(info, "ver")) == "string" and info.ver or nil
   self:_seeUptime(Select(status, "sys", "uptime"))
   if connected then
@@ -214,9 +215,10 @@ function System:sync(info, config, status, connected)
       else
         log:info("Reconnected while updating to %s; still waiting", self.updatingTo)
       end
-    elseif not self.failed then
-      -- An update started elsewhere has finished with the restart.
+    elseif not self.failed or (before and self.version and self.version ~= before) then
+      -- An update started elsewhere has finished with the restart, even after one from here failed.
       self.progress = nil
+      self.failed = false
     end
   end
   self:_seeUpdateState(Select(status, "sys", "update_state"))
