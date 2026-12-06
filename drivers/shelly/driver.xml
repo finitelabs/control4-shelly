@@ -33,7 +33,7 @@
     <event>
       <id>1</id>
       <name>Connected</name>
-      <description>When NAME connects to its Shelly, at start and after every reconnect</description>
+      <description>When NAME connects to its Shelly, at start, after every reconnect and after a Gen1 Shelly restarts</description>
     </event>
     <event>
       <id>2</id>

@@ -621,4 +621,41 @@ do
   T.eq("the read it starts is heard too", h.heard, after + 2)
 end
 
+T.section("a restart between readings reads the device in full again")
+do
+  local h = newHarness()
+  h.connect()
+  local syncs = #h.syncs
+  h.conn:read()
+  local later = status(false, 0)
+  later.uptime = 400
+  h.answer(later)
+  T.eq("a reading with uptime rising asks nothing more", #h.waiting(), 0)
+  h.conn:read()
+  local restarted = status(false, 0)
+  restarted.uptime = 3
+  h.answer(restarted)
+  T.truthy("a lower uptime asks /shelly again", h.waiting()[1] and h.waiting()[1]:find("/shelly$"))
+  local updated = {}
+  for k, v in pairs(SHELLY) do
+    updated[k] = v
+  end
+  updated.fw = "20240101-000000/v1.14.1-gabc"
+  h.answer(updated)
+  T.truthy("then /settings", h.waiting()[1] and h.waiting()[1]:find("/settings$"))
+  h.answer(settings())
+  T.eq("told as a full read", h.syncs[#h.syncs], true)
+  T.eq("once", #h.syncs, syncs + 1)
+  T.eq("with the firmware it restarted on", h.conn.info.ver, "1.14.1")
+
+  syncs = #h.syncs
+  h.conn:refresh()
+  T.truthy("Refresh Device asks /shelly too", h.waiting()[1] and h.waiting()[1]:find("/shelly$"))
+  h.answer(updated)
+  h.answer(settings())
+  T.eq("and is a plain read, so Connected doesn't fire", h.syncs[#h.syncs], false)
+  T.eq("which sets nothing up again on a device that didn't restart", #h.waiting(), 0)
+  h.conn:stop()
+end
+
 T.finish()

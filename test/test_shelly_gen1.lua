@@ -32,7 +32,12 @@ local function relayStatus()
     inputs = { { input = 1, event = "", event_cnt = 0 }, { input = 0, event = "S", event_cnt = 3 } },
     wifi_sta = { connected = true, ip = "192.0.2.21", rssi = -55 },
     uptime = 100,
-    update = { has_update = true, new_version = "20240101-000000/v1.14.1-gabc", old_version = SHELLY_25.fw },
+    update = {
+      status = "pending",
+      has_update = true,
+      new_version = "20240101-000000/v1.14.1-gabc",
+      old_version = SHELLY_25.fw,
+    },
   }
 end
 
@@ -121,6 +126,7 @@ do
   T.eq("signal", status.wifi.rssi, -55)
   T.eq("uptime", status.sys.uptime, 100)
   T.eq("an offered update", status.sys.available_updates, { stable = { version = "1.14.1" } })
+  T.eq("its own update state", status.sys.update_state, "pending")
 end
 
 T.section("a device that doesn't measure power has none")

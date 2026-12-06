@@ -187,6 +187,8 @@ T.eq("a reading still in the old mode isn't taken for them", select(2, stateTo(l
 T.truthy("and doesn't bring the color light back", lightBinding("rgbw:0") == nil)
 conn:read()
 answer("/status$", rgbw2Status("white", 5))
+-- The mode change restarted it: it is read in full again.
+answer("/shelly$", { type = "SHRGBW2", mac = "02000000B003", fw = "x/v1.14.0", num_meters = 1 })
 answer("/settings$", rgbw2Settings("white"))
 _, shown = stateTo(lightBinding("light:0").bindingId)
 T.eq("one in the new mode is", { shown and shown.on, shown and shown.brightness }, { true, 70 })

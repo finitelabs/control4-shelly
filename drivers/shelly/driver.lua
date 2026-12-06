@@ -964,6 +964,10 @@ local function isCoiot(data, port, identifier)
 end
 
 function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
+  if identifier == Discovery.LISTENER then
+    Discovery.heard(strData, strClientAddress, strPort)
+    return
+  end
   if isCoiot(strData, strPort, identifier) then
     connection.gen1:coiot(strData, strClientAddress)
     return

@@ -243,6 +243,32 @@ local fakeUdp = {
 Discovery.openUdp = function()
   return fakeUdp
 end
+-- A search from a driver whose device websocket is connected leaves that connection alone.
+do
+  local WebSocket = require("drivers-common-public.module.websocket")
+  local ws = WebSocket:new("ws://192.0.2.10:80/rpc")
+  local wsBinding
+  for i = 6100, 6199 do
+    if C4:GetBindingAddress(i) == "192.0.2.10" then
+      wsBinding = i
+    end
+  end
+  local createServer = C4.CreateServer
+  C4.CreateServer = function()
+    return true
+  end
+  T.truthy("the mDNS port opens", Discovery.openGroup())
+  Discovery.closeGroup()
+  C4.CreateServer = createServer
+  T.truthy("the websocket took a connection", wsBinding ~= nil)
+  T.eq("which still goes to its Shelly", C4:GetBindingAddress(wsBinding), "192.0.2.10")
+  ws:delete()
+end
+
+-- Asking from the mDNS port has its own section.
+Discovery.openGroup = function()
+  return false
+end
 local asked = {}
 Discovery.getInfo = function(device)
   asked[#asked + 1] = device.ip
@@ -407,6 +433,56 @@ Discovery.search():next(nil, function(err)
   failed = err
 end)
 T.eq("rejects", failed, "UDP is not available")
+
+T.section("a Gen1 device's answer to the question from the mDNS port is taken")
+do
+  Discovery.openUdp = function()
+    return fakeUdp
+  end
+  local opened, closedGroup, groupSent = 0, 0, {}
+  Discovery.openGroup = function()
+    opened = opened + 1
+    return true
+  end
+  Discovery.sendGroup = function(q)
+    groupSent[#groupSent + 1] = q
+  end
+  Discovery.closeGroup = function()
+    closedGroup = closedGroup + 1
+  end
+  sent, queued = {}, {}
+  local gen1 = "shellyswitch25-3c6105e51048"
+  local found
+  Discovery.search({ names = false }):next(function(list)
+    found = list
+  end)
+  T.eq("the mDNS port is opened for the search", opened, 1)
+  T.eq("both questions asked from it", #groupSent, 2)
+  T.contains("_http._tcp among them", groupSent[2], "\5_http\4_tcp\5local")
+  Discovery.heard(answer(HTTP, gen1, gen1, "192.0.2.107", {}), "192.0.2.107", "5353")
+  Discovery.heard(answer(HTTP, OLD_GEN1, OLD_GEN1, "192.0.2.21", {}), "192.0.2.21", "40000")
+  clock.run(1000)
+  T.eq("asked from it again after a second", #groupSent, 4)
+  clock.run(1000)
+  T.eq("closed when the search ends", closedGroup, 1)
+  T.eq("the Gen1 device that answered there is found", found and #found, 1)
+  T.eq("at its address", found and found[1] and found[1].ip, "192.0.2.107")
+  T.eq("as Gen1", found and found[1] and found[1].gen, 1)
+  Discovery.heard(answer(HTTP, OLD_GEN1, OLD_GEN1, "192.0.2.21", {}), "192.0.2.21", "5353")
+  T.eq("an answer after the search is dropped", #found, 1)
+
+  Discovery.openGroup = function()
+    return false
+  end
+  closedGroup, groupSent, found = 0, {}, nil
+  Discovery.search({ names = false }):next(function(list)
+    found = list
+  end)
+  T.eq("another search holds the port: nothing asked from it", #groupSent, 0)
+  clock.run(2000)
+  T.truthy("and the search still answers", found)
+  T.eq("and nothing to close", closedGroup, 0)
+end
 
 clock.restore()
 T.finish()
