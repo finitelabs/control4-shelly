@@ -414,7 +414,7 @@ function Gen1Connection:_take(raw)
     self.awaitingMode = nil
     now = Gen1.status(raw, self.settings, self.shelly)
     if restarted then
-      self:reloadAll()
+      self:reloadAll(true)
     end
   end
   local keys = {}
@@ -544,7 +544,8 @@ end
 
 --- Read /shelly and the settings again, as after a restart between readings, which may have brought new firmware or
 --- a reset.
-function Gen1Connection:reloadAll()
+--- @param restarted? boolean After a restart: the CoIoT peer and action URLs are set up again too.
+function Gen1Connection:reloadAll(restarted)
   if not self.connected then
     return
   end
@@ -563,7 +564,7 @@ function Gen1Connection:reloadAll()
           return
         end
         self:_takeSettings(settings, true)
-        if not self.sleepy then
+        if restarted and not self.sleepy then
           -- A reset device lost its peer and its action URLs; they are set up as after connecting.
           self.coiotHeard = false
           self:_setUpCoiot()

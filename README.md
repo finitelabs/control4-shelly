@@ -340,7 +340,10 @@ none.
   new firmware, then has the Shelly install the newest on **Firmware Channel**.
   The Shelly restarts once the update is in, and the driver reconnects and shows
   the new version in **Firmware**. The Lua tab and **Firmware Update** show its
-  progress. The driver never updates a Shelly unless this is picked.
+  progress. A Gen1 Shelly that can't download the firmware stops without
+  restarting; **Firmware Update** then shows
+  `Update failed: the Shelly couldn't download it`, and 'Update Firmware' can be
+  picked again. The driver never updates a Shelly unless this is picked.
 - 'Restart Device': shows on any Shelly that doesn't sleep. Restarts the Shelly.
   The driver reconnects once it is back.
 - 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes
@@ -478,6 +481,10 @@ when a Shelly driver shows its MAC address or has its IP address. Each new
 driver is named from the device, or from its model and the end of its MAC
 address, and gets the device's IP address. The drivers are added one at a time,
 a few seconds apart; the Lua tab shows how many were added.
+
+A Gen1 Shelly answers only a search asked from the network's mDNS port, which
+one Shelly driver at a time can use. If two drivers search at the same moment, a
+Gen1 Shelly may be missing from one of them; run the action again.
 
 Nothing is ever added unless this action is run.
 
@@ -937,7 +944,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 
 | Event                                             | Description                                                                                                                                                                    |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Connected                                         | Fires when the driver connects to the Shelly, at start and after every reconnect, including each time a battery Shelly wakes.                                                  |
+| Connected                                         | Fires when the driver connects to the Shelly, at start, after every reconnect and after a Gen1 Shelly restarts, including each time a battery Shelly wakes.                    |
 | Lost Connection                                   | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                     |
 | Firmware Update Available                         | Fires when the Shelly offers firmware newer than it runs, on **Firmware Channel**, that it didn't offer before. An offer already there when the driver starts doesn't fire it. |
 | Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                              |

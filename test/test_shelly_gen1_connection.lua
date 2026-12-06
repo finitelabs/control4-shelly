@@ -654,6 +654,7 @@ do
   h.answer(updated)
   h.answer(settings())
   T.eq("and is a full read", h.syncs[#h.syncs], true)
+  T.eq("which sets nothing up again on a device that didn't restart", #h.waiting(), 0)
   h.conn:stop()
 end
 

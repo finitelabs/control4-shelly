@@ -83,10 +83,10 @@ end
 
 --- Stops asking from the mDNS port; a test puts its own in place.
 function Discovery.closeGroup()
-  pcall(function()
-    C4:NetDisconnect(GROUP_BINDING, Mdns.PORT)
-    C4:DestroyServer(Mdns.PORT)
-  end)
+  -- Each on its own: a port left open would keep every Shelly driver's search from asking there.
+  pcall(C4.NetDisconnect, C4, GROUP_BINDING, Mdns.PORT)
+  pcall(C4.DestroyNetworkConnection, C4, GROUP_BINDING)
+  pcall(C4.DestroyServer, C4, Mdns.PORT)
 end
 
 --- Reads a device's Shelly.GetDeviceInfo; a test puts its own in place. A unit that accepts only encrypted
