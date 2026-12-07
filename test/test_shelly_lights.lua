@@ -216,8 +216,6 @@ sent = setOn(dimmer, { brightness = 50 })
 T.eq("a SET without on or off sends nothing", #sent, 0)
 
 T.section("a level while a color fades")
--- A Shelly stops a running fade where it is when a call leaves its value out: a scene's color then level, 10 ms
--- apart, would leave the light at the color it started from.
 local now = 1796671117557
 ShimSetClock(function()
   return now
