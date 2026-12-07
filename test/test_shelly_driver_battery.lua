@@ -193,7 +193,7 @@ do
   T.eq("the port is hidden for a device not known to sleep", hidden["Webhook Port"], 1)
   T.eq("no listener yet", #servers, 0)
 
-  T.eq("Device Specific Actions shows for a Shelly not known to sleep", hidden["Device Specific Actions"], 0)
+  T.eq("Device Specific Actions hides until the driver has reached its Shelly", hidden["Device Specific Actions"], 1)
 
   T.section("first wake")
   local s = sync()

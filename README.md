@@ -263,6 +263,11 @@ makes it this driver's device. The list is filled when the driver starts with
 driver looks for its device while the device is offline. A Shelly that another
 Shelly driver in the project is already set up for is left out of the list.
 
+Pick `Refresh List` to search again and list what's found, without adding
+anything. The list shows `Searching...` until the search is done, and the Lua
+tab says how many Shellys it found. A battery Shelly answers only while it is
+awake, so press its button just before.
+
 Gen1 relays, dimmers, plugs, inputs, meters, RGBW2s, bulbs and sensors are
 listed like any other Shelly; see [Gen1 Shellys](#gen1-shellys). Other Gen1
 models are listed with `Gen1 not yet supported`. This version of the driver
@@ -346,8 +351,8 @@ none.
   restarting; **Firmware Update** then shows
   `Update failed: the Shelly couldn't download it`, and 'Update Firmware' can be
   picked again. The driver never updates a Shelly unless this is picked.
-- 'Restart Device': shows on any Shelly that doesn't sleep. Restarts the Shelly.
-  The driver reconnects once it is back.
+- 'Restart Device': shows once the driver has reached its Shelly, unless the
+  Shelly sleeps. Restarts the Shelly. The driver reconnects once it is back.
 - 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes
   this controller the device's CoIoT peer, so it reports changes at once. Pick
   'Restart Device' afterwards; the device takes the peer only when it restarts.

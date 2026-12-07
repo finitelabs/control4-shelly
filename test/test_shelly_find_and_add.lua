@@ -117,6 +117,10 @@ local lists = {}
 function C4:UpdatePropertyList(name, value)
   lists[name] = value
 end
+local hidden = {}
+function C4:SetPropertyAttribs(name, attrib)
+  hidden[name] = attrib
+end
 function C4:UpdateProperty(name, value)
   Properties[name] = value
 end
@@ -140,12 +144,68 @@ T.truthy("loads and starts", ok, err)
 T.eq("searched at start", searches, 1)
 T.eq("lists every Shelly found, idle item first", items(), {
   "(Select)",
+  " --  Refresh List",
   "Porch Light (192.0.2.10)",
   "shellypro2-02000000beef (192.0.2.11)",
   "Kitchen  Island (192.0.2.12)",
   "shellyspot-0a1b2c (192.0.2.20) Gen1 not yet supported",
 })
 T.eq("idle item selected", Properties["Device"], "(Select)")
+T.eq(
+  "a driver with no device has nothing to restart, so Device Specific Actions hides",
+  hidden["Device Specific Actions"],
+  1
+)
+
+T.section("Refresh List")
+network = { PORCH, GARAGE }
+local pending = deferred.new()
+local realSearch = Discovery.search
+Discovery.search = function(opts)
+  searches = searches + 1
+  lastOpts = opts
+  return pending
+end
+local before = searches
+T.capture(function()
+  Properties["Device"] = " --  Refresh List"
+  OnPropertyChanged("Device")
+end)
+T.eq("searches again", searches, before + 1)
+T.eq("asking the names", lastOpts and lastOpts.names, true)
+T.eq("shows Searching while it looks", items(), { " --  Searching..." })
+T.eq("picked", Properties["Device"], " --  Searching...")
+T.capture(function()
+  Properties["Device"] = " --  Searching..."
+  OnPropertyChanged("Device")
+end)
+T.eq("picking Searching does nothing", searches, before + 1)
+local _, _, said = T.capture(function()
+  pending:resolve({ PORCH, GARAGE })
+end)
+T.eq("then lists what it found", items(), {
+  "(Select)",
+  " --  Refresh List",
+  "Porch Light (192.0.2.10)",
+  "shellypro2-02000000beef (192.0.2.11)",
+})
+T.eq("back to the idle item", Properties["Device"], "(Select)")
+T.contains("says how many it found", said, "Found 2 Shelly device(s)")
+T.eq("adds nothing", ShimPendingAdds(), 0)
+T.eq("nor sets IP Address", Properties["IP Address"], "")
+pending = deferred.new()
+T.capture(function()
+  Properties["Device"] = " --  Refresh List"
+  OnPropertyChanged("Device")
+  pending:reject("no network")
+end)
+T.eq("a search that fails leaves the idle list, not Searching", items(), { "(Select)", " --  Refresh List" })
+Discovery.search = realSearch
+network = { PORCH, GARAGE, KITCHEN, CELLAR }
+T.capture(function()
+  Properties["Device"] = " --  Refresh List"
+  OnPropertyChanged("Device")
+end)
 
 T.section("picking a Gen1 device")
 T.capture(function()
@@ -166,6 +226,12 @@ T.eq("sets IP Address", Properties["IP Address"], "192.0.2.11")
 T.eq("remembers its MAC", persist:get("ShellyMac"), "02000000beef")
 T.eq("connects there", socket() and socket().url, "ws://192.0.2.11/rpc")
 T.eq("back to the idle item", Properties["Device"], "(Select)")
+T.eq(
+  "with a device, Device Specific Actions offers Restart Device",
+  lists["Device Specific Actions"],
+  "(Select),Restart Device"
+)
+T.eq("and shows", hidden["Device Specific Actions"], 0)
 
 T.section("following the device to a new address")
 do
@@ -360,6 +426,7 @@ T.contains("says what it found", output, "Found 4 Shelly device(s); adding 1")
 T.eq("Find and Add asks the names", lastOpts and lastOpts.names, true)
 T.eq("Device leaves out a Shelly another Shelly driver is set up for, but keeps this one's", items(), {
   "(Select)",
+  " --  Refresh List",
   "Porch Light (192.0.2.10)",
   "Kitchen  Island (192.0.2.12)",
   "shellyspot-0a1b2c (192.0.2.20) Gen1 not yet supported",
@@ -397,6 +464,7 @@ end
 T.eq("given the device's IP Address", pointed, { Name = "IP Address", Value = "192.0.2.12" })
 T.eq("and once added, Device leaves it out", items(), {
   "(Select)",
+  " --  Refresh List",
   "Porch Light (192.0.2.10)",
   "shellyspot-0a1b2c (192.0.2.20) Gen1 not yet supported",
 })
