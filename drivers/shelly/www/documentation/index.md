@@ -149,19 +149,19 @@ Each companion driver has its own documentation in Composer Pro.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-| Shellys                                                                        | Supported |
-| ------------------------------------------------------------------------------ | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors | ✅        |
-| Gen2 and later battery sensors                                                 | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                  | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM         | ✅        |
-| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                          | ✅        |
-| Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                        | ✅        |
-| Gen1 TRV                                                                       | ✅        |
-| Other Gen1 models                                                              | ❌        |
-| BLU devices, through a Shelly that can host them                               | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                            | ✅        |
-| The Wall Display's thermostat                                                  | ❌        |
+| Shellys                                                                                            | Supported |
+| -------------------------------------------------------------------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors                     | ✅        |
+| Gen2 and later battery sensors                                                                     | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                                      | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                             | ✅        |
+| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                              | ✅        |
+| Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                                            | ✅        |
+| Gen1 TRV                                                                                           | ✅        |
+| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Door/Window, Bulb and RGBW, Smoke, Sense and Air | ❌        |
+| BLU devices, through a Shelly that can host them                                                   | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                                                | ✅        |
+| The Wall Display's thermostat                                                                      | ❌        |
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -185,7 +185,8 @@ documentation for setting it up.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
-1. Download the latest `control4-shelly.zip` from DriverCentral.
+1. Download the latest `control4-shelly.zip` from
+   [DriverCentral](https://drivercentral.io/platforms/control4-drivers/utility/shelly-local).
 
 1. Extract and install the `.c4z` driver files: `shelly.c4z`,
    `shelly_light.c4z`, `shelly_shade.c4z`, `shelly_thermostat.c4z` and
@@ -1201,7 +1202,8 @@ herein are proprietary to Finite Labs LLC and its suppliers and may be covered
 by U.S. and Foreign Patents, patents in process, and are protected by trade
 secret or copyright law. Dissemination of this information or reproduction of
 this material is strictly forbidden unless prior written permission is obtained
-from Finite Labs LLC.
+from Finite Labs LLC. For the latest information, please visit
+https://drivercentral.io/platforms/control4-drivers/utility/shelly-local
 
 <!-- #endif -->
 
