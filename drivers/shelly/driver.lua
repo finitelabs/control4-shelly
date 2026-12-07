@@ -615,9 +615,10 @@ local function deviceItem(device)
   return (item:gsub(",", " "))
 end
 
---- Show what a search found in Device.
+--- Show what a search found in Device, but for a Shelly another Shelly driver in the project is set up for.
 --- @param found ShellyFound[]
 local function showFound(found)
+  found = Finder.free(found, Finder.known(driverFile(), tointeger(C4:GetDeviceID())))
   gFound = {}
   local items = { SELECT_OPTION }
   for _, device in ipairs(found) do

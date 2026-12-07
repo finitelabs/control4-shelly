@@ -318,11 +318,14 @@ ShimSetRoom(7)
 ShimSetDevices({
   [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 },
   [OTHER] = { deviceName = "Garage", driverFileName = "example.c4z", roomId = 3 },
+  [501] = { deviceName = "Shelly", driverFileName = "example.c4z", roomId = 3 },
 })
 -- Each driver's properties as GET_PROPERTIES_SYNC reads them, kept current by UPDATE_PROPERTY.
 local deviceProps = {
   [ME] = { ["IP Address"] = "192.0.2.10", ["MAC Address"] = "" },
   [OTHER] = { ["IP Address"] = "192.0.2.99", ["MAC Address"] = "02:00:00:00:BE:EF" },
+  -- A driver not set up yet: its properties have no values.
+  [501] = { ["IP Address"] = "", ["MAC Address"] = "" },
 }
 ShimSetUIRequest(function(id, request)
   if request ~= "GET_PROPERTIES_SYNC" then
@@ -355,6 +358,12 @@ end)
 T.eq("one add at a time", ShimPendingAdds(), 1)
 T.contains("says what it found", output, "Found 4 Shelly device(s); adding 1")
 T.eq("Find and Add asks the names", lastOpts and lastOpts.names, true)
+T.eq("Device leaves out a Shelly another Shelly driver is set up for, but keeps this one's", items(), {
+  "(Select)",
+  "Porch Light (192.0.2.10)",
+  "Kitchen  Island (192.0.2.12)",
+  "shellyspot-0a1b2c (192.0.2.20) Gen1 not yet supported",
+})
 local searchesBefore = searches
 local _, _, busy = T.capture(function()
   ExecuteCommand("Find_and_Add_Shellys", {})
@@ -371,7 +380,7 @@ T.capture(function()
 end)
 local added = {}
 for id, d in pairs(C4:GetDevices({ C4iNames = "example.c4z" })) do
-  if id ~= ME and id ~= OTHER then
+  if id ~= ME and id ~= OTHER and id ~= 501 then
     added[#added + 1] = { id = id, name = d.deviceName, room = d.roomId }
   end
 end

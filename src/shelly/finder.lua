@@ -42,28 +42,30 @@ end
 
 --- The Shelly drivers in the project, with the MAC and address each is set up for.
 --- @param file string The Shelly driver's file, as shelly.c4z.
+--- @param except integer|nil A driver to leave out.
 --- @return ShellyKnown[] known One per driver.
-function Finder.known(file)
+function Finder.known(file, except)
   local known = {}
   for id, device in pairs(C4:GetDevices({ C4iNames = file }) or {}) do
     id = tointeger(id)
-    if id and device.driverFileName == file then
+    if id and id ~= except and device.driverFileName == file then
       local props = GetDeviceProperties(id)
       known[#known + 1] = {
         id = id,
         mac = Discovery.macOf(props["MAC Address"]),
-        ip = trim(props["IP Address"] or ""),
+        -- A property with no value can come back as an empty table.
+        ip = type(props["IP Address"]) == "string" and trim(props["IP Address"]) or "",
       }
     end
   end
   return known
 end
 
---- The devices found that the driver connects to and no Shelly driver is set up for.
+--- The devices found that no Shelly driver is set up for.
 --- @param found ShellyFound[] What a search found.
 --- @param known ShellyKnown[] The Shelly drivers in the project.
---- @return ShellyFound[] missing In the order found.
-function Finder.missing(found, known)
+--- @return ShellyFound[] free In the order found.
+function Finder.free(found, known)
   local macs, ips = {}, {}
   for _, k in ipairs(known) do
     if k.mac then
@@ -73,10 +75,23 @@ function Finder.missing(found, known)
       ips[k.ip] = true
     end
   end
-  local missing = {}
+  local free = {}
   for _, device in ipairs(found) do
-    local supported = device.gen >= 2 or Gen1.supportedId(device.id)
-    if supported and not (device.mac and macs[device.mac]) and not ips[device.ip] then
+    if not (device.mac and macs[device.mac]) and not ips[device.ip] then
+      free[#free + 1] = device
+    end
+  end
+  return free
+end
+
+--- The devices found that the driver connects to and no Shelly driver is set up for.
+--- @param found ShellyFound[] What a search found.
+--- @param known ShellyKnown[] The Shelly drivers in the project.
+--- @return ShellyFound[] missing In the order found.
+function Finder.missing(found, known)
+  local missing = {}
+  for _, device in ipairs(Finder.free(found, known)) do
+    if device.gen >= 2 or Gen1.supportedId(device.id) then
       missing[#missing + 1] = device
     end
   end
