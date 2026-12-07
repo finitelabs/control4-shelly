@@ -753,9 +753,13 @@ function OnDriverInit()
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
   -- A device connection's close timer dies with the old run on an update, so its 6100-6199 address can stay set.
-  -- Clear the addresses only: a disconnect would fire each stale binding's offline handler and take a binding again.
+  -- An empty host frees it: Director refills an address cleared any other way, and unlike a disconnect it fires no
+  -- offline handler.
   for i = 6100, 6199 do
-    pcall(C4.SetBindingAddress, C4, i, "")
+    local address = C4:GetBindingAddress(i)
+    if address ~= nil and address ~= "" then
+      pcall(C4.CreateNetworkConnection, C4, i, "")
+    end
   end
   log:trace("OnDriverInit()")
   bindings:restoreBindings()
