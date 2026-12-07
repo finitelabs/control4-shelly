@@ -262,6 +262,7 @@ do
   C4.CreateServer = createServer
   T.truthy("the websocket took a connection", wsBinding ~= nil)
   T.eq("which still goes to its Shelly", C4:GetBindingAddress(wsBinding), "192.0.2.10")
+  T.eq("and the mDNS group binding is freed", C4:GetBindingAddress(6300), "")
   ws:delete()
 end
 

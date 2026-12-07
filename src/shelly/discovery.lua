@@ -86,7 +86,8 @@ end
 function Discovery.closeGroup()
   -- Each on its own: a port left open would keep every Shelly driver's search from asking there.
   pcall(C4.NetDisconnect, C4, GROUP_BINDING, Mdns.PORT)
-  pcall(C4.DestroyNetworkConnection, C4, GROUP_BINDING)
+  -- An empty host frees the binding; Director keeps refilling an address cleared any other way.
+  pcall(C4.CreateNetworkConnection, C4, GROUP_BINDING, "")
   pcall(C4.DestroyServer, C4, Mdns.PORT)
 end
 
