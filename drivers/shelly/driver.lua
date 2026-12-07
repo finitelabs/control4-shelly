@@ -105,6 +105,8 @@ end
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
 local SELECT_OPTION = "(Select)"
+local REFRESH_OPTION = " --  Refresh List"
+local SEARCHING_OPTION = " --  Searching..."
 
 --- The picker of BLU devices the last scan found, and the key for one that encrypts its reports.
 local BLU_DEVICE = "BLU Device"
@@ -314,7 +316,8 @@ function showDeviceActions()
   if system:offered() then
     items[#items + 1] = UPDATE_FIRMWARE_ACTION
   end
-  if not battery.battery then
+  -- The generation is known once the driver has reached its device, which a blank driver hasn't.
+  if not battery.battery and persist:get(GEN_PERSIST_KEY) ~= nil then
     items[#items + 1] = RESTART_ACTION
   end
   if persist:get(GEN_PERSIST_KEY) == 1 then
@@ -620,7 +623,7 @@ end
 local function showFound(found)
   found = Finder.free(found, Finder.known(driverFile(), tointeger(C4:GetDeviceID())))
   gFound = {}
-  local items = { SELECT_OPTION }
+  local items = { SELECT_OPTION, REFRESH_OPTION }
   for _, device in ipairs(found) do
     if device.name then
       gNames[device.key] = device.name
@@ -676,6 +679,23 @@ local function search(names)
   end)
 end
 
+--- Search again and list what's found in Device, adding nothing.
+local function refreshDevices()
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("Not looking for Shellys: no active license")
+    PropertyList.show(DEVICE, { SELECT_OPTION, REFRESH_OPTION }, SELECT_OPTION)
+    return
+  end
+  --#endif
+  PropertyList.show(DEVICE, { SEARCHING_OPTION }, SEARCHING_OPTION)
+  search():next(function(found)
+    -- A search that failed shows nothing itself, so Device would stay at Searching.
+    showFound(found)
+    log:print("Found %d Shelly device(s); Device lists each one no other Shelly driver uses", #found)
+  end)
+end
+
 function stopFollowing()
   gFollowing = false
   CancelTimer(FOLLOW_TIMER)
@@ -700,6 +720,9 @@ end
 
 --- Connect, and list the Shellys on the network in Device when the driver has no address yet.
 local function start()
+  if not (PropertyLists and PropertyLists[DEVICE]) then
+    PropertyList.show(DEVICE, { SELECT_OPTION, REFRESH_OPTION }, SELECT_OPTION)
+  end
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
     return
@@ -907,6 +930,7 @@ function OPC.IP_Address(propertyValue)
     persist:delete(GEN_PERSIST_KEY)
     gLost = false
     stopFollowing()
+    showDeviceActions()
     connectDevice()
   end
 end
@@ -914,7 +938,16 @@ end
 --- Picking a found device sets IP Address to its address and makes it the driver's device.
 function OPC.Device(propertyValue)
   log:trace("OPC.Device('%s')", propertyValue)
-  if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
+  if
+    not gInitialized
+    or IsEmpty(propertyValue)
+    or propertyValue == SELECT_OPTION
+    or propertyValue == SEARCHING_OPTION
+  then
+    return
+  end
+  if propertyValue == REFRESH_OPTION then
+    refreshDevices()
     return
   end
   local device = gFound[propertyValue]
