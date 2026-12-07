@@ -1,8 +1,6 @@
 <!-- Copyright 2026 Finite Labs, LLC. Licensed under the GNU AGPL-3.0. -->
 
-# <span style="color:#4594D1">Shelly</span>
-
-<img alt="Shelly" src="./images/header.png" width="240"/>
+<img alt="Shelly" src="./images/header.png" width="500"/>
 
 ______________________________________________________________________
 
@@ -24,7 +22,7 @@ reports to the driver when it wakes instead; see
 
 - [System Requirements](#system-requirements)
 - [Included Drivers](#included-drivers)
-  - [Shelly](#shelly-1)
+  - [Shelly](#shelly)
   - [Shelly Light](#shelly-light)
   - [Shelly Shade](#shelly-shade)
   - [Shelly Thermostat](#shelly-thermostat)
