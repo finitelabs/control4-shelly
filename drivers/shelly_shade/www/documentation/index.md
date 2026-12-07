@@ -13,9 +13,7 @@
 }
 </style>
 
-# <span style="color:#4594D1">Shelly Shade</span>
-
-<img alt="Shelly Shade" src="./images/header.png" width="240"/>
+<img alt="Shelly Shade" src="./images/header.png" width="500"/>
 
 ______________________________________________________________________
 
