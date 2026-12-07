@@ -1,0 +1,121 @@
+{
+  "name": "Mock Air",
+  "gen": 1,
+  "type": "SHAIR-1",
+  "hostname_prefix": "shellyair",
+  "mac": "02000000B03C",
+  "ip": "192.0.2.72",
+  "shelly": {
+    "num_outputs": 1,
+    "num_meters": 1
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "is_valid": true,
+        "source": "input"
+      }
+    ],
+    "meters": [
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      }
+    ],
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ],
+    "ext_temperature": {
+      "0": {
+        "hwID": "28ff00000000a1c3",
+        "tC": 22.75,
+        "tF": 72.95
+      }
+    },
+    "ext_humidity": {},
+    "tmp": {
+      "tC": 31.5,
+      "tF": 88.7,
+      "is_valid": true
+    },
+    "total_work_time": 1200
+  },
+  "settings": {
+    "mode": "relay",
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "auto_on": 0,
+        "auto_off": 1800.0
+      }
+    ],
+    "ext_sensors": {
+      "temperature_unit": "C"
+    }
+  },
+  "actions": {
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

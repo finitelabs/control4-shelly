@@ -1,0 +1,87 @@
+{
+  "name": "Mock Door/Window",
+  "gen": 1,
+  "type": "SHDW-1",
+  "hostname_prefix": "shellydw",
+  "mac": "02000000B038",
+  "ip": "192.0.2.68",
+  "battery": true,
+  "status": {
+    "sensor": {
+      "state": "close",
+      "is_valid": true
+    },
+    "lux": {
+      "value": 10,
+      "illumination": "dark",
+      "is_valid": true
+    },
+    "accel": {
+      "tilt": 0,
+      "vibration": 0
+    },
+    "bat": {
+      "value": 100,
+      "voltage": 6.0
+    },
+    "act_reasons": [
+      "poweron"
+    ],
+    "sensor_error": 0
+  },
+  "settings": {
+    "device": {
+      "sleep_mode": true
+    },
+    "sleep_mode": {
+      "period": 12,
+      "unit": "h"
+    },
+    "dark_threshold": 100,
+    "twilight_threshold": 300
+  },
+  "actions": {
+    "report_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "open_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "close_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "vibration_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "dark_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "twilight_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "name": "Mock Smoke",
+  "gen": 1,
+  "type": "SHSM-01",
+  "hostname_prefix": "shellysmoke",
+  "mac": "02000000B032",
+  "ip": "192.0.2.62",
+  "battery": true,
+  "status": {
+    "is_valid": true,
+    "smoke": false,
+    "tmp": {
+      "value": 22,
+      "units": "C",
+      "tC": 22,
+      "tF": 71.6,
+      "is_valid": true
+    },
+    "bat": {
+      "value": 71,
+      "voltage": 2.73
+    },
+    "act_reasons": [
+      "poweron"
+    ]
+  },
+  "settings": {
+    "device": {
+      "sleep_mode": true
+    },
+    "sleep_mode": {
+      "period": 12,
+      "unit": "h"
+    },
+    "sensors": {
+      "temperature_threshold": 1,
+      "temperature_unit": "C"
+    },
+    "temperature_offset": 0
+  },
+  "actions": {
+    "fire_detected_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "fire_gone_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

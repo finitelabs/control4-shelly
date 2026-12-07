@@ -487,3 +487,126 @@ async def test_gas_self_test_mute_and_valve(mock, clock):
 async def test_only_a_gas_has_a_self_test(mock):
     inst, client = await mock("gen1-plug-s")
     assert (await client.get("/self_test")).status == 404
+
+
+@pytest.mark.parametrize(
+    ("profile", "kind", "hostname"),
+    [
+        ("gen1-shelly2", "SHSW-21", "shellyswitch-02000000B031"),
+        ("gen1-smoke", "SHSM-01", "shellysmoke-02000000B032"),
+        ("gen1-4pro", "SHSW-44", "shelly4pro-02000000B033"),
+        ("gen1-3em", "SHEM-3", "shellyem3-02000000B034"),
+        ("gen1-plug", "SHPLG-1", "shellyplug-02000000B035"),
+        ("gen1-plug-e", "SHPLG2-1", "shellyplug-e-02000000B036"),
+        ("gen1-dimmer", "SHDM-1", "shellydimmer-02000000B037"),
+        ("gen1-dw", "SHDW-1", "shellydw-02000000B038"),
+        ("gen1-bulb", "SHBLB-1", "shellybulb-02000000B039"),
+        ("gen1-rgbw", "SHRGBWW-01", "shellyrgbw-02000000B03A"),
+        ("gen1-sense", "SHSEN-1", "shellysense-02000000B03B"),
+        ("gen1-air", "SHAIR-1", "shellyair-02000000B03C"),
+        ("gen1-vintage1", "SHBVIN-1", "shellyvintage-02000000B03D"),
+    ],
+)
+async def test_older_models_say_what_they_are(mock, profile, kind, hostname):
+    inst, client = await mock(profile)
+    assert (await (await client.get("/shelly")).json())["type"] == kind
+    assert (await (await client.get("/settings")).json())["device"]["hostname"] == hostname
+
+
+async def test_shelly2_shares_one_meter_and_has_a_roller_mode(mock):
+    inst, client = await mock("gen1-shelly2")
+    status = await (await client.get("/status")).json()
+    assert len(status["relays"]) == 2 and len(status["meters"]) == 1
+    assert (await (await client.get("/shelly")).json())["num_meters"] == 1
+    await client.get("/settings?mode=roller")
+    await asyncio.sleep(0.05)
+    roller = await (await client.get("/roller/0?go=to_pos&roller_pos=40")).json()
+    assert roller["current_pos"] == 40
+
+
+async def test_4pro_has_four_metered_relays_and_no_inputs(mock):
+    inst, client = await mock("gen1-4pro")
+    status = await (await client.get("/status")).json()
+    assert len(status["relays"]) == 4 and len(status["meters"]) == 4
+    assert "inputs" not in status
+    assert (await (await client.get("/relay/3?turn=on")).json())["ison"] is True
+
+
+async def test_3em_has_three_phases_and_a_relay_without_toggle(mock):
+    inst, client = await mock("gen1-3em")
+    status = await (await client.get("/status")).json()
+    assert len(status["emeters"]) == 3 and status["total_power"] == 300.5
+    assert status["emeters"][0]["pf"] == 0.95 and status["emeters"][2]["is_valid"] is False
+    assert (await client.get("/relay/0?turn=toggle")).status == 400
+    assert (await (await client.get("/relay/0?turn=on")).json())["ison"] is True
+
+
+async def test_plug_has_no_coiot_settings(mock):
+    inst, client = await mock("gen1-plug")
+    assert "coiot" not in await (await client.get("/settings")).json()
+    inst, client = await mock("gen1-plug-e")
+    assert "coiot" in await (await client.get("/settings")).json()
+
+
+async def test_bulb_rgbw_and_first_vintage_take_no_fade(mock):
+    for profile in ("gen1-bulb", "gen1-rgbw", "gen1-vintage1"):
+        inst, client = await mock(profile)
+        assert (await client.get("/light/0?turn=on&transition=500")).status == 400
+        assert (await (await client.get("/light/0?turn=on")).json())["ison"] is True
+
+
+async def test_first_rgbw_answers_only_at_light(mock):
+    inst, client = await mock("gen1-rgbw")
+    assert (await client.get("/color/0?turn=on")).status == 400
+    light = await (await client.get("/light/0?red=10&gain=40")).json()
+    assert (light["red"], light["gain"]) == (10, 40)
+
+
+async def test_bulb_has_color_and_white_modes_in_its_range(mock):
+    inst, client = await mock("gen1-bulb")
+    settings = await (await client.get("/settings")).json()
+    assert settings["mode"] == "color" and settings["alt_modes"] == ["white"]
+    await client.get("/settings?mode=white")
+    await asyncio.sleep(0.05)
+    assert (await (await client.get("/light/0?temp=4000")).json())["temp"] == 4000
+    assert (await client.get("/light/0?temp=2700")).status == 400
+
+
+async def test_sense_reports_motion_at_the_top_and_its_reading_in_its_unit(mock):
+    inst, client = await mock("gen1-sense")
+    status = await (await client.get("/status")).json()
+    assert status["motion"] is False and status["tmp"] == {
+        "value": 21.5,
+        "is_valid": True,
+        "units": "C",
+    }
+    assert "sleep_mode" not in (await (await client.get("/settings")).json())["device"]
+    await client.post("/_mock/status", json={"status": {"motion": True}})
+    assert (await (await client.get("/status")).json())["motion"] is True
+
+
+async def test_smoke_sleeps_and_calls_its_fire_action(mock, receiver):
+    inst, client = await mock("gen1-smoke")
+    await set_action(client, "fire_detected_url", receiver["base"] + "?a=fire_detected_url")
+    await client.post("/_mock/sleep")
+    with pytest.raises(aiohttp.ClientError):
+        await client.get("/status")
+    body = {"status": {"smoke": True}, "actions": ["fire_detected_url"], "awake_ms": 200}
+    await client.post("/_mock/wake", json=body)
+    assert await calls(receiver, 1) == ["/gen1?a=fire_detected_url"]
+    assert (await (await client.get("/status")).json())["smoke"] is True
+
+
+async def test_first_door_window_reports_without_a_temperature(mock, receiver):
+    inst, client = await mock("gen1-dw")
+    await set_action(client, "report_url", receiver["base"])
+    await client.post("/_mock/wake", json={"status": {"sensor": {"state": "open"}}, "awake_ms": 20})
+    assert await calls(receiver, 1) == [
+        "/gen1?state=open&lux=10&tilt=0&vibration=0&id=shellydw-02000000B038"
+    ]
+
+
+async def test_air_reads_its_probe(mock):
+    inst, client = await mock("gen1-air")
+    status = await (await client.get("/status")).json()
+    assert status["ext_temperature"]["0"]["tC"] == 22.75 and len(status["inputs"]) == 1

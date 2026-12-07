@@ -1,0 +1,40 @@
+{
+  "name": "Mock Vintage (first)",
+  "gen": 1,
+  "type": "SHBVIN-1",
+  "hostname_prefix": "shellyvintage",
+  "mac": "02000000B03D",
+  "ip": "192.0.2.73",
+  "shelly": {
+    "num_outputs": 1,
+    "num_meters": 1
+  },
+  "status": {
+    "lights": [
+      {
+        "ison": false,
+        "source": "input",
+        "has_timer": false,
+        "brightness": 100
+      }
+    ],
+    "meters": [
+      {
+        "power": 0.0,
+        "is_valid": true,
+        "total": 0
+      }
+    ]
+  },
+  "settings": {
+    "lights": [
+      {
+        "name": null,
+        "default_state": "last",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ]
+  },
+  "no_transition": true
+}

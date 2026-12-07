@@ -149,19 +149,20 @@ Each companion driver has its own documentation in Composer Pro.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-| Shellys                                                                                            | Supported |
-| -------------------------------------------------------------------------------------------------- | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors                     | ✅        |
-| Gen2 and later battery sensors                                                                     | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                                      | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                             | ✅        |
-| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                              | ✅        |
-| Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                                            | ✅        |
-| Gen1 TRV                                                                                           | ✅        |
-| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Door/Window, Bulb and RGBW, Smoke, Sense and Air | ❌        |
-| BLU devices, through a Shelly that can host them                                                   | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                                                | ✅        |
-| The Wall Display's thermostat                                                                      | ❌        |
+| Shellys                                                                              | Supported |
+| ------------------------------------------------------------------------------------ | --------- |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors       | ✅        |
+| Gen2 and later battery sensors                                                       | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                        | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air | ✅        |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                  | ✅        |
+| Gen1 EM and 3EM                                                                      | ✅        |
+| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke, Button1, Motion, Sense and Gas   | ✅        |
+| Gen1 TRV                                                                             | ✅        |
+| BLU devices, through a Shelly that can host them                                     | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                                  | ✅        |
+| The Gen1 Sense's IR blaster                                                          | ❌        |
+| The Wall Display's thermostat                                                        | ❌        |
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -435,8 +436,8 @@ Displays the state of the connection to the device:
   to 5 minutes between tries.
 - `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
   waits for it to report; see [Battery Shellys](#battery-shellys).
-- `This Gen1 Shelly (SHSEN-1) isn't supported`: a Gen1 model this version of the
-  driver doesn't connect to answers at **IP Address**.
+- `This Gen1 Shelly (SHSPOT-1) isn't supported`: a Gen1 model this version of
+  the driver doesn't connect to answers at **IP Address**.
 - `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
   Shelly took the address. The driver stops talking to it and looks for its own
   device on the network.
@@ -521,20 +522,20 @@ adding Shelly Lights and Shelly Shades for the new ones (see
 
 The list names each mode by what it does:
 
-| Mode                        | What the Shelly runs as                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------- |
-| `Switches`                  | Its outputs as separate switches                                                   |
-| `Cover`                     | One cover                                                                          |
-| `Three-Phase Meter`         | One meter across three phases                                                      |
-| `Three Single-Phase Meters` | Three meters, one per circuit                                                      |
-| `Dimmed Lights`             | Each output as its own dimmed light                                                |
-| `RGB Light`                 | One color light                                                                    |
-| `RGBW Light`                | One color light with a white channel                                               |
-| `Color Light`               | One color light with a white channel (Gen1)                                        |
-| `White`                     | On a Gen1 RGBW2, four dimmed lights; on a Gen1 Color Bulb, one tunable white light |
-| `RGB + Tunable White`       | One color light and one tunable white light                                        |
-| `Two Tunable White Lights`  | Two tunable white lights                                                           |
-| `RGB + Two Dimmed Lights`   | One color light and two dimmed lights                                              |
+| Mode                        | What the Shelly runs as                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| `Switches`                  | Its outputs as separate switches                                                                 |
+| `Cover`                     | One cover                                                                                        |
+| `Three-Phase Meter`         | One meter across three phases                                                                    |
+| `Three Single-Phase Meters` | Three meters, one per circuit                                                                    |
+| `Dimmed Lights`             | Each output as its own dimmed light                                                              |
+| `RGB Light`                 | One color light                                                                                  |
+| `RGBW Light`                | One color light with a white channel                                                             |
+| `Color Light`               | One color light with a white channel (Gen1)                                                      |
+| `White`                     | On a Gen1 RGBW or RGBW2, four dimmed lights; on a Gen1 Bulb or Duo RGBW, one tunable white light |
+| `RGB + Tunable White`       | One color light and one tunable white light                                                      |
+| `Two Tunable White Lights`  | Two tunable white lights                                                                         |
+| `RGB + Two Dimmed Lights`   | One color light and two dimmed lights                                                            |
 
 A mode the driver doesn't know yet shows under the Shelly's own name for it.
 
@@ -791,22 +792,23 @@ and Closed while it is dry. A second flood sensor is Flood 2.
 
 A contact sensor connection.
 
-A contact sensor connection for a Plus Smoke, Opened while it detects smoke and
-Closed once it no longer does. A second smoke sensor is Smoke 2.
+A contact sensor connection for a Plus Smoke or Gen1 Smoke, Opened while it
+detects smoke and Closed once it no longer does. A second sensor's connection is
+Smoke 2.
 
 ### Door/Window (provider, dynamic)
 
 A contact sensor connection.
 
-A contact sensor connection for a Gen1 Door/Window 2, Opened while the door or
-window is open and Closed while it is shut.
+A contact sensor connection for a Gen1 Door/Window or Door/Window 2, Opened
+while the door or window is open and Closed while it is shut.
 
 ### Motion (provider, dynamic)
 
 A contact sensor connection.
 
-A contact sensor connection for a Gen1 Motion, Opened while it detects motion
-and Closed once it no longer does.
+A contact sensor connection for a Gen1 Motion or Sense, Opened while it detects
+motion and Closed once it no longer does.
 
 ### Gas (provider, dynamic)
 
@@ -950,9 +952,10 @@ components.
 ## Gen1 Shellys
 
 The driver connects to these Gen1 models: Shelly 1, Shelly 1PM, Shelly 1L,
-Shelly 2.5 (in relay or roller mode), Dimmer 2, Plug S, Plug US, i3, Uni, EM,
-RGBW2 (in color or white mode), Duo, Duo RGBW, Vintage, Gas and TRV, and the
-battery sensors H&T, Flood, Door/Window 2, Button1 and Motion (see
+Shelly 2 and 2.5 (in relay or roller mode), 4Pro, Dimmer, Dimmer 2, Plug, Plug
+E, Plug S, Plug US, i3, Uni, Air, EM, 3EM, RGBW and RGBW2 (in color or white
+mode), Bulb, Duo, Duo RGBW, Vintage, Sense, Gas and TRV, and the battery sensors
+H&T, Flood, Door/Window, Door/Window 2, Smoke, Button1 and Motion (see
 [Gen1 Battery Shellys](#gen1-battery-shellys)). Each gets the same connections,
 variables and events as a Gen2 device with the same outputs, inputs, cover or
 light. Pick one in **Device** or type its **IP Address**; the driver asks the
@@ -993,6 +996,12 @@ A Gen1 device with outputs reports its own temperature, which isn't the room's,
 so it gets no Temperature connection. Some models add their own parts:
 
 - **1L:** its two inputs follow the kinds set for them on its relay.
+- **Shelly 2:** its one meter measures both relays together, so its power and
+  energy show on Output 1.
+- **4Pro:** its four relays are Outputs 1 to 4, each with its own power and
+  energy. Its inputs aren't read: its status doesn't give them.
+- **Air:** its relay is Output 1, with power and energy, and its temperature
+  probe gets a Temperature connection, as an add-on probe does.
 - **Uni:** its analog input's voltage goes to `Analog 1 Voltage`. Its add-on
   temperature probes and humidity sensor get Temperature and Humidity
   connections, as Gen2 add-on sensors do; one that can't read shows no reading.
@@ -1001,6 +1010,15 @@ so it gets no Temperature connection. Some models add their own parts:
   `Channel {N}` variables, with reactive power. A channel without a clamp, or
   one the device says doesn't read, has no readings, and keeps its energy
   totals. Toggle turns its relay on or off from the state the driver last saw.
+- **3EM:** its one relay is Output 1, and its three clamps read as one
+  three-phase meter: the `Meter Phase {P}` power, voltage, current, power factor
+  and energy variables, and `Meter Total Power` and the total energy. A phase
+  the device says doesn't read has no readings, and keeps its energy. Toggle
+  works as on the EM.
+- **Sense:** a Motion connection, Motion Detected and Motion Cleared,
+  Temperature, Humidity, `Illuminance` and `Battery`. It stays on Wi-Fi and has
+  no action URLs, so the driver hears of a change by CoIoT, or when it next
+  reads the device. Its IR blaster isn't supported.
 - **Gas:** a Gas connection, the `Gas` variables and the gas events, and
   commands to open and close its valve, start its self-test and mute or unmute
   its alarm. Its alarm actions get the driver's URL like the output actions.
@@ -1011,30 +1029,38 @@ Gen1 lights get a Shelly Light each, as a Gen2 light does (see
 - **RGBW2 in color mode:** one color light. Its level is the device's gain.
 - **RGBW2 in white mode:** four dimmed lights, one per channel.
 - **Duo:** a tunable white from 2700 K to 6500 K.
-- **Duo RGBW:** a color light in color mode, and a tunable white from 3000 K to
-  6500 K in white mode.
-- **Vintage:** a dimmed light.
+- **RGBW:** as the RGBW2: one color light in color mode, and four dimmed lights
+  in white mode.
+- **Duo RGBW and Bulb:** a color light in color mode, and a tunable white from
+  3000 K to 6500 K in white mode.
+- **Dimmer and Vintage:** a dimmed light.
 
 On a color light, setting a color turns its white channel off. If the device's
 mode is changed in the Shelly app, the driver reads its settings again and swaps
 its Shelly Lights to match.
 
-**Device Mode** switches the RGBW2 and the Duo RGBW between color and white.
-Gen1 lights fade for at most 5 seconds; a longer fade is cut to 5 seconds. A
-light effect started in the Shelly app isn't shown.
+**Device Mode** switches the RGBW, RGBW2, Bulb and Duo RGBW between color and
+white. Gen1 lights fade for at most 5 seconds; a longer fade is cut to 5
+seconds. The RGBW, the Bulb and the first Vintage take no fade, so they change
+at once. A light effect started in the Shelly app isn't shown.
 
 **Encrypted Connection** stays `No`: Gen1 Shellys have none.
 
 ### Gen1 Battery Shellys
 
-The H&T, Flood, Door/Window 2 and Button1 sleep between reports, so the driver
-can read them only while they are awake. They get:
+The H&T, Flood, Door/Window, Door/Window 2, Smoke and Button1 sleep between
+reports, so the driver can read them only while they are awake. They get:
 
 - **H&T:** Temperature and Humidity connections and variables.
 - **Flood:** a Flood connection, Flood Detected and Flood Cleared, and
   Temperature.
 - **Door/Window 2:** a Door/Window connection, Door/Window Opened and
   Door/Window Closed, Temperature, and `Illuminance`.
+- **Door/Window:** the same as the Door/Window 2, without Temperature.
+- **Smoke:** a Smoke connection, Smoke Detected and Smoke Cleared, and
+  Temperature. It calls the driver only when it detects smoke and when the smoke
+  clears, so its Temperature and `Battery` update only then. It has no mute, so
+  **Mute Smoke Alarm** doesn't reach it.
 - **Button1:** an Input 1 Button link and the Input 1 press events: single,
   double, triple and long.
 
@@ -1044,16 +1070,17 @@ reads the device while it is awake: an action URL call carries no battery level.
 Each shows `Sleeping` in **Connection Status** while asleep, keeping its last
 readings across restarts.
 
-To add one, wake it first: press its button (on the Door/Window 2, open or close
-it; on the H&T, open the case and press the button inside), then pick it in
+To add one, wake it first: press its button (on a Door/Window, open or close it;
+on the H&T, open the case and press the button inside), then pick it in
 **Device** or type its **IP Address** while it is awake. The driver reads it,
 listens on **Webhook Port**, and points each of its report and sensor actions
-that has no other URL at the controller: `report_url` on the H&T, Flood and
-Door/Window 2, `open_url` and `close_url` on the Door/Window 2,
-`flood_detected_url` and `flood_gone_url` on the Flood, and the four push
-actions on the Button1. Each URL carries the driver's key and names its action.
-An action with a URL set by an installer or another system is left as it is, and
-a report without the driver's key is refused.
+that has no other URL at the controller: `report_url` on the H&T, Flood and both
+Door/Windows, `open_url` and `close_url` on both Door/Windows,
+`flood_detected_url` and `flood_gone_url` on the Flood, `fire_detected_url` and
+`fire_gone_url` on the Smoke, and the four push actions on the Button1. Each URL
+carries the driver's key and names its action. An action with a URL set by an
+installer or another system is left as it is, and a report without the driver's
+key is refused.
 
 When the device wakes and calls one of these URLs, the driver takes the readings
 the call carries, fires its events, and reads the device while it may still be
@@ -1069,9 +1096,8 @@ connection, Motion Detected and Motion Cleared, `Illuminance` and `Battery`,
 and, when no CoIoT message reaches the controller, its `motion_on` and
 `motion_off` actions pointed at it, as with a powered Gen1 Shelly's actions.
 
-Not shown yet: the Door/Window 2's tilt and vibration, the Motion's tamper and
-vibration alarms, the Motion 2's temperature, and the first Door/Window
-(SHDW-1).
+Not shown yet: the Door/Windows' tilt and vibration, the Motion's tamper and
+vibration alarms, and the Motion 2's temperature.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -1089,8 +1115,8 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press.                              |
 | Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level.                                                                     |
 | Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                             |
-| Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window 2 opens, and when it closes.                                                                                                                     |
-| Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion detects motion, and when it no longer does.                                                                                                           |
+| Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window or Door/Window 2 opens, and when it closes.                                                                                                      |
+| Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion or Sense detects motion, and when it no longer does.                                                                                                  |
 | Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                |
 | Illumination Dark / Twilight / Bright             | Fires when a light sensor that reports a light level, such as a Presence Gen4's, reaches that level.                                                                           |
 | Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                       |
@@ -1098,7 +1124,7 @@ vibration alarms, the Motion 2's temperature, and the first Door/Window
 | Gas Detected / Gas Cleared                        | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                            |
 | Gas Heavy Leak                                    | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                    |
 | Gas Self-Test Passed / Gas Sensor Fault           | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                              |
-| Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke detects smoke, and when it no longer does.                                                                                                             |
+| Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke or Gen1 Smoke detects smoke, and when it no longer does.                                                                                               |
 | Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                       |
 | Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                           |
 | `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes.                                                                                                  |
