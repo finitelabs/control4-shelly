@@ -1,0 +1,232 @@
+{
+  "name": "Mock 4Pro",
+  "gen": 1,
+  "type": "SHSW-44",
+  "hostname_prefix": "shelly4pro",
+  "mac": "02000000B033",
+  "ip": "192.0.2.63",
+  "shelly": {
+    "num_outputs": 4,
+    "num_meters": 4
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "is_valid": true,
+        "source": "input"
+      },
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "is_valid": true,
+        "source": "input"
+      },
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "is_valid": true,
+        "source": "input"
+      },
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "is_valid": true,
+        "source": "input"
+      }
+    ],
+    "meters": [
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      },
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      },
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      },
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      }
+    ]
+  },
+  "settings": {
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "auto_on": 0,
+        "auto_off": 0
+      },
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "auto_on": 0,
+        "auto_off": 0
+      },
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "auto_on": 0,
+        "auto_off": 0
+      },
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "btn_type": "toggle",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ]
+  },
+  "actions": {
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 3,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 3,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 3,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 1,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 2,
+        "enabled": false,
+        "urls": []
+      },
+      {
+        "index": 3,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

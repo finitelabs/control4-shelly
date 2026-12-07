@@ -1,0 +1,75 @@
+{
+  "name": "Mock Plug",
+  "gen": 1,
+  "type": "SHPLG-1",
+  "hostname_prefix": "shellyplug",
+  "mac": "02000000B035",
+  "ip": "192.0.2.65",
+  "fw": "20230913-112003/v1.14.0-gcb84623",
+  "shelly": {
+    "num_outputs": 1,
+    "num_meters": 1
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "source": "input"
+      }
+    ],
+    "meters": [
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      }
+    ]
+  },
+  "settings": {
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ]
+  },
+  "actions": {
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  },
+  "coiot": false
+}

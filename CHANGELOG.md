@@ -49,6 +49,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   programming
 - Added a Connected conditional for programming
 - Added automatic driver updates for the whole suite
+- Added Gen1 support across the range, from the Shelly 1 and Shelly 2 to the
+  4Pro, 3EM, Bulb, RGBW, Smoke, Sense and Air
   <!-- #ifdef DRIVERCENTRAL -->
 - Added a Support Code property, Cloud Monitoring and a Diagnostics Snapshot
   action

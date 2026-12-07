@@ -1,0 +1,187 @@
+{
+  "name": "Mock Shelly 2",
+  "gen": 1,
+  "type": "SHSW-21",
+  "hostname_prefix": "shellyswitch",
+  "mac": "02000000B031",
+  "ip": "192.0.2.61",
+  "mode": "relay",
+  "status": {
+    "meters": [
+      {
+        "power": 0.0,
+        "overpower": 0.0,
+        "is_valid": true,
+        "timestamp": 0,
+        "counters": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "total": 0
+      }
+    ],
+    "inputs": [
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      },
+      {
+        "input": 0,
+        "event": "",
+        "event_cnt": 0
+      }
+    ]
+  },
+  "modes": {
+    "relay": {
+      "shelly": {
+        "num_outputs": 2,
+        "num_meters": 1
+      },
+      "status": {
+        "relays": [
+          {
+            "ison": false,
+            "has_timer": false,
+            "timer_started": 0,
+            "timer_duration": 0,
+            "timer_remaining": 0,
+            "overpower": false,
+            "source": "input"
+          },
+          {
+            "ison": false,
+            "has_timer": false,
+            "timer_started": 0,
+            "timer_duration": 0,
+            "timer_remaining": 0,
+            "overpower": false,
+            "source": "input"
+          }
+        ]
+      },
+      "settings": {
+        "relays": [
+          {
+            "name": null,
+            "ison": false,
+            "default_state": "off",
+            "btn_type": "toggle",
+            "auto_on": 0,
+            "auto_off": 0
+          },
+          {
+            "name": null,
+            "ison": false,
+            "default_state": "off",
+            "btn_type": "toggle",
+            "auto_on": 0,
+            "auto_off": 0
+          }
+        ]
+      }
+    },
+    "roller": {
+      "shelly": {
+        "num_outputs": 2,
+        "num_meters": 1,
+        "num_rollers": 1
+      },
+      "status": {
+        "rollers": [
+          {
+            "state": "stop",
+            "power": 0.0,
+            "is_valid": true,
+            "safety_switch": false,
+            "overtemperature": false,
+            "stop_reason": "normal",
+            "last_direction": "stop",
+            "current_pos": 0,
+            "calibrating": false,
+            "positioning": true
+          }
+        ]
+      },
+      "settings": {
+        "rollers": [
+          {
+            "maxtime": 20.0,
+            "default_state": "stop",
+            "swap": false,
+            "input_mode": "openclose",
+            "button_type": "toggle",
+            "positioning": true
+          }
+        ]
+      }
+    }
+  },
+  "actions": {
+    "btn_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "btn_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "shortpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "longpush_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "roller_open_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "roller_close_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "roller_stop_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "name": "Mock 3EM",
+  "gen": 1,
+  "type": "SHEM-3",
+  "hostname_prefix": "shellyem3",
+  "mac": "02000000B034",
+  "ip": "192.0.2.64",
+  "shelly": {
+    "num_outputs": 1,
+    "num_emeters": 3
+  },
+  "status": {
+    "relays": [
+      {
+        "ison": false,
+        "has_timer": false,
+        "timer_started": 0,
+        "timer_duration": 0,
+        "timer_remaining": 0,
+        "overpower": false,
+        "is_valid": true,
+        "source": "http"
+      }
+    ],
+    "emeters": [
+      {
+        "power": 100.5,
+        "pf": 0.95,
+        "current": 0.46,
+        "voltage": 231.1,
+        "is_valid": true,
+        "total": 1000.0,
+        "total_returned": 0.0
+      },
+      {
+        "power": 200.0,
+        "pf": 0.9,
+        "current": 0.9,
+        "voltage": 229.4,
+        "is_valid": true,
+        "total": 2000.0,
+        "total_returned": 0.0
+      },
+      {
+        "power": 0,
+        "pf": 0,
+        "current": 0,
+        "voltage": 0,
+        "is_valid": false,
+        "total": 3000.0,
+        "total_returned": 0.0
+      }
+    ],
+    "total_power": 300.5,
+    "fs_mounted": true
+  },
+  "settings": {
+    "relays": [
+      {
+        "name": null,
+        "ison": false,
+        "default_state": "off",
+        "auto_on": 0,
+        "auto_off": 0
+      }
+    ],
+    "emeters": [
+      {
+        "name": null,
+        "appliance_type": "General",
+        "max_power": 0
+      },
+      {
+        "name": null,
+        "appliance_type": "General",
+        "max_power": 0
+      },
+      {
+        "name": null,
+        "appliance_type": "General",
+        "max_power": 0
+      }
+    ]
+  },
+  "actions": {
+    "out_on_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "out_off_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "over_power_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ],
+    "under_power_url": [
+      {
+        "index": 0,
+        "enabled": false,
+        "urls": []
+      }
+    ]
+  },
+  "relay_turns": [
+    "on",
+    "off"
+  ]
+}

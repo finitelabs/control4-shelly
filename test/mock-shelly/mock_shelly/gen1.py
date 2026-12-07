@@ -6,7 +6,11 @@ everything else does. A device with modes (the 2.5's relay and roller, the RGBW2
 white) changes mode with /settings?mode=, which reboots it. Its CoIoT peer takes effect at the
 next restart; once set, each status change is sent there as a CoIoT datagram.
 
-A battery device (the H&T, Flood, Door/Window 2 and Button1) sleeps and answers nothing while it does. It
+A profile may say a device has no CoIoT settings (coiot: false, as the Plug), that its relay takes only
+some turns (relay_turns, as the 3EM's on and off), that its lights take no fade (no_transition) or answer
+only at /light (light_routes_only, as the first RGBW).
+
+A battery device (the H&T, Flood, Door/Window, Smoke and Button1) sleeps and answers nothing while it does. It
 wakes on a change, calls the URLs of each enabled action the change stands for, then sleeps again. Its
 report_url call carries its readings after a ? of its own, added to the URL it was given even when that
 URL has a query already.
@@ -133,8 +137,9 @@ class Gen1Device:
             "name": self.name,
             "fw": self.fw,
             "login": {"enabled": self.auth_enabled, "unprotected": False, "username": "admin"},
-            "coiot": {"enabled": True, "update_period": 15, "peer": self.coiot_peer},
         }
+        if self.profile.get("coiot", True):
+            out["coiot"] = {"enabled": True, "update_period": 15, "peer": self.coiot_peer}
         if self.modes:
             mode = self.next_mode or self.mode
             out["mode"] = mode
@@ -165,7 +170,7 @@ class Gen1Device:
         relay = relays[idx]
         turn = query.get("turn")
         if turn is not None:
-            if turn not in ("on", "off", "toggle"):
+            if turn not in self.profile.get("relay_turns", ("on", "off", "toggle")):
                 return None, f"Bad turn '{turn}'"
             relay["ison"] = not relay["ison"] if turn == "toggle" else turn == "on"
             relay["source"] = "http"
@@ -289,8 +294,12 @@ class Gen1Device:
         lights, light = self._channel("lights", idx)
         if light is None:
             return None, f"Bad light index {idx}"
-        if route != "light" and light.get("mode") != route:
+        if route != "light" and (
+            self.profile.get("light_routes_only") or light.get("mode") != route
+        ):
             return None, f"Not in {route} mode"
+        if "transition" in query and self.profile.get("no_transition"):
+            return None, "No transition on this light"
         turn = query.get("turn")
         if turn is not None:
             if turn not in ("on", "off", "toggle"):
@@ -539,12 +548,15 @@ class Gen1Device:
                 ("flood", "1" if status.get("flood") else "0"),
                 ("batV", f"{(status.get('bat') or {}).get('voltage', 0):.2f}"),
             ]
-        elif self.type == "SHDW-2":
+        elif self.type in ("SHDW-1", "SHDW-2"):
             accel = status.get("accel") or {}
             pairs = [
                 ("state", (status.get("sensor") or {}).get("state", "close")),
                 ("lux", f"{(status.get('lux') or {}).get('value', 0):g}"),
-                ("temp", f"{temp:.2f}"),
+            ]
+            if self.type == "SHDW-2":
+                pairs.append(("temp", f"{temp:.2f}"))
+            pairs += [
                 ("tilt", str(accel.get("tilt", 0))),
                 ("vibration", str(accel.get("vibration", 0))),
             ]

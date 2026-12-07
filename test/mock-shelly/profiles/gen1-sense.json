@@ -1,0 +1,38 @@
+{
+  "name": "Mock Sense",
+  "gen": 1,
+  "type": "SHSEN-1",
+  "hostname_prefix": "shellysense",
+  "mac": "02000000B03B",
+  "ip": "192.0.2.71",
+  "status": {
+    "motion": false,
+    "charger": true,
+    "tmp": {
+      "value": 21.5,
+      "is_valid": true,
+      "units": "C"
+    },
+    "hum": {
+      "value": 48.2,
+      "is_valid": true
+    },
+    "lux": {
+      "value": 120.0,
+      "is_valid": true
+    },
+    "bat": {
+      "value": 100
+    }
+  },
+  "settings": {
+    "light_sensor": "NOA1305",
+    "schedule": false,
+    "schedule_rules": [],
+    "sensors": {
+      "motion_duration": 20,
+      "motion_led": true,
+      "temperature_unit": "C"
+    }
+  }
+}

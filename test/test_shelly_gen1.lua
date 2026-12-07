@@ -54,12 +54,9 @@ do
   for _, model in ipairs({ "SHRGBW2", "SHCB-1", "SHBDUO-1", "SHVIN-1" }) do
     T.truthy(model .. " is supported", Gen1.supported(model))
   end
-  T.falsy("the first Bulb waits until it is tested", Gen1.supported("SHBLB-1"))
-  T.falsy("the RGBW", Gen1.supported("SHRGBW"))
   for _, id in ipairs({ "shellyrgbw2-AABBCC", "shellycolorbulb-AABBCC", "ShellyBulbDuo-AABBCC", "ShellyVintage-AABBCC" }) do
     T.truthy("a found " .. id .. " is", Gen1.supportedId(id))
   end
-  T.falsy("a found first Bulb is not yet", Gen1.supportedId("shellybulb-AABBCC"))
   T.truthy("a found 2.5 is supported", Gen1.supportedId("shellyswitch25-02000000B001"))
   T.truthy("a found Plug S is supported", Gen1.supportedId("shellyplug-s-AABBCC"))
   T.truthy("a found Door/Window 2 is", Gen1.supportedId("shellydw2-AABBCC"))
@@ -79,18 +76,42 @@ do
   }) do
     T.truthy("a found " .. id .. " is", Gen1.supportedId(id))
   end
-  for _, model in ipairs({ "SHSW-21", "SHDM-1", "SHPLG-1", "SHPLG2-1", "SHEM-3", "SHSM-01" }) do
-    T.falsy(model .. " is not yet, as it is untested", Gen1.supported(model))
+  for model, app in pairs({
+    ["SHSW-21"] = "Shelly2",
+    ["SHSW-44"] = "Shelly4Pro",
+    ["SHEM-3"] = "Shelly3EM",
+    ["SHPLG-1"] = "ShellyPlug",
+    ["SHPLG2-1"] = "ShellyPlugE",
+    ["SHDM-1"] = "ShellyDimmer",
+    ["SHDW-1"] = "ShellyDoorWindow",
+    ["SHSM-01"] = "ShellySmoke",
+    ["SHBLB-1"] = "ShellyBulb",
+    ["SHRGBWW-01"] = "ShellyRGBW",
+    ["SHSEN-1"] = "ShellySense",
+    ["SHAIR-1"] = "ShellyAir",
+    ["SHBVIN-1"] = "ShellyVintage",
+  }) do
+    T.truthy(model .. " is supported", Gen1.supported(model))
+    T.eq(model .. "'s app name", Gen1.info({ type = model }, {}).app, app)
   end
   for _, id in ipairs({
     "shellyswitch-AABBCC",
-    "shellydimmer-AABBCC",
-    "shellyplug-AABBCC",
+    "shelly4pro-AABBCC",
     "shellyem3-AABBCC",
-    "shellyplugus-AABBCC",
+    "shellyplug-AABBCC",
+    "shellyplug-e-AABBCC",
+    "shellydimmer-AABBCC",
+    "shellydw-AABBCC",
+    "shellysmoke-AABBCC",
+    "shellybulb-AABBCC",
+    "shellyrgbw-AABBCC",
+    "shellysense-AABBCC",
+    "shellyair-AABBCC",
   }) do
-    T.falsy(id .. " is not yet", Gen1.supportedId(id))
+    T.truthy("a found " .. id .. " is", Gen1.supportedId(id))
   end
+  T.falsy("a model this driver doesn't know isn't", Gen1.supported("SHSPOT-1"))
+  T.falsy("nor one found by a name it doesn't know", Gen1.supportedId("shellyspot-AABBCC"))
 
   T.truthy("a found Dimmer 2 is", Gen1.supportedId("shellydimmer2-AABBCC"))
   T.truthy("the TRV is", Gen1.supported("SHTRV-01"))

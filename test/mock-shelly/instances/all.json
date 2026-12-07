@@ -142,6 +142,58 @@
     {
       "port": 18134,
       "profile": "gen1-trv"
+    },
+    {
+      "port": 18135,
+      "profile": "gen1-shelly2"
+    },
+    {
+      "port": 18136,
+      "profile": "gen1-smoke"
+    },
+    {
+      "port": 18137,
+      "profile": "gen1-4pro"
+    },
+    {
+      "port": 18138,
+      "profile": "gen1-3em"
+    },
+    {
+      "port": 18139,
+      "profile": "gen1-plug"
+    },
+    {
+      "port": 18140,
+      "profile": "gen1-plug-e"
+    },
+    {
+      "port": 18141,
+      "profile": "gen1-dimmer"
+    },
+    {
+      "port": 18142,
+      "profile": "gen1-dw"
+    },
+    {
+      "port": 18143,
+      "profile": "gen1-bulb"
+    },
+    {
+      "port": 18144,
+      "profile": "gen1-rgbw"
+    },
+    {
+      "port": 18145,
+      "profile": "gen1-sense"
+    },
+    {
+      "port": 18146,
+      "profile": "gen1-air"
+    },
+    {
+      "port": 18147,
+      "profile": "gen1-vintage1"
     }
   ]
 }
