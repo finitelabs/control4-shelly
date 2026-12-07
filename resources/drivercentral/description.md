@@ -1,4 +1,4 @@
-<p><img src="FACTS-STRIP-URL" alt="" width="1200" height="68" /></p>
+<p><img src="https://drivercentral.io/images/companies/61/Shelly/facts-strip-1200x68.png?1796603370249" alt="" width="1200" height="68" /></p>
 
 ## Overview
 
