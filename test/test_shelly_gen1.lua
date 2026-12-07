@@ -1,5 +1,4 @@
--- Tests for src/shelly/gen1.lua: what each Gen1 model reports turned into the Gen2 shapes the driver reads, the
--- Gen2 calls turned into Gen1 requests, and presses into button events.
+-- Tests for src/shelly/gen1.lua.
 --
 -- Run from the driver root:
 --   make test

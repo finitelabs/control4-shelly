@@ -1,5 +1,4 @@
--- Tests for drivers/shelly/driver.lua's device-wide actions: firmware, Restart Device, Device Mode and the
--- connections and Composer links kept across a configuration change, and Zigbee turning BLU hosting off.
+-- Tests for drivers/shelly/driver.lua's device-wide actions.
 --
 -- Run from the driver root:
 --   make test
@@ -537,19 +536,7 @@ end
 -- going switch, cover, switch, and an input's type going button, switch, button. Each connection that comes back
 -- keeps its id and the links made to it in Composer.
 do
-  -- A fresh controller for this part's device: the shim's persist, bindings, events
-  -- and timers, and every module the driver loaded.
-  T.unload(
-    "^c4_shim$",
-    "^c4_fixtures$",
-    "^constants$",
-    "^deferred$",
-    "^version$",
-    "^lib%.",
-    "^shelly%.",
-    "^drivers%-common%-public%."
-  )
-  require("c4_shim")
+  require("fresh_controller")()
   T.section("a 2PM Gen4 for the configuration changes loads")
   local F = require("c4_fixtures")
   local JSON = require("JSON")

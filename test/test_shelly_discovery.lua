@@ -1,4 +1,4 @@
--- Tests for src/shelly/discovery.lua: finding Shelly devices on the network and reading each one's device info.
+-- Tests for src/shelly/discovery.lua.
 --
 -- Run from the driver root:
 --   make test

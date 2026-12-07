@@ -1,5 +1,4 @@
--- Tests for drivers/shelly/driver.lua with a battery Gen2+ Shelly that sleeps and reports by webhook: an H&T Gen3,
--- and a Flood Gen4 whose webhook arrives while it sleeps after a restart.
+-- Tests for drivers/shelly/driver.lua with a battery Gen2+ Shelly that sleeps and reports by webhook.
 --
 -- Run from the driver root:
 --   make test
@@ -437,19 +436,7 @@ end
 -- Tests for drivers/shelly/driver.lua with a Flood Gen4 across a restart: a webhook that arrives while the device
 -- sleeps, before the driver reaches it, fires the flood events against the state kept from before the restart.
 do
-  -- A fresh controller for this part's device: the shim's persist, bindings, events
-  -- and timers, and every module the driver loaded.
-  T.unload(
-    "^c4_shim$",
-    "^c4_fixtures$",
-    "^constants$",
-    "^deferred$",
-    "^version$",
-    "^lib%.",
-    "^shelly%.",
-    "^drivers%-common%-public%."
-  )
-  require("c4_shim")
+  require("fresh_controller")()
   T.section("a Flood Gen4 loads and sets its webhooks")
   local F = require("c4_fixtures")
   local JSON = require("JSON")

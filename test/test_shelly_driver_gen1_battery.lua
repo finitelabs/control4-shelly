@@ -1,5 +1,4 @@
--- Tests for drivers/shelly/driver.lua with a sleeping Gen1 device: an H&T and a Smoke, each read while awake, the
--- driver's URL set in its actions, and an action call while it sleeps.
+-- Tests for drivers/shelly/driver.lua with a sleeping Gen1 device.
 --
 -- Run from the driver root:
 --   make test
@@ -301,19 +300,7 @@ end
 -- Tests for drivers/shelly/driver.lua with a Gen1 Smoke, which sleeps: read while awake, its smoke connection, the
 -- driver's URL set in its fire actions, and a fire call while it sleeps opening the connection.
 do
-  -- A fresh controller for this part's device: the shim's persist, bindings, events
-  -- and timers, and every module the driver loaded.
-  T.unload(
-    "^c4_shim$",
-    "^c4_fixtures$",
-    "^constants$",
-    "^deferred$",
-    "^version$",
-    "^lib%.",
-    "^shelly%.",
-    "^drivers%-common%-public%."
-  )
-  require("c4_shim")
+  require("fresh_controller")()
   local F = require("c4_fixtures")
   local deferred = require("deferred")
 

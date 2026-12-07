@@ -1,5 +1,4 @@
--- Tests for src/shelly/connection.lua: the connect sequence, live status, reconnect backoff, how password and
--- lockout answers stop the retries, and the WebSocket it opens, plain or encrypted.
+-- Tests for src/shelly/connection.lua.
 --
 -- Run from the driver root:
 --   make test
