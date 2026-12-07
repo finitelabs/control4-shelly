@@ -301,7 +301,7 @@ end
 -- Tests for drivers/shelly/driver.lua with a Gen1 Smoke, which sleeps: read while awake, its smoke connection, the
 -- driver's URL set in its fire actions, and a fire call while it sleeps opening the connection.
 do
-  -- A fresh controller for this part's device, as its own process gave it: the shim's persist, bindings, events
+  -- A fresh controller for this part's device: the shim's persist, bindings, events
   -- and timers, and every module the driver loaded.
   T.unload(
     "^c4_shim$",

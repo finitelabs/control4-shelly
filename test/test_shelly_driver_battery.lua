@@ -437,7 +437,7 @@ end
 -- Tests for drivers/shelly/driver.lua with a Flood Gen4 across a restart: a webhook that arrives while the device
 -- sleeps, before the driver reaches it, fires the flood events against the state kept from before the restart.
 do
-  -- A fresh controller for this part's device, as its own process gave it: the shim's persist, bindings, events
+  -- A fresh controller for this part's device: the shim's persist, bindings, events
   -- and timers, and every module the driver loaded.
   T.unload(
     "^c4_shim$",

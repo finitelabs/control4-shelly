@@ -537,7 +537,7 @@ end
 -- going switch, cover, switch, and an input's type going button, switch, button. Each connection that comes back
 -- keeps its id and the links made to it in Composer.
 do
-  -- A fresh controller for this part's device, as its own process gave it: the shim's persist, bindings, events
+  -- A fresh controller for this part's device: the shim's persist, bindings, events
   -- and timers, and every module the driver loaded.
   T.unload(
     "^c4_shim$",
