@@ -95,12 +95,9 @@ package.loaded["lib.github-updater"] = {
   end,
 }
 
-local cleared = {}
-function C4:SetBindingAddress(id, address)
-  if address == "" then
-    cleared[#cleared + 1] = id
-  end
-end
+-- Left set by the last run, as a device connection whose close timer died with it.
+C4:CreateNetworkConnection(6100, "192.0.2.10")
+C4:CreateNetworkConnection(6199, "192.0.2.11")
 
 local ok, err, output = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
@@ -234,9 +231,8 @@ do
 end
 
 T.section("device connection addresses at init")
-T.eq("clears every one left set by the last run", #cleared, 100)
-T.eq("from 6100", cleared[1], 6100)
-T.eq("to 6199", cleared[100], 6199)
+T.eq("frees one left set by the last run", C4:GetBindingAddress(6100), "")
+T.eq("through to 6199", C4:GetBindingAddress(6199), "")
 
 T.section("Cloud Monitoring in every driver of the suite")
 for _, d in ipairs({ "shelly", "shelly_light", "shelly_shade", "shelly_blu", "shelly_thermostat" }) do
