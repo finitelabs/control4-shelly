@@ -615,9 +615,10 @@ local function deviceItem(device)
   return (item:gsub(",", " "))
 end
 
---- Show what a search found in Device.
+--- Show what a search found in Device, but for a Shelly another Shelly driver in the project is set up for.
 --- @param found ShellyFound[]
 local function showFound(found)
+  found = Finder.free(found, Finder.known(driverFile(), tointeger(C4:GetDeviceID())))
   gFound = {}
   local items = { SELECT_OPTION }
   for _, device in ipairs(found) do
@@ -1036,8 +1037,10 @@ function EC.Find_and_Add_Shellys()
     log:print("Found %d Shelly device(s); adding %d", #found, #missing)
     return Finder.add(file, tointeger(C4:RoomGetId()) or 0, missing):next(function(result)
       log:print("Added %d Shelly driver(s), %d failed, %d skipped", result.added, result.failed, result.skipped)
+      showFound(found)
     end, function(err)
       log:warn("Could not add Shellys: %s", tostring(err))
+      showFound(found)
     end)
   end)
 end

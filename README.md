@@ -260,7 +260,8 @@ Lists the Shellys found on the network as `Name (address)`, with the name set on
 the device, or its id when it has none. Picking one sets **IP Address** and
 makes it this driver's device. The list is filled when the driver starts with
 **IP Address** blank, each time **Find and Add Shellys** runs, and each time the
-driver looks for its device while the device is offline.
+driver looks for its device while the device is offline. A Shelly that another
+Shelly driver in the project is already set up for is left out of the list.
 
 Gen1 relays, dimmers, plugs, inputs, meters, RGBW2s, bulbs and sensors are
 listed like any other Shelly; see [Gen1 Shellys](#gen1-shellys). Other Gen1
