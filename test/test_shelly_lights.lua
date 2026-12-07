@@ -215,6 +215,43 @@ T.eq("an off turns off the part lit", sent[1].method .. " " .. tostring(sent[1].
 sent = setOn(dimmer, { brightness = 50 })
 T.eq("a SET without on or off sends nothing", #sent, 0)
 
+T.section("a level while a color fades")
+-- A Shelly stops a running fade where it is when a call leaves its value out: a scene's color then level, 10 ms
+-- apart, would leave the light at the color it started from.
+local now = 1796671117557
+ShimSetClock(function()
+  return now
+end)
+setOn(strip, { on = true, rgb = { 255, 0, 0 }, seconds = 4 })
+now = now + 10
+sent = setOn(strip, { on = true, brightness = 40, seconds = 0.5 })
+T.eq("names the color again", sent[1].params.rgb, { 255, 0, 0 })
+now = now + 6000
+sent = setOn(strip, { on = true, brightness = 50 })
+T.eq("but not once that fade has ended", sent[1].params.rgb, nil)
+setOn(strip, { on = true, ct = 4000, seconds = 0.5 })
+now = now + 20
+sent = setOn(strip, { on = true, brightness = 100, seconds = 0.5 })
+T.eq("a white too", { sent[1].method, sent[1].params.ct }, { "CCT.Set", 4000 })
+setOn(rgbw, { on = true, rgb = { 0, 0, 255 }, seconds = 0.5 })
+sent = setOn(rgbw, { on = true, brightness = 100 })
+T.eq("and on a light of one component", { sent[1].params.rgb, sent[1].params.white }, { { 0, 0, 255 }, 0 })
+setOn(rgbw, { on = true, rgb = { 0, 255, 0 }, seconds = 2 })
+sent = setOn(rgbw, { on = false })
+T.eq("an off names no color", sent[1].params.rgb, nil)
+setOn(rgbw, { on = true, rgb = { 0, 0, 255 }, seconds = 0.5 })
+now = now + 1000
+setOn(rgbw, { on = true, brightness = 80 })
+now = now + 1000
+sent = setOn(rgbw, { on = true, brightness = 90 })
+T.eq("a level alone doesn't keep the color going", sent[1].params.rgb, nil)
+refuse = true
+setOn(rgbw, { on = true, rgb = { 255, 0, 255 }, seconds = 2 })
+refuse = false
+sent = setOn(rgbw, { on = true, brightness = 50 })
+T.eq("nor does a color the Shelly refused", sent[1].params.rgb, nil)
+ShimSetClock(nil)
+
 T.section("refused and offline")
 refuse = true
 proxied = {}
