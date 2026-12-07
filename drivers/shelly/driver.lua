@@ -102,8 +102,7 @@ local function showGen1()
   end
 end
 
---- The picker of found devices, and its idle item, so the same device can be picked again. Refresh List searches
---- again and lists what it finds, showing Searching until the search is done.
+--- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
 local SELECT_OPTION = "(Select)"
 local REFRESH_OPTION = " --  Refresh List"
