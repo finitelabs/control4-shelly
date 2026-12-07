@@ -105,15 +105,15 @@ One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
 
 The driver supports the current Shelly range and the most common Gen1 models.
 
-| Shellys                                                                               | Supported |
-| ------------------------------------------------------------------------------------- | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors        | ✅        |
-| Gen2 and later battery sensors, and the Plus Smoke                                    | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                         | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                | ✅        |
-| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                 | ✅        |
-| Gen1 H&T, Flood, Door/Window, Button1, Motion, Gas and TRV                            | ✅        |
-| Shelly BLU devices, through a Shelly that can host them                               | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                                   | ✅        |
-| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Bulb and RGBW, Smoke, Sense and Air | ❌        |
-| The Wall Display's thermostat                                                         | ❌        |
+| Shellys                                                                                            | Supported |
+| -------------------------------------------------------------------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors                     | ✅        |
+| Gen2 and later battery sensors, and the Plus Smoke                                                 | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                                      | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                             | ✅        |
+| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                              | ✅        |
+| Gen1 H&T, Flood, Door/Window 2, Button1, Motion, Gas and TRV                                       | ✅        |
+| Shelly BLU devices, through a Shelly that can host them                                            | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                                                | ✅        |
+| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Door/Window, Bulb and RGBW, Smoke, Sense and Air | ❌        |
+| The Wall Display's thermostat                                                                      | ❌        |

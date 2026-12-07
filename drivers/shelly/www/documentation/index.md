@@ -149,19 +149,19 @@ Each companion driver has its own documentation in Composer Pro.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-| Shellys                                                                               | Supported |
-| ------------------------------------------------------------------------------------- | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors        | ✅        |
-| Gen2 and later battery sensors                                                        | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                         | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                | ✅        |
-| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                 | ✅        |
-| Gen1 H&T, Flood, Door/Window, Button1, Motion and Gas                                 | ✅        |
-| Gen1 TRV                                                                              | ✅        |
-| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Bulb and RGBW, Smoke, Sense and Air | ❌        |
-| BLU devices, through a Shelly that can host them                                      | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                                   | ✅        |
-| The Wall Display's thermostat                                                         | ❌        |
+| Shellys                                                                                            | Supported |
+| -------------------------------------------------------------------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors                     | ✅        |
+| Gen2 and later battery sensors                                                                     | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                                      | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                             | ✅        |
+| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                              | ✅        |
+| Gen1 H&T, Flood, Door/Window 2, Button1, Motion and Gas                                            | ✅        |
+| Gen1 TRV                                                                                           | ✅        |
+| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Door/Window, Bulb and RGBW, Smoke, Sense and Air | ❌        |
+| BLU devices, through a Shelly that can host them                                                   | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                                                | ✅        |
+| The Wall Display's thermostat                                                                      | ❌        |
 
 # <span style="color:#4594D1">Installer Setup</span>
 
