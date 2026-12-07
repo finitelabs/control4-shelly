@@ -5,79 +5,115 @@
 *This software is neither affiliated with nor endorsed by either Control4 or
 Shelly.*
 
-Bring Shelly relays, plugs, dimmers, lights, covers, meters, sensors and
-radiator valves into Control4. The driver talks to each Shelly directly on the
-local network, with no cloud service and no extra hub, and covers every
-generation from Gen1 to Gen4. Changes made from the Shelly app or at the device
-show up in Control4 right away.
+Bring Shelly relays, plugs, dimmers, lights, covers, energy meters, sensors and
+radiator valves into Control4 as native Control4 devices. The driver connects to
+each Shelly directly on the local network, with no cloud service, no Shelly
+account and no extra hub, and works with every generation from the original Gen1
+devices to the newest Gen4. Changes made at the wall switch, in the Shelly app
+or by the device itself show up in Control4 right away.
 
-Each Shelly gets one driver, which brings in its outputs, inputs, buttons and
-readings. Its lights, covers and radiator valves become native Control4 lights,
-shades and thermostats through the included drivers, added and bound for you.
-Find and Add Shellys adds every Shelly on the network in one step.
+Run Find and Add Shellys once and the driver adds a Shelly driver for every
+Shelly on the network, each named from the device. Each one then sets up the
+rest. It adds and binds a Control4 light for each dimmer or color channel, a
+shade for each cover, a thermostat for each radiator valve, and a driver for
+each Shelly BLU Bluetooth device added to it.
 
 ## Features
 
-- Local control of Gen1, Gen2, Gen3 and Gen4 Shellys, with no cloud service or
-  hub, over an encrypted connection on devices that offer one
-- Dimmers, color and tunable white lights as Control4 lights, with ramps
-- Covers and their slats as Control4 shades, with calibration from Composer
-- BLU TRV and Gen1 TRV radiator valves as Control4 thermostats
-- Relays, inputs and keypad-style buttons as Control4 connections, with events
-  for every press
-- Power and energy metering, and temperature, humidity, flood, door and window,
-  motion, presence, smoke and gas readings as variables and events
-- Battery Shellys and Shelly BLU Bluetooth devices, and the device's virtual
-  components as variables Control4 programming can set
-- Find and Add Shellys adds a driver for every Shelly on the network, and
-  firmware checks and updates run from Composer
+- Fully local control of Gen1 to Gen4 Shellys, with no cloud service or hub, and
+  an encrypted connection on Shellys that offer one
+- Native Control4 lights with ramps, full color and tunable white, and keypad
+  button links with LEDs that follow the light
+- Native Control4 shades with slat tilt and calibration from Composer, and
+  Control4 thermostats for Shelly radiator valves
+- Relays, inputs and buttons as Control4 connections, with single, double,
+  triple and long press events for Control4 programming
+- Power and energy metering, three-phase meters included, with In Use and Idle
+  events for each output
+- Temperature, humidity, flood, door and window, motion, presence, smoke and gas
+  sensors as connections, variables and events
+- Shelly BLU buttons and sensors heard through any Shelly in range, with one
+  driver per device however many Shellys hear it
+- Find and Add Shellys, firmware updates from Composer, and automatic driver
+  updates for the whole suite
 
 ## Included drivers
 
 ### Shelly
 
-Add one for each Shelly. It connects to the device and brings in its relays,
-inputs, buttons, meters and readings, and adds the drivers below for its lights,
-covers, radiator valves and BLU devices.
+Add one for each Shelly, or let Find and Add Shellys add them. It connects to
+the device and adds and binds the drivers below for its lights, covers, valves
+and BLU devices.
+
+- Relays, inputs and buttons as Control4 connections, with events and variables
+- Power, energy and three-phase metering
+- Sensor readings, and battery Shellys that report each time they wake
+- The device's virtual components as variables Control4 programming can set
+- Firmware checks and updates, device modes and restarts from Composer and
+  Control4 programming
 
 ### Shelly Light
 
-One light of a Shelly. It covers dimmers, color and tunable white lights, and
-each channel of a multi-channel controller.
+A Control4 light for one dimmer, color or tunable white channel of a Shelly.
+
+- On, off and level, with ramps the light runs itself
+- Full color and tunable white on a light that has them
+- Keypad button links with LEDs that follow the light
+- Power and energy variables on a Shelly that meters its lights
+- Calibration from Composer or Control4 programming, on a dimmer that learns its
+  load
 
 ### Shelly Shade
 
-One cover of a Shelly, with a second Shelly Shade for its slats.
+A Control4 shade for one cover of a Shelly, with a second Shelly Shade for its
+slats.
+
+- Open, close, stop and set a level
+- Slat tilt as a louver of its own
+- Calibration from Composer
+- Reverse Direction for a motor wired the other way
 
 ### Shelly Thermostat
 
-One radiator valve. It covers a BLU TRV on a BLU Gateway Gen3 and the Gen1
-Shelly TRV, with heat setpoint, room temperature, valve position and boost.
+A Control4 thermostat for one radiator valve. It covers a BLU TRV on a BLU
+Gateway Gen3 and the Gen1 Shelly TRV.
+
+- The room temperature the valve reads, on the thermostat and on a Temperature
+  connection
+- The heat setpoint, in Celsius or Fahrenheit as Navigator shows it
+- Valve position and battery as variables
+- Start and stop a boost from Control4 programming
 
 ### Shelly BLU
 
-One Shelly BLU Bluetooth button or sensor, heard through any Shelly that can
-host it.
+One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
+
+- Single, double, triple and long presses as events and button links
+- Motion and door or window sensors as contact sensors
+- Temperature, humidity, illuminance and battery readings
+- One driver per device, however many Shellys hear it, with each Shelly's signal
+- One action adds the device to every Shelly in range
 
 ## System requirements
 
 - Control4 OS 3.3+
 - Shelly devices on the controller's local network, each with a fixed IP address
   from a DHCP reservation
+- For Shelly BLU devices, a Shelly that can host them
 
 ## Compatibility
 
 The driver supports the current Shelly range and the most common Gen1 models.
 
-| Shellys                                                                        | Supported |
-| ------------------------------------------------------------------------------ | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors | ✅        |
-| Gen2 and later battery sensors, and the Plus Smoke                             | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                  | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM         | ✅        |
-| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                          | ✅        |
-| Gen1 H&T, Flood, Door/Window 2, Button1, Motion, Gas and TRV                   | ✅        |
-| Shelly BLU devices, through a Shelly that can host them                        | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                            | ✅        |
-| Other Gen1 models                                                              | ❌        |
-| The Wall Display's thermostat                                                  | ❌        |
+| Shellys                                                                               | Supported |
+| ------------------------------------------------------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors        | ✅        |
+| Gen2 and later battery sensors, and the Plus Smoke                                    | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                         | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2.5, Dimmer 2, Plug S, Plug US, i3, Uni and EM                | ✅        |
+| Gen1 RGBW2, Duo, Duo RGBW and Vintage                                                 | ✅        |
+| Gen1 H&T, Flood, Door/Window, Button1, Motion, Gas and TRV                            | ✅        |
+| Shelly BLU devices, through a Shelly that can host them                               | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                                   | ✅        |
+| Gen1 3EM, Plug, 4Pro, Shelly 2, the first Dimmer, Bulb and RGBW, Smoke, Sense and Air | ❌        |
+| The Wall Display's thermostat                                                         | ❌        |
