@@ -395,6 +395,11 @@ for _, s in ipairs(sentTo) do
   end
 end
 T.eq("given the device's IP Address", pointed, { Name = "IP Address", Value = "192.0.2.12" })
+T.eq("and once added, Device leaves it out", items(), {
+  "(Select)",
+  "Porch Light (192.0.2.10)",
+  "shellyspot-0a1b2c (192.0.2.20) Gen1 not yet supported",
+})
 
 T.section("the name when the device has none")
 local Finder = require("shelly.finder")
