@@ -1447,9 +1447,8 @@ end
 
 --- Whether the driver may act on the device now, saying why not.
 --- @param doing string What the action does, for the log.
---- @return boolean
---- @param doing string
 --- @param whileAsleep? boolean A sleeping device takes it at its next wake.
+--- @return boolean
 local function canAct(doing, whileAsleep)
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
