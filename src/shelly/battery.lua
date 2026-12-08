@@ -6,6 +6,12 @@
 -- Every webhook carries the driver's key, a random one kept across restarts,
 -- and a report without it is refused. One with it is the device's wherever it
 -- comes from, so a device that moved to a new address is followed there.
+--
+-- A sleeping device keeps calling the port it was given until its next wake,
+-- so the driver keeps that port. When it can't open it, as for 15-20 s after a
+-- driver update while the controller still holds it, the driver listens on the
+-- next free port meanwhile, keeps the device's port among the old ports, and
+-- tries it again every RETRY_S until it opens (_retryOld, _reclaim).
 
 require("drivers-common-public.global.timer")
 
