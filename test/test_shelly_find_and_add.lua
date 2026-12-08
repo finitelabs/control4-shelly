@@ -240,7 +240,7 @@ do
   s:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
   s:reply({ sys = {} })
   s:reply({ wifi = { rssi = -60 } })
-  T.eq("connected", Properties["Connection Status"], "Connected")
+  T.eq("connected", Properties["Driver Status"], "Connected")
   network = { PORCH, { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.41", port = 80, gen = 2 } }
   local before = searches
   s.offline(s)
@@ -269,7 +269,7 @@ do
   s3:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
   s3:reply({ sys = {} })
   s3:reply({})
-  T.contains("names the other Shelly", Properties["Connection Status"], "02:00:00:00:C0:DE")
+  T.contains("names the other Shelly", Properties["Driver Status"], "02:00:00:00:C0:DE")
   T.truthy("stops talking to it", s3.deleted)
   T.eq("keeps the driver's MAC", persist:get("ShellyMac"), "02000000beef")
   -- The other Shelly leaves, and the driver's answers at its old address again.
@@ -291,7 +291,7 @@ do
   s4:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
   s4:reply({ sys = {} })
   s4:reply({})
-  T.eq("connected", Properties["Connection Status"], "Connected")
+  T.eq("connected", Properties["Driver Status"], "Connected")
 end
 
 T.section("a device that answers with a password error is no longer looked for")
@@ -304,7 +304,7 @@ do
   s5.established(s5)
   s5:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
   s5:replyError(401)
-  T.eq("asks for the password", Properties["Connection Status"], "Password Required")
+  T.eq("asks for the password", Properties["Driver Status"], "Password Required")
   local before = searches
   clock.run(600000)
   T.eq("no more searching", searches, before)

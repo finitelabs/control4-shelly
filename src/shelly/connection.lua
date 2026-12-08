@@ -43,7 +43,7 @@ local LOCKOUT_WAIT_S = 60
 
 --- @enum ConnectionStatus
 local STATUS = {
-  NOT_CONFIGURED = "Set the IP Address",
+  NOT_CONFIGURED = "Not configured: pick a Shelly in Device or enter its IP Address",
   CONNECTING = "Connecting",
   CONNECTED = "Connected",
   PASSWORD_REQUIRED = "Password Required",

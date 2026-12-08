@@ -187,7 +187,7 @@ do
   answer("/shelly$", SHELLY)
   answer("/settings$", SETTINGS)
   answer("/status$", STATUS)
-  T.eq("connected while awake", Properties["Connection Status"], "Connected")
+  T.eq("connected while awake", Properties["Driver Status"], "Connected")
   T.eq("model", Properties["Model"], "ShellyHT (Gen1)")
   T.truthy("a temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
   T.truthy("and a humidity one", bindings:getDynamicBinding("measurement", "humidity:0"))
@@ -210,7 +210,7 @@ do
   local lost = #fired
   ShimFireTimers()
   answer("/status$", nil, 0)
-  T.eq("one read it doesn't answer shows Sleeping", Properties["Connection Status"], "Sleeping")
+  T.eq("one read it doesn't answer shows Sleeping", Properties["Driver Status"], "Sleeping")
   T.eq("which fires no Lost Connection", #fired, lost)
   T.eq("keeps the last reading", Variables["Temperature C"], "22")
 
@@ -224,7 +224,7 @@ do
     "http://192.0.2.40/status"
   )
   answer("/status$", nil, 0)
-  T.eq("already asleep", Properties["Connection Status"], "Sleeping")
+  T.eq("already asleep", Properties["Driver Status"], "Sleeping")
   T.eq("a call without the driver's key refused", call("k=wrong&u=C&a=report_url?hum=1&temp=1.00"), "403")
   T.eq("and changes nothing", Variables["Temperature C"], "19.5")
 
@@ -247,7 +247,7 @@ do
     if first then
       answer("/shelly$", nil, 0)
     end
-    T.eq("a device known to sleep shows Sleeping, not Offline", Properties["Connection Status"], "Sleeping")
+    T.eq("a device known to sleep shows Sleeping, not Offline", Properties["Driver Status"], "Sleeping")
   end
 
   T.section("a temperature sensor that fails")
@@ -265,7 +265,7 @@ do
       { "/status$", faulted },
       { "/settings/actions$", ACTIONS },
     })
-    T.eq("read while awake", Properties["Connection Status"], "Connected")
+    T.eq("read while awake", Properties["Driver Status"], "Connected")
     T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
     T.eq("which tells no reading", Variables["Temperature C"], nil)
     T.eq("the humidity still read", Variables["Humidity"], "58")
@@ -489,7 +489,7 @@ do
   answer("/shelly$", SHELLY)
   answer("/settings$", SETTINGS)
   answer("/status$", STATUS)
-  T.eq("connected while awake", Properties["Connection Status"], "Connected")
+  T.eq("connected while awake", Properties["Driver Status"], "Connected")
   T.eq("model", Properties["Model"], "ShellySmoke (Gen1)")
   local smoke = bindings:getDynamicBinding("sensor", "smoke:0")
   T.truthy("a smoke connection", smoke)
@@ -508,7 +508,7 @@ do
   T.section("smoke while it sleeps")
   ShimFireTimers()
   answer("/status$", nil, 0)
-  T.eq("Sleeping", Properties["Connection Status"], "Sleeping")
+  T.eq("Sleeping", Properties["Driver Status"], "Sleeping")
   proxied = {}
   T.eq("its fire call answered", call("k=" .. KEY .. "&u=C&a=fire_detected_url"), "200")
   T.contains("the connection opens", proxiedTo(smoke.bindingId), "OPENED")

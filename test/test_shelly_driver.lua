@@ -1,5 +1,5 @@
 -- Tests for drivers/shelly/driver.lua's wiring: it connects to the IP Address
--- at start, reports Connection Status, and keeps the password out of the log.
+-- at start, reports the connection in Driver Status, and keeps the password out of the log.
 --
 -- Run from the driver root:
 --   make test
@@ -107,7 +107,7 @@ end)
 
 T.section("start")
 T.truthy("loads and starts", ok, err)
-T.eq("connecting at start", lastValue("Connection Status"), "Connecting")
+T.eq("connecting at start", lastValue("Driver Status"), "Connecting")
 T.eq("opened a connection to the IP Address", socket() and socket().url, "ws://192.0.2.10/rpc")
 T.eq("no search at start when IP Address is set", udpOpened, 0)
 
@@ -118,7 +118,7 @@ do
   s:reply({ id = "shellyplus1pm-02000000c0de", mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
   s:reply({ sys = {} })
   s:reply({ ["switch:0"] = { output = false }, wifi = { rssi = -60 } })
-  T.eq("connected", lastValue("Connection Status"), "Connected")
+  T.eq("connected", lastValue("Driver Status"), "Connected")
   T.eq("Connected event fired", fired[#fired], 1)
   T.eq("signal shown", lastValue("Signal Strength"), "-60 dBm")
   s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"wifi":{"rssi":-71}}}')
@@ -139,14 +139,14 @@ end)
 output = output .. passwordOutput
 T.excludes("password never logged", output, secret)
 T.contains("the change is traced masked", output, "OPC.Password('****')")
-T.eq("a new password reconnects", lastValue("Connection Status"), "Connecting")
+T.eq("a new password reconnects", lastValue("Driver Status"), "Connecting")
 
 T.section("no address")
 T.capture(function()
   Properties["IP Address"] = ""
   OnPropertyChanged("IP Address")
 end)
-T.eq("asks for the IP Address", lastValue("Connection Status"), "Set the IP Address")
+T.eq("asks for a device", lastValue("Driver Status"), "Not configured: pick a Shelly in Device or enter its IP Address")
 
 T.section("destroyed")
 T.capture(function()

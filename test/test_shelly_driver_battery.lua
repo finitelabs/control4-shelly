@@ -223,10 +223,36 @@ do
   T.section("asleep")
   local lostBefore = #fired
   s.closedByRemote(s)
-  T.eq("shows Sleeping", Properties["Connection Status"], "Sleeping")
+  T.eq("shows Sleeping", Properties["Driver Status"], "Sleeping")
   T.eq("no reconnect timer", Timer["ShellyReconnect"], nil)
   T.eq("keeps the last reading", Variables["Temperature C"], "21")
   T.eq("fires no Lost Connection", #fired, lostBefore)
+
+  T.section("a restart it waits for")
+  webhook("c=humidity:0&e=change&rh=48")
+  s = sync()
+  answerHooks(s, {})
+  local function notifyRestart(needed)
+    s.message(
+      s,
+      JSON:encode({ src = "dev", method = "NotifyStatus", params = { sys = { restart_required = needed } } })
+    )
+  end
+  notifyRestart(true)
+  T.eq(
+    "shows while awake, with how to restart a battery Shelly",
+    Properties["Driver Status"],
+    "Connected: restart needed (restart the Shelly to apply)"
+  )
+  s.closedByRemote(s)
+  T.eq("and while asleep", Properties["Driver Status"], "Sleeping: restart needed (restart the Shelly to apply)")
+  webhook("c=humidity:0&e=change&rh=49")
+  s = sync()
+  answerHooks(s, {})
+  notifyRestart(false)
+  T.eq("clears once the device stops asking", Properties["Driver Status"], "Connected")
+  s.closedByRemote(s)
+  T.eq("asleep without it", Properties["Driver Status"], "Sleeping")
 
   T.section("a webhook while asleep")
   local sockets0 = #sockets
@@ -236,7 +262,7 @@ do
   T.eq("refuses one without the driver's key", webhook("c=temperature:0&e=change&tC=5&k=" .. ("0"):rep(32)), "403")
   T.eq("which changes nothing", Variables["Temperature C"], "19.5")
   socket().offline(socket())
-  T.eq("asleep again when the socket is gone", Properties["Connection Status"], "Sleeping")
+  T.eq("asleep again when the socket is gone", Properties["Driver Status"], "Sleeping")
 
   T.section("set again after a wake")
   webhook("c=humidity:0&e=change&rh=50")
@@ -358,7 +384,7 @@ do
     OPC.Webhook_Port("42000")
     T.eq("listens on the next free port", servers[#servers], 42001)
     T.eq("and shows it", Properties["Webhook Port"], "42001")
-    T.eq("which the driver keeps", Properties["Connection Status"], "Sleeping")
+    T.eq("which the driver keeps", Properties["Driver Status"], "Sleeping")
     T.eq("a webhook on it is answered", webhook("c=temperature:0&e=change&tC=16", nil, 42001), "200")
     s = sync()
     calls = answerHooks(s, hooks)
@@ -386,7 +412,7 @@ do
     listening[42002] = nil
     OnServerStatusChanged(42002, "OFFLINE")
     local failure = "No free port for the webhooks (tried 42003-42007)"
-    T.eq("no free port at all shows in Connection Status", Properties["Connection Status"], failure)
+    T.eq("no free port at all shows in Driver Status", Properties["Driver Status"], failure)
     T.eq("a webhook reaches nothing", webhook("c=temperature:0&e=change&tC=15"), nil)
     taken[43000] = nil
     OPC.Webhook_Port("43000")

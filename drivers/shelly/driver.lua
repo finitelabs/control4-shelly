@@ -170,7 +170,7 @@ local gWrongDevice = false
 
 local startFollowing, stopFollowing, connectDevice
 
---- Connection Status while another Shelly answers at the driver's address.
+--- Driver Status while another Shelly answers at the driver's address.
 local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
 
 --- @return string
@@ -249,8 +249,11 @@ local UPDATE_FIRMWARE_ACTION = "Update Firmware"
 local RESTART_ACTION = "Restart Device"
 local COIOT_ACTION = "Gen1: Use This Controller for Updates"
 
---- Driver Status apart from a restart the device waits for: Online, or the license's state.
+--- Online, or the license's state, which Driver Status shows in place of the device's.
 local gDriverStatus = nil
+
+--- How the device answers, as Driver Status shows it while the driver is Online.
+local gConnectionStatus = nil
 
 --- Whether the device has settings it applies only once restarted.
 local gRestartNeeded = false
@@ -328,19 +331,30 @@ function showDeviceActions()
 end
 system.onShown = showDeviceActions
 
---- Show Driver Status, with the restart the device waits for while it is Online.
+--- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for.
 --- @param text string|nil Online, or the license's state; nil keeps the last.
 local function showDriverStatus(text)
   gDriverStatus = text or gDriverStatus
   if gDriverStatus == nil then
     return
   end
-  if gDriverStatus == "Online" and gRestartNeeded then
-    local how = battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
-    UpdateProperty("Driver Status", string.format("Online: restart needed (%s to apply)", how))
-  else
+  if gDriverStatus ~= "Online" then
     UpdateProperty("Driver Status", gDriverStatus)
+    return
   end
+  local shown = gConnectionStatus or Connection.STATUS.CONNECTING
+  if gRestartNeeded and (shown == Connection.STATUS.CONNECTED or shown == Connection.STATUS.SLEEPING) then
+    local how = battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
+    shown = string.format("%s: restart needed (%s to apply)", shown, how)
+  end
+  UpdateProperty("Driver Status", shown)
+end
+
+--- Show how the device answers in Driver Status.
+--- @param text string
+local function showConnectionStatus(text)
+  gConnectionStatus = text
+  showDriverStatus()
 end
 
 --- Note whether the device waits for a restart to apply its settings.
@@ -361,7 +375,7 @@ local callbacks = {
     if text == Connection.STATUS.SLEEPING and battery.failure then
       text = battery.failure
     end
-    UpdateProperty("Connection Status", text)
+    showConnectionStatus(text)
     if text:find("^Offline") then
       gLost = true
       startFollowing()
@@ -378,7 +392,7 @@ local callbacks = {
       log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
       gWrongDevice = true
       conn:stop()
-      UpdateProperty("Connection Status", string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
+      showConnectionStatus(string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
       gLost = true
       startFollowing()
       return
@@ -565,6 +579,9 @@ battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
+  onFailure = function(text)
+    showConnectionStatus(text)
+  end,
   onOther = function(path, params, address)
     if path ~= Gen1Connection.ACTION_PATH then
       return false
@@ -850,7 +867,6 @@ function OnDriverLateInit()
       connection:stop()
       battery:stop()
       closeCoiot()
-      UpdateProperty("Connection Status", drivercentral.UNLICENSED_STATUS)
     end
   end)
   --#endif

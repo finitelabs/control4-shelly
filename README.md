@@ -165,7 +165,7 @@ has lights, covers, radiator valves or BLU devices.
    the search can't see, enter its address in **IP Address** instead.
 1. If the Shelly has a password, enter it in **Password**.
 
-**Connection Status** reads `Connected` once the driver reaches the device.
+**Driver Status** reads `Connected` once the driver reaches the device.
 
 To add the rest of the house's Shellys at once, run **Find and Add Shellys** on
 that driver. It adds a driver for each Shelly not yet in the project, named from
@@ -210,11 +210,33 @@ Selects which release channel automatic updates pull from. Default is
 
 #### Driver Status (read-only)
 
-Displays the current status of the driver. When the Shelly has changed settings
-it applies only after a restart, it reads
-`Online: restart needed ('Restart Device' to apply)` (on a battery Shelly,
-`restart the Shelly`) and the driver logs it once; it returns to `Online` once
-the Shelly has restarted.
+Displays the state of the driver and its connection to the device:
+
+- `Connected`: the driver has a live connection.
+- `Connecting`: the driver is opening the connection.
+- `Not configured: pick a Shelly in Device or enter its IP Address`: **IP
+  Address** is blank.
+- `Password Required`: the device has a password and **Password** is blank.
+- `Password Incorrect`: the device refused **Password**. The driver waits for a
+  new password before it tries again.
+- `Too many failed logins, retrying in 60 seconds`: the device is refusing
+  logins for a while after several wrong passwords.
+- `Offline, retrying in N seconds`: the device didn't answer. The wait grows up
+  to 5 minutes between tries.
+- `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
+  waits for it to report; see [Battery Shellys](#battery-shellys).
+- `This Gen1 Shelly (SHSPOT-1) isn't supported`: a Gen1 model this version of
+  the driver doesn't connect to answers at **IP Address**.
+- `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
+  Shelly took the address. The driver stops talking to it and looks for its own
+  device on the network.
+- `No free port for the webhooks (tried N-M)`: a battery Shelly's driver
+  couldn't listen on **Webhook Port** or the next few ports.
+
+When the Shelly has changed settings it applies only after a restart,
+`Connected` and `Sleeping` gain `: restart needed ('Restart Device' to apply)`
+(on a battery Shelly, `restart the Shelly`), and the driver logs it once. It
+goes away once the Shelly has restarted.
 
 #### Driver Version (read-only)
 
@@ -299,28 +321,6 @@ Shows only for a battery Shelly. The port on the controller that the device
 reports to. The driver picks one; change it only if another service on the
 controller uses that port. The device takes the new port the next time it wakes.
 If the port is taken, the driver picks a free one nearby and shows it here.
-
-#### Connection Status (read-only)
-
-Displays the state of the connection to the device:
-
-- `Connected`: the driver has a live connection.
-- `Connecting`: the driver is opening the connection.
-- `Set the IP Address`: **IP Address** is blank.
-- `Password Required`: the device has a password and **Password** is blank.
-- `Password Incorrect`: the device refused **Password**. The driver waits for a
-  new password before it tries again.
-- `Too many failed logins, retrying in 60 seconds`: the device is refusing
-  logins for a while after several wrong passwords.
-- `Offline, retrying in N seconds`: the device didn't answer. The wait grows up
-  to 5 minutes between tries.
-- `Sleeping`: a battery Shelly is asleep. The driver keeps its last readings and
-  waits for it to report; see [Battery Shellys](#battery-shellys).
-- `This Gen1 Shelly (SHSPOT-1) isn't supported`: a Gen1 model this version of
-  the driver doesn't connect to answers at **IP Address**.
-- `A different Shelly (02:00:00:00:C0:DE) answers at this address`: another
-  Shelly took the address. The driver stops talking to it and looks for its own
-  device on the network.
 
 #### Encrypted Connection (read-only)
 
@@ -761,7 +761,7 @@ A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between reports
 and can't keep a connection open. The driver tells one apart the first time it
 connects, then:
 
-- shows `Sleeping` in **Connection Status** while the device sleeps, without
+- shows `Sleeping` in **Driver Status** while the device sleeps, without
   retrying, and keeps showing its last readings;
 - listens on **Webhook Port** for the device's reports;
 - while the device is awake, sets one webhook on it for each reading and alarm
@@ -934,7 +934,7 @@ reports, so the driver can read them only while they are awake. They get:
 Each shows `Battery` and fires Battery Low as a Gen2 battery Shelly does (see
 [Battery Shellys](#battery-shellys)), but these update only when the driver
 reads the device while it is awake: an action URL call carries no battery level.
-Each shows `Sleeping` in **Connection Status** while asleep, keeping its last
+Each shows `Sleeping` in **Driver Status** while asleep, keeping its last
 readings across restarts.
 
 To add one, wake it first: press its button (on a Door/Window, open or close it;
