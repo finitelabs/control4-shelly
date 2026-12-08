@@ -413,8 +413,6 @@ do
     OnServerStatusChanged(42001, "OFFLINE")
     T.eq("a port that stops listening moves to the next", servers[#servers], 42002)
     T.eq("shown", Properties["Webhook Port"], "42002")
-    ShimFireTimers("ShellyWebhookPortRetry")
-    T.truthy("and the one the device still calls is tried again", listening[42001])
     calls = answerHooks(s, hooks)
     T.truthy("and the webhooks follow at once", calls[2].params.urls[1]:find(":42002/shelly", 1, true))
 
@@ -439,6 +437,21 @@ do
     OPC.Webhook_Port("43000")
     T.eq("a port freed again is used", servers[#servers], 43000)
     T.eq("and shown", Properties["Webhook Port"], "43000")
+  end
+
+  T.section("a port that goes offline is taken back once it is free")
+  do
+    for port = 43001, 43004 do
+      taken[port] = nil
+    end
+    listening[43000] = nil
+    taken[43000] = true
+    OnServerStatusChanged(43000, "OFFLINE")
+    T.eq("moves to the next meanwhile", Properties["Webhook Port"], "43001")
+    taken[43000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.eq("and back to the one the device calls once it opens", Properties["Webhook Port"], "43000")
+    T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=14", nil, 43000), "200")
   end
 
   T.section("a device at a new address")

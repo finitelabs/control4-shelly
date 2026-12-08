@@ -439,6 +439,9 @@ function Battery:serverStatus(port, status)
   local current = port == self.listener.port
   self.listener:close(port)
   if current then
+    if port == tonumber(persist:get(PORT_KEY)) then
+      self.reclaim = port
+    end
     local moved = self:_listen(port + 1)
     -- Until its webhooks move, the device calls this port, so it is tried again.
     local old = self:oldPorts()
