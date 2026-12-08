@@ -70,6 +70,15 @@ do
   T.eq("the beta stage takes the beta file", served["firmware-88.zip"], "beta")
   T.eq("and its version", file.version, "1.14.1-rc1")
 
+  local stale = "stale"
+  answers[INDEX.data.SHRGBW2.url] = stale
+  file = settle(host:prepare("SHRGBW2", "stable", function()
+    return false
+  end))
+  T.eq("a download no longer wanted gives nothing", file, nil)
+  T.eq("and leaves the file a newer update serves", served["firmware-88.zip"], "beta")
+  answers[INDEX.data.SHRGBW2.url] = FILE
+
   host:remove()
   T.eq("removed", served["firmware-88.zip"], nil)
   host:remove()

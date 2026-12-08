@@ -320,12 +320,8 @@ function System:_relay()
   self.progress = "Downloading " .. version .. " to the controller"
   self.failed = false
   self:_show()
-  self.host:prepare(self.model, self.updatingStage):next(function(file)
-    if not current() then
-      -- The update ended while the file downloaded. A later hand-off writes its own copy, so this one leaves it.
-      if not self.relayed then
-        self.host:remove()
-      end
+  self.host:prepare(self.model, self.updatingStage, current):next(function(file)
+    if not file or not current() then
       return
     end
     if not self.host:isNewer(file.version or version, self.version) then

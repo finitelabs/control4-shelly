@@ -301,7 +301,6 @@ local virtuals = Virtuals:new(function(method, params)
   --#endif
   return connection:call(method, params)
 end)
--- Named by the device, so a run removes what an earlier one left, and instances never share a file.
 local firmwareHost = FirmwareHost:new("firmware-" .. tostring(C4:GetDeviceID()) .. ".zip")
 local system = System:new(function(method, params)
   return connection:call(method, params)

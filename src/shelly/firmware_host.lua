@@ -2,7 +2,7 @@
 ---
 --- The driver downloads Shelly's official file for the model and writes it into the driver's own www folder, which
 --- the controller's web server serves over plain http at /driver/<driver>/. The device is then pointed at that
---- address. Each driver instance writes a file of its own, and removes it once the update ends.
+--- address, and the file is removed once the update ends.
 
 local log = require("lib.logging")
 local http = require("lib.http")
@@ -20,7 +20,7 @@ FirmwareHost.INDEX_URL = "http://api.shelly.cloud/files/firmware"
 FirmwareHost.MAX_BYTES = 8 * 1024 * 1024
 FirmwareHost.TIMEOUT_S = 120
 
---- @param name string The file's name, the same each run so a run removes what an earlier one left.
+--- @param name string The file's name: one per driver instance, and the same each run so a run removes what an earlier one left.
 --- @return table
 function FirmwareHost:new(name)
   return setmetatable({ name = name }, FirmwareHost)
@@ -79,8 +79,10 @@ end
 --- Download the newest firmware for a model and serve it from the controller.
 --- @param model string|nil The type /shelly gives, as SHRGBW2.
 --- @param stage string|nil "beta" for the beta file, else the stable one.
---- @return table promise Resolves with { url, version }; rejects with a message.
-function FirmwareHost:prepare(model, stage)
+--- @param wanted function|nil Asked once the download ends; false leaves the file alone, as a newer update may be
+--- reading it.
+--- @return table promise Resolves with { url, version }, or nil when no longer wanted; rejects with a message.
+function FirmwareHost:prepare(model, stage, wanted)
   if type(model) ~= "string" or model == "" then
     return deferred.new():reject("the Shelly's model isn't known")
   end
@@ -101,6 +103,9 @@ function FirmwareHost:prepare(model, stage)
           local body = file.body
           if type(body) ~= "string" or body == "" then
             return deferred.new():reject("the download was empty")
+          end
+          if wanted and not wanted() then
+            return nil
           end
           local ok, err = self:_write(body)
           if not ok then

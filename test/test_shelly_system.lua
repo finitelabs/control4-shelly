@@ -281,8 +281,9 @@ do
     function host:serves(model)
       return model == "SHRGBW2"
     end
-    function host:prepare(model, stage)
+    function host:prepare(model, stage, wanted)
       self.prepared[#self.prepared + 1] = model .. " " .. tostring(stage)
+      self.wanted = wanted
       self.pending = deferred.new()
       if answer then
         self.pending:resolve(answer)
@@ -358,8 +359,7 @@ do
   u = relaying(host)
   u:changed("sys", { uptime = 503, update_state = "pending" })
   u:sync({ ver = "1.14.0", model = "SHRGBW2" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
-  host.pending:resolve({ url = "http://10.0.0.1/driver/example/firmware-1.zip", version = "1.14.0" })
-  T.eq("a file that arrives after the update ended is removed", host.removed, 2)
+  T.eq("a file that arrives after the update ended isn't wanted", host.wanted(), false)
 
   host = fakeHost({ url = "http://10.0.0.1/x.zip", version = "1.14.0" })
   u = relaying(host, "SHSW-1")
@@ -414,11 +414,13 @@ do
   host = fakeHost(nil)
   u, sent = relaying(host)
   u:changed("sys", { uptime = 503, update_state = "pending" })
-  local first = host.pending
+  local first, firstWanted = host.pending, host.wanted
   u:sync({ ver = "1.12.1", model = "SHRGBW2" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
   u:update()
   u:changed("sys", { uptime = 5, update_state = "pending" })
   local count = #sent
+  T.eq("an earlier hand-off is no longer wanted", firstWanted(), false)
+  T.eq("the new one is", host.wanted(), true)
   first:resolve({ url = "http://10.0.0.1/old.zip", version = "1.14.0" })
   T.eq("an earlier hand-off's late download doesn't drive the new one", #sent, count)
   T.eq("nor removes its file", host.removed, 1)
