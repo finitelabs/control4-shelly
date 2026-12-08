@@ -374,6 +374,24 @@ do
     T.eq("whose reading reaches its variable before the device is reached", Variables["Temperature C"], "17")
   end
 
+  T.section("after a restart that finds its port still held a moment")
+  do
+    ShimRestartDirector()
+    listening = {}
+    taken[41000] = true
+    local restarted, restartErr = T.capture(function()
+      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+      OnDriverInit()
+    end)
+    T.truthy("loads again", restarted, restartErr)
+    T.truthy("listens on the next port meanwhile", listening[41001])
+    T.falsy("not yet on its own", listening[41000])
+    taken[41000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.truthy("listens on the port the device calls once it is free", listening[41000])
+    T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=18", nil, 41000), "200")
+  end
+
   T.section("a port another service holds")
   do
     ShimLateInit()
@@ -394,6 +412,8 @@ do
     OnServerStatusChanged(42001, "OFFLINE")
     T.eq("a port that stops listening moves to the next", servers[#servers], 42002)
     T.eq("shown", Properties["Webhook Port"], "42002")
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.truthy("and the one the device still calls is tried again", listening[42001])
     calls = answerHooks(s, hooks)
     T.truthy("and the webhooks follow at once", calls[2].params.urls[1]:find(":42002/shelly", 1, true))
 

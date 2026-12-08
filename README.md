@@ -321,6 +321,9 @@ Shows only for a battery Shelly. The port on the controller that the device
 reports to. The driver picks one; change it only if another service on the
 controller uses that port. The device takes the new port the next time it wakes.
 If the port is taken, the driver picks a free one nearby and shows it here.
+Until the device's reports move there at its next wake, the driver keeps trying
+the old port every 15 seconds, since the device still calls it. This covers a
+port held for a moment after a driver update.
 
 #### Encrypted Connection (read-only)
 

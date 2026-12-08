@@ -7,6 +7,8 @@
 -- and a report without it is refused. One with it is the device's wherever it
 -- comes from, so a device that moved to a new address is followed there.
 
+require("drivers-common-public.global.timer")
+
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local Listener = require("shelly.listener")
@@ -31,6 +33,11 @@ local PORT_PROPERTY = "Webhook Port"
 
 --- Ports tried from the one wanted, when it is taken.
 local PORT_TRIES = 5
+
+--- Seconds between tries to listen again on a port the device's webhooks still call: a driver that restarts, as for
+--- an update, may find its own port still held for a moment by the driver it replaces.
+local RETRY_S = 15
+local RETRY_TIMER = "ShellyWebhookPortRetry"
 
 --- Driver Status when no port could be opened.
 local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
@@ -149,6 +156,8 @@ end
 --- @return boolean ok
 function Battery:_listen(first)
   local previous = self.listener.port
+  -- The port the device's webhooks call now, which a sleeping device keeps calling until they are moved.
+  local calling = tonumber(persist:get(PORT_KEY))
   local last = math.min(first + PORT_TRIES - 1, 65535)
   for port = first, last do
     if self.listener:start(port) then
@@ -165,6 +174,9 @@ function Battery:_listen(first)
       if previous ~= 0 and previous ~= port then
         old[#old + 1] = previous
         self:_request()
+      elseif previous == 0 and calling == first and port ~= first then
+        old[#old + 1] = first
+        self:_retryOld()
       end
       self:_setOldPorts(old)
       if port ~= tonumber(persist:get(PORT_KEY)) then
@@ -183,6 +195,18 @@ function Battery:_listen(first)
   end
   self.failure = string.format(LISTEN_FAILED, first, last)
   log:warn("Could not listen for the Shelly's webhooks on ports %d-%d", first, last)
+  if calling == first then
+    local old = self:oldPorts()
+    local kept = false
+    for _, p in ipairs(old) do
+      kept = kept or p == first
+    end
+    if not kept then
+      old[#old + 1] = first
+      self:_setOldPorts(old)
+    end
+    self:_retryOld()
+  end
   if not self.connection:isConnected() then
     self.opts.onFailure(self.failure)
   end
@@ -411,17 +435,43 @@ function Battery:serverStatus(port, status)
   log:warn("Stopped listening on port %d for the Shelly's webhooks: %s", port, tostring(status))
   local current = port == self.listener.port
   self.listener:close(port)
-  if not current then
-    local old = {}
-    for _, p in ipairs(self:oldPorts()) do
-      if p ~= port then
-        old[#old + 1] = p
+  if current then
+    local moved = self:_listen(port + 1)
+    -- Until its webhooks move, the device calls this port, so it is tried again.
+    local old = self:oldPorts()
+    local kept = false
+    for _, p in ipairs(old) do
+      kept = kept or p == port
+    end
+    if not kept then
+      old[#old + 1] = port
+      self:_setOldPorts(old)
+    end
+    if moved then
+      self:setUp()
+    end
+  end
+  self:_retryOld()
+end
+
+--- @private
+--- Listen again, a while from now, on each port the device's webhooks may still call that isn't open.
+function Battery:_retryOld()
+  SetTimer(RETRY_TIMER, RETRY_S * ONE_SECOND, function()
+    if not self.battery then
+      return
+    end
+    local closed = false
+    for _, port in ipairs(self:oldPorts()) do
+      if not self.listener.ports[port] then
+        local open = self.listener.port == 0 and self:_listen(port) or self.listener:open(port)
+        closed = closed or not open
       end
     end
-    self:_setOldPorts(old)
-  elseif self:_listen(port + 1) then
-    self:setUp()
-  end
+    if closed then
+      self:_retryOld()
+    end
+  end)
 end
 
 --- Stop listening.
