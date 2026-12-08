@@ -1,5 +1,6 @@
 -- Tests for src/shelly/link.lua: the generation known or asked, the probe retried while the
--- device doesn't answer, and calls and fields going to the connection in use.
+-- device doesn't answer, fast first contact with a device that sleeps, and calls and fields going to
+-- the connection in use.
 --
 -- Run from the driver root:
 --   make test
@@ -11,10 +12,17 @@ require("c4_shim")
 require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
+local persist = require("lib.persist")
 local Link = require("shelly.link")
 
+--- The driver got through to its device at `host` before, as a saved generation alone doesn't tell.
+local function reachedAt(host)
+  persist:set("ShellyReachedHost", host)
+end
+
 local function fake(name)
-  local c = { name = name, configured = {}, stopped = 0, connected = false, info = { app = name } }
+  local c =
+    { name = name, configured = {}, stopped = 0, connects = 0, refreshes = 0, connected = false, info = { app = name } }
   c.opts = { onStatus = function() end }
   function c:say(text)
     self.opts.onStatus(text, text == "Connected")
@@ -24,6 +32,12 @@ local function fake(name)
   end
   function c:stop()
     self.stopped = self.stopped + 1
+  end
+  function c:connect()
+    self.connects = self.connects + 1
+  end
+  function c:refresh()
+    self.refreshes = self.refreshes + 1
   end
   function c:isConnected()
     return self.connected
@@ -35,6 +49,7 @@ local function fake(name)
 end
 
 local function harness()
+  persist:delete("ShellyReachedHost")
   local h = { gen2 = fake("gen2"), gen1 = fake("gen1"), probes = {}, gens = {} }
   h.link = Link:new({
     gen2 = h.gen2,
@@ -44,9 +59,9 @@ local function harness()
     onGen = function(gen)
       h.gens[#h.gens + 1] = gen
     end,
-    probe = function(host)
+    probe = function(host, timeout)
       local d = deferred.new()
-      h.probes[#h.probes + 1] = { host = host, d = d }
+      h.probes[#h.probes + 1] = { host = host, timeout = timeout, d = d }
       return d
     end,
   })
@@ -61,6 +76,7 @@ T.eq("anything else is unknown", Link.genOf({}), nil)
 T.section("a known generation is used without asking")
 do
   local h = harness()
+  reachedAt("192.0.2.21")
   h.link:configure("192.0.2.21", "pw", nil, 1, "owner")
   T.eq("no probe", #h.probes, 0)
   T.eq("Gen1 configured with the login", h.gen1.configured[1], { "192.0.2.21", "pw", "owner" })
@@ -70,6 +86,7 @@ do
     result = r
   end)
   T.eq("calls go to it", result, "gen1:Switch.Set")
+  reachedAt("192.0.2.22")
   h.link:configure("192.0.2.22", "", 7443, 2)
   T.eq("Gen2 configured with its TLS port", h.gen2.configured[1], { "192.0.2.22", "", 7443 })
   T.truthy("and Gen1 stopped", h.gen1.stopped > 0)
@@ -112,6 +129,7 @@ end
 T.section("a saved Gen1 connection that finds no Gen1 device asks again, and moves to Gen2")
 do
   local h = harness()
+  reachedAt("192.0.2.21")
   h.link:configure("192.0.2.21", "", nil, 1)
   T.eq("no probe while the generation is known", #h.probes, 0)
   h.gen1.onRefused()
@@ -128,6 +146,7 @@ end
 T.section("a saved Gen2 connection that keeps failing asks again, and moves to Gen1")
 do
   local h = harness()
+  reachedAt("192.0.2.21")
   h.link:configure("192.0.2.21", "", nil, 2)
   h.gen2:say("Offline, retrying in 5 seconds")
   h.gen2:say("Connecting")
@@ -145,6 +164,7 @@ end
 T.section("a connect between failures starts the count again, and a failed check isn't retried")
 do
   local h = harness()
+  reachedAt("192.0.2.21")
   h.link:configure("192.0.2.21", "", nil, 2)
   h.gen2:say("Offline, retrying in 5 seconds")
   h.gen2:say("Offline, retrying in 10 seconds")
@@ -161,6 +181,121 @@ do
   h.gen2:say("Offline, retrying in 160 seconds")
   h.probes[#h.probes].d:resolve({ gen = 2 })
   T.eq("the same generation stays", #h.gen2.configured, 1)
+end
+
+T.section("until it first answers, a device at a new address is asked every second, and connected when it does")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local h = harness()
+  h.link:configure("192.0.2.21", "")
+  T.eq("asked with a short wait", h.probes[1].timeout, 3)
+  for i = 1, 4 do
+    h.probes[i].d:reject({ code = 0, error = "timeout" })
+    ShimFireTimers()
+  end
+  T.eq("asked again after each miss", #h.probes, 5)
+  T.eq("without the wait growing", h.link.probeDelay, 5)
+
+  h.gen2:say("Offline, retrying in 20 seconds")
+  h.probes[5].d:resolve({ gen = 3, id = "shellyhtg3-02000000c0de", sleep_mode = true })
+  T.eq("an awake Gen2+ device is connected at once", h.gen2.connects, 1)
+  T.truthy("and asked again until the connection gets through", Timer["LProbe"] ~= nil)
+  h.gen2:say("Connecting")
+  ShimFireTimers()
+  h.probes[6].d:resolve({ gen = 3 })
+  T.eq("a connect under way is left to finish", h.gen2.connects, 1)
+  h.gen2.connected = true
+  h.gen2:say("Connected")
+  ShimFireTimers()
+  T.eq("not asked once it is connected", #h.probes, 6)
+
+  h.gen2.connected = false
+  h.gen2:say("Offline, retrying in 5 seconds")
+  h.link:refresh()
+  T.eq("a device reached once isn't asked fast again", #h.probes, 6)
+  ShimSetClock(nil)
+end
+
+T.section("a sleeping Gen1 device found fast is asked until its connection gets through")
+do
+  local h = harness()
+  h.link:configure("192.0.2.70", "")
+  h.probes[1].d:resolve({ type = "SHDW-2", sleep_mode = true })
+  T.eq("moves to Gen1, which connects", #h.gen1.configured, 1)
+  h.gen1:say("Offline, retrying in 5 seconds")
+  ShimFireTimers("LProbe")
+  T.eq("asked again after it fell asleep mid-read", #h.probes, 2)
+  h.probes[2].d:resolve({ type = "SHDW-2", sleep_mode = true })
+  T.eq("and connected again while it is awake", h.gen1.connects, 1)
+  h.gen1:say("Offline, retrying in 10 seconds")
+  h.gen1:say("Offline, retrying in 20 seconds")
+  ShimFireTimers("LProbe")
+  T.eq("its failed connects don't end the fast asking", #h.probes, 3)
+  h.probes[3].d:reject({ code = 0, error = "timeout" })
+  T.truthy("which goes on", Timer["LProbe"] ~= nil)
+end
+
+T.section("after 10 minutes the asking slows again, and Refresh Device asks fast once more")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local h = harness()
+  h.link:configure("192.0.2.21", "")
+  now = now + 601 * 1000
+  h.probes[1].d:reject({ code = 0, error = "timeout" })
+  T.eq("the wait doubles again", h.link.probeDelay, 10)
+  ShimFireTimers()
+  T.eq("with the usual timeout", h.probes[2].timeout, 5)
+  h.link:refresh()
+  T.eq("Refresh Device asks at once", h.probes[3].timeout, 3)
+  T.eq("and refreshes the connection", h.gen2.refreshes, 1)
+  ShimSetClock(nil)
+end
+
+T.section("a device reached before isn't asked fast")
+do
+  local h = harness()
+  reachedAt("192.0.2.21")
+  h.link:configure("192.0.2.21", "", nil, 1)
+  h.link:refresh()
+  T.eq("no probe", #h.probes, 0)
+end
+
+T.section("a generation saved before the driver got through still asks fast, and stops at a login")
+do
+  local h = harness()
+  h.link:configure("192.0.2.70", "", nil, 1)
+  T.eq("asked fast though the generation is known", h.probes[1].timeout, 3)
+  h.gen1:say("Password required")
+  h.probes[1].d:resolve({ type = "SHDW-2", auth = true })
+  T.eq("not connected again past the login", h.gen1.connects, 0)
+  T.falsy("and not asked again until the login changes", Timer["LProbe"] ~= nil)
+  h.link:configure("192.0.2.70", "pw", nil, 1)
+  T.eq("a new password asks fast again", #h.probes, 2)
+  h.gen1.connected = true
+  h.gen1:say("Connected")
+  T.eq("the address is kept as reached", persist:get("ShellyReachedHost"), "192.0.2.70")
+end
+
+T.section("a refused Gen1 connection found fast moves once, then only connects")
+do
+  local h = harness()
+  h.link:configure("192.0.2.70", "", nil, 1)
+  h.gen1:say("Offline, retrying in 5 seconds")
+  h.gen1.onRefused()
+  local p = h.probes[#h.probes]
+  p.d:resolve({ type = "SHDW-2" })
+  local configured = #h.gen1.configured
+  h.gen1:say("Connecting")
+  ShimFireTimers("LProbe")
+  h.probes[#h.probes].d:resolve({ type = "SHDW-2" })
+  T.eq("a read under way isn't started over", #h.gen1.configured, configured)
+  T.eq("nor connected again", h.gen1.connects, 0)
 end
 
 T.finish()
