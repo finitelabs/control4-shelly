@@ -37,6 +37,12 @@ local STATUS = Connection.STATUS
 --- Persist key for the CoIoT peer a sleeping device is to take at its next wake: { peer, mac }, so only that device takes it.
 local PENDING_PEER_KEY = "ShellyGen1PendingPeer"
 
+--- @param mac any
+--- @return string
+local function macKey(mac)
+  return (tostring(mac or ""):upper():gsub("[:%-]", ""))
+end
+
 --- Seconds between reconnects, doubling up to the cap.
 local RECONNECT_FIRST_S = 5
 local RECONNECT_CAP_S = 300
@@ -91,7 +97,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 --- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
 
 --- Create a connection.
---- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil }
+--- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil, knownMac?: fun(): string|nil }
 --- @return ShellyGen1Connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -881,7 +887,8 @@ function Gen1Connection:useForCoiot()
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
   if peer and self.sleepy then
     -- A sleeping device is set while it is awake, and restarted then to take it.
-    persist:set(PENDING_PEER_KEY, { peer = peer, mac = tostring(self.shelly.mac or ""):upper() })
+    local mac = self.shelly.mac or (self.opts.knownMac and self.opts.knownMac())
+    persist:set(PENDING_PEER_KEY, { peer = peer, mac = macKey(mac) })
     if self.connected then
       self:_wokeForCoiot()
     else
@@ -909,7 +916,7 @@ end
 --- peer at this controller set before.
 function Gen1Connection:_wokeForCoiot()
   local pending = persist:get(PENDING_PEER_KEY)
-  if type(pending) ~= "table" or pending.mac == "" or pending.mac ~= tostring(self.shelly.mac or ""):upper() then
+  if type(pending) ~= "table" or pending.mac == "" or pending.mac ~= macKey(self.shelly.mac) then
     -- Asked for another device than the one that answers at this address now.
     pending = nil
   end

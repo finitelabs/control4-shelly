@@ -546,6 +546,10 @@ connection = Link:new({
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
     coiotPeer = coiotPeer,
+    -- The device's MAC before the connection has read it, as after a driver restart.
+    knownMac = function()
+      return persist:get(MAC_PERSIST_KEY)
+    end,
     onPeer = function(text)
       UpdateProperty("CoIoT Peer", text)
     end,
