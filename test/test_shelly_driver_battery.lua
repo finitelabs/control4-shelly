@@ -456,6 +456,23 @@ do
     T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=14", nil, 43000), "200")
   end
 
+  T.section("ports that fail one after another: the first, which the device calls, is the one taken back")
+  do
+    OPC.Webhook_Port("46000")
+    listening[46000] = nil
+    taken[46000] = true
+    OnServerStatusChanged(46000, "OFFLINE")
+    T.eq("on the next meanwhile", Properties["Webhook Port"], "46001")
+    listening[46001] = nil
+    taken[46001] = true
+    OnServerStatusChanged(46001, "OFFLINE")
+    T.eq("and the next", Properties["Webhook Port"], "46002")
+    taken[46000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.eq("the device's own is taken back", Properties["Webhook Port"], "46000")
+    T.falsy("one tried in between isn't", listening[46001])
+  end
+
   T.section("a port the installer picks wins over one waiting to be taken back")
   do
     listening[43000] = nil

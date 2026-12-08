@@ -442,19 +442,21 @@ function Battery:serverStatus(port, status)
   local current = port == self.listener.port
   self.listener:close(port)
   if current then
-    if port == tonumber(persist:get(PORT_KEY)) then
-      self.reclaim = port
-    end
+    -- The port the device calls: the first of a run of ports that failed one after another, not the ones tried since.
+    local calling = self.reclaim or tonumber(persist:get(PORT_KEY))
     local moved = self:_listen(port + 1)
-    -- Until its webhooks move, the device calls this port, so it is tried again.
-    local old = self:oldPorts()
-    local kept = false
-    for _, p in ipairs(old) do
-      kept = kept or p == port
-    end
-    if not kept then
-      old[#old + 1] = port
-      self:_setOldPorts(old)
+    if port == calling then
+      self.reclaim = port
+      -- Until its webhooks move, the device calls this port, so it is tried again.
+      local old = self:oldPorts()
+      local kept = false
+      for _, p in ipairs(old) do
+        kept = kept or p == port
+      end
+      if not kept then
+        old[#old + 1] = port
+        self:_setOldPorts(old)
+      end
     end
     if moved then
       self:setUp()
