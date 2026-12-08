@@ -579,9 +579,7 @@ battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
-  onFailure = function(text)
-    showConnectionStatus(text)
-  end,
+  onFailure = showConnectionStatus,
   onOther = function(path, params, address)
     if path ~= Gen1Connection.ACTION_PATH then
       return false
