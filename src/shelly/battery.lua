@@ -6,12 +6,6 @@
 -- Every webhook carries the driver's key, a random one kept across restarts,
 -- and a report without it is refused. One with it is the device's wherever it
 -- comes from, so a device that moved to a new address is followed there.
---
--- A sleeping device keeps calling the port it was given until its next wake,
--- so the driver keeps that port. When it can't open it, as for 15-20 s after a
--- driver update while the controller still holds it, the driver listens on the
--- next free port meanwhile, keeps the device's port among the old ports, and
--- tries it again every RETRY_S until it opens (_retryOld, _reclaim).
 
 require("drivers-common-public.global.timer")
 
@@ -41,7 +35,7 @@ local PORT_PROPERTY = "Webhook Port"
 local PORT_TRIES = 5
 
 --- Seconds between tries to listen again on a port the device's webhooks still call: a driver that restarts, as for
---- an update, may find its own port still held for a moment by the driver it replaces.
+--- an update, may find its own port still held for 15-20 s by the driver it replaces.
 local RETRY_S = 15
 local RETRY_TIMER = "ShellyWebhookPortRetry"
 
