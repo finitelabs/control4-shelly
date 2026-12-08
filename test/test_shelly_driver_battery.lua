@@ -376,60 +376,23 @@ do
 
   T.section("after a restart that finds its port still held a moment")
   do
-    local now = 5000000
-    ShimSetClock(function()
-      return now
-    end)
     ShimRestartDirector()
     listening = {}
     taken[41000] = true
     local restarted, restartErr = T.capture(function()
       F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
       OnDriverInit()
-      ShimLateInit()
     end)
     T.truthy("loads again", restarted, restartErr)
-    socket().offline(socket())
-    T.falsy("doesn't move to another port", listening[41001])
-    T.eq("keeps the device's port", Properties["Webhook Port"], "41000")
-    T.eq("and says it waits for it", Properties["Driver Status"], "Waiting for port 41000 for the webhooks")
-    now = now + 5000
-    ShimFireTimers("ShellyWebhookPortWait")
+    T.truthy("listens on the next port meanwhile", listening[41001])
+    T.falsy("not yet on its own", listening[41000])
+    ShimFireTimers("ShellyWebhookPortRetry")
     T.falsy("a try while it is still held takes nothing", listening[41000])
     taken[41000] = nil
-    now = now + 5000
-    ShimFireTimers("ShellyWebhookPortWait")
-    T.truthy("listens on it once it is free", listening[41000])
-    T.eq("Driver Status shows the device asleep again", Properties["Driver Status"], "Sleeping")
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.truthy("listens on the port the device calls once it is free", listening[41000])
     T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=18", nil, 41000), "200")
-    ShimSetClock(nil)
-  end
-
-  T.section("after a restart that finds its port held for more than a minute")
-  do
-    local now = 6000000
-    ShimSetClock(function()
-      return now
-    end)
-    ShimRestartDirector()
-    listening = {}
-    taken[41000] = true
-    T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-      ShimLateInit()
-    end)
-    for _ = 1, 11 do
-      now = now + 5000
-      ShimFireTimers("ShellyWebhookPortWait")
-    end
-    T.falsy("waits up to a minute", listening[41001])
-    now = now + 5000
-    ShimFireTimers("ShellyWebhookPortWait")
-    T.truthy("then moves to the next free port", listening[41001])
-    T.eq("and shows it", Properties["Webhook Port"], "41001")
-    taken[41000] = nil
-    ShimSetClock(nil)
+    T.eq("and is the driver's again, so the device's webhooks needn't move", Properties["Webhook Port"], "41000")
   end
 
   T.section("a port another service holds")
@@ -476,6 +439,49 @@ do
     OPC.Webhook_Port("43000")
     T.eq("a port freed again is used", servers[#servers], 43000)
     T.eq("and shown", Properties["Webhook Port"], "43000")
+  end
+
+  T.section("a port that goes offline is taken back once it is free")
+  do
+    for port = 43001, 43004 do
+      taken[port] = nil
+    end
+    listening[43000] = nil
+    taken[43000] = true
+    OnServerStatusChanged(43000, "OFFLINE")
+    T.eq("moves to the next meanwhile", Properties["Webhook Port"], "43001")
+    taken[43000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.eq("and back to the one the device calls once it opens", Properties["Webhook Port"], "43000")
+    T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=14", nil, 43000), "200")
+  end
+
+  T.section("ports that fail one after another: the first, which the device calls, is the one taken back")
+  do
+    OPC.Webhook_Port("46000")
+    listening[46000] = nil
+    taken[46000] = true
+    OnServerStatusChanged(46000, "OFFLINE")
+    T.eq("on the next meanwhile", Properties["Webhook Port"], "46001")
+    listening[46001] = nil
+    taken[46001] = true
+    OnServerStatusChanged(46001, "OFFLINE")
+    T.eq("and the next", Properties["Webhook Port"], "46002")
+    taken[46000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.eq("the device's own is taken back", Properties["Webhook Port"], "46000")
+    T.falsy("one tried in between isn't", listening[46001])
+  end
+
+  T.section("a port the installer picks wins over one waiting to be taken back")
+  do
+    listening[43000] = nil
+    taken[43000] = true
+    OnServerStatusChanged(43000, "OFFLINE")
+    OPC.Webhook_Port("44000")
+    taken[43000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.eq("the installer's port stays", Properties["Webhook Port"], "44000")
   end
 
   T.section("a device at a new address")

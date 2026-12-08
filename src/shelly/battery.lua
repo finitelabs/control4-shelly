@@ -11,7 +11,6 @@ require("drivers-common-public.global.timer")
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
-local Connection = require("shelly.connection")
 local Listener = require("shelly.listener")
 local Wake = require("shelly.wake")
 
@@ -35,15 +34,10 @@ local PORT_PROPERTY = "Webhook Port"
 --- Ports tried from the one wanted, when it is taken.
 local PORT_TRIES = 5
 
---- At start, a port the device's webhooks call that is taken is tried again this often, and for this long, before the
---- driver moves to the next free one: after a driver update the controller holds the port a while for the driver it
---- replaced.
-local WAIT_S = 5
-local WAIT_LIMIT_S = 60
-local WAIT_TIMER = "ShellyWebhookPortWait"
-
---- Driver Status while waiting for that port.
-local WAITING = "Waiting for port %d for the webhooks"
+--- Seconds between tries to listen again on a port the device's webhooks still call: a driver that restarts, as for
+--- an update, may find its own port still held for a moment by the driver it replaces.
+local RETRY_S = 15
+local RETRY_TIMER = "ShellyWebhookPortRetry"
 
 --- Driver Status when no port could be opened.
 local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
@@ -56,7 +50,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
 --- @field failure string|nil What Driver Status shows while no port could be opened.
---- @field waitUntil number|nil When waiting for the port at start ends, in ms; nil when not waiting.
+--- @field reclaim integer|nil The port the device calls, taken back once free after the driver started without it.
 --- @field listener ShellyListener
 --- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
 --- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onFailure: fun(text: string), onOther?: fun(path: string, params: table, address: string): boolean }
@@ -150,6 +144,20 @@ function Battery:_setOldPorts(ports)
   end
 end
 
+--- @private
+--- Keep a port among those the device's webhooks may still call, once.
+--- @param port integer
+function Battery:_keepOld(port)
+  local old = self:oldPorts()
+  for _, p in ipairs(old) do
+    if p == port then
+      return
+    end
+  end
+  old[#old + 1] = port
+  self:_setOldPorts(old)
+end
+
 --- @return string base The listener's URL, as http://192.0.2.1:41234.
 function Battery:base()
   return string.format("http://%s:%d", tostring(self.opts.controllerAddress()), self:port())
@@ -160,19 +168,11 @@ end
 --- they have moved, since a sleeping device still calls it; when no new port opens, it stays the driver's.
 --- @private
 --- @param first integer
---- @param wait? boolean At start, wait for the first port a while if it is taken instead of moving.
 --- @return boolean ok
-function Battery:_listen(first, wait)
+function Battery:_listen(first)
   local previous = self.listener.port
-  if wait and previous == 0 and not self.listener:start(first) then
-    self:_wait(first)
-    return false
-  end
-  local waited = self.waitUntil ~= nil
-  if waited then
-    self.waitUntil = nil
-    CancelTimer(WAIT_TIMER)
-  end
+  -- The port the device's webhooks call now, which a sleeping device keeps calling until they are moved.
+  local calling = tonumber(persist:get(PORT_KEY))
   local last = math.min(first + PORT_TRIES - 1, 65535)
   for port = first, last do
     if self.listener:start(port) then
@@ -186,19 +186,25 @@ function Battery:_listen(first, wait)
           old[#old + 1] = p
         end
       end
+      local keepFirst = false
       if previous ~= 0 and previous ~= port then
         old[#old + 1] = previous
         self:_request()
+      elseif previous == 0 and calling == first and port ~= first then
+        -- Taken back once free, so the device's reports needn't move.
+        self.reclaim = first
+        keepFirst = true
       end
       self:_setOldPorts(old)
+      if keepFirst then
+        self:_keepOld(first)
+        self:_retryOld()
+      end
       if port ~= tonumber(persist:get(PORT_KEY)) then
         persist:set(PORT_KEY, port)
         self:_request()
       end
       UpdateProperty(PORT_PROPERTY, tostring(port))
-      if waited and self.battery and not self.connection:isConnected() then
-        self.opts.onFailure(Connection.STATUS.SLEEPING)
-      end
       return true
     end
   end
@@ -210,33 +216,14 @@ function Battery:_listen(first, wait)
   end
   self.failure = string.format(LISTEN_FAILED, first, last)
   log:warn("Could not listen for the Shelly's webhooks on ports %d-%d", first, last)
+  if calling == first then
+    self:_keepOld(first)
+    self:_retryOld()
+  end
   if not self.connection:isConnected() then
     self.opts.onFailure(self.failure)
   end
   return false
-end
-
---- @private
---- Try the port again every WAIT_S until WAIT_LIMIT_S after it was first found taken, then move to the next free one.
---- @param port integer
-function Battery:_wait(port)
-  if not self.waitUntil then
-    self.waitUntil = C4:GetTime() + WAIT_LIMIT_S * 1000
-    log:info("Port %d is taken; trying it again for up to %d s", port, WAIT_LIMIT_S)
-  end
-  self.failure = string.format(WAITING, port)
-  if not self.connection:isConnected() then
-    self.opts.onFailure(self.failure)
-  end
-  SetTimer(WAIT_TIMER, WAIT_S * ONE_SECOND, function()
-    if not (self.battery or self.serving) or self.listener.port ~= 0 then
-      self.waitUntil = nil
-      return
-    end
-    if self:_listen(port, C4:GetTime() < self.waitUntil) then
-      self:setUp()
-    end
-  end)
 end
 
 --- @private
@@ -246,8 +233,8 @@ function Battery:_apply(battery)
   SetPropertyVisible(PORT_PROPERTY, battery)
   if battery then
     UpdateProperty(PORT_PROPERTY, tostring(self:port()))
-    if self.listener.port ~= self:port() and not self.waitUntil then
-      self:_listen(self:port(), true)
+    if self.listener.port ~= self:port() then
+      self:_listen(self:port())
     end
     for _, port in ipairs(self:oldPorts()) do
       self.listener:open(port)
@@ -266,8 +253,8 @@ end
 --- @return boolean open Whether the listener is open.
 function Battery:serve(on)
   self.serving = on == true
-  if self.serving and self.listener.port == 0 and not self.waitUntil then
-    self:_listen(self:port(), true)
+  if self.serving and self.listener.port == 0 then
+    self:_listen(self:port())
   elseif not self.serving and not self.battery then
     self.listener:stop()
   end
@@ -324,6 +311,7 @@ function Battery:setUp()
     end
     if self.requests == asked then
       self.pending = false
+      self.reclaim = nil
       for _, port in ipairs(self:oldPorts()) do
         if port ~= self.listener.port then
           self.listener:close(port)
@@ -440,10 +428,12 @@ function Battery:setPort(value)
     end
     return
   end
-  if port == tonumber(persist:get(PORT_KEY)) and (self.listener.port == port or not self.battery or self.waitUntil) then
+  if port == tonumber(persist:get(PORT_KEY)) and (self.listener.port == port or not self.battery) then
     return
   end
   persist:set(PORT_KEY, port)
+  -- The installer's port wins over one the driver was waiting to take back.
+  self.reclaim = nil
   if self.battery then
     self:_listen(port)
     self:_request()
@@ -461,23 +451,82 @@ function Battery:serverStatus(port, status)
   log:warn("Stopped listening on port %d for the Shelly's webhooks: %s", port, tostring(status))
   local current = port == self.listener.port
   self.listener:close(port)
-  if not current then
-    local old = {}
-    for _, p in ipairs(self:oldPorts()) do
-      if p ~= port then
-        old[#old + 1] = p
+  if current then
+    -- The port the device calls: the first of a run of ports that failed one after another, not the ones tried since.
+    local calling = self.reclaim or tonumber(persist:get(PORT_KEY))
+    local moved = self:_listen(port + 1)
+    if port == calling then
+      self.reclaim = port
+      -- Until its webhooks move, the device calls this port, so it is tried again.
+      self:_keepOld(port)
+    end
+    if moved then
+      self:setUp()
+    end
+  end
+  self:_retryOld()
+end
+
+--- @private
+--- Make the port the device calls the driver's again, once it is free, keeping the one used meanwhile open until the
+--- device's reports are set again.
+--- @param port integer
+--- @return boolean ok
+function Battery:_reclaim(port)
+  local meanwhile = self.listener.port
+  if not self.listener:start(port) then
+    return false
+  end
+  self.reclaim = nil
+  local old = {}
+  for _, p in ipairs(self:oldPorts()) do
+    if p ~= port and p ~= meanwhile then
+      old[#old + 1] = p
+    end
+  end
+  if meanwhile ~= 0 and meanwhile ~= port then
+    old[#old + 1] = meanwhile
+  end
+  self:_setOldPorts(old)
+  persist:set(PORT_KEY, port)
+  UpdateProperty(PORT_PROPERTY, tostring(port))
+  self.failure = nil
+  log:info("Port %d is free again; the webhooks keep it", port)
+  self:_request()
+  return true
+end
+
+--- @private
+--- Listen again, a while from now, on each port the device's webhooks may still call that isn't open.
+function Battery:_retryOld()
+  SetTimer(RETRY_TIMER, RETRY_S * ONE_SECOND, function()
+    if not self.battery then
+      return
+    end
+    local closed = false
+    for _, port in ipairs(self:oldPorts()) do
+      if not self.listener.ports[port] then
+        local open
+        if port == self.reclaim then
+          open = self:_reclaim(port)
+        elseif self.listener.port == 0 then
+          open = self:_listen(port) and self.listener.port == port
+        else
+          open = self.listener:open(port)
+        end
+        closed = closed or not open
       end
     end
-    self:_setOldPorts(old)
-  elseif self:_listen(port + 1) then
-    self:setUp()
-  end
+    if closed then
+      self:_retryOld()
+    end
+  end)
 end
 
 --- Stop listening.
 function Battery:stop()
-  CancelTimer(WAIT_TIMER)
-  self.waitUntil = nil
+  CancelTimer(RETRY_TIMER)
+  self.reclaim = nil
   self.listener:stop()
 end
 
