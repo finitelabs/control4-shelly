@@ -27,11 +27,15 @@ local deferred = require("deferred")
 local JSON = require("JSON")
 local log = require("lib.logging")
 local http = require("lib.http")
+local persist = require("lib.persist")
 local Gen1 = require("shelly.gen1")
 local Connection = require("shelly.connection")
 local Wake = require("shelly.wake")
 
 local STATUS = Connection.STATUS
+
+--- Persist key for the CoIoT peer a sleeping device is to take at its next wake.
+local PENDING_PEER_KEY = "ShellyGen1PendingPeer"
 
 --- Seconds between reconnects, doubling up to the cap.
 local RECONNECT_FIRST_S = 5
@@ -116,6 +120,7 @@ function Gen1Connection:new(opts)
   instance.coiotPayload = nil
   instance.coiotHeard = false
   instance.sleepy = false
+  instance.waking = false
   instance.pressExpected, instance.pressReadAt = {}, {}
   instance.reports = 0
   return instance
@@ -201,6 +206,7 @@ end
 
 --- @private
 function Gen1Connection:_failed(err)
+  self.waking = false
   if self.sleepy and Select(err, "code") ~= 401 then
     log:debug("%s is asleep: %s", self.host, tostring(Select(err, "message")))
     self:_drop()
@@ -285,6 +291,7 @@ function Gen1Connection:_connected(shelly, settings, raw)
   self.raw = raw
   self.knownHost = self.host
   self.awaitingMode = nil
+  self.waking = false
   self.connected = true
   self.readFailures = 0
   self.delay = RECONNECT_FIRST_S
@@ -303,6 +310,8 @@ function Gen1Connection:_connected(shelly, settings, raw)
     self:_setUpCoiot()
     -- The driver's own action URLs follow a new controller address or port.
     self:setUpActions(false)
+  else
+    self:_wokeForCoiot()
   end
 end
 
@@ -771,11 +780,20 @@ end
 --- @param data string
 --- @param address string
 function Gen1Connection:coiot(data, address)
-  if not self.connected or address ~= self:_address() then
+  if address ~= self:_address() then
     return
   end
   local payload = Gen1.coapPayload(data)
   if not payload then
+    return
+  end
+  if not self.connected then
+    -- A sleeping device that sends to this controller says it woke; read it before it sleeps again.
+    if self.sleepy and not self.waking then
+      self.coiotPayload = payload
+      self.waking = true
+      self:wake()
+    end
     return
   end
   if self.opts.onHeard then
@@ -856,7 +874,19 @@ end
 --- so other systems reading it lose its pushed changes; it takes the peer at its next restart.
 --- @return boolean started False when not connected or the driver has no CoIoT listener.
 function Gen1Connection:useForCoiot()
-  local peer = self.connected and self.opts.coiotPeer and self.opts.coiotPeer() or nil
+  local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
+  if peer and self.sleepy then
+    -- A sleeping device is set while it is awake, and restarted then to take it.
+    persist:set(PENDING_PEER_KEY, peer)
+    if self.connected then
+      self:_wokeForCoiot()
+    else
+      log:print("The Shelly is asleep: it takes %s as its CoIoT peer at its next wake", peer)
+      self:_showPeer(peer .. ", at its next wake")
+    end
+    return true
+  end
+  peer = self.connected and peer or nil
   if not peer then
     return false
   end
@@ -868,6 +898,37 @@ function Gen1Connection:useForCoiot()
     end
   end)
   return true
+end
+
+--- @private
+--- A sleeping device woke: set the CoIoT peer the installer asked for and restart it so it takes it, and listen for a
+--- peer at this controller set before.
+function Gen1Connection:_wokeForCoiot()
+  local pending = persist:get(PENDING_PEER_KEY)
+  local current = tostring(Select(self.settings, "coiot", "peer") or "")
+  if pending == nil and current == "" then
+    self:_showPeer()
+    return
+  end
+  -- Opens the listener, which a peer at this controller sends to.
+  local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
+  if pending == nil or peer == nil then
+    self:_showPeer()
+    return
+  end
+  local generation = self.generation
+  self:_setPeer(peer):next(function(settings)
+    if not settings or generation ~= self.generation then
+      return
+    end
+    persist:delete(PENDING_PEER_KEY)
+    log:print("This Shelly's CoIoT peer is now %s; restarting it to take it", peer)
+    self:_showPeer(peer)
+    self:_get("/reboot"):next(nil, function(err)
+      log:warn("Could not restart the Shelly; restart it to take its CoIoT peer: %s", tostring(Select(err, "message")))
+      self:_showPeer(peer .. ", after a restart")
+    end)
+  end)
 end
 
 --- Whether an action is one that says an output, a cover or a button changed.
