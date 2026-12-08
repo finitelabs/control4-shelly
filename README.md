@@ -777,8 +777,8 @@ connects, then:
 To add a battery Shelly, pick it in **Device** or type its **IP Address**, then
 wake it: press its button. For 10 minutes after the address is set, until it
 first answers, the driver asks the device every second and connects the moment
-it is awake. If the 10 minutes pass first, wake it again and pick **Refresh
-Device**. Press the button again after changing **Webhook Port** or the device's
+it is awake. If the 10 minutes pass first, pick **Refresh Device**, then wake it
+again. Press the button again after changing **Webhook Port** or the device's
 profile, or wait for its next report, so the driver can set its webhooks. The
 driver keeps listening on the old port until it has moved them.
 
