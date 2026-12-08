@@ -13,9 +13,7 @@
 }
 </style>
 
-# <span style="color:#4594D1">Shelly Thermostat</span>
-
-<img alt="Shelly Thermostat" src="./images/header.png" width="240"/>
+<img alt="Shelly Thermostat" src="./images/header.png" width="500"/>
 
 ______________________________________________________________________
 
