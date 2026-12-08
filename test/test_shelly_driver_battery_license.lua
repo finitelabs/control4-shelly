@@ -177,6 +177,26 @@ do
   T.truthy("listens again", listening[hookPort])
 end
 
+T.section("a port tried again after the license lapses")
+do
+  local port = hookPort
+  listening[port] = nil
+  OnServerStatusChanged(port, "OFFLINE")
+  T.truthy("a port that stops listening is to be tried again", Timer["ShellyWebhookPortRetry"] ~= nil)
+  T.capture(function()
+    drivercentral:_set(false)
+  end)
+  ShimFireTimers("ShellyWebhookPortRetry")
+  local open = {}
+  for p in pairs(listening) do
+    open[#open + 1] = p
+  end
+  T.eq("isn't, once the license has lapsed", open, {})
+  T.capture(function()
+    drivercentral:_set(true)
+  end)
+end
+
 T.section("an error in a controller callback")
 do
   local diagnostics = require("lib.diagnostics")

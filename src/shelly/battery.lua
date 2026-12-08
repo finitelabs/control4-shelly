@@ -144,6 +144,20 @@ function Battery:_setOldPorts(ports)
   end
 end
 
+--- @private
+--- Keep a port among those the device's webhooks may still call, once.
+--- @param port integer
+function Battery:_keepOld(port)
+  local old = self:oldPorts()
+  for _, p in ipairs(old) do
+    if p == port then
+      return
+    end
+  end
+  old[#old + 1] = port
+  self:_setOldPorts(old)
+end
+
 --- @return string base The listener's URL, as http://192.0.2.1:41234.
 function Battery:base()
   return string.format("http://%s:%d", tostring(self.opts.controllerAddress()), self:port())
@@ -172,16 +186,20 @@ function Battery:_listen(first)
           old[#old + 1] = p
         end
       end
+      local keepFirst = false
       if previous ~= 0 and previous ~= port then
         old[#old + 1] = previous
         self:_request()
       elseif previous == 0 and calling == first and port ~= first then
-        old[#old + 1] = first
         -- Taken back once free, so the device's reports needn't move.
         self.reclaim = first
-        self:_retryOld()
+        keepFirst = true
       end
       self:_setOldPorts(old)
+      if keepFirst then
+        self:_keepOld(first)
+        self:_retryOld()
+      end
       if port ~= tonumber(persist:get(PORT_KEY)) then
         persist:set(PORT_KEY, port)
         self:_request()
@@ -199,15 +217,7 @@ function Battery:_listen(first)
   self.failure = string.format(LISTEN_FAILED, first, last)
   log:warn("Could not listen for the Shelly's webhooks on ports %d-%d", first, last)
   if calling == first then
-    local old = self:oldPorts()
-    local kept = false
-    for _, p in ipairs(old) do
-      kept = kept or p == first
-    end
-    if not kept then
-      old[#old + 1] = first
-      self:_setOldPorts(old)
-    end
+    self:_keepOld(first)
     self:_retryOld()
   end
   if not self.connection:isConnected() then
@@ -448,15 +458,7 @@ function Battery:serverStatus(port, status)
     if port == calling then
       self.reclaim = port
       -- Until its webhooks move, the device calls this port, so it is tried again.
-      local old = self:oldPorts()
-      local kept = false
-      for _, p in ipairs(old) do
-        kept = kept or p == port
-      end
-      if not kept then
-        old[#old + 1] = port
-        self:_setOldPorts(old)
-      end
+      self:_keepOld(port)
     end
     if moved then
       self:setUp()
@@ -523,6 +525,8 @@ end
 
 --- Stop listening.
 function Battery:stop()
+  CancelTimer(RETRY_TIMER)
+  self.reclaim = nil
   self.listener:stop()
 end
 
