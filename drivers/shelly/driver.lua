@@ -323,9 +323,7 @@ function showDeviceActions()
   if not battery.battery and persist:get(GEN_PERSIST_KEY) ~= nil then
     items[#items + 1] = RESTART_ACTION
   end
-  -- A Gen1 device takes a new CoIoT peer at its next restart, which a sleeping one never gets; it reports through
-  -- its action URLs instead.
-  if not battery.battery and persist:get(GEN_PERSIST_KEY) == 1 then
+  if persist:get(GEN_PERSIST_KEY) == 1 then
     items[#items + 1] = COIOT_ACTION
   end
   PropertyList.show(DEVICE_ACTIONS, items, SELECT_OPTION)

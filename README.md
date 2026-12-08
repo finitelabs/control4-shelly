@@ -351,11 +351,11 @@ none.
   picked again. The driver never updates a Shelly unless this is picked.
 - 'Restart Device': shows once the driver has reached its Shelly, unless the
   Shelly sleeps. Restarts the Shelly. The driver reconnects once it is back.
-- 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly that
-  doesn't sleep. Makes this controller the device's CoIoT peer, so it reports
-  changes at once. Pick 'Restart Device' afterwards; the device takes the peer
-  only when it restarts. The device then stops multicasting CoIoT, so other
-  systems reading it, such as home automation hubs, lose its pushed changes. See
+- 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes
+  this controller the device's CoIoT peer, so it reports changes at once. Pick
+  'Restart Device' afterwards; the device takes the peer only when it restarts.
+  The device then stops multicasting CoIoT, so other systems reading it, such as
+  home automation hubs, lose its pushed changes. See
   [Gen1 Shellys](#gen1-shellys).
 
 'Update Firmware' and 'Restart Device' can also be run from programming, as can
@@ -958,9 +958,8 @@ awake. A Button1 press told by its action fires once, not again when the read
 counts it. A call with the driver's key from a new address moves **IP Address**
 there, unless it holds a host name. If the controller's address or **Webhook
 Port** changes, wake the device again so the driver can move its URLs. The
-driver never sets the CoIoT peer of a battery Shelly, which takes a new peer
-only when it restarts, so 'Gen1: Use This Controller for Updates' doesn't show
-for one.
+driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
+Controller for Updates' runs.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
 connection, Motion Detected and Motion Cleared, `Illuminance` and `Battery`,

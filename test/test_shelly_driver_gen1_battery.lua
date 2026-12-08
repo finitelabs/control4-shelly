@@ -248,11 +248,6 @@ do
       answer("/shelly$", nil, 0)
     end
     T.eq("a device known to sleep shows Sleeping, not Offline", Properties["Driver Status"], "Sleeping")
-    T.eq(
-      "Device Specific Actions has no CoIoT peer, which it would take only at a restart it never gets",
-      PropertyLists["Device Specific Actions"],
-      "(Select)"
-    )
   end
 
   T.section("a temperature sensor that fails")
