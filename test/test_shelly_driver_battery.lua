@@ -386,6 +386,8 @@ do
     T.truthy("loads again", restarted, restartErr)
     T.truthy("listens on the next port meanwhile", listening[41001])
     T.falsy("not yet on its own", listening[41000])
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.falsy("a try while it is still held takes nothing", listening[41000])
     taken[41000] = nil
     ShimFireTimers("ShellyWebhookPortRetry")
     T.truthy("listens on the port the device calls once it is free", listening[41000])
@@ -452,6 +454,17 @@ do
     ShimFireTimers("ShellyWebhookPortRetry")
     T.eq("and back to the one the device calls once it opens", Properties["Webhook Port"], "43000")
     T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=14", nil, 43000), "200")
+  end
+
+  T.section("a port the installer picks wins over one waiting to be taken back")
+  do
+    listening[43000] = nil
+    taken[43000] = true
+    OnServerStatusChanged(43000, "OFFLINE")
+    OPC.Webhook_Port("44000")
+    taken[43000] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    T.eq("the installer's port stays", Properties["Webhook Port"], "44000")
   end
 
   T.section("a device at a new address")

@@ -301,6 +301,7 @@ function Battery:setUp()
     end
     if self.requests == asked then
       self.pending = false
+      self.reclaim = nil
       for _, port in ipairs(self:oldPorts()) do
         if port ~= self.listener.port then
           self.listener:close(port)
@@ -421,6 +422,8 @@ function Battery:setPort(value)
     return
   end
   persist:set(PORT_KEY, port)
+  -- The installer's port wins over one the driver was waiting to take back.
+  self.reclaim = nil
   if self.battery then
     self:_listen(port)
     self:_request()
@@ -461,6 +464,35 @@ function Battery:serverStatus(port, status)
 end
 
 --- @private
+--- Make the port the device calls the driver's again, once it is free, keeping the one used meanwhile open until the
+--- device's reports are set again.
+--- @param port integer
+--- @return boolean ok
+function Battery:_reclaim(port)
+  local meanwhile = self.listener.port
+  if not self.listener:start(port) then
+    return false
+  end
+  self.reclaim = nil
+  local old = {}
+  for _, p in ipairs(self:oldPorts()) do
+    if p ~= port and p ~= meanwhile then
+      old[#old + 1] = p
+    end
+  end
+  if meanwhile ~= 0 and meanwhile ~= port then
+    old[#old + 1] = meanwhile
+  end
+  self:_setOldPorts(old)
+  persist:set(PORT_KEY, port)
+  UpdateProperty(PORT_PROPERTY, tostring(port))
+  self.failure = nil
+  log:info("Port %d is free again; the webhooks keep it", port)
+  self:_request()
+  return true
+end
+
+--- @private
 --- Listen again, a while from now, on each port the device's webhooks may still call that isn't open.
 function Battery:_retryOld()
   SetTimer(RETRY_TIMER, RETRY_S * ONE_SECOND, function()
@@ -471,14 +503,12 @@ function Battery:_retryOld()
     for _, port in ipairs(self:oldPorts()) do
       if not self.listener.ports[port] then
         local open
-        if self.listener.port == 0 or port == self.reclaim then
-          open = self:_listen(port)
+        if port == self.reclaim then
+          open = self:_reclaim(port)
+        elseif self.listener.port == 0 then
+          open = self:_listen(port) and self.listener.port == port
         else
           open = self.listener:open(port)
-        end
-        if open and port == self.reclaim then
-          self.reclaim = nil
-          log:info("Port %d is free again; the webhooks keep it", port)
         end
         closed = closed or not open
       end
