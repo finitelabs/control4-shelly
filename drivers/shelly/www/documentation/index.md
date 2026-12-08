@@ -918,11 +918,13 @@ connects, then:
   and connects to read the device's full status while it is still awake. The
   driver refuses a report without its key.
 
-To add a battery Shelly, wake it first: press its button, then pick it in
-**Device** or type its **IP Address** while it is awake. Press the button again
-after changing **Webhook Port** or the device's profile, or wait for its next
-report, so the driver can set its webhooks. The driver keeps listening on the
-old port until it has moved them.
+To add a battery Shelly, pick it in **Device** or type its **IP Address**, then
+wake it: press its button. For 10 minutes after the address is set, until it
+first answers, the driver asks the device every second and connects the moment
+it is awake. If the 10 minutes pass first, pick **Refresh Device**, then wake it
+again. Press the button again after changing **Webhook Port** or the device's
+profile, or wait for its next report, so the driver can set its webhooks. The
+driver keeps listening on the old port until it has moved them.
 
 A report with the driver's key from a new address means the device moved: the
 driver sets **IP Address** to it and connects there. An **IP Address** that
@@ -1081,11 +1083,12 @@ reads the device while it is awake: an action URL call carries no battery level.
 Each shows `Sleeping` in **Driver Status** while asleep, keeping its last
 readings across restarts.
 
-To add one, wake it first: press its button (on a Door/Window, open or close it;
-on the H&T, open the case and press the button inside), then pick it in
-**Device** or type its **IP Address** while it is awake. The driver reads it,
-listens on **Webhook Port**, and points each of its report and sensor actions
-that has no other URL at the controller: `report_url` on the H&T, Flood and both
+To add one, pick it in **Device** or type its **IP Address**, then wake it:
+press its button (on a Door/Window, open or close it; on the H&T, open the case
+and press the button inside). The driver catches it awake as a Gen2 battery
+Shelly is caught (see [Battery Shellys](#battery-shellys)), reads it, listens on
+**Webhook Port**, and points each of its report and sensor actions that has no
+other URL at the controller: `report_url` on the H&T, Flood and both
 Door/Windows, `open_url` and `close_url` on both Door/Windows,
 `flood_detected_url` and `flood_gone_url` on the Flood, `fire_detected_url` and
 `fire_gone_url` on the Smoke, and the four push actions on the Button1. Each URL
