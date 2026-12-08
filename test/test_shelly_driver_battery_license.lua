@@ -59,8 +59,11 @@ local function socket()
 end
 
 -- The controller's servers by port; a request reaches only an open one.
-local listening, sent = {}, {}
+local listening, sent, taken = {}, {}, {}
 function C4:CreateServer(port)
+  if taken[port] then
+    return false
+  end
   listening[port] = true
   return true
 end
@@ -177,24 +180,30 @@ do
   T.truthy("listens again", listening[hookPort])
 end
 
-T.section("a port tried again after the license lapses")
+T.section("a port waited for when the license lapses")
 do
-  local port = hookPort
-  listening[port] = nil
-  OnServerStatusChanged(port, "OFFLINE")
-  T.truthy("a port that stops listening is to be tried again", Timer["ShellyWebhookPortRetry"] ~= nil)
   T.capture(function()
     drivercentral:_set(false)
   end)
-  ShimFireTimers("ShellyWebhookPortRetry")
+  taken[hookPort] = true
+  T.capture(function()
+    drivercentral:_set(true)
+  end)
+  T.truthy("waits for a port still held", Timer["ShellyWebhookPortWait"] ~= nil)
+  T.capture(function()
+    drivercentral:_set(false)
+  end)
+  taken[hookPort] = nil
+  ShimFireTimers("ShellyWebhookPortWait")
   local open = {}
   for p in pairs(listening) do
     open[#open + 1] = p
   end
-  T.eq("isn't, once the license has lapsed", open, {})
+  T.eq("opens nothing once the license has lapsed", open, {})
   T.capture(function()
     drivercentral:_set(true)
   end)
+  T.truthy("and listens again once it is back", listening[hookPort])
 end
 
 T.section("an error in a controller callback")
