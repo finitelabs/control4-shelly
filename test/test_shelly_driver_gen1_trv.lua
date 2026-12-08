@@ -159,7 +159,7 @@ answer("/shelly$", SHELLY)
 answer("/shelly$", SHELLY)
 answer("/settings$", SETTINGS)
 answer("/status$", status(21))
-T.eq("connected", Properties["Connection Status"], "Connected")
+T.eq("connected", Properties["Driver Status"], "Connected")
 
 local function told(binding)
   for i = #proxied, 1, -1 do

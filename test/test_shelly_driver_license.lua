@@ -53,14 +53,14 @@ end)
 T.section("unlicensed")
 T.truthy("loads and starts", ok, err)
 T.eq("no connection at start", opened(), 0)
-T.eq("status says why", Properties["Connection Status"], drivercentral.UNLICENSED_STATUS)
+T.eq("status says why", Properties["Driver Status"], drivercentral.UNLICENSED_STATUS)
 
 T.capture(function()
   Properties["IP Address"] = "192.0.2.11"
   OnPropertyChanged("IP Address")
 end)
 T.eq("a new IP Address does not connect", opened(), 0)
-T.eq("status unchanged after an IP Address change", Properties["Connection Status"], drivercentral.UNLICENSED_STATUS)
+T.eq("status unchanged after an IP Address change", Properties["Driver Status"], drivercentral.UNLICENSED_STATUS)
 
 T.capture(function()
   Properties["Password"] = "pw"
@@ -72,7 +72,7 @@ T.capture(function()
   ExecuteCommand("Refresh_Device", {})
 end)
 T.eq("Refresh Device does not connect", opened(), 0)
-T.eq("status unchanged after Refresh Device", Properties["Connection Status"], drivercentral.UNLICENSED_STATUS)
+T.eq("status unchanged after Refresh Device", Properties["Driver Status"], drivercentral.UNLICENSED_STATUS)
 
 T.capture(function()
   ExecuteCommand("Find_and_Add_Shellys", {})

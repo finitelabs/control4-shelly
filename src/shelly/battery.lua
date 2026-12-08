@@ -32,7 +32,7 @@ local PORT_PROPERTY = "Webhook Port"
 --- Ports tried from the one wanted, when it is taken.
 local PORT_TRIES = 5
 
---- Connection Status when no port could be opened.
+--- Driver Status when no port could be opened.
 local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 
 --- @class ShellyBattery
@@ -42,10 +42,10 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field pending boolean Whether the webhooks wait to be set at the next wake.
 --- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
---- @field failure string|nil What Connection Status shows while no port could be opened.
+--- @field failure string|nil What Driver Status shows while no port could be opened.
 --- @field listener ShellyListener
 --- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
---- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onOther?: fun(path: string, params: table, address: string): boolean }
+--- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onFailure: fun(text: string), onOther?: fun(path: string, params: table, address: string): boolean }
 local Battery = {}
 Battery.__index = Battery
 
@@ -184,7 +184,7 @@ function Battery:_listen(first)
   self.failure = string.format(LISTEN_FAILED, first, last)
   log:warn("Could not listen for the Shelly's webhooks on ports %d-%d", first, last)
   if not self.connection:isConnected() then
-    UpdateProperty("Connection Status", self.failure)
+    self.opts.onFailure(self.failure)
   end
   return false
 end

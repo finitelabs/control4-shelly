@@ -493,8 +493,8 @@ do
   T.eq("and shows a release as it is", Properties["Firmware"], "1.8.0")
 
   T.section("a restart the Shelly waits for")
-  local RESTART_NEEDED = "Online: restart needed ('Restart Device' to apply)"
-  T.eq("Driver Status is Online while none is", Properties["Driver Status"], "Online")
+  local RESTART_NEEDED = "Connected: restart needed ('Restart Device' to apply)"
+  T.eq("Driver Status is Connected while none is", Properties["Driver Status"], "Connected")
   printed = {}
   notify("NotifyStatus", { sys = { restart_required = true } })
   T.eq("Driver Status says so when the device reports one", Properties["Driver Status"], RESTART_NEEDED)
@@ -503,14 +503,14 @@ do
   notify("NotifyStatus", { sys = { restart_required = true, uptime = 300 } })
   T.falsy("once", said("needs a restart"))
   notify("NotifyStatus", { sys = { restart_required = false } })
-  T.eq("it clears when the device stops asking", Properties["Driver Status"], "Online")
+  T.eq("it clears when the device stops asking", Properties["Driver Status"], "Connected")
   otaEvent("config_changed", { restart_required = true, cfg_rev = 9 })
   T.eq("a settings change that needs one shows it too", Properties["Driver Status"], RESTART_NEEDED)
   s:reply(SWITCH_CONFIG)
   T.eq("and the settings read again don't clear it", Properties["Driver Status"], RESTART_NEEDED)
   restarted()
   connect("1.8.0", nil, SWITCH_CONFIG, { sys = { restart_required = false } })
-  T.eq("a restart clears it", Properties["Driver Status"], "Online")
+  T.eq("a restart clears it", Properties["Driver Status"], "Connected")
   restarted()
   connect("1.8.0", nil, SWITCH_CONFIG, { sys = { restart_required = true } })
   T.eq("one already waiting at connect shows", Properties["Driver Status"], RESTART_NEEDED)
@@ -518,7 +518,7 @@ do
   connect("1.8.0", nil, SWITCH_CONFIG, { sys = {} })
   T.eq("a device that doesn't say keeps the last", Properties["Driver Status"], RESTART_NEEDED)
   notify("NotifyStatus", { sys = { restart_required = false } })
-  T.eq("until it does", Properties["Driver Status"], "Online")
+  T.eq("until it does", Properties["Driver Status"], "Connected")
 
   T.section("actions while not connected")
   s.closedByRemote(s)

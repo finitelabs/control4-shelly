@@ -161,7 +161,7 @@ socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.31/r
 socket().closedByRemote(socket())
 T.eq("then over wss", socket().url, "wss://192.0.2.31/rpc")
 sync(socket())
-T.eq("connects", Properties["Connection Status"], "Connected")
+T.eq("connects", Properties["Driver Status"], "Connected")
 T.eq("encrypted", Properties["Encrypted Connection"], "Yes")
 do
   local restarted, restartErr = restart()
@@ -234,7 +234,7 @@ end
 ShimFireTimers()
 T.eq("then plain once", socket().url, "ws://192.0.2.70/rpc")
 sync(socket(), "02000000A070")
-T.eq("which connects", Properties["Connection Status"], "Connected")
+T.eq("which connects", Properties["Driver Status"], "Connected")
 T.eq("unencrypted", Properties["Encrypted Connection"], "No")
 do
   local restarted, restartErr = restart()
