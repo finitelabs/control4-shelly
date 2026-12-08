@@ -390,6 +390,7 @@ do
     ShimFireTimers("ShellyWebhookPortRetry")
     T.truthy("listens on the port the device calls once it is free", listening[41000])
     T.eq("which answers its webhooks", webhook("c=temperature:0&e=change&tC=18", nil, 41000), "200")
+    T.eq("and is the driver's again, so the device's webhooks needn't move", Properties["Webhook Port"], "41000")
   end
 
   T.section("a port another service holds")

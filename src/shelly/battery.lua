@@ -50,6 +50,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
 --- @field failure string|nil What Driver Status shows while no port could be opened.
+--- @field reclaim integer|nil The port the device calls, taken back once free after the driver started without it.
 --- @field listener ShellyListener
 --- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
 --- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onFailure: fun(text: string), onOther?: fun(path: string, params: table, address: string): boolean }
@@ -176,6 +177,8 @@ function Battery:_listen(first)
         self:_request()
       elseif previous == 0 and calling == first and port ~= first then
         old[#old + 1] = first
+        -- Taken back once free, so the device's reports needn't move.
+        self.reclaim = first
         self:_retryOld()
       end
       self:_setOldPorts(old)
@@ -464,7 +467,16 @@ function Battery:_retryOld()
     local closed = false
     for _, port in ipairs(self:oldPorts()) do
       if not self.listener.ports[port] then
-        local open = self.listener.port == 0 and self:_listen(port) or self.listener:open(port)
+        local open
+        if self.listener.port == 0 or port == self.reclaim then
+          open = self:_listen(port)
+        else
+          open = self.listener:open(port)
+        end
+        if open and port == self.reclaim then
+          self.reclaim = nil
+          log:info("Port %d is free again; the webhooks keep it", port)
+        end
         closed = closed or not open
       end
     end
