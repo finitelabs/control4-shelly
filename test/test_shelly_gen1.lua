@@ -433,6 +433,11 @@ do
     T.eq("mode", Gen1.request("Shelly.SetProfile", { name = "roller" }), "/settings?mode=roller")
     T.eq("update", Gen1.request("Shelly.Update", { stage = "stable" }), "/ota?update=true")
     T.eq("beta", Gen1.request("Shelly.Update", { stage = "beta" }), "/ota?beta=true")
+    T.eq(
+      "from an address",
+      Gen1.request("Shelly.Update", { url = "http://10.0.0.1/driver/shelly/firmware-9.zip" }),
+      "/ota?url=http%3A%2F%2F10.0.0.1%2Fdriver%2Fshelly%2Ffirmware-9.zip"
+    )
     T.eq("no Gen1 request for RGB", Gen1.request("RGB.Set", { id = 0 }), nil)
     T.eq(
       "values are encoded",

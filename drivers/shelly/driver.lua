@@ -40,6 +40,7 @@ local Sensors = require("shelly.sensors")
 local Shades = require("shelly.shades")
 local Thermostats = require("shelly.thermostats")
 local System = require("shelly.system")
+local FirmwareHost = require("shelly.firmware_host")
 local Virtuals = require("shelly.virtuals")
 local PropertyList = require("shelly.property_list")
 local updateSettings = require("lib.update-settings")
@@ -300,11 +301,13 @@ local virtuals = Virtuals:new(function(method, params)
   --#endif
   return connection:call(method, params)
 end)
+-- Named by the device, so a run removes what an earlier one left, and instances never share a file.
+local firmwareHost = FirmwareHost:new("firmware-" .. tostring(C4:GetDeviceID()) .. ".zip")
 local system = System:new(function(method, params)
   return connection:call(method, params)
 end, function()
   C4:FireEventByID(EVENT.FIRMWARE_UPDATE_AVAILABLE)
-end)
+end, nil, firmwareHost)
 local power = Power:new(function()
   return gInitialized == true
 end)
@@ -828,10 +831,13 @@ function OnDriverDestroyed()
   connection:stop()
   battery:stop()
   closeCoiot()
+  firmwareHost:remove()
 end
 
 function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
+  -- An update that was handing the device its firmware ended with the run.
+  firmwareHost:remove()
   if not CheckMinimumVersion("Driver Status") then
     return
   end

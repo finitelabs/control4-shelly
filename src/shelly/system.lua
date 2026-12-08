@@ -100,12 +100,17 @@ end
 --- @param call fun(method: string, params: table|nil): table A promise of the device's answer.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
 --- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
+--- @param host? table Hands a device its firmware from the controller (shelly.firmware_host), for one that can't
+--- download it itself.
 --- @return table
-function System:new(call, onUpdateAvailable, modes)
+function System:new(call, onUpdateAvailable, modes, host)
   return setmetatable({
     call = call,
     onUpdateAvailable = onUpdateAvailable,
     modes = modes or System.PROFILES,
+    host = host,
+    -- The type the device gives, which picks the file the controller hands it.
+    model = nil,
     -- "stable" or "beta": the channel Update Firmware takes.
     channel = "stable",
     -- The device's version, and what it offers: { stable = { version }, beta = { version } }, nil until read.
@@ -117,6 +122,13 @@ function System:new(call, onUpdateAvailable, modes)
     -- An Update Firmware between its check and Shelly.Update, and the version an update it started is going to.
     starting = false,
     updatingTo = nil,
+    -- The channel of the update in progress, and whether it now comes from the controller.
+    updatingStage = nil,
+    relayed = false,
+    -- Counts hand-offs, so a download that ends after its own hand-off did can't act on a later one; and whether
+    -- this hand-off has sent the device the address yet.
+    relayId = 0,
+    relaySent = false,
     -- The device's uptime when last read, and whether it restarted since the update began; a reconnect alone isn't one.
     uptime = nil,
     restarted = false,
@@ -200,7 +212,10 @@ end
 function System:sync(info, config, status, connected)
   local before = self.version
   self.version = type(Select(info, "ver")) == "string" and info.ver or nil
+  self.model = type(Select(info, "model")) == "string" and info.model or self.model
   self:_seeUptime(Select(status, "sys", "uptime"))
+  -- A reading that ended an update, or turned it to the controller, says nothing more about it.
+  local settled = false
   if connected then
     if self.updatingTo then
       if self.version == self.updatingTo then
@@ -209,9 +224,8 @@ function System:sync(info, config, status, connected)
         self:_endUpdate()
       elseif self.restarted then
         log:warn("The Shelly restarted on %s, not %s", tostring(self.version), self.updatingTo)
-        self.progress = "Update did not finish"
-        self.failed = true
-        self:_endUpdate()
+        self:_fail("Update did not finish")
+        settled = true
       else
         log:info("Reconnected while updating to %s; still waiting", self.updatingTo)
       end
@@ -221,7 +235,9 @@ function System:sync(info, config, status, connected)
       self.failed = false
     end
   end
-  self:_seeUpdateState(Select(status, "sys", "update_state"))
+  if not settled then
+    self:_seeUpdateState(Select(status, "sys", "update_state"))
+  end
   self:_offer(Select(status, "sys", "available_updates"))
   self:_syncMode(info, connected)
   self:_syncZigbee(config, status)
@@ -263,15 +279,91 @@ function System:_seeUpdateState(state)
   if not self.updatingTo or self.restarted or type(state) ~= "string" then
     return
   end
+  if self.relayed and not self.relaySent then
+    -- What the device says before it has the controller's address is about the attempt that failed.
+    return
+  end
   if state == "updating" then
     self.deviceUpdating = true
   elseif self.deviceUpdating or (self.gen1AskedAt and os.time() - self.gen1AskedAt >= System.GEN1_START_S) then
     log:warn("The Shelly stopped updating to %s without installing it", self.updatingTo)
-    self.progress = "Update failed: the Shelly couldn't download it"
-    self.failed = true
-    self:_endUpdate()
-    self:_show()
+    self:_fail("Update failed: the Shelly couldn't download it")
   end
+end
+
+--- An update didn't install. The first time in an update, a device the controller can hand its firmware gets it that
+--- way instead; otherwise the failure is shown.
+--- @param text string
+function System:_fail(text)
+  if self.updatingTo and not self.relayed and self.host and self.host:serves(self.model) then
+    self:_relay()
+    return
+  end
+  self.progress = text
+  self.failed = true
+  self:_endUpdate()
+  self:_show()
+end
+
+--- Download the firmware to the controller and point the device at it.
+function System:_relay()
+  local version = self.updatingTo
+  self:_beginUpdate(version)
+  self.relayed = true
+  self.relaySent = false
+  self.relayId = self.relayId + 1
+  local id = self.relayId
+  local function current()
+    return self.relayed and self.relayId == id
+  end
+  log:print("The Shelly couldn't download %s itself; the controller downloads it and hands it over", version)
+  self.progress = "Downloading " .. version .. " to the controller"
+  self.failed = false
+  self:_show()
+  self.host:prepare(self.model, self.updatingStage):next(function(file)
+    if not current() then
+      -- The update ended while the file downloaded. A later hand-off writes its own copy, so this one leaves it.
+      if not self.relayed then
+        self.host:remove()
+      end
+      return
+    end
+    if not self.host:isNewer(file.version or version, self.version) then
+      log:warn(
+        "Shelly's file is %s, not newer than %s; not installing it",
+        tostring(file.version),
+        tostring(self.version)
+      )
+      self:_fail("Update failed: Shelly's file isn't newer")
+      return
+    end
+    if file.version and file.version ~= version then
+      log:info("Shelly's file is %s, not %s; waiting for that", file.version, version)
+      self.updatingTo = file.version
+    end
+    self.progress = "Updating to " .. self.updatingTo .. " from the controller"
+    self:_show()
+    self.relaySent = true
+    return self.call("Shelly.Update", { url = file.url }):next(function(result)
+      local state = Select(result, "status")
+      if current() and type(state) == "string" then
+        self.gen1AskedAt = os.time()
+        self.deviceUpdating = state == "updating"
+      end
+    end, function(err)
+      if lost(err) or not current() then
+        return
+      end
+      log:warn("The Shelly refused the update from the controller: %s", messageOf(err))
+      self:_fail("Update failed: " .. messageOf(err))
+    end)
+  end, function(err)
+    if not current() then
+      return
+    end
+    log:warn("Couldn't download the firmware to the controller: %s", tostring(err))
+    self:_fail("Update failed: the controller couldn't download it either")
+  end)
 end
 
 --- An uptime lower than the last one read means the device restarted.
@@ -296,6 +388,7 @@ function System:_beginUpdate(version)
   self.restarted = false
   SetTimer(System.UPDATE_TIMER, System.UPDATE_TIMEOUT_MS, function()
     log:warn("Couldn't confirm the update to %s; check the Shelly's firmware", tostring(self.updatingTo))
+    self:_removeFile()
     self.updatingTo = nil
     self.restarted = false
     self.progress = "Couldn't confirm the update"
@@ -304,9 +397,20 @@ function System:_beginUpdate(version)
   end)
 end
 
+--- Remove a file the controller was handing the device.
+function System:_removeFile()
+  if self.relayed then
+    self.relayed = false
+    self.relaySent = false
+    self.host:remove()
+  end
+end
+
 function System:_endUpdate()
   CancelTimer(System.UPDATE_TIMER)
+  self:_removeFile()
   self.updatingTo = nil
+  self.updatingStage = nil
   self.restarted = false
   self.deviceUpdating = false
   self.gen1AskedAt = nil
@@ -357,13 +461,14 @@ function System:update()
     end
     log:print("Updating the Shelly from %s to %s; it restarts once done", tostring(self.version), v)
     self:_beginUpdate(v)
+    self.updatingStage = stage
     self.progress = "Updating to " .. v
     self.failed = false
     self:_show()
     return self.call("Shelly.Update", { stage = stage }):next(function(result)
       -- Only a Gen1 device answers with its update state.
       local state = Select(result, "status")
-      if self.updatingTo == v and type(state) == "string" then
+      if self.updatingTo == v and not self.relayed and type(state) == "string" then
         self.gen1AskedAt = os.time()
         self.deviceUpdating = state == "updating"
       end

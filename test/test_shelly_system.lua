@@ -274,4 +274,156 @@ do
   T.eq("a Gen2 device, with no update state, keeps waiting", g2.updatingTo, "1.7.0")
 end
 
+T.section("a Gen1 device that can't download its update gets it from the controller")
+do
+  local function fakeHost(answer)
+    local host = { prepared = {}, removed = 0 }
+    function host:serves(model)
+      return model == "SHRGBW2"
+    end
+    function host:prepare(model, stage)
+      self.prepared[#self.prepared + 1] = model .. " " .. tostring(stage)
+      self.pending = deferred.new()
+      if answer then
+        self.pending:resolve(answer)
+      end
+      return self.pending
+    end
+    function host:remove()
+      self.removed = self.removed + 1
+    end
+    host.isNewer = require("shelly.firmware_host").isNewer
+    return host
+  end
+  local function relaying(host, model, update)
+    local sent = {}
+    local u = System:new(function(method, params)
+      sent[#sent + 1] = { method = method, params = params }
+      if method == "Shelly.CheckForUpdate" then
+        return deferred.new():resolve({ stable = { version = "1.14.0" } })
+      end
+      if method == "Shelly.Update" and update then
+        return update(params)
+      end
+      return deferred.new():resolve(method == "Shelly.Update" and { status = "updating" } or nil)
+    end, function() end, nil, host)
+    u:sync(
+      { ver = "1.12.1", model = model or "SHRGBW2" },
+      {},
+      { sys = { uptime = 500, update_state = "pending" } },
+      true
+    )
+    u:update()
+    return u, sent
+  end
+
+  local host = fakeHost({ url = "http://10.0.0.1/driver/example/firmware-1.zip", version = "1.14.0" })
+  local u, sent = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("the controller fetches the model's stable file", host.prepared, { "SHRGBW2 stable" })
+  T.eq("and points the device at it", sent[#sent].params, { url = "http://10.0.0.1/driver/example/firmware-1.zip" })
+  T.eq("still waiting on the same version", u.updatingTo, "1.14.0")
+  T.eq("shown as coming from the controller", shown[System.FIRMWARE_UPDATE], "Updating to 1.14.0 from the controller")
+  u:changed("sys", { uptime = 504, update_state = "updating" })
+  u:sync({ ver = "1.14.0", model = "SHRGBW2" }, {}, { sys = { uptime = 3, update_state = "idle" } }, true)
+  T.eq("restarted on the new version: done", u.updatingTo, nil)
+  T.eq("and the file is removed", host.removed, 1)
+  T.eq("not shown as failed", u.failed, false)
+
+  host = fakeHost({ url = "http://10.0.0.1/driver/example/firmware-1.zip", version = "1.14.0" })
+  u = relaying(host)
+  u:changed("sys", { uptime = 504, update_state = "updating" })
+  u:sync({ ver = "1.12.1", model = "SHRGBW2" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
+  T.eq("a restart on the old version also turns to the controller", #host.prepared, 1)
+  u:changed("sys", { uptime = 5, update_state = "updating" })
+  u:sync({ ver = "1.12.1", model = "SHRGBW2" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
+  T.eq("failing from the controller too is shown, with no second try", #host.prepared, 1)
+  T.eq("as the restart's failure", shown[System.FIRMWARE_UPDATE], "Update did not finish")
+  T.eq("and the file is removed", host.removed, 1)
+  T.truthy("an Update Firmware after it starts again", u:update())
+
+  host = fakeHost(nil)
+  u = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("while the file downloads, it says so", shown[System.FIRMWARE_UPDATE], "Downloading 1.14.0 to the controller")
+  host.pending:reject("HTTP GET request stopped")
+  T.eq(
+    "a failed download is shown",
+    shown[System.FIRMWARE_UPDATE],
+    "Update failed: the controller couldn't download it either"
+  )
+  T.eq("and ends the update", u.updatingTo, nil)
+
+  host = fakeHost(nil)
+  u = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  u:sync({ ver = "1.14.0", model = "SHRGBW2" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
+  host.pending:resolve({ url = "http://10.0.0.1/driver/example/firmware-1.zip", version = "1.14.0" })
+  T.eq("a file that arrives after the update ended is removed", host.removed, 2)
+
+  host = fakeHost({ url = "http://10.0.0.1/x.zip", version = "1.14.0" })
+  u = relaying(host, "SHSW-1")
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("a model the controller can't serve fails as before", #host.prepared, 0)
+  T.eq("said so", shown[System.FIRMWARE_UPDATE], "Update failed: the Shelly couldn't download it")
+
+  host = fakeHost({ url = "http://10.0.0.1/x.zip", version = "1.12.1" })
+  u, sent = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("a file no newer than the installed firmware isn't sent", sent[#sent].params.url, nil)
+  T.eq("said so", shown[System.FIRMWARE_UPDATE], "Update failed: Shelly's file isn't newer")
+  T.eq("and removed", host.removed, 1)
+
+  host = fakeHost({ url = "http://10.0.0.1/x.zip", version = "1.14.1" })
+  u = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("a newer file than offered is waited for as its version", u.updatingTo, "1.14.1")
+
+  host = fakeHost({ url = "http://10.0.0.1/x.zip", version = "1.14.0" })
+  u = relaying(host, nil, function(params)
+    if params.url then
+      return deferred.new():reject({ code = 400, message = "bad url" })
+    end
+    return deferred.new():resolve({ status = "updating" })
+  end)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  T.eq("a device that refuses the address shows why", shown[System.FIRMWARE_UPDATE], "Update failed: bad url")
+  T.eq("and the file is removed", host.removed, 1)
+
+  local fire
+  local realSetTimer = SetTimer
+  SetTimer = function(_, _, fn)
+    fire = fn
+  end
+  host = fakeHost({ url = "http://10.0.0.1/x.zip", version = "1.14.0" })
+  u = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  fire()
+  SetTimer = realSetTimer
+  T.eq("an update never confirmed removes the file", host.removed, 1)
+  T.eq("and ends", u.updatingTo, nil)
+
+  host = fakeHost(nil)
+  u = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  u:changed("sys", { uptime = 504, update_state = "updating" })
+  u:changed("sys", { uptime = 505, update_state = "pending" })
+  T.eq("readings before the device has the address don't end it", u.updatingTo, "1.14.0")
+  T.eq("nor show a failure", u.failed, false)
+
+  host = fakeHost(nil)
+  u, sent = relaying(host)
+  u:changed("sys", { uptime = 503, update_state = "pending" })
+  local first = host.pending
+  u:sync({ ver = "1.12.1", model = "SHRGBW2" }, {}, { sys = { uptime = 2, update_state = "idle" } }, true)
+  u:update()
+  u:changed("sys", { uptime = 5, update_state = "pending" })
+  local count = #sent
+  first:resolve({ url = "http://10.0.0.1/old.zip", version = "1.14.0" })
+  T.eq("an earlier hand-off's late download doesn't drive the new one", #sent, count)
+  T.eq("nor removes its file", host.removed, 1)
+  host.pending:resolve({ url = "http://10.0.0.1/new.zip", version = "1.14.0" })
+  T.eq("the new one sends its own", sent[#sent].params.url, "http://10.0.0.1/new.zip")
+end
+
 T.finish()

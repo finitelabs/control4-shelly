@@ -476,10 +476,15 @@ none.
   new firmware, then has the Shelly install the newest on **Firmware Channel**.
   The Shelly restarts once the update is in, and the driver reconnects and shows
   the new version in **Firmware**. The Lua tab and **Firmware Update** show its
-  progress. A Gen1 Shelly that can't download the firmware stops without
-  restarting; **Firmware Update** then shows
-  `Update failed: the Shelly couldn't download it`, and 'Update Firmware' can be
-  picked again. The driver never updates a Shelly unless this is picked.
+  progress. When a Gen1 Shelly can't install an update it downloaded itself, the
+  controller downloads Shelly's own file for that model and hands it over:
+  **Firmware Update** shows `Downloading 1.14.0 to the controller`, then
+  `Updating to 1.14.0 from the controller`. The file is kept in this driver's
+  folder on the controller only until the update ends. If that fails too,
+  **Firmware Update** shows why, such as
+  `Update failed: the Shelly couldn't download it` or `Update did not finish`,
+  and 'Update Firmware' can be picked again. The driver never updates a Shelly
+  unless this is picked.
 - 'Restart Device': shows once the driver has reached its Shelly, unless the
   Shelly sleeps. Restarts the Shelly. The driver reconnects once it is back.
 - 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes

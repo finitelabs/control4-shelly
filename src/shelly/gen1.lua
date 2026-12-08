@@ -1041,6 +1041,8 @@ function Gen1.request(method, params, shelly, settings, status)
     return "/reboot"
   elseif method == "Shelly.SetProfile" and type(params.name) == "string" then
     return Gen1.url("/settings", { { "mode", params.name } })
+  elseif method == "Shelly.Update" and type(params.url) == "string" then
+    return Gen1.url("/ota", { { "url", params.url } })
   elseif method == "Shelly.Update" then
     return Gen1.url("/ota", { { params.stage == "beta" and "beta" or "update", "true" } })
   end
