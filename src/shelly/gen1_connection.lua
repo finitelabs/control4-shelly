@@ -34,7 +34,7 @@ local Wake = require("shelly.wake")
 
 local STATUS = Connection.STATUS
 
---- Persist key for the CoIoT peer a sleeping device is to take at its next wake.
+--- Persist key for the CoIoT peer a sleeping device is to take at its next wake: { peer, mac }, so only that device takes it.
 local PENDING_PEER_KEY = "ShellyGen1PendingPeer"
 
 --- Seconds between reconnects, doubling up to the cap.
@@ -300,6 +300,10 @@ function Gen1Connection:_connected(shelly, settings, raw)
   self:_setStatus(STATUS.CONNECTED, true)
   if self.opts.onSync then
     self.opts.onSync(self, true)
+  end
+  if not self.connected then
+    -- The driver stopped it: another device answers at this address.
+    return
   end
   if other then
     self.awaitingMode = settings.mode
@@ -877,7 +881,7 @@ function Gen1Connection:useForCoiot()
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
   if peer and self.sleepy then
     -- A sleeping device is set while it is awake, and restarted then to take it.
-    persist:set(PENDING_PEER_KEY, peer)
+    persist:set(PENDING_PEER_KEY, { peer = peer, mac = tostring(self.shelly.mac or ""):upper() })
     if self.connected then
       self:_wokeForCoiot()
     else
@@ -905,6 +909,10 @@ end
 --- peer at this controller set before.
 function Gen1Connection:_wokeForCoiot()
   local pending = persist:get(PENDING_PEER_KEY)
+  if type(pending) ~= "table" or pending.mac == "" or pending.mac ~= tostring(self.shelly.mac or ""):upper() then
+    -- Asked for another device than the one that answers at this address now.
+    pending = nil
+  end
   local current = tostring(Select(self.settings, "coiot", "peer") or "")
   if pending == nil and current == "" then
     self:_showPeer()

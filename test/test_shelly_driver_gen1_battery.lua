@@ -214,6 +214,10 @@ do
   T.eq("which fires no Lost Connection", #fired, lost)
   T.eq("keeps the last reading", Variables["Temperature C"], "22")
 
+  T.section("its CoIoT peer, picked while it sleeps")
+  OPC.Device_Specific_Actions("Gen1: Use This Controller for Updates")
+  T.contains("waits for its next wake", tostring(Properties["CoIoT Peer"]), "at its next wake")
+
   T.section("a report call while it sleeps")
   T.eq("answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"), "200")
   T.eq("the temperature reaches its variable", Variables["Temperature C"], "19.5")

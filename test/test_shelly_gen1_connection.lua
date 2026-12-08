@@ -478,6 +478,44 @@ do
 
   h.conn:coiot(coap(0xFF12, '{"G":[[0,1101,0]]}'), "192.0.2.99")
   T.eq("another device's datagram is not this one's", h.last().url, "http://192.0.2.21/reboot")
+
+  h.answer({ ok = true })
+  h.conn:read()
+  h.answer(nil, 0)
+  local slept = #h.requests
+  h.conn:coiot(coap(0xFF13, '{"G":[[0,1101,1]]}'), "192.0.2.21")
+  h.answer(awake)
+  for i = slept + 1, #h.requests do
+    T.falsy(
+      "the next wake sets and restarts nothing: " .. h.requests[i].url,
+      h.requests[i].url:find("coiot_peer") or h.requests[i].url:find("reboot")
+    )
+  end
+end
+
+T.section("CoIoT on a sleeping device: a peer asked for one device isn't set on another at the address")
+do
+  local persist = require("lib.persist")
+  persist:set("ShellyGen1PendingPeer", { peer = "192.0.2.1:45001", mac = "02000000FFFF" })
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.conn:setSleepy(true)
+  h.connect("")
+  for _, r in ipairs(h.requests) do
+    T.falsy("not set: " .. r.url, r.url:find("coiot_peer") or r.url:find("reboot"))
+  end
+  persist:delete("ShellyGen1PendingPeer")
+end
+
+T.section("a device the driver stops as it syncs isn't set up further")
+do
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.conn.opts.onSync = function(conn)
+    conn:stop()
+  end
+  h.connect("192.0.2.1:45999")
+  for _, r in ipairs(h.requests) do
+    T.falsy("nothing sent to it: " .. r.url, r.url:find("coiot_peer") or r.url:find("actions"))
+  end
 end
 
 T.section("CoIoT on a sleeping device that is awake when it is picked")
