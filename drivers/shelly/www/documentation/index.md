@@ -689,6 +689,7 @@ output is in use, and below which it is idle, for its
 
 - both at 0, the default, turns the events off;
 - one at 0 takes the other's value;
+- an Idle level above the In Use level is taken as the In Use level;
 - between the two levels, nothing fires.
 
 ### Driver Actions
