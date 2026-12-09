@@ -68,6 +68,10 @@ local attribs = {}
 function C4:SetPropertyAttribs(name, attrib)
   attribs[name] = attrib
 end
+local lists = {}
+function C4:UpdatePropertyList(name, value)
+  lists[name] = value
+end
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -189,6 +193,47 @@ T.eq("which then runs again for it", #setups, 6)
 T.eq("with all three lights", #setups[6].needs, 3)
 companions.running = false
 pending:resolve(result)
+
+T.section("buttons detached from the lights")
+local function configChanged(rev)
+  s.message(
+    s,
+    '{"src":"dev","method":"NotifyEvent","params":{"ts":'
+      .. rev
+      .. ',"events":[{"component":"light:0","event":"config_changed","restart_required":false,"ts":'
+      .. rev
+      .. ',"cfg_rev":'
+      .. rev
+      .. "}]}}"
+  )
+end
+config["light:0"] = { id = 0, in_mode = "dim" }
+config["light:1"] = { id = 1, in_mode = "detached" }
+config["light:2"] = nil
+configChanged(10)
+s:reply(config)
+T.truthy(
+  "Device Specific Actions offers to detach a light its buttons dim",
+  (lists["Device Specific Actions"] or ""):find("Detach Buttons from Lights", 1, true)
+)
+T.eq("with nothing to reattach yet", (lists["Device Specific Actions"] or ""):find("Reattach", 1, true), nil)
+Properties["Device Specific Actions"] = "Detach Buttons from Lights"
+OnPropertyChanged("Device Specific Actions")
+T.eq("picking it sets that light's input mode", s.sent[#s.sent].method, "Light.SetConfig")
+T.eq("to detached", s.sent[#s.sent].params, { id = 0, config = { in_mode = "detached" } })
+s:reply({ restart_required = false })
+configChanged(11)
+config["light:0"] = { id = 0, in_mode = "detached" }
+s:reply(config)
+T.eq("once detached, it isn't offered again", (lists["Device Specific Actions"] or ""):find("Detach", 1, true), nil)
+T.truthy(
+  "and it can be reattached",
+  (lists["Device Specific Actions"] or ""):find("Reattach Buttons to Lights", 1, true)
+)
+Properties["Device Specific Actions"] = "Reattach Buttons to Lights"
+OnPropertyChanged("Device Specific Actions")
+T.eq("reattaching puts back the mode it had", s.sent[#s.sent].params, { id = 0, config = { in_mode = "dim" } })
+s:reply({ restart_required = false })
 
 T.section("a lost connection")
 proxied = {}

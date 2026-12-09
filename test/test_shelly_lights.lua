@@ -427,4 +427,66 @@ T.eq("so the next sync asks again", listAsks, 3)
 pending:resolve({ methods = { "Light.Calibrate" } })
 T.eq("and takes the answer", late.methods["Light.Calibrate"], true)
 
+T.section("buttons detached from their lights")
+do
+  local persist = require("lib.persist")
+  local dimmer = Lights:new(function(method, params)
+    calls[#calls + 1] = { method = method, params = params }
+    if refuse then
+      return deferred.new():reject({ code = -103, message = "refused" })
+    end
+    return deferred.new():resolve(nil)
+  end)
+  local function synced(modes)
+    local config, status = {}, {}
+    for key, mode in pairs(modes) do
+      config[key] = { id = tonumber(key:match("%d+$")), in_mode = mode }
+      status[key] = { output = false, brightness = 50 }
+    end
+    dimmer:sync(config, status)
+  end
+  refuse = false
+  synced({ ["light:0"] = "dim", ["light:1"] = "detached" })
+  T.eq("a light its buttons dim is attached", dimmer:attached(), { { key = "light:0", mode = "dim" } })
+  T.eq("nothing the driver detached yet", dimmer:detachedByDriver(), {})
+
+  calls = {}
+  dimmer:detach()
+  T.eq("detaching sets that light's input mode", calls, {
+    { method = "Light.SetConfig", params = { id = 0, config = { in_mode = "detached" } } },
+  })
+  T.eq("and keeps the mode it had", persist:get("ShellyLightInputModes"), { ["light:0"] = "dim" })
+  synced({ ["light:0"] = "detached", ["light:1"] = "detached" })
+  T.eq("once the device says so, nothing is attached", dimmer:attached(), {})
+  T.eq(
+    "and only the one the driver detached can go back",
+    dimmer:detachedByDriver(),
+    { { key = "light:0", mode = "dim" } }
+  )
+
+  calls = {}
+  dimmer:reattach()
+  T.eq("reattaching puts back the mode it had", calls, {
+    { method = "Light.SetConfig", params = { id = 0, config = { in_mode = "dim" } } },
+  })
+  T.eq("and forgets it", persist:get("ShellyLightInputModes"), nil)
+
+  synced({ ["light:0"] = "follow" })
+  persist:set("ShellyLightInputModes", { ["light:0"] = "dim" })
+  T.eq("a light set again in the Shelly app isn't put back", dimmer:detachedByDriver(), {})
+  persist:set("ShellyLightInputModes", nil)
+
+  refuse = true
+  calls = {}
+  dimmer:detach()
+  T.eq("a refused detach is tried", #calls, 1)
+  T.eq("and keeps nothing", persist:get("ShellyLightInputModes"), nil)
+  refuse = false
+
+  synced({ ["rgbw:0"] = "detached" })
+  T.eq("a light with no buttons of its own has nothing to detach", dimmer:attached(), {})
+  dimmer:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = { output = false } })
+  T.eq("nor one whose config has no input mode, as on a Gen1", dimmer:attached(), {})
+end
+
 T.finish()

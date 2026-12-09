@@ -36,7 +36,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   and gas readings as variables and events, with Battery Low
 - Added battery Shellys that sleep between reports, read each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
-  with ramps
+  with ramps and an action that hands a dimmer's own buttons to Control4
 - Added the Shelly Shade driver for covers and their slats, with calibration
   from Composer
 - Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and

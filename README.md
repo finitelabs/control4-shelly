@@ -361,6 +361,12 @@ none.
   [Gen1 Battery Shellys](#gen1-battery-shellys). The device then stops
   multicasting CoIoT, so other systems reading it, such as home automation hubs,
   lose its pushed changes. See [Gen1 Shellys](#gen1-shellys).
+- 'Detach Buttons from Lights': shows while a light's own buttons control it on
+  the device, as on a Gen2 or later dimmer. Sets each such light's input to
+  Detached, so its buttons only report presses for Control4 to act on. While the
+  controller is offline, those buttons don't control the light.
+- 'Reattach Buttons to Lights': shows after 'Detach Buttons from Lights'. Gives
+  each light it detached back the input mode it had.
 
 'Update Firmware' and 'Restart Device' can also be run from programming, as can
 **Refresh Device**; see [Commands](#commands).
@@ -575,10 +581,11 @@ keypad button's link, or to anything that takes one, and a press acts as a press
 of that button: a tap as a tap, a long press as a hold until release.
 
 > [!TIP]
-> On a Gen2 or later dimmer, set an input whose button link drives the dimmer's
-> own light to Detached in the Shelly app. Otherwise the dimmer dims the light
-> itself while the button is held and Control4 ramps it too, so a hold doesn't
-> dim smoothly.
+> On a Gen2 or later dimmer whose buttons are linked to its own light in
+> Control4, pick 'Detach Buttons from Lights' in
+> [Device Specific Actions](#device-specific-actions). Otherwise the dimmer dims
+> the light itself while a button is held and Control4 ramps it too, so a hold
+> doesn't dim smoothly.
 
 Changing an input's type in the Shelly app swaps its connection for the new
 type's. Count and analog inputs get no connection; their readings go to
@@ -1144,7 +1151,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   and gas readings as variables and events, with Battery Low
 - Added battery Shellys that sleep between reports, read each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
-  with ramps
+  with ramps and an action that hands a dimmer's own buttons to Control4
 - Added the Shelly Shade driver for covers and their slats, with calibration
   from Composer
 - Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and
