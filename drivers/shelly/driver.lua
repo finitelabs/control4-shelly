@@ -954,6 +954,7 @@ function OPC.IP_Address(propertyValue)
     persist:delete(MAC_PERSIST_KEY)
     persist:delete(TLS_PORT_PERSIST_KEY)
     persist:delete(GEN_PERSIST_KEY)
+    Lights.forgetInputModes()
     gLost = false
     stopFollowing()
     showDeviceActions()
@@ -986,6 +987,9 @@ function OPC.Device(propertyValue)
     return
   end
   log:info("Using the Shelly %s", propertyValue)
+  if device.mac ~= persist:get(MAC_PERSIST_KEY) then
+    Lights.forgetInputModes()
+  end
   if device.mac then
     persist:set(MAC_PERSIST_KEY, device.mac)
   else

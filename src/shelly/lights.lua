@@ -640,6 +640,11 @@ function Lights:detachedByDriver()
   return list
 end
 
+--- Forget the input modes kept to put back, as when the driver is pointed at another Shelly.
+function Lights.forgetInputModes()
+  persist:delete(INPUT_MODES_KEY)
+end
+
 --- Set a component's input mode.
 --- @param part string
 --- @param mode string
@@ -752,7 +757,28 @@ function Lights:sync(config, status)
     self:tell(item)
     self:_watch(item)
   end
+  self:_forgetReattached()
   self:_readMethods()
+end
+
+--- Forget the kept mode of a light set to another mode since it was detached, as in the Shelly app.
+function Lights:_forgetReattached()
+  local kept = persist:get(INPUT_MODES_KEY)
+  if not kept then
+    return
+  end
+  local stale = false
+  for part in pairs(kept) do
+    local item = self.parts[part]
+    local now = item and Select(item.config, part, "in_mode")
+    if type(now) == "string" and now ~= Lights.DETACHED then
+      kept[part] = nil
+      stale = true
+    end
+  end
+  if stale then
+    persist:set(INPUT_MODES_KEY, next(kept) and kept or nil)
+  end
 end
 
 --- Tell a light's Shelly Light about a component's new status, when it is one of its parts.

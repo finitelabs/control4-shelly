@@ -234,6 +234,9 @@ Properties["Device Specific Actions"] = "Reattach Buttons to Lights"
 OnPropertyChanged("Device Specific Actions")
 T.eq("reattaching puts back the mode it had", s.sent[#s.sent].params, { id = 0, config = { in_mode = "dim" } })
 s:reply({ restart_required = false })
+configChanged(12)
+config["light:0"] = { id = 0, in_mode = "dim" }
+s:reply(config)
 
 T.section("a lost connection")
 proxied = {}

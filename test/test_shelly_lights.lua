@@ -483,6 +483,30 @@ do
   T.eq("and keeps nothing", persist:get("ShellyLightInputModes"), nil)
   refuse = false
 
+  persist:set("ShellyLightInputModes", { ["light:0"] = "dim" })
+  synced({ ["light:0"] = "follow" })
+  T.eq(
+    "a mode kept for a light set to another mode is forgotten at the next sync",
+    persist:get("ShellyLightInputModes"),
+    nil
+  )
+  synced({ ["light:0"] = "detached" })
+  persist:set("ShellyLightInputModes", { ["light:0"] = "dim" })
+  Lights.forgetInputModes()
+  T.eq("forgetting the modes leaves nothing to reattach", dimmer:detachedByDriver(), {})
+
+  dimmer:sync(
+    { ["rgb:0"] = { id = 0, in_mode = "dim" }, ["cct:0"] = { id = 0, in_mode = "dim" } },
+    { ["rgb:0"] = { output = false }, ["cct:0"] = { output = false } }
+  )
+  calls = {}
+  dimmer:detach()
+  T.eq("a light joined from color and white detaches both parts", calls, {
+    { method = "CCT.SetConfig", params = { id = 0, config = { in_mode = "detached" } } },
+    { method = "RGB.SetConfig", params = { id = 0, config = { in_mode = "detached" } } },
+  })
+  persist:set("ShellyLightInputModes", nil)
+
   synced({ ["rgbw:0"] = "detached" })
   T.eq("a light with no buttons of its own has nothing to detach", dimmer:attached(), {})
   dimmer:sync({ ["light:0"] = { id = 0 } }, { ["light:0"] = { output = false } })

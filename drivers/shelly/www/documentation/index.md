@@ -496,8 +496,9 @@ none.
   the device, as on a Gen2 or later dimmer. Sets each such light's input to
   Detached, so its buttons only report presses for Control4 to act on. While the
   controller is offline, those buttons don't control the light.
-- 'Reattach Buttons to Lights': shows after 'Detach Buttons from Lights'. Gives
-  each light it detached back the input mode it had.
+- 'Reattach Buttons to Lights': shows while a light that 'Detach Buttons from
+  Lights' detached is still detached. Gives each such light back the input mode
+  it had.
 
 'Update Firmware' and 'Restart Device' can also be run from programming, as can
 **Refresh Device**; see [Commands](#commands).

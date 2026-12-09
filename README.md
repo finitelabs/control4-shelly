@@ -365,8 +365,9 @@ none.
   the device, as on a Gen2 or later dimmer. Sets each such light's input to
   Detached, so its buttons only report presses for Control4 to act on. While the
   controller is offline, those buttons don't control the light.
-- 'Reattach Buttons to Lights': shows after 'Detach Buttons from Lights'. Gives
-  each light it detached back the input mode it had.
+- 'Reattach Buttons to Lights': shows while a light that 'Detach Buttons from
+  Lights' detached is still detached. Gives each such light back the input mode
+  it had.
 
 'Update Firmware' and 'Restart Device' can also be run from programming, as can
 **Refresh Device**; see [Commands](#commands).
@@ -1144,14 +1145,15 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added encrypted connections on Shellys that offer one, found and used on their
   own
 - Added a Control4 connection for each relay, input and button, with events for
-  every press, variables and commands
+  every press, variables and commands, and an action that hands a dimmer's own
+  buttons to Control4
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
 - Added temperature, humidity, flood, door and window, motion, presence, smoke
   and gas readings as variables and events, with Battery Low
 - Added battery Shellys that sleep between reports, read each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
-  with ramps and an action that hands a dimmer's own buttons to Control4
+  with ramps
 - Added the Shelly Shade driver for covers and their slats, with calibration
   from Composer
 - Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and
