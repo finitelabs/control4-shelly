@@ -858,7 +858,7 @@ Then Long Pressed and Long Then Short Pressed.
 | Uni             | `Analog 1 Voltage`, and Temperature and Humidity connections for add-on sensors                   | A Detached input reads as a switch                                    |
 | EM              | Output 1, and the `Channel {N}` variables with reactive power                                     | Toggle works from the state the driver last saw                       |
 | 3EM             | Output 1, and the `Meter Phase {P}` and `Meter Total` variables                                   | Toggle works as on the EM                                             |
-| Sense           | A Motion connection, Motion Detected and Cleared, Temperature, Humidity, `Illuminance`, `Battery` | Changes come by CoIoT or the next read                                |
+| Sense           | A Motion connection, Motion Detected and Cleared, Temperature, Humidity, `Illuminance`, `Battery` | Changes come by announcement or the next read                         |
 | Gas             | A Gas connection, the `Gas` variables and events, and valve, self-test and alarm commands         |                                                                       |
 | Motion          | A Motion connection, Motion Detected and Cleared, `Illuminance` and `Battery`                     |                                                                       |
 | RGBW2, RGBW     | One color light in color mode, four dimmed lights in white mode                                   | The RGBW changes at once, with no fade                                |

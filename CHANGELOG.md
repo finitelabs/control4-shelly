@@ -26,15 +26,15 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   network with no cloud service or hub
 - Added Find and Add Shellys, which adds a driver for every Shelly on the
   network
-- Added encrypted connections on Shellys that offer one, found and used on their
-  own
+- Added encrypted connections, used automatically on every Shelly that offers
+  one
 - Added a Control4 connection for each relay, input and button, with events for
   every press, variables and commands
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
 - Added temperature, humidity, flood, door and window, motion, presence, smoke
   and gas readings as variables and events, with Battery Low
-- Added battery Shellys that sleep between reports, read each time they wake
+- Added support for battery Shellys, which the driver reads each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
   with ramps
 - Added the Shelly Shade driver for covers and their slats, with calibration
