@@ -436,9 +436,9 @@ when the Shelly gives one, or `Off`. While it is on, the Shelly hosts no
 
 ##### CoIoT Peer (read-only)
 
-Shown only when [Model](#model-read-only) is a Gen1 Shelly. Displays `multicast`
-while the Shelly sends its changes to the whole network, which is its default,
-or the address it sends them to. See [Gen1 Shellys](#gen1-shellys).
+Shown only when [Model](#model-read-only) is a Gen1 Shelly. Displays the address
+the Shelly sends its changes to, or `multicast` while it announces them to the
+whole network, as it does by default. See [Gen1 Shellys](#gen1-shellys).
 
 #### BLU Settings
 
@@ -648,8 +648,8 @@ when smoke starts and when it clears.
 
 If you pick `Gen1: Use This Controller for Updates` in
 [Device Specific Actions](#device-specific-actions) while the device sleeps, the
-driver sets it and restarts the device at its next wake. Until then
-[CoIoT Peer](#coiot-peer-read-only) shows `at its next wake`.
+driver points the device at this controller and restarts it at its next wake.
+Until then [CoIoT Peer](#coiot-peer-read-only) shows `at its next wake`.
 
 The Gen1 Motion stays on Wi-Fi, so it works as a powered Gen1 Shelly; see
 [Gen1 Shellys](#gen1-shellys).

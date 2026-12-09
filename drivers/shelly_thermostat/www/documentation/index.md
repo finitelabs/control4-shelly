@@ -93,10 +93,9 @@ add one by hand, bind its [Shelly](#shelly-consumer) connection to a
 
 A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
 takes setpoints from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A
-new setpoint shows at once and is held while the valve takes it, which can take
-up to a minute on a BLU TRV. If the valve refuses the setpoint, or hasn't
-reported it after 90 seconds, the thermostat shows the valve's own setpoint
-again.
+new setpoint shows at once and stays while the valve takes it. On a BLU TRV this
+can take up to a minute. If the valve refuses the setpoint, or hasn't reported
+it after 90 seconds, the thermostat shows the valve's own setpoint again.
 
 A Gen1 TRV saving power can miss a setpoint. The **Shelly** driver keeps it and
 sends it again the next time the valve answers, and

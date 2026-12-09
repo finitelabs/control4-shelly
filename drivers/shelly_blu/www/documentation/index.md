@@ -236,13 +236,13 @@ Runs an action on the device, then goes back to `(Select)`.
 
 #### Heard By (read-only)
 
-Lists, by driver name, every Shelly that hosts the device and the signal each
-last heard it at, strongest first.
+Lists every Shelly that hosts the device, by its driver's name, with the signal
+each last heard. The strongest signal is first.
 
 #### Signal (read-only)
 
-Displays, in dBm, the signal at which the Shelly that most recently heard the
-device heard it.
+Displays the signal from the device's most recent report, in dBm, as heard by
+the Shelly that received it.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -301,15 +301,15 @@ A temperature or humidity connection for each such reading the device gives.
 
 <div style="font-size: small">
 
-| Variable                          | Type   | Description                                                                           |
-| --------------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| `Battery`                         | Number | The device's battery in percent.                                                      |
-| `Signal`                          | Number | The signal, in dBm, at which the Shelly that most recently heard the device heard it. |
-| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading is numbered, as in `Temperature 2 C`.      |
-| `Humidity`                        | Number | The device's relative humidity.                                                       |
-| `Illuminance`                     | Number | The light level in lux.                                                               |
-| `Rotation`                        | Number | The device's tilt in degrees.                                                         |
-| `Address`                         | String | The device's Bluetooth address.                                                       |
+| Variable                          | Type   | Description                                                                      |
+| --------------------------------- | ------ | -------------------------------------------------------------------------------- |
+| `Battery`                         | Number | The device's battery in percent.                                                 |
+| `Signal`                          | Number | The signal of the device's most recent report, in dBm.                           |
+| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
+| `Humidity`                        | Number | The device's relative humidity.                                                  |
+| `Illuminance`                     | Number | The light level in lux.                                                          |
+| `Rotation`                        | Number | The device's tilt in degrees.                                                    |
+| `Address`                         | String | The device's Bluetooth address.                                                  |
 
 </div>
 
