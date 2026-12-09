@@ -35,15 +35,13 @@ Navigator, keypads and programming like any other Control4 light.
 - [Features](#features)
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
+  - [Adding the Driver](#adding-the-driver)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
-  <!-- #ifdef DRIVERCENTRAL -->
-  - [Driver Actions](#driver-actions)
-  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
   - [Variables](#variables)
@@ -84,29 +82,40 @@ Navigator, keypads and programming like any other Control4 light.
 | Gen2, Gen3 and Gen4 dimmers and lights                              | ✅        |
 | Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage | ✅        |
 
-# <span style="color:#4594D1">Installer Setup</span>
+Control4 shows the controls the light's channel has:
 
-Install this driver on the controller alongside the **Shelly** driver. The
-Shelly driver adds and binds a Shelly Light for each light on its Shelly when it
-first reaches the device or runs **Set Up Connected Devices**. To add one by
-hand, bind its [Shelly](#shelly-consumer) connection to a **Light N** connection
-of the **Shelly** driver.
+| Light                                  | Controls in Control4                                    |
+| -------------------------------------- | ------------------------------------------------------- |
+| Dimmer                                 | On, off and dimming                                     |
+| Color                                  | On, off, dimming and the color wheel                    |
+| Color with white                       | On, off, dimming and the color wheel                    |
+| Tunable white                          | On, off, dimming and color temperature                  |
+| A device in `RGB + Tunable White` mode | On, off, dimming, the color wheel and color temperature |
 
-A dimmer that learns its load, such as a Gen4 Dimmer, dims smoothly only once it
-is calibrated: pick `Calibrate` in
-[Device Specific Actions](#device-specific-actions).
-
-The light offers what its channel has: brightness on every light, the color
-wheel on a color light, color temperature on a tunable white light, and both on
-a device in its `RGB + Tunable White` mode. On a color channel with white,
-picking a color turns the white channel off, and a light lit by its white
-channel alone shows as white.
+On a color channel with white, picking a color turns the white channel off, and
+a light lit by its white channel alone shows as white.
 
 Presets, Dim-To-Warm, ramp rates, scenes and button colors are set in Composer's
 Lighting tab as for any Control4 light. A Gen2 or later Shelly fades over at
 least half a second, so a shorter rate, such as the default Click Rate Up of 250
 ms, takes half a second. A Gen1 light fades for at most 5 seconds, and the Gen1
 RGBW, Bulb and first Vintage change at once with no fade.
+
+# <span style="color:#4594D1">Installer Setup</span>
+
+## Adding the Driver
+
+1. Add the **Shelly** driver for the device and connect it (see that driver's
+   documentation).
+1. When the Shelly driver first reaches the device, it adds a **Shelly Light**
+   for each light on it and binds it. If one is missing, run the Shelly driver's
+   **Set Up Connected Devices** action.
+1. To add one by hand, use the "Search" tab to find "Shelly Light" and add it to
+   the room, then bind its [Shelly](#shelly-consumer) connection to a **Light
+   N** connection of the Shelly driver.
+1. On a dimmer that learns its load, such as a Gen4 Dimmer, pick `Calibrate` in
+   [Device Specific Actions](#device-specific-actions). It dims smoothly only
+   once it is calibrated.
 
 ## Driver Properties
 
@@ -221,6 +230,9 @@ the error message and where in the driver it happened. Before a message is sent,
 anything in it that looks like a password, token, key, network address or email
 address is removed.
 
+The Diagnostics Snapshot action prints a report in the Lua output, and sends it
+only while Cloud Monitoring is Enabled.
+
 <!-- #endif -->
 
 ### Device Settings
@@ -243,32 +255,22 @@ Runs an action on the light, then goes back to `(Select)`.
 Displays `Yes` once the dimmer has learned its load, `Calibrating` while it
 learns, and `No` until it is calibrated.
 
-<!-- #ifdef DRIVERCENTRAL -->
-
-## Driver Actions
-
-### Diagnostics Snapshot
-
-Prints a report in the Lua output, and sends it to Finite Labs only while
-[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
-
-<!-- #endif -->
-
 ## Connections
-
-### Shelly (consumer)
-
-Bind to a **Light N** connection of the **Shelly** driver, one light per Shelly
-Light.
 
 ### Light (provider)
 
-The Control4 light, which Navigator, keypads and programming use.
+The Control4 `LIGHT_V2` proxy connection, which Navigator, keypads and
+programming use.
+
+### Shelly (consumer)
+
+A `SHELLY_LIGHT` connection. Bind it to a **Light N** connection of the
+**Shelly** driver, one light per Shelly Light.
 
 ### On Button Link / Toggle Button Link / Off Button Link (provider)
 
-Bind these to keypad buttons to turn the light on, toggle it, or turn it off,
-with the button's LEDs following the light.
+`BUTTON_LINK` connections. Bind these to keypad buttons to turn the light on,
+toggle it, or turn it off, with the button's LEDs following the light.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -279,11 +281,11 @@ with the variables and command below as well.
 
 <div style="font-size: small">
 
-| Variable    | Type    | Description                                                               |
-| ----------- | ------- | ------------------------------------------------------------------------- |
-| `Connected` | Boolean | True while the **Shelly** driver reaches the light.                       |
-| `Power`     | Number  | The light's power in watts, on a Shelly that meters its lights.           |
-| `Energy`    | Number  | The energy the light has used in kWh, on a Shelly that meters its lights. |
+| Variable    | Type   | Description                                                               |
+| ----------- | ------ | ------------------------------------------------------------------------- |
+| `Connected` | BOOL   | True while the **Shelly** driver reaches the light.                       |
+| `Power`     | NUMBER | The light's power in watts, on a Shelly that meters its lights.           |
+| `Energy`    | NUMBER | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
 </div>
 
@@ -300,6 +302,10 @@ with the variables and command below as well.
 <!-- #ifdef DRIVERCENTRAL -->
 
 # <span style="color:#4594D1">Developer Information</span>
+
+<p align="center">
+<img alt="Finite Labs" src="./images/finite-labs-logo.png" width="400"/>
+</p>
 
 Copyright © 2026 Finite Labs LLC
 

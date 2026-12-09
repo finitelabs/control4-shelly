@@ -36,15 +36,14 @@ like any other Control4 blind.
 - [Features](#features)
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
+  - [Adding the Driver](#adding-the-driver)
+  - [Behavior](#behavior)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
-  <!-- #ifdef DRIVERCENTRAL -->
-  - [Driver Actions](#driver-actions)
-  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
   - [Commands](#commands)
@@ -82,20 +81,26 @@ like any other Control4 blind.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller alongside the **Shelly** driver. The
-Shelly driver adds and binds a Shelly Shade for each cover, plus one for its
-slats, when it first reaches the device or runs **Set Up Connected Devices**. To
-add one by hand, bind its [Shelly](#shelly-consumer) connection to a **Shade N**
-or **Shade N Tilt** connection of the **Shelly** driver.
+## Adding the Driver
 
-Calibrate the cover in the Shelly app, or with `Calibrate` in
-[Device Specific Actions](#device-specific-actions), before using it. Until then
-the cover opens, closes and stops, but shows only open, closed or part way and
-can't be sent to a level.
+1. Add the **Shelly** driver for the device and connect it (see that driver's
+   documentation).
+1. When the Shelly driver first reaches the device, it adds a **Shelly Shade**
+   for each cover, plus one for its slats, and binds them. If one is missing,
+   run the Shelly driver's **Set Up Connected Devices** action.
+1. To add one by hand, use the "Search" tab to find "Shelly Shade" and add it to
+   the room, then bind its [Shelly](#shelly-consumer) connection to a **Shade
+   N** or **Shade N Tilt** connection of the Shelly driver.
+1. Calibrate the cover in the Shelly app, or with `Calibrate` in
+   [Device Specific Actions](#device-specific-actions), before using it.
 
-The shade shows the cover moving as the device reports it, whether it was moved
-from Control4, the Shelly app or a wall switch. Level 0 is closed and 100 is
-open, for the cover and for its slats.
+## Behavior
+
+| Situation                                                  | Result                                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Cover not calibrated                                       | Opens, closes and stops, but shows only open, closed or part way and can't take a level |
+| Cover moved from Control4, the Shelly app or a wall switch | The shade shows it moving as the device reports it                                      |
+| Level 0 and 100                                            | Closed and open, for the cover and for its slats                                        |
 
 ## Driver Properties
 
@@ -208,6 +213,9 @@ the error message and where in the driver it happened. Before a message is sent,
 anything in it that looks like a password, token, key, network address or email
 address is removed.
 
+The Diagnostics Snapshot action prints a report in the Lua output, and sends it
+only while Cloud Monitoring is Enabled.
+
 <!-- #endif -->
 
 ### Device Settings
@@ -236,28 +244,17 @@ closes the shade, or `Level Only` if it moves the right way but its level reads
 backwards. If the Shelly app offers a direction setting for the cover, use that
 instead.
 
-<!-- #ifdef DRIVERCENTRAL -->
-
-## Driver Actions
-
-### Diagnostics Snapshot
-
-Prints a report in the Lua output, and sends it to Finite Labs only while
-[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
-
-<!-- #endif -->
-
 ## Connections
-
-### Shelly (consumer)
-
-Bind to a **Shade N** or **Shade N Tilt** connection of the **Shelly** driver,
-one per Shelly Shade.
 
 ### Blind (provider)
 
-The Control4 blind, which Navigator, keypads and programming use. On a **Shade N
-Tilt** connection it is a louver.
+The Control4 `BLIND` proxy connection, which Navigator, keypads and programming
+use. On a **Shade N Tilt** connection it is a louver.
+
+### Shelly (consumer)
+
+A `SHELLY_SHADE` connection. Bind it to a **Shade N** or **Shade N Tilt**
+connection of the **Shelly** driver, one per Shelly Shade.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -277,6 +274,10 @@ a blind, with the command below as well.
 <!-- #ifdef DRIVERCENTRAL -->
 
 # <span style="color:#4594D1">Developer Information</span>
+
+<p align="center">
+<img alt="Finite Labs" src="./images/finite-labs-logo.png" width="400"/>
+</p>
 
 Copyright © 2026 Finite Labs LLC
 

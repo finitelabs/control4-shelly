@@ -35,15 +35,13 @@ device in programming and on its connections.
 - [Features](#features)
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
+  - [Adding the Driver](#adding-the-driver)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
-  <!-- #ifdef DRIVERCENTRAL -->
-  - [Driver Actions](#driver-actions)
-  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
   - [Events](#events)
@@ -79,27 +77,38 @@ device in programming and on its connections.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-| Shellys                                          | Supported |
-| ------------------------------------------------ | --------- |
-| BLU devices, through a Shelly that can host them | ✅        |
+Works with BLU devices on a Shelly that can host them. The driver shows what
+each device reports:
+
+| BLU device                       | In Control4                                                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BLU Button and other BLU buttons | A [Button](#button--button-n-provider-dynamic) connection and press [events](#events) for each button                                               |
+| BLU Door/Window                  | A [Window](#motion--window-provider-dynamic) contact sensor, Opened and Closed events, and `Illuminance` and `Rotation` [variables](#variables)     |
+| BLU Motion                       | A [Motion](#motion--window-provider-dynamic) contact sensor, Motion Detected and Motion Cleared events, and an `Illuminance` [variable](#variables) |
+| BLU H&T                          | [Temperature and Humidity](#temperature--humidity-provider-dynamic) connections and their [variables](#variables)                                   |
+| BLU TRV                          | Not this driver: a BLU TRV on a BLU Gateway Gen3 is a **Shelly Thermostat**                                                                         |
+
+Every device also gives `Battery` and `Signal` [variables](#variables) and a
+Battery Low event.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller alongside the **Shelly** driver. The
-Shelly driver adds and binds one Shelly BLU for each BLU device on its Shelly
-when it finds the device or runs **Set Up Connected Devices**. To add one by
-hand, bind its [Shelly](#shelly-consumer) connection to the device's connection
-on the **Shelly** driver.
+## Adding the Driver
 
-Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
-property, or in the Shelly app. Binding only sets the Shelly BLU up: every
-Shelly that hosts the device reports to it, as [Heard By](#heard-by-read-only)
-lists. For a device in range of more than one Shelly, `Add to Shellys in Range`
-in [Device Specific Actions](#device-specific-actions) adds it to all of them at
-once.
-
-A second Shelly BLU for the same device says so in
-[Driver Status](#driver-status-read-only); delete it.
+1. Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
+   property, or in the Shelly app.
+1. When the Shelly driver finds the device, it adds one **Shelly BLU** for it
+   and binds it. If one is missing, run the Shelly driver's **Set Up Connected
+   Devices** action.
+1. To add one by hand, use the "Search" tab to find "Shelly BLU" and add it to
+   the room, then bind its [Shelly](#shelly-consumer) connection to the device's
+   connection on the Shelly driver.
+1. For a device in range of more than one Shelly, pick `Add to Shellys in Range`
+   in [Device Specific Actions](#device-specific-actions) to add it to all of
+   them at once. Every Shelly that hosts the device reports to this one driver,
+   as [Heard By](#heard-by-read-only) lists.
+1. If [Driver Status](#driver-status-read-only) names another Shelly BLU for the
+   same device, delete this one.
 
 ## Driver Properties
 
@@ -215,6 +224,9 @@ the error message and where in the driver it happened. Before a message is sent,
 anything in it that looks like a password, token, key, network address or email
 address is removed.
 
+The Diagnostics Snapshot action prints a report in the Lua output, and sends it
+only while Cloud Monitoring is Enabled.
+
 <!-- #endif -->
 
 ### Device Settings
@@ -244,39 +256,30 @@ each last heard. The strongest signal is first.
 Displays the signal from the device's most recent report, in dBm, as heard by
 the Shelly that received it.
 
-<!-- #ifdef DRIVERCENTRAL -->
-
-## Driver Actions
-
-### Diagnostics Snapshot
-
-Prints a report in the Lua output, and sends it to Finite Labs only while
-[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
-
-<!-- #endif -->
-
 ## Connections
 
 ### Shelly (consumer)
 
-Bind to a BLU device's connection on the **Shelly** driver, which gives this
-driver the device's [Bluetooth Address](#bluetooth-address-read-only).
+A `SHELLY_BLU` connection. Bind it to a BLU device's connection on the
+**Shelly** driver, which gives this driver the device's
+[Bluetooth Address](#bluetooth-address-read-only).
 
 ### Button / Button N (provider, dynamic)
 
-A button link connection for each button the device reports, numbered from 1
+A `BUTTON_LINK` connection for each button the device reports, numbered from 1
 when it has more than one. A short press sends a tap on the link. A long press
 sends a press and a release together, because a BLU button reports a press only
 after it ends.
 
 ### Motion / Window (provider, dynamic)
 
-A contact sensor for a BLU motion sensor, Opened while it sees motion, and for a
-BLU door or window sensor, Opened while open.
+A `CONTACT_SENSOR` connection for a BLU motion sensor, Opened while it sees
+motion, and for a BLU door or window sensor, Opened while open.
 
 ### Temperature / Humidity (provider, dynamic)
 
-A temperature or humidity connection for each such reading the device gives.
+A `TEMPERATURE_VALUE` or `HUMIDITY_VALUE` connection for each such reading the
+device gives.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -303,19 +306,23 @@ A temperature or humidity connection for each such reading the device gives.
 
 | Variable                          | Type   | Description                                                                      |
 | --------------------------------- | ------ | -------------------------------------------------------------------------------- |
-| `Battery`                         | Number | The device's battery in percent.                                                 |
-| `Signal`                          | Number | The signal of the device's most recent report, in dBm.                           |
-| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
-| `Humidity`                        | Number | The device's relative humidity.                                                  |
-| `Illuminance`                     | Number | The light level in lux.                                                          |
-| `Rotation`                        | Number | The device's tilt in degrees.                                                    |
-| `Address`                         | String | The device's Bluetooth address.                                                  |
+| `Battery`                         | NUMBER | The device's battery in percent.                                                 |
+| `Signal`                          | NUMBER | The signal of the device's most recent report, in dBm.                           |
+| `Temperature C` / `Temperature F` | NUMBER | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
+| `Humidity`                        | NUMBER | The device's relative humidity.                                                  |
+| `Illuminance`                     | NUMBER | The light level in lux.                                                          |
+| `Rotation`                        | NUMBER | The device's tilt in degrees.                                                    |
+| `Address`                         | STRING | The device's Bluetooth address.                                                  |
 
 </div>
 
 <!-- #ifdef DRIVERCENTRAL -->
 
 # <span style="color:#4594D1">Developer Information</span>
+
+<p align="center">
+<img alt="Finite Labs" src="./images/finite-labs-logo.png" width="400"/>
+</p>
 
 Copyright © 2026 Finite Labs LLC
 

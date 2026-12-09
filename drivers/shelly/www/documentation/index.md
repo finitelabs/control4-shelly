@@ -22,11 +22,12 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-This driver connects Control4 to a Shelly device on the local network. It keeps
-a live connection to the device, so changes made from the Shelly app or the
-device itself show up at once. A battery Shelly sleeps between reports and
-updates the driver each time it wakes; see [Battery Shellys](#battery-shellys).
-A Gen1 Shelly keeps no connection open; see [Gen1 Shellys](#gen1-shellys).
+Shelly makes Wi-Fi relays, plugs, dimmers, lights, cover controllers, energy
+meters and sensors, and many Shellys also host Shelly BLU Bluetooth devices.
+This driver brings a Shelly into Control4 over the local network, with no Shelly
+cloud account: its outputs, inputs, meters and sensors become Control4
+connections, variables, events and commands. The Shelly driver also adds and
+binds companion drivers for its lights, covers, radiator valves and BLU devices.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -40,14 +41,17 @@ A Gen1 Shelly keeps no connection open; see [Gen1 Shellys](#gen1-shellys).
   - [Shelly Thermostat](#shelly-thermostat)
   - [Shelly BLU](#shelly-blu)
 - [Compatibility](#compatibility)
+  - [Gen1 Shellys](#gen1-shellys)
+  - [Battery Shellys](#battery-shellys)
+    - [Gen1 Battery Shellys](#gen1-battery-shellys)
 - [Installer Setup](#installer-setup)
   <!-- #ifdef DRIVERCENTRAL -->
   - [DriverCentral Cloud Setup](#drivercentral-cloud-setup)
   <!-- #endif -->
-  - [Installing the Drivers](#installing-the-drivers)
+  - [Driver Installation](#driver-installation)
   - [Adding a Shelly](#adding-a-shelly)
     - [Adding Other Shellys](#adding-other-shellys)
-    - [Lights, Covers and Valves](#lights-covers-and-valves)
+    - [Connected Device Setup](#connected-device-setup)
     - [Waking a Battery Shelly](#waking-a-battery-shelly)
     - [Adding a Gen1 Shelly](#adding-a-gen1-shelly)
     - [Adding a BLU Device](#adding-a-blu-device)
@@ -61,17 +65,11 @@ A Gen1 Shelly keeps no connection open; see [Gen1 Shellys](#gen1-shellys).
       - [Power Settings](#power-settings)
     - [Driver Actions](#driver-actions)
   - [Connections](#connections)
-- [How It Works](#how-it-works)
-  - [BLU Devices](#blu-devices)
-  - [Radiator Valves](#radiator-valves)
-  - [Battery Shellys](#battery-shellys)
-    - [Gen1 Battery Shellys](#gen1-battery-shellys)
-  - [Virtual Components](#virtual-components)
-  - [Gen1 Shellys](#gen1-shellys)
 - [Programming](#programming)
   - [Events](#events)
   - [Conditionals](#conditionals)
   - [Variables](#variables)
+  - [Virtual Components](#virtual-components)
   - [Commands](#commands)
 - [Troubleshooting](#troubleshooting)
 
@@ -90,9 +88,6 @@ A Gen1 Shelly keeps no connection open; see [Gen1 Shellys](#gen1-shellys).
 
 - Control4 OS 3.3+
 - Shellys on the controller's local network, where the driver can find them
-
-> [!IMPORTANT]
-> Update the controller to a supported OS before adding the driver.
 
 # <span style="color:#4594D1">Included Drivers</span>
 
@@ -171,6 +166,95 @@ Each companion driver has its own documentation in Composer Pro.
 | The Gen1 Sense's IR blaster                                                          | ❌        |
 | The Wall Display's thermostat                                                        | ❌        |
 
+## Gen1 Shellys
+
+Each Gen1 Shelly in the table above gets the same connections, variables and
+events as a Gen2 Shelly with the same parts, except that a Gen1 Shelly with
+outputs gets no Temperature connection, since its own temperature isn't the
+room's. [Encrypted Connection](#encrypted-connection-read-only) stays `No`,
+since Gen1 Shellys have none.
+
+By default a Gen1 Shelly announces its changes to the whole local network. To
+have it send them only to this controller, pick
+`Gen1: Use This Controller for Updates` in
+[Device Specific Actions](#device-specific-actions), then `Restart Device`.
+Other systems reading the Shelly then stop getting its changes, and
+[CoIoT Peer](#coiot-peer-read-only) shows where it sends.
+
+The driver may point the Shelly's empty action URLs at the controller, and they
+stay after the driver is removed. To clear them, open the device's web page, go
+to **Actions**, and empty each URL that points at the controller.
+
+A Gen1 input's presses fire their events once the device reports them, and a
+held button fires Long Pressed on release. An i3's Button inputs also fire Short
+Then Long Pressed and Long Then Short Pressed.
+
+<div style="font-size: small">
+
+| Model           | What it gets                                                                                      | Notes                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1L              | Two inputs                                                                                        | Each input is Switch or Button as set for its relay in the Shelly app |
+| Shelly 2        | Power and energy for both relays on Output 1                                                      | It has one meter                                                      |
+| 4Pro            | Outputs 1 to 4, each with power and energy                                                        |                                                                       |
+| Air             | Output 1 with power and energy, and a Temperature connection for its probe                        |                                                                       |
+| Uni             | `Analog 1 Voltage`, and Temperature and Humidity connections for add-on sensors                   | A Detached input reads as a switch                                    |
+| EM              | Output 1, and the `Channel {N}` variables with reactive power                                     | Toggle works from the state the driver last saw                       |
+| 3EM             | Output 1, and the `Meter Phase {P}` and `Meter Total` variables                                   | Toggle works as on the EM                                             |
+| Sense           | A Motion connection, Motion Detected and Cleared, Temperature, Humidity, `Illuminance`, `Battery` | Changes come by announcement or the next read                         |
+| Gas             | A Gas connection, the `Gas` variables and events, and valve, self-test and alarm commands         |                                                                       |
+| Motion          | A Motion connection, Motion Detected and Cleared, `Illuminance` and `Battery`                     |                                                                       |
+| RGBW2, RGBW     | One color light in color mode, four dimmed lights in white mode                                   | The RGBW changes at once, with no fade                                |
+| Duo             | A tunable white light, 2700 K to 6500 K                                                           |                                                                       |
+| Duo RGBW, Bulb  | A color light in color mode, a tunable white light, 3000 K to 6500 K, in white mode               | The Bulb changes at once, with no fade                                |
+| Dimmer, Vintage | A dimmed light                                                                                    | The first Vintage changes at once, with no fade                       |
+
+</div>
+
+Each Gen1 light gets a [**Shelly Light**](#shelly-light).
+[Device Mode](#device-mode) switches the RGBW, RGBW2, Bulb and Duo RGBW between
+color and white. Other Gen1 lights fade for at most 5 seconds.
+
+## Battery Shellys
+
+A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between
+reports. While it sleeps, [Driver Status](#driver-status-read-only) shows
+`Sleeping` and the driver keeps its last readings. Each time it wakes it reports
+to the controller on [Webhook Port](#webhook-port), and the driver updates its
+readings and fires its events. To wake one by hand, see
+[Waking a Battery Shelly](#waking-a-battery-shelly).
+
+The Plus Smoke is a battery Shelly too, so [Mute Smoke Alarm](#commands) reaches
+it only while it is awake, which it is while its alarm sounds.
+
+### Gen1 Battery Shellys
+
+These Gen1 Shellys sleep between reports. Each also shows `Battery`, fires
+Battery Low, and shows `Sleeping` while asleep.
+
+<div style="font-size: small">
+
+| Model         | What it gets                                                                           |
+| ------------- | -------------------------------------------------------------------------------------- |
+| H&T           | Temperature and Humidity connections and variables                                     |
+| Flood         | A Flood connection, Flood Detected and Flood Cleared, and Temperature                  |
+| Door/Window 2 | A Door/Window connection, Door/Window Opened and Closed, Temperature and `Illuminance` |
+| Door/Window   | The same as the Door/Window 2, without Temperature                                     |
+| Smoke         | A Smoke connection, Smoke Detected and Smoke Cleared, and Temperature; it has no mute  |
+| Button1       | An Input 1 Button link and the Input 1 press events                                    |
+
+</div>
+
+Its battery level updates only when the driver reads it awake. A Gen1 Smoke
+wakes and reports only when smoke starts and when it clears.
+
+If you pick `Gen1: Use This Controller for Updates` in
+[Device Specific Actions](#device-specific-actions) while the device sleeps, the
+driver points the device at this controller and restarts it at its next wake.
+Until then [CoIoT Peer](#coiot-peer-read-only) shows `at its next wake`.
+
+The Gen1 Motion stays on Wi-Fi, so it works as a powered Gen1 Shelly; see
+[Gen1 Shellys](#gen1-shellys).
+
 # <span style="color:#4594D1">Installer Setup</span>
 
 <!-- #ifdef DRIVERCENTRAL -->
@@ -180,7 +264,7 @@ Each companion driver has its own documentation in Composer Pro.
 > If you already have the
 > [DriverCentral Cloud driver](https://drivercentral.io/platforms/control4-drivers/utility/drivercentral-cloud-driver/)
 > installed in your project you can continue to
-> [Installing the Drivers](#installing-the-drivers).
+> [Driver Installation](#driver-installation).
 
 This driver suite relies on the DriverCentral Cloud driver to manage licensing
 and automatic updates. If you are new to using DriverCentral you can refer to
@@ -189,47 +273,44 @@ documentation for setting it up.
 
 <!-- #endif -->
 
-## Installing the Drivers
+## Driver Installation
 
 <!-- #ifdef DRIVERCENTRAL -->
 
 1. Download the latest `control4-shelly.zip` from
    [DriverCentral](https://drivercentral.io/platforms/control4-drivers/utility/shelly-local).
 
-1. Extract and install the `.c4z` driver files: `shelly.c4z`,
-   `shelly_light.c4z`, `shelly_shade.c4z`, `shelly_thermostat.c4z` and
-   `shelly_blu.c4z`.
+1. Extract and
+   [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
+   all `.c4z` files.
 
-1. Use the "Search" tab in Composer Pro to find the Shelly driver and add it to
-   your project.
+1. Use the "Search" tab to find the "Shelly" driver and add it to your project.
 
-1. Select the newly added driver in the "System Design" tab.
-   [Cloud Status](#cloud-status-read-only) shows the license state:
-   `License Activated` with a license, otherwise `Trial Running` and the trial
-   time left. Without an active license or trial the driver doesn't connect to
-   its Shelly, and [Driver Status](#driver-status-read-only) shows
-   `No active license`.
+1. Select the newly added driver in the "System Design" tab. You will notice
+   that the [Cloud Status](#cloud-status-read-only) reflects the license state.
+   If you have purchased a license it will show `License Activated`, otherwise
+   `Trial Running` and remaining trial duration.
 
 1. You can refresh license status by selecting the "DriverCentral Cloud" driver
    in the "System Design" tab and perform the "Check Drivers" action.
+   <br><img alt="Check Drivers" src="./images/check-drivers.png" width="300"/>
 
-   <img alt="Check Drivers" src="./images/check-drivers.png" width="300"/>
+1. Continue to [Adding a Shelly](#adding-a-shelly).
 
 <!-- #else -->
 
 1. Download the latest `control4-shelly.zip` from
    [GitHub](https://github.com/finitelabs/control4-shelly/releases/latest).
 
-1. Extract and install the `.c4z` driver files: `shelly.c4z`,
-   `shelly_light.c4z`, `shelly_shade.c4z`, `shelly_thermostat.c4z` and
-   `shelly_blu.c4z`.
+1. Extract and
+   [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
+   all `.c4z` files.
 
-1. Use the "Search" tab in Composer Pro to find the Shelly driver and add it to
-   your project.
+1. Use the "Search" tab to find the "Shelly" driver and add it to your project.
+
+1. Continue to [Adding a Shelly](#adding-a-shelly).
 
 <!-- #endif -->
-
-Install all five drivers; the Shelly driver adds the others as needed.
 
 ## Adding a Shelly
 
@@ -241,11 +322,8 @@ Install all five drivers; the Shelly driver adds the others as needed.
 1. If the Shelly has a password, enter it in [Password](#password).
 
 [Driver Status](#driver-status-read-only) reads `Connected` once the driver
-reaches the device. If it shows anything else, see
-[Troubleshooting](#troubleshooting).
-
-> [!CAUTION]
-> Deleting the driver from a project also deletes its bindings and programming.
+reaches the device. If it shows anything else, its row in the Driver Status
+table says what to do.
 
 ### Adding Other Shellys
 
@@ -253,21 +331,22 @@ Run [Find and Add Shellys](#find-and-add-shellys) on the first driver to add a
 driver for each other Shelly on the network, in the same room. Enter
 [Password](#password) on each new driver whose Shelly has one.
 
-### Lights, Covers and Valves
+### Connected Device Setup
 
 The Shelly driver adds and binds a companion driver, in this driver's room, for
-each part of the Shelly that needs one:
+each part of the Shelly that needs one. It does this when the part first
+appears; to do it again after a companion is unbound or deleted, run
+[Set Up Connected Devices](#set-up-connected-devices).
 
-- each light (a dimmer, color or tunable white channel) gets a
-  [**Shelly Light**](#shelly-light);
-- each cover gets a [**Shelly Shade**](#shelly-shade), and a second one for its
-  slats when slat control is on and the cover is calibrated;
-- each radiator valve gets a [**Shelly Thermostat**](#shelly-thermostat); see
-  [Radiator Valves](#radiator-valves);
-- each BLU device gets a [**Shelly BLU**](#shelly-blu); see
-  [BLU Devices](#blu-devices).
-
-To redo this by hand, run [Set Up Connected Devices](#set-up-connected-devices).
+- Each light (a dimmer, color or tunable white channel) gets a
+  [**Shelly Light**](#shelly-light).
+- Each cover gets a [**Shelly Shade**](#shelly-shade), and a second one for its
+  slats when slat control is on and the cover is calibrated.
+- Each radiator valve, a BLU TRV paired with a BLU Gateway Gen3 or a Gen1 Shelly
+  TRV, gets a [**Shelly Thermostat**](#shelly-thermostat) and no Shelly BLU. A
+  new setpoint can take up to a minute to reach a BLU TRV.
+- Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
+  [Adding a BLU Device](#adding-a-blu-device).
 
 ### Waking a Battery Shelly
 
@@ -279,10 +358,15 @@ press the button inside. See [Battery Shellys](#battery-shellys).
 ### Adding a Gen1 Shelly
 
 Add a Gen1 Shelly as any other. If its login name isn't `admin`, enter it in
-[Username](#username). To have it report changes at once, see
+[Username](#username). To have it report changes only to this controller, see
 [Gen1 Shellys](#gen1-shellys).
 
 ### Adding a BLU Device
+
+A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can host Shelly BLU
+devices: buttons, door and window sensors, motion sensors and H&T sensors. A
+Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly with
+[Zigbee](#zigbee-read-only) on can't.
 
 1. Put the BLU device in its pairing mode. On most, hold the button for 10
    seconds; the device's own guide has the steps.
@@ -293,9 +377,18 @@ Add a Gen1 Shelly as any other. If its login name isn't `admin`, enter it in
    ends it without listing anything new.
 1. Pick the device, marked `[ ]`, once the scan is done.
 
-BLU devices already added in the Shelly app also get a
-[**Shelly BLU**](#shelly-blu), and show in [BLU Device](#blu-device) marked
-`[X]`. See [BLU Devices](#blu-devices).
+Scanning for or adding a device turns on the Shelly's Bluetooth, which hosting
+BLU devices needs. A reading shows after the device first sends it. BLU devices
+already added in the Shelly app also get a [**Shelly BLU**](#shelly-blu), and
+show in [BLU Device](#blu-device) marked `[X]`.
+
+Each BLU device gets one Shelly BLU, however many Shellys host it. Add a device
+to more than one Shelly so each can hear it from where it sits. They all report
+to the same Shelly BLU, and a press heard by several Shellys acts only once.
+Removing a device from a Shelly leaves its Shelly BLU in the project.
+
+A BLU button linked to the Shelly's outputs in the Shelly app acts on them
+directly, and can work against programming on the same outputs.
 
 ## Driver Setup
 
@@ -334,34 +427,33 @@ Selects which release channel automatic updates pull from. Default is
 
 ##### Driver Status (read-only)
 
-Displays the state of the driver and its connection to the device. For any
-status but `Connected`, `Connecting` or `Initializing`, see
-[Troubleshooting](#troubleshooting).
+Displays the state of the driver and its connection to the device.
 
 <div style="font-size: small">
 
-| Status                                                            | Meaning                                                                |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `Initializing`                                                    | The driver is starting.                                                |
-| `Connecting`                                                      | The driver is opening the connection.                                  |
-| `Connected`                                                       | The driver has a live connection.                                      |
-| `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep.                        |
-| `Connected: restart needed ('Restart Device' to apply)`           | The Shelly has changed settings it applies only after a restart.       |
-| `Not configured: pick a Shelly in Device or enter its IP Address` | [IP Address](#ip-address) is blank.                                    |
-| `Password Required`                                               | The device has a password and [Password](#password) is blank.          |
-| `Password Incorrect`                                              | The device refused [Password](#password).                              |
-| `Too many failed logins, retrying in 60 seconds`                  | The device refuses logins for a while after several wrong ones.        |
-| `Offline, retrying in N seconds`                                  | The device didn't answer.                                              |
-| `A different Shelly (02:00:00:00:C0:DE) answers at this address`  | Another Shelly took the address.                                       |
-| `This Gen1 Shelly (SHSPOT-1) isn't supported`                     | The Shelly at [IP Address](#ip-address) is an unsupported Gen1.        |
-| `No free port for the webhooks (tried N-M)`                       | A battery Shelly's driver couldn't open [Webhook Port](#webhook-port). |
+| Status                                                            | Meaning                                                                                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Initializing`                                                    | The driver is starting.                                                                                                                                                                                                                          |
+| `Connecting`                                                      | The driver is opening the connection.                                                                                                                                                                                                            |
+| `Connected`                                                       | The driver has a live connection.                                                                                                                                                                                                                |
+| `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep. To read it now, press its button.                                                                                                                                                                |
+| `Connected: restart needed ('Restart Device' to apply)`           | The Shelly has changed settings it applies only after a restart. Pick `Restart Device` in [Device Specific Actions](#device-specific-actions). On a battery Shelly it reads `restart the Shelly to apply`: take its battery out and put it back. |
+| `Not configured: pick a Shelly in Device or enter its IP Address` | [IP Address](#ip-address) is blank. Pick the Shelly in [Device](#device) or type its [IP Address](#ip-address).                                                                                                                                  |
+| `Password Required`                                               | The device has a password and [Password](#password) is blank. Enter the Shelly's password there.                                                                                                                                                 |
+| `Password Incorrect`                                              | The device refused [Password](#password). Enter the right one; the driver waits for a new one before it tries again.                                                                                                                             |
+| `Too many failed logins, retrying in 60 seconds`                  | The device refuses logins for a while after several wrong ones. Check [Password](#password); the driver tries again once the Shelly takes logins.                                                                                                |
+| `Offline, retrying in N seconds`                                  | The device didn't answer. Check that it has power and is on the controller's local network. The driver keeps trying, and finds the Shelly at a new address.                                                                                      |
+| `A different Shelly (02:00:00:00:C0:DE) answers at this address`  | Another Shelly took the address, and the driver is looking for its own. Give each Shelly a DHCP reservation in the router.                                                                                                                       |
+| `This Gen1 Shelly (SHSPOT-1) isn't supported`                     | The Shelly at [IP Address](#ip-address) is a Gen1 model the driver doesn't connect to; see [Compatibility](#compatibility).                                                                                                                      |
+| `No free port for the webhooks (tried N-M)`                       | A battery Shelly's driver couldn't open [Webhook Port](#webhook-port). Set it to a port nothing else on the controller uses, then wake the Shelly.                                                                                               |
 
 </div>
 
 <!-- #ifdef DRIVERCENTRAL -->
 
 `No active license` means the driver has no DriverCentral license, so it doesn't
-connect.
+connect. Activate a license or trial; see
+[Driver Installation](#driver-installation).
 
 <!-- #endif -->
 
@@ -563,8 +655,8 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 ##### Zigbee (read-only)
 
 Shown only when the Shelly can run Zigbee. Displays `On`, with its network state
-when the Shelly gives one, or `Off`. While it is on, the Shelly hosts no
-[BLU devices](#blu-devices).
+when the Shelly gives one, or `Off`. While it is on, the Shelly hosts no BLU
+devices; see [Adding a BLU Device](#adding-a-blu-device).
 
 ##### CoIoT Peer (read-only)
 
@@ -576,10 +668,10 @@ whole network, as it does by default. See [Gen1 Shellys](#gen1-shellys).
 
 ##### BLU Device
 
-Shown only when the Shelly can host [BLU devices](#blu-devices). Lists the BLU
-devices the Shelly hosts, marked `[X]`, then those the last scan found, marked
-`[ ]`. Pick `-- Scan` to search, a `[ ]` device to add it, or an `[X]` device to
-remove it; see [Adding a BLU Device](#adding-a-blu-device).
+Shown only when the Shelly can host BLU devices. Lists the BLU devices the
+Shelly hosts, marked `[X]`, then those the last scan found, marked `[ ]`. Pick
+`-- Scan` to search, a `[ ]` device to add it, or an `[X]` device to remove it;
+see [Adding a BLU Device](#adding-a-blu-device).
 
 ##### BLU Key
 
@@ -620,7 +712,7 @@ Adds and binds a [**Shelly Light**](#shelly-light),
 [**Shelly Thermostat**](#shelly-thermostat) for each part of the Shelly that has
 none. The driver runs this itself when parts appear; run it by hand after
 unbinding or deleting one. See
-[Lights, Covers and Valves](#lights-covers-and-valves).
+[Connected Device Setup](#connected-device-setup).
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -650,19 +742,19 @@ are [Variables](#variables).
 
 ### Output N (provider, dynamic)
 
-A relay for each output: bind a relay driver to turn the output on or off,
-toggle or pulse it, and see its last state while the Shelly is offline.
+A `RELAY` connection for each output: bind a relay driver to turn the output on
+or off, toggle or pulse it, and see its last state while the Shelly is offline.
 
 ### Input N (provider, dynamic)
 
-A contact sensor for each input set to Switch in the Shelly app, Closed while
-the input is on; bind it to anything that takes a contact sensor.
+A `CONTACT_SENSOR` connection for each input set to Switch in the Shelly app,
+Closed while the input is on; bind it to anything that takes a contact sensor.
 
-### Input N Button (provider, dynamic)
+### Input N Button (consumer, dynamic)
 
-A button link for each input set to Button in the Shelly app. Bind it to a
-keypad button's link, so pressing or holding the input works like pressing or
-holding that keypad button.
+A `BUTTON_LINK` connection for each input set to Button in the Shelly app. Bind
+it to a keypad button's link, so pressing or holding the input works like
+pressing or holding that keypad button.
 
 > [!TIP]
 > On a Gen2 or later dimmer, if an input's button link controls the dimmer's own
@@ -672,207 +764,51 @@ holding that keypad button.
 
 ### Light N (provider, dynamic)
 
-A light for each dimmer, color or tunable white channel, which a
-[**Shelly Light**](#shelly-light) binds to.
+A `SHELLY_LIGHT` connection for each dimmer, color or tunable white channel,
+which a [**Shelly Light**](#shelly-light) binds to.
 
 ### Shade N / Shade N Tilt (provider, dynamic)
 
-A cover, and its slats once slat control is on and the cover is calibrated,
-which a [**Shelly Shade**](#shelly-shade) binds to.
+A `SHELLY_SHADE` connection for a cover, and one for its slats once slat control
+is on and the cover is calibrated, which a [**Shelly Shade**](#shelly-shade)
+binds to.
 
 ### Thermostat N (provider, dynamic)
 
-A radiator valve, which a [**Shelly Thermostat**](#shelly-thermostat) binds to;
-see [Radiator Valves](#radiator-valves).
+A `SHELLY_THERMOSTAT` connection for a radiator valve, which a
+[**Shelly Thermostat**](#shelly-thermostat) binds to; see
+[Connected Device Setup](#connected-device-setup).
 
 ### BLU device (provider, dynamic)
 
-A BLU device the Shelly hosts, which a [**Shelly BLU**](#shelly-blu) binds to;
-see [BLU Devices](#blu-devices).
+A `SHELLY_BLU` connection for a BLU device the Shelly hosts, which a
+[**Shelly BLU**](#shelly-blu) binds to; see
+[Adding a BLU Device](#adding-a-blu-device).
 
 ### Temperature / Humidity (provider, dynamic)
 
-A temperature or humidity reading for each sensor. The device's own sensor is
-Temperature, and add-on sensors are Temperature 2, Temperature 3 and so on. Bind
-it to a thermostat or anything that takes the reading.
+A `TEMPERATURE_VALUE` or `HUMIDITY_VALUE` connection for each sensor. The
+device's own sensor is Temperature, and add-on sensors are Temperature 2,
+Temperature 3 and so on. Bind it to a thermostat or anything that takes the
+reading.
 
-### Flood (provider, dynamic)
+### Contact Sensors (provider, dynamic)
 
-A contact sensor for each flood sensor, Opened while it detects water; bind it
-to anything that takes a contact sensor.
-
-### Smoke (provider, dynamic)
-
-A contact sensor for a Plus Smoke or Gen1 Smoke, Opened while it detects smoke;
-bind it to anything that takes a contact sensor.
-
-### Door/Window (provider, dynamic)
-
-A contact sensor for a Gen1 Door/Window or Door/Window 2, Opened while the door
-or window is open; bind it to anything that takes a contact sensor.
-
-### Motion (provider, dynamic)
-
-A contact sensor for a Gen1 Motion or Sense, Opened while it detects motion;
-bind it to anything that takes a contact sensor.
-
-### Gas (provider, dynamic)
-
-A contact sensor for a Gen1 Gas, Opened while it reports a mild or heavy leak;
-bind it to anything that takes a contact sensor.
-
-### Zone N (provider, dynamic)
-
-A contact sensor for each presence zone, Opened while someone is in the zone;
-bind it to anything that takes a contact sensor.
-
-# <span style="color:#4594D1">How It Works</span>
-
-## BLU Devices
-
-A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can host Shelly BLU
-devices: buttons, door and window sensors, motion sensors and H&T sensors. A
-Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly with
-[Zigbee](#zigbee-read-only) on can't. To add one, see
-[Adding a BLU Device](#adding-a-blu-device).
-
-Each BLU device gets one [**Shelly BLU**](#shelly-blu), however many Shellys
-host it. Add a device to more than one Shelly so each can hear it from where it
-sits. They all report to the same Shelly BLU, and a press heard by several
-Shellys acts only once. Removing a device from a Shelly leaves its Shelly BLU in
-the project.
-
-Hosting BLU devices needs the Shelly's Bluetooth on. Scanning for or adding a
-device turns it on. A reading shows after the device first sends it.
-
-A BLU button linked to the Shelly's outputs in the Shelly app acts on them
-directly, and can work against programming on the same outputs.
-
-## Radiator Valves
-
-A BLU TRV paired with a BLU Gateway Gen3, and a Gen1 Shelly TRV, each get a
-[**Shelly Thermostat**](#shelly-thermostat) and no Shelly BLU. A new setpoint
-can take up to a minute to reach a BLU TRV. The Shelly Thermostat's own
-documentation covers the rest.
-
-## Battery Shellys
-
-A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between reports
-and can't keep a connection open. While it sleeps,
-[Driver Status](#driver-status-read-only) shows `Sleeping` and the driver keeps
-its last readings. Each time it wakes it reports to the controller on
-[Webhook Port](#webhook-port), and the driver updates the readings, fires the
-events and reads the device.
-
-The driver sets its own webhooks on the device and never touches others. The
-Plus Smoke is a battery Shelly too, so [Mute Smoke Alarm](#commands) reaches it
-only while it is awake, which it is while its alarm sounds.
-
-### Gen1 Battery Shellys
-
-These Gen1 Shellys sleep between reports. Each also shows `Battery`, fires
-Battery Low, and shows `Sleeping` while asleep.
+A contact sensor connection for each sensor in the table below; bind it to
+anything that takes a contact sensor.
 
 <div style="font-size: small">
 
-| Model         | What it gets                                                                           |
-| ------------- | -------------------------------------------------------------------------------------- |
-| H&T           | Temperature and Humidity connections and variables                                     |
-| Flood         | A Flood connection, Flood Detected and Flood Cleared, and Temperature                  |
-| Door/Window 2 | A Door/Window connection, Door/Window Opened and Closed, Temperature and `Illuminance` |
-| Door/Window   | The same as the Door/Window 2, without Temperature                                     |
-| Smoke         | A Smoke connection, Smoke Detected and Smoke Cleared, and Temperature; it has no mute  |
-| Button1       | An Input 1 Button link and the Input 1 press events                                    |
+| Connection  | Binding Class    | Sensor                              | Opened while                    |
+| ----------- | ---------------- | ----------------------------------- | ------------------------------- |
+| Flood       | `CONTACT_SENSOR` | Each flood sensor                   | It detects water                |
+| Smoke       | `CONTACT_SENSOR` | A Plus Smoke or Gen1 Smoke          | It detects smoke                |
+| Door/Window | `CONTACT_SENSOR` | A Gen1 Door/Window or Door/Window 2 | The door or window is open      |
+| Motion      | `CONTACT_SENSOR` | A Gen1 Motion or Sense              | It detects motion               |
+| Gas         | `CONTACT_SENSOR` | A Gen1 Gas                          | It reports a mild or heavy leak |
+| Zone N      | `CONTACT_SENSOR` | Each presence zone                  | Someone is in the zone          |
 
 </div>
-
-When one wakes, the driver reads it and sets each empty action URL on the device
-to the controller, so each later wake reports to the driver. Its battery level
-updates only when the driver reads it awake. A Gen1 Smoke wakes and reports only
-when smoke starts and when it clears.
-
-If you pick `Gen1: Use This Controller for Updates` in
-[Device Specific Actions](#device-specific-actions) while the device sleeps, the
-driver points the device at this controller and restarts it at its next wake.
-Until then [CoIoT Peer](#coiot-peer-read-only) shows `at its next wake`.
-
-The Gen1 Motion stays on Wi-Fi, so it works as a powered Gen1 Shelly; see
-[Gen1 Shellys](#gen1-shellys).
-
-## Virtual Components
-
-A Gen2 Pro, Gen3 or Gen4 Shelly can hold virtual components, made in the Shelly
-app or by a script. The driver reads them when it connects and when one is added
-or removed. A battery Shelly isn't asked for them.
-
-<div style="font-size: small">
-
-| Component                     | Variable                                                   | Events                                                                                          |
-| ----------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Boolean, number, text or enum | `Virtual {Name}`; setting it changes the component's value | `{Name} Changed`, from any source                                                               |
-| Button                        | None                                                       | `{Name} Pressed`, Double, Triple and Long Pressed; [Press Virtual Button](#commands) presses it |
-| Group                         | None                                                       | None                                                                                            |
-
-</div>
-
-`{Name}` is the component's name as set in the Shelly app, or its type and ID
-when it has none, as in `Text 201`. Its variable is `Virtual ` plus that name,
-with each run of characters other than letters and numbers as one space, as in
-`Virtual Gate status` or `Virtual Text 201`. If the Shelly refuses a value, the
-variable goes back to the component's current value. Renaming a component
-renames its variable, and its events keep their place in programming.
-
-## Gen1 Shellys
-
-The driver supports the Gen1 models in [Compatibility](#compatibility). Each
-gets the same connections, variables and events as a Gen2 Shelly with the same
-parts, except that a Gen1 Shelly with outputs gets no Temperature connection,
-since its own temperature isn't the room's. A Gen1 Shelly keeps no connection
-open, so the driver hears of changes in three ways:
-
-- **Change announcements:** by default the Shelly announces each change on the
-  local network. To have it send changes only to this controller, pick
-  `Gen1: Use This Controller for Updates` in
-  [Device Specific Actions](#device-specific-actions), then `Restart Device`.
-  The Shelly then stops announcing changes, so other systems reading it lose
-  them. [CoIoT Peer](#coiot-peer-read-only) shows where it sends.
-- **Action URLs:** when no announcement reaches the controller, the driver
-  points each of the Shelly's button and output actions that has no URL at the
-  controller. They stay after the driver is removed. To clear them, open the
-  device's web page, go to **Actions**, and empty each URL that points at the
-  controller.
-- **Reading the device** regularly, and more often while a cover moves.
-
-A Gen1 input's presses fire their events once the device reports them, and a
-held button fires Long Pressed on release. An i3's Button inputs also fire Short
-Then Long Pressed and Long Then Short Pressed.
-
-<div style="font-size: small">
-
-| Model           | What it gets                                                                                      | Notes                                                                 |
-| --------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 1L              | Two inputs                                                                                        | Each input is Switch or Button as set for its relay in the Shelly app |
-| Shelly 2        | Power and energy for both relays on Output 1                                                      | It has one meter                                                      |
-| 4Pro            | Outputs 1 to 4, each with power and energy                                                        |                                                                       |
-| Air             | Output 1 with power and energy, and a Temperature connection for its probe                        |                                                                       |
-| Uni             | `Analog 1 Voltage`, and Temperature and Humidity connections for add-on sensors                   | A Detached input reads as a switch                                    |
-| EM              | Output 1, and the `Channel {N}` variables with reactive power                                     | Toggle works from the state the driver last saw                       |
-| 3EM             | Output 1, and the `Meter Phase {P}` and `Meter Total` variables                                   | Toggle works as on the EM                                             |
-| Sense           | A Motion connection, Motion Detected and Cleared, Temperature, Humidity, `Illuminance`, `Battery` | Changes come by announcement or the next read                         |
-| Gas             | A Gas connection, the `Gas` variables and events, and valve, self-test and alarm commands         |                                                                       |
-| Motion          | A Motion connection, Motion Detected and Cleared, `Illuminance` and `Battery`                     |                                                                       |
-| RGBW2, RGBW     | One color light in color mode, four dimmed lights in white mode                                   | The RGBW changes at once, with no fade                                |
-| Duo             | A tunable white light, 2700 K to 6500 K                                                           |                                                                       |
-| Duo RGBW, Bulb  | A color light in color mode, a tunable white light, 3000 K to 6500 K, in white mode               | The Bulb changes at once, with no fade                                |
-| Dimmer, Vintage | A dimmed light                                                                                    | The first Vintage changes at once, with no fade                       |
-
-</div>
-
-Each Gen1 light gets a [**Shelly Light**](#shelly-light).
-[Device Mode](#device-mode) switches the RGBW, RGBW2, Bulb and Duo RGBW between
-color and white. Other Gen1 lights fade for at most 5 seconds.
-[Encrypted Connection](#encrypted-connection-read-only) stays `No`, since Gen1
-Shellys have none.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -926,51 +862,106 @@ Shellys have none.
 
 ## Variables
 
+The driver adds a variable for each reading the Shelly gives, and removes one
+the device no longer reports. Each variable changes only when its rounded value
+does.
+
+### Outputs and Inputs
+
 <div style="font-size: small">
 
-| Variable                                                       | Type                      | Description                                                                                                              |
-| -------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `Output {N} State`                                             | Boolean                   | Whether output N is on.                                                                                                  |
-| `Output {N} Power` / `Voltage` / `Current`                     | Number                    | Watts to 0.1 W, volts and amps, for an output that meters power.                                                         |
-| `Output {N} Energy` / `Returned Energy`                        | Number                    | Energy used, and returned to the grid where measured, in kWh.                                                            |
-| `Output {N} In Use`                                            | Boolean                   | Whether output N is in use by its [levels](#power-settings); absent while both levels are 0.                             |
-| `Counter {N}`                                                  | Number                    | The total count of an input set to Count.                                                                                |
-| `Input {N} Percent`                                            | Number                    | The reading of an input set to Analog, in percent.                                                                       |
-| `Counter {N} Value` / `Input {N} Value`                        | Number                    | A Count or Analog input's reading, in the unit set in the Shelly app. Present only when the input has scaling set there. |
-| `Counter {N} Frequency`                                        | Number                    | The pulse rate of an input set to Count, in Hz.                                                                          |
-| `Smoke Muted`                                                  | Boolean                   | Whether a Plus Smoke's alarm is muted. A second sensor's is `Smoke 2 Muted`.                                             |
-| `Virtual {Name}`                                               | Boolean, Number or String | A virtual component's value; setting it changes the component's value. See [Virtual Components](#virtual-components).    |
-| `Temperature C` / `Temperature F`                              | Number                    | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`.                                  |
-| `Humidity`                                                     | Number                    | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                                                            |
-| `Illuminance`                                                  | Number                    | The light level in lux.                                                                                                  |
-| `Illumination`                                                 | String                    | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                                                         |
-| `Zone {N} Objects`                                             | Number                    | The number of people in presence zone N.                                                                                 |
-| `Battery`                                                      | Number                    | The battery's charge in percent.                                                                                         |
-| `Signal`                                                       | Number                    | The Wi-Fi signal in dBm.                                                                                                 |
-| `Meter Phase {P} Power` / `Apparent Power`                     | Number                    | Active power in W and apparent power in VA of phase P, to 0.1.                                                           |
-| `Meter Phase {P} Reactive Power`                               | Number                    | Reactive power of phase P to 0.1, on a meter that reports it.                                                            |
-| `Meter Phase {P} Voltage` / `Current`                          | Number                    | Volts to 0.1 V and amps to 0.001 A of phase P.                                                                           |
-| `Meter Phase {P} Power Factor` / `Frequency`                   | Number                    | Power factor to 0.01 and frequency to 0.1 Hz of phase P.                                                                 |
-| `Meter Phase {P} Energy` / `Returned Energy`                   | Number                    | Energy phase P has used and returned, in kWh.                                                                            |
-| `Meter Total Power` / `Apparent Power` / `Current`             | Number                    | The three phases together.                                                                                               |
-| `Meter Neutral Current`                                        | Number                    | The current on the neutral, for a meter that measures it.                                                                |
-| `Meter Total Energy` / `Returned Energy`                       | Number                    | Energy all three phases have used and returned, in kWh.                                                                  |
-| `Channel {N} Power` / `Apparent Power` / `Voltage` / `Current` | Number                    | A single-circuit meter's channel N, rounded as for a phase.                                                              |
-| `Channel {N} Power Factor` / `Frequency`                       | Number                    | Power factor and frequency of channel N.                                                                                 |
-| `Channel {N} Energy` / `Returned Energy`                       | Number                    | Energy channel N has used and returned, in kWh.                                                                          |
-| `Channel {N} Reactive Power`                                   | Number                    | Reactive power of channel N to 0.1, on a meter that reports it.                                                          |
-| `Analog {N} Voltage`                                           | Number                    | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                                                               |
-| `Gas Alarm`                                                    | String                    | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                                                                  |
-| `Gas Concentration`                                            | Number                    | The gas concentration in ppm, while the device says it is valid.                                                         |
-| `Gas Sensor` / `Gas Self Test`                                 | String                    | The gas sensor's state (warmup, normal or fault) and the result of its self-test.                                        |
-| `Gas Valve`                                                    | String                    | The gas valve's state, such as opened, closed or not_connected.                                                          |
+| Variable                                   | Type   | Description                                                                                                              |
+| ------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `Output {N} State`                         | BOOL   | Whether output N is on.                                                                                                  |
+| `Output {N} Power` / `Voltage` / `Current` | NUMBER | Watts to 0.1 W, volts and amps, for an output that meters power.                                                         |
+| `Output {N} Energy` / `Returned Energy`    | NUMBER | Energy used, and returned to the grid where measured, in kWh.                                                            |
+| `Output {N} In Use`                        | BOOL   | Whether output N is in use by its [levels](#power-settings); absent while both levels are 0.                             |
+| `Counter {N}`                              | NUMBER | The total count of an input set to Count.                                                                                |
+| `Counter {N} Frequency`                    | NUMBER | The pulse rate of an input set to Count, in Hz.                                                                          |
+| `Input {N} Percent`                        | NUMBER | The reading of an input set to Analog, in percent.                                                                       |
+| `Counter {N} Value` / `Input {N} Value`    | NUMBER | A Count or Analog input's reading, in the unit set in the Shelly app. Present only when the input has scaling set there. |
+| `Analog {N} Voltage`                       | NUMBER | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                                                               |
+
+</div>
+
+### Sensors
+
+<div style="font-size: small">
+
+| Variable                          | Type   | Description                                                                             |
+| --------------------------------- | ------ | --------------------------------------------------------------------------------------- |
+| `Temperature C` / `Temperature F` | NUMBER | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`. |
+| `Humidity`                        | NUMBER | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                           |
+| `Illuminance`                     | NUMBER | The light level in lux.                                                                 |
+| `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                        |
+| `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                |
+| `Smoke Muted`                     | BOOL   | Whether a Plus Smoke's alarm is muted. A second sensor's is `Smoke 2 Muted`.            |
+| `Battery`                         | NUMBER | The battery's charge in percent.                                                        |
+| `Signal`                          | NUMBER | The Wi-Fi signal in dBm.                                                                |
+
+</div>
+
+### Meters
+
+<div style="font-size: small">
+
+| Variable                                                       | Type   | Description                                                     |
+| -------------------------------------------------------------- | ------ | --------------------------------------------------------------- |
+| `Meter Phase {P} Power` / `Apparent Power`                     | NUMBER | Active power in W and apparent power in VA of phase P, to 0.1.  |
+| `Meter Phase {P} Reactive Power`                               | NUMBER | Reactive power of phase P to 0.1, on a meter that reports it.   |
+| `Meter Phase {P} Voltage` / `Current`                          | NUMBER | Volts to 0.1 V and amps to 0.001 A of phase P.                  |
+| `Meter Phase {P} Power Factor` / `Frequency`                   | NUMBER | Power factor to 0.01 and frequency to 0.1 Hz of phase P.        |
+| `Meter Phase {P} Energy` / `Returned Energy`                   | NUMBER | Energy phase P has used and returned, in kWh.                   |
+| `Meter Total Power` / `Apparent Power` / `Current`             | NUMBER | The three phases together.                                      |
+| `Meter Neutral Current`                                        | NUMBER | The current on the neutral, for a meter that measures it.       |
+| `Meter Total Energy` / `Returned Energy`                       | NUMBER | Energy all three phases have used and returned, in kWh.         |
+| `Channel {N} Power` / `Apparent Power` / `Voltage` / `Current` | NUMBER | A single-circuit meter's channel N, rounded as for a phase.     |
+| `Channel {N} Power Factor` / `Frequency`                       | NUMBER | Power factor and frequency of channel N.                        |
+| `Channel {N} Energy` / `Returned Energy`                       | NUMBER | Energy channel N has used and returned, in kWh.                 |
+| `Channel {N} Reactive Power`                                   | NUMBER | Reactive power of channel N to 0.1, on a meter that reports it. |
+
+</div>
+
+### Gas
+
+<div style="font-size: small">
+
+| Variable                       | Type   | Description                                                                       |
+| ------------------------------ | ------ | --------------------------------------------------------------------------------- |
+| `Gas Alarm`                    | STRING | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                           |
+| `Gas Concentration`            | NUMBER | The gas concentration in ppm, while the device says it is valid.                  |
+| `Gas Sensor` / `Gas Self Test` | STRING | The gas sensor's state (warmup, normal or fault) and the result of its self-test. |
+| `Gas Valve`                    | STRING | The gas valve's state, such as opened, closed or not_connected.                   |
 
 </div>
 
 > **Note:** `{N}` is the output, input, zone or channel number, from 1, and
 > `{P}` is phase A, B or C. A second three-phase meter's variables start
-> `Meter 2`. Each variable changes only when its rounded value does, and one the
-> device no longer reports is removed.
+> `Meter 2`. A virtual component's variable is under
+> [Virtual Components](#virtual-components).
+
+## Virtual Components
+
+A Gen2 Pro, Gen3 or Gen4 Shelly can hold virtual components, made in the Shelly
+app or by a script. The driver reads them when it connects and when one is added
+or removed. A battery Shelly isn't asked for them.
+
+<div style="font-size: small">
+
+| Component                     | Variable                                                                    | Events                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Boolean, number, text or enum | `Virtual {Name}` (BOOL, NUMBER or STRING); setting it changes the component | `{Name} Changed`, from any source                                                               |
+| Button                        | None                                                                        | `{Name} Pressed`, Double, Triple and Long Pressed; [Press Virtual Button](#commands) presses it |
+| Group                         | None                                                                        | None                                                                                            |
+
+</div>
+
+`{Name}` is the component's name as set in the Shelly app, or its type and ID
+when it has none, as in `Text 201`. Its variable is `Virtual ` plus that name,
+with each run of characters other than letters and numbers as one space, as in
+`Virtual Gate status` or `Virtual Text 201`. If the Shelly refuses a value, the
+variable goes back to the component's current value. Renaming a component
+renames its variable, and its events keep their place in programming.
 
 ## Commands
 
@@ -993,45 +984,8 @@ Shellys have none.
 
 # <span style="color:#4594D1">Troubleshooting</span>
 
-**`Not configured: pick a Shelly in Device or enter its IP Address`**: Pick the
-Shelly in [Device](#device) or type its [IP Address](#ip-address).
-
-**`Password Required`**: Enter the Shelly's password in [Password](#password).
-
-**`Password Incorrect`**: Enter the right password in [Password](#password). The
-driver waits for a new one before it tries again.
-
-**`Too many failed logins, retrying in 60 seconds`**: Check
-[Password](#password); the driver tries again once the Shelly takes logins.
-
-**`Offline, retrying in N seconds`**: Check that the Shelly has power and is on
-the controller's local network. The driver keeps trying, and finds the Shelly at
-a new address.
-
-**`Sleeping`**: A battery Shelly is asleep. To read it now, press its button.
-
-**`Connected: restart needed ('Restart Device' to apply)`**: Pick
-`Restart Device` in [Device Specific Actions](#device-specific-actions). On a
-battery Shelly the status says `restart the Shelly`. Take its battery out and
-put it back.
-
-**`A different Shelly (02:00:00:00:C0:DE) answers at this address`**: Another
-Shelly took this one's address, and the driver is looking for its own. Give each
-Shelly a DHCP reservation in the router.
-
-**`This Gen1 Shelly (SHSPOT-1) isn't supported`**: The driver doesn't connect to
-this Gen1 model; see [Compatibility](#compatibility).
-
-**`No free port for the webhooks (tried N-M)`**: Set
-[Webhook Port](#webhook-port) to a port nothing else on the controller uses,
-then wake the Shelly.
-
-<!-- #ifdef DRIVERCENTRAL -->
-
-**`No active license`**: Activate a license or trial; see
-[Installing the Drivers](#installing-the-drivers).
-
-<!-- #endif -->
+For a [Driver Status](#driver-status-read-only) other than `Connected`, its row
+in the Driver Status table says what to do.
 
 **A Shelly is missing from [Device](#device) or
 [Find and Add Shellys](#find-and-add-shellys)**: Check that it is on the
@@ -1061,6 +1015,10 @@ restart is needed to turn Bluetooth on, pick `Restart Device` first.
 <!-- #ifdef DRIVERCENTRAL -->
 
 # <span style="color:#4594D1">Developer Information</span>
+
+<p align="center">
+<img alt="Finite Labs" src="./images/finite-labs-logo.png" width="400"/>
+</p>
 
 Copyright © 2026 Finite Labs LLC
 

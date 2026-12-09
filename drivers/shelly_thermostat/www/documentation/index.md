@@ -35,15 +35,14 @@ and programming like any other Control4 thermostat.
 - [Features](#features)
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
+  - [Adding the Driver](#adding-the-driver)
+  - [Behavior](#behavior)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
-  <!-- #ifdef DRIVERCENTRAL -->
-  - [Driver Actions](#driver-actions)
-  <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
   - [Variables](#variables)
@@ -85,11 +84,18 @@ and programming like any other Control4 thermostat.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller alongside the **Shelly** driver. The
-Shelly driver adds and binds a Shelly Thermostat for each radiator valve on its
-Shelly when it first reaches the device or runs **Set Up Connected Devices**. To
-add one by hand, bind its [Shelly](#shelly-consumer) connection to a
-**Thermostat N** connection of the **Shelly** driver.
+## Adding the Driver
+
+1. Add the **Shelly** driver for the BLU Gateway Gen3 or Gen1 TRV and connect it
+   (see that driver's documentation).
+1. When the Shelly driver first reaches the device, it adds a **Shelly
+   Thermostat** for each radiator valve on it and binds it. If one is missing,
+   run the Shelly driver's **Set Up Connected Devices** action.
+1. To add one by hand, use the "Search" tab to find "Shelly Thermostat" and add
+   it to the room, then bind its [Shelly](#shelly-consumer) connection to a
+   **Thermostat N** connection of the Shelly driver.
+
+## Behavior
 
 A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
 takes setpoints from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A
@@ -214,6 +220,9 @@ the error message and where in the driver it happened. Before a message is sent,
 anything in it that looks like a password, token, key, network address or email
 address is removed.
 
+The Diagnostics Snapshot action prints a report in the Lua output, and sends it
+only while Cloud Monitoring is Enabled.
+
 <!-- #endif -->
 
 ### Device Settings
@@ -234,32 +243,22 @@ by commas:
 
 </div>
 
-<!-- #ifdef DRIVERCENTRAL -->
-
-## Driver Actions
-
-### Diagnostics Snapshot
-
-Prints a report in the Lua output, and sends it to Finite Labs only while
-[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
-
-<!-- #endif -->
-
 ## Connections
-
-### Shelly (consumer)
-
-Bind to a **Thermostat N** connection of the **Shelly** driver, one per Shelly
-Thermostat.
 
 ### Thermostat (provider)
 
-The Control4 thermostat, which Navigator, keypads and programming use.
+The Control4 `THERMOSTAT` proxy connection, which Navigator, keypads and
+programming use.
+
+### Shelly (consumer)
+
+A `SHELLY_THERMOSTAT` connection. Bind it to a **Thermostat N** connection of
+the **Shelly** driver, one per Shelly Thermostat.
 
 ### Temperature (provider)
 
-The room temperature the valve reads, for another driver that takes a
-temperature.
+A `TEMPERATURE_VALUE` connection with the room temperature the valve reads, for
+another driver that takes a temperature.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -270,12 +269,12 @@ thermostat, with the variables and commands below as well.
 
 <div style="font-size: small">
 
-| Variable         | Type    | Description                                                                                      |
-| ---------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `Connected`      | Boolean | True while the **Shelly** driver reaches the valve.                                              |
-| `Valve Position` | Number  | How far the valve is open, 0 to 100, or -1 while unknown, such as on a valve not yet calibrated. |
-| `Battery Level`  | Number  | The valve's battery, 0 to 100.                                                                   |
-| `Boost Active`   | Boolean | True while a boost runs. Gen1 TRV only.                                                          |
+| Variable         | Type   | Description                                                                                      |
+| ---------------- | ------ | ------------------------------------------------------------------------------------------------ |
+| `Connected`      | BOOL   | True while the **Shelly** driver reaches the valve.                                              |
+| `Valve Position` | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown, such as on a valve not yet calibrated. |
+| `Battery Level`  | NUMBER | The valve's battery, 0 to 100.                                                                   |
+| `Boost Active`   | BOOL   | True while a boost runs. Gen1 TRV only.                                                          |
 
 </div>
 
@@ -293,6 +292,10 @@ thermostat, with the variables and commands below as well.
 <!-- #ifdef DRIVERCENTRAL -->
 
 # <span style="color:#4594D1">Developer Information</span>
+
+<p align="center">
+<img alt="Finite Labs" src="./images/finite-labs-logo.png" width="400"/>
+</p>
 
 Copyright © 2026 Finite Labs LLC
 
