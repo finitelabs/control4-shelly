@@ -744,4 +744,41 @@ do
   end
 end
 
+-- Tests through the real WebSocket module: a Shelly that takes only encrypted
+-- connections answers the plain upgrade with a redirect and closes the
+-- connection, and the module empties its buffer before it reports the close.
+do
+  T.section("a redirect to HTTPS and a close, through the WebSocket module")
+  do
+    T.unload("^drivers%-common%-public%.module%.websocket$", "^shelly%.connection$")
+    local Connection = require("shelly.connection")
+    local log = require("lib.logging")
+    local conn = Connection:new({ src = "c4-test", timerPrefix = "Redirect", onStatus = function() end })
+    conn:configure("192.0.2.10", "")
+    local plain = conn.socket
+    T.eq("plain first", plain and plain.url, "ws://192.0.2.10/rpc")
+    local binding = plain.netBinding
+    OCS[binding](binding, 80, "ONLINE")
+    -- As an i4 Gen3 on firmware 2.2.0 with enhanced security answered.
+    RFN[binding](
+      binding,
+      80,
+      "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://192.0.2.10/rpc\r\nContent-Length: 0\r\n"
+        .. "Cache-Control: no-store\r\nServer: ShellyHTTP/1.0.0\r\nConnection: close\r\n\r\n"
+    )
+    log:setOutputPrintEnabled(true)
+    local _, _, printed = T.capture(function()
+      OCS[binding](binding, 80, "OFFLINE")
+    end)
+    log:setOutputPrintEnabled(false)
+    T.eq("the module's buffer is empty by the time it reports the close", plain.buf, "")
+    T.eq("the redirect's port is taken all the same", conn.tlsPort, 443)
+    T.truthy("and logged", printed:find("accepts only encrypted connections; connecting on port 443", 1, true), printed)
+    ShimFireTimers()
+    T.eq("the connection opens again over wss", conn.socket and conn.socket.url, "wss://192.0.2.10/rpc")
+    conn:stop()
+    ShimFireTimers()
+  end
+end
+
 T.finish()
