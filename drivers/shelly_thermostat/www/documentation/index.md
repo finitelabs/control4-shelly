@@ -23,9 +23,9 @@ ______________________________________________________________________
 > Control4 or Shelly.
 
 A Control4 thermostat for one Shelly radiator valve: a BLU TRV paired with a BLU
-Gateway Gen3, or a Gen1 Shelly TRV. The **Shelly** driver owns the connection to
-the device; this driver binds to it and shows the valve in Navigator and
-programming like any other Control4 thermostat.
+Gateway Gen3, or a Gen1 Shelly TRV. It works alongside the **Shelly** driver,
+which connects to the device, and shows the valve in Navigator and programming
+like any other Control4 thermostat.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -88,9 +88,9 @@ programming like any other Control4 thermostat.
 
 1. Add the **Shelly** driver for the BLU Gateway Gen3 or Gen1 TRV and connect it
    (see that driver's documentation).
-1. When the Shelly driver first reaches the device, it adds a **Shelly
-   Thermostat** for each radiator valve on it and binds it. If one is missing,
-   run the Shelly driver's **Set Up Connected Devices** action.
+1. The Shelly driver adds a **Shelly Thermostat** for each radiator valve on the
+   device and binds it. If one is missing, run the Shelly driver's **Set Up
+   Connected Devices** action.
 1. To add one by hand, use the "Search" tab to find "Shelly Thermostat" and add
    it to the room, then bind its [Shelly](#shelly-consumer) connection to the
    valve's connection on the Shelly driver, named for the valve or **Thermostat
@@ -121,11 +121,11 @@ Displays the current status of the driver.
 
 <div style="font-size: small">
 
-| Status                   | Meaning                                                                     |
-| ------------------------ | --------------------------------------------------------------------------- |
-| `Waiting for thermostat` | The **Shelly** driver has not yet told the thermostat which valve it is.    |
-| `Connected`              | The **Shelly** driver reaches the valve.                                    |
-| `Disconnected`           | The **Shelly** driver can't reach the valve. It shows offline in Navigator. |
+| Status                   | Meaning                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Waiting for thermostat` | The thermostat hasn't heard from its valve yet. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
+| `Connected`              | The **Shelly** driver reaches the valve.                                                                                                                     |
+| `Disconnected`           | The **Shelly** driver can't reach the valve. It shows offline in Navigator.                                                                                  |
 
 </div>
 

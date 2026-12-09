@@ -23,8 +23,8 @@ ______________________________________________________________________
 > Control4 or Shelly.
 
 A Control4 light for one light of a Shelly: a dimmer channel, a color channel, a
-color channel with white, or a tunable white channel. The **Shelly** driver owns
-the connection to the device; this driver binds to it and shows the light in
+color channel with white, or a tunable white channel. It works alongside the
+**Shelly** driver, which connects to the device, and shows the light in
 Navigator, keypads and programming like any other Control4 light.
 
 # <span style="color:#4594D1">Index</span>
@@ -69,7 +69,7 @@ Navigator, keypads and programming like any other Control4 light.
 
 # <span style="color:#4594D1">Features</span>
 
-- On, off and level, with ramps the light runs itself
+- On, off and level, with ramps
 - Full color and tunable white on a light that has them
 - Keypad button links with LEDs that follow the light
 - Power and energy variables on a Shelly that meters its lights
@@ -92,9 +92,9 @@ Navigator, keypads and programming like any other Control4 light.
 
 1. Add the **Shelly** driver for the device and connect it (see that driver's
    documentation).
-1. When the Shelly driver first reaches the device, it adds a **Shelly Light**
-   for each light on it and binds it. If one is missing, run the Shelly driver's
-   **Set Up Connected Devices** action.
+1. The Shelly driver adds a **Shelly Light** for each light on the device and
+   binds it. If one is missing, run the Shelly driver's **Set Up Connected
+   Devices** action.
 1. To add one by hand, use the "Search" tab to find "Shelly Light" and add it to
    the room, then bind its [Shelly](#shelly-consumer) connection to a **Light
    N** connection of the Shelly driver.

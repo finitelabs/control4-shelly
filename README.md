@@ -125,10 +125,8 @@ Each companion driver has its own documentation in Composer Pro.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-The driver reads a Gen2, Gen3 or Gen4 Shelly's parts from the device, so it
-works with those models without listing each one. Gen1 Shellys are supported by
-model, and each gets the same connections, variables and events as a later
-Shelly with the same parts.
+This driver works with any Gen2, Gen3 or Gen4 Shelly, and with the Gen1 Shellys
+listed below.
 
 <div style="font-size: small">
 
@@ -187,9 +185,9 @@ driver for each other Shelly on the network, in the same room. Enter
 ### Connected Device Setup
 
 The Shelly driver adds and binds a companion driver, in this driver's room, for
-each part of the Shelly that needs one. It does this when the part first
-appears; to do it again after a companion is unbound or deleted, run
-[Set Up Connected Devices](#set-up-connected-devices).
+each light, cover, radiator valve and BLU device of the Shelly. If a companion
+is later unbound or deleted, run
+[Set Up Connected Devices](#set-up-connected-devices) to add it again.
 
 - Each light (a dimmer, color or tunable white channel) gets a
   [**Shelly Light**](#shelly-light).
@@ -228,9 +226,10 @@ Other systems reading the Shelly then stop getting its changes, and
 is set and restarted at its next wake; until then CoIoT Peer ends in
 `at its next wake`.
 
-The driver may point the Shelly's empty action URLs at the controller, and they
-stay after the driver is removed. To clear them, open the device's web page, go
-to **Actions**, and empty each URL that points at the controller.
+So that a Gen1 Shelly's changes reach the controller, the driver may fill the
+Shelly's empty action URLs with the controller's address. They stay after the
+driver is removed. To clear them, open the device's web page, go to **Actions**,
+and empty each URL that points at the controller.
 
 ### Adding a BLU Device
 
@@ -489,8 +488,8 @@ connected.
 
 #### Set Up Connected Devices
 
-Adds and binds a companion driver for each part of the Shelly that has none; see
-[Connected Device Setup](#connected-device-setup).
+Adds and binds a companion driver for each light, cover, radiator valve and BLU
+device that has none; see [Connected Device Setup](#connected-device-setup).
 
 #### Update Drivers
 
@@ -499,11 +498,11 @@ the current version.
 
 ## Connections
 
-The driver adds a connection for each part of the Shelly when it first reaches
-the device. Each takes the part's name from the device, or its number from 1. A
-connection is renamed with its part and keeps its bindings, and it is removed
-when the part is gone. Count and Analog inputs get no connection; their readings
-are [Variables](#variables).
+A Shelly has the connections below for the outputs, inputs, lights, covers and
+sensors it has. A connection uses the name set in the Shelly app, or its number
+from 1. Renaming it in the Shelly app renames the connection and keeps its
+bindings. Count and Analog inputs get no connection; their readings are
+[Variables](#variables).
 
 ### Output N (provider, dynamic)
 
@@ -626,9 +625,8 @@ anything that takes a contact sensor.
 
 ## Variables
 
-The driver adds a variable for each reading the Shelly gives, and removes one
-the device no longer reports. Each variable changes only when its rounded value
-does.
+A Shelly has the variables below for the readings it gives. A variable changes
+only when its rounded value does.
 
 ### Outputs and Inputs
 
@@ -707,8 +705,8 @@ does.
 ## Virtual Components
 
 A Gen2 Pro, Gen3 or Gen4 Shelly can hold virtual components, made in the Shelly
-app or by a script. The driver reads them when it connects and when one is added
-or removed. A battery Shelly isn't asked for them.
+app or by a script. Each shows in Control4 as in the table below, as soon as it
+is made. A battery Shelly's virtual components aren't shown.
 
 <div style="font-size: small">
 

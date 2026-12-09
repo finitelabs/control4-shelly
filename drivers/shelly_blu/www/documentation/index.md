@@ -22,10 +22,9 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 driver for one Shelly BLU device, a Bluetooth button or sensor,
-reported by every Shelly that hosts it. The **Shelly** driver owns the
-connection to each Shelly; this driver shows the device in programming and on
-its connections.
+A Control4 driver for one Shelly BLU device, a Bluetooth button or sensor. It
+works alongside the **Shelly** driver, which connects to the Shellys that host
+the device, and gives the device its own events, variables and connections.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -97,9 +96,8 @@ Works with BLU buttons and sensors on a Shelly that can host them.
 
 1. Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
    property, or in the Shelly app.
-1. When the Shelly driver finds the device, it adds one **Shelly BLU** for it
-   and binds it. If one is missing, run the Shelly driver's **Set Up Connected
-   Devices** action.
+1. The Shelly driver adds one **Shelly BLU** for the device and binds it. If one
+   is missing, run the Shelly driver's **Set Up Connected Devices** action.
 1. To add one by hand, use the "Search" tab to find "Shelly BLU" and add it to
    the room, then bind its [Shelly](#shelly-consumer) connection to the device's
    connection on the Shelly driver.
@@ -195,8 +193,7 @@ only while Cloud Monitoring is Enabled.
 
 #### Bluetooth Address (read-only)
 
-Displays the BLU device's address, given by the **Shelly** driver this one is
-bound to.
+Displays the BLU device's Bluetooth address.
 
 #### Device Specific Actions
 
@@ -223,8 +220,8 @@ the Shelly that received it.
 ### Shelly (consumer)
 
 A `SHELLY_BLU` connection. Bind it to a BLU device's connection on the
-**Shelly** driver, which gives this driver the device's
-[Bluetooth Address](#bluetooth-address-read-only).
+**Shelly** driver. [Bluetooth Address](#bluetooth-address-read-only) then shows
+which device it is.
 
 ### Button / Button N (provider, dynamic)
 

@@ -24,9 +24,9 @@ ______________________________________________________________________
 
 A Control4 blind for one cover of a Shelly. One Shelly Shade raises and lowers
 the cover, and a second one turns its slats when the cover has slat control on
-and is calibrated. The **Shelly** driver owns the connection to the device; this
-driver binds to it and shows the shade in Navigator, keypads and programming
-like any other Control4 blind.
+and is calibrated. It works alongside the **Shelly** driver, which connects to
+the device, and shows the shade in Navigator, keypads and programming like any
+other Control4 blind.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -84,10 +84,10 @@ like any other Control4 blind.
 
 1. Add the **Shelly** driver for the device and connect it (see that driver's
    documentation).
-1. When the Shelly driver first reaches the device, it adds a **Shelly Shade**
-   for each cover and binds it, and a second one for the cover's slats once slat
-   control is on and the cover is calibrated. If one is missing, run the Shelly
-   driver's **Set Up Connected Devices** action.
+1. The Shelly driver adds a **Shelly Shade** for each cover and binds it, and a
+   second one for the cover's slats once slat control is on and the cover is
+   calibrated. If one is missing, run the Shelly driver's **Set Up Connected
+   Devices** action.
 1. To add one by hand, use the "Search" tab to find "Shelly Shade" and add it to
    the room, then bind its [Shelly](#shelly-consumer) connection to a **Shade
    N** or **Shade N Tilt** connection of the Shelly driver.
