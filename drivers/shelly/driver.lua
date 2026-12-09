@@ -546,6 +546,10 @@ connection = Link:new({
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
     coiotPeer = coiotPeer,
+    -- The device's MAC before the connection has read it, as after a driver restart.
+    knownMac = function()
+      return persist:get(MAC_PERSIST_KEY)
+    end,
     onPeer = function(text)
       UpdateProperty("CoIoT Peer", text)
     end,
@@ -1443,15 +1447,16 @@ end
 
 --- Whether the driver may act on the device now, saying why not.
 --- @param doing string What the action does, for the log.
+--- @param whileAsleep? boolean A sleeping device takes it at its next wake.
 --- @return boolean
-local function canAct(doing)
+local function canAct(doing, whileAsleep)
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
     log:warn("Not %s: no active license", doing)
     return false
   end
   --#endif
-  if not connection:isConnected() then
+  if not connection:isConnected() and not (whileAsleep and battery.battery) then
     log:print("Not %s: the Shelly isn't connected", doing)
     return false
   end
@@ -1493,7 +1498,7 @@ function EC.Gen1_Use_This_Controller_for_Updates()
     log:print("Not setting a CoIoT peer: only a Gen1 Shelly has one")
     return
   end
-  if not canAct("setting the CoIoT peer") then
+  if not canAct("setting the CoIoT peer", true) then
     return
   end
   log:print(

@@ -214,6 +214,11 @@ do
   T.eq("which fires no Lost Connection", #fired, lost)
   T.eq("keeps the last reading", Variables["Temperature C"], "22")
 
+  T.section("its CoIoT peer, picked while it sleeps")
+  OPC.Device_Specific_Actions("Gen1: Use This Controller for Updates")
+  T.contains("waits for its next wake", tostring(Properties["CoIoT Peer"]), "at its next wake")
+  T.eq("for this device only", Select(require("lib.persist"):get("ShellyGen1PendingPeer"), "mac"), "02000000B010")
+
   T.section("a report call while it sleeps")
   T.eq("answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"), "200")
   T.eq("the temperature reaches its variable", Variables["Temperature C"], "19.5")
@@ -248,6 +253,14 @@ do
       answer("/shelly$", nil, 0)
     end
     T.eq("a device known to sleep shows Sleeping, not Offline", Properties["Driver Status"], "Sleeping")
+    require("lib.persist"):delete("ShellyGen1PendingPeer")
+    OPC.Device_Specific_Actions("Gen1: Use This Controller for Updates")
+    T.eq(
+      "the CoIoT peer picked before its first wake since is for the MAC the driver saved",
+      Select(require("lib.persist"):get("ShellyGen1PendingPeer"), "mac"),
+      "02000000B010"
+    )
+    require("lib.persist"):delete("ShellyGen1PendingPeer")
   end
 
   T.section("a temperature sensor that fails")
