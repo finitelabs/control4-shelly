@@ -268,17 +268,17 @@ appears; to do it again after a companion is unbound or deleted, run
 
 ### Battery Shellys
 
-A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between
-reports. To add one, pick it in [Device](#device) or type its
-[IP Address](#ip-address), then press its button to wake it. The driver connects
-as soon as it is awake. On a Gen1 Door/Window, open or close it instead; on a
-Gen1 H&T, open the case and press the button inside.
+A battery Shelly sleeps between reports. To add one, pick it in
+[Device](#device) or type its [IP Address](#ip-address), then wake it. Most wake
+when their button is pressed, which on some models is inside the case; one
+without a button wakes when its sensor is triggered. The driver connects as soon
+as the Shelly is awake.
 
 While the Shelly sleeps, [Driver Status](#driver-status-read-only) shows
 `Sleeping` and the driver keeps its last readings. Each time it wakes it reports
 to the controller on [Webhook Port](#webhook-port), and the driver updates its
-readings and fires its events. A Gen1 Smoke wakes only when smoke starts and
-when it clears.
+readings and fires its events. How often it wakes depends on the model; some
+wake only when their sensor is triggered.
 
 ### Gen1 Shellys
 
@@ -301,9 +301,8 @@ to **Actions**, and empty each URL that points at the controller.
 ### Adding a BLU Device
 
 A Gen2 Pro, Gen3 or Gen4 Shelly on its standard firmware can host Shelly BLU
-devices: buttons, door and window sensors, motion sensors and H&T sensors. A
-Gen2 Plus Shelly, the original BLU Gateway and a Gen4 Shelly with
-[Zigbee](#zigbee-read-only) on can't.
+devices: buttons and sensors. A Gen2 Plus Shelly, the original BLU Gateway and a
+Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
 
 1. Put the BLU device in its pairing mode. On most, hold the button for 10
    seconds; the device's own guide has the steps.
@@ -373,7 +372,7 @@ Displays the state of the driver and its connection to the device.
 | `Initializing`                                                    | The driver is starting.                                                                                                                                                                                                                          |
 | `Connecting`                                                      | The driver is opening the connection.                                                                                                                                                                                                            |
 | `Connected`                                                       | The driver has a live connection.                                                                                                                                                                                                                |
-| `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep. To read it now, press its button.                                                                                                                                                                |
+| `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep. To read it now, wake it.                                                                                                                                                                         |
 | `Connected: restart needed ('Restart Device' to apply)`           | The Shelly has changed settings it applies only after a restart. Pick `Restart Device` in [Device Specific Actions](#device-specific-actions). On a battery Shelly it reads `restart the Shelly to apply`: take its battery out and put it back. |
 | `Not configured: pick a Shelly in Device or enter its IP Address` | [IP Address](#ip-address) is blank. Pick the Shelly in [Device](#device) or type its [IP Address](#ip-address).                                                                                                                                  |
 | `Password Required`                                               | The device has a password and [Password](#password) is blank. Enter the Shelly's password there.                                                                                                                                                 |
@@ -566,20 +565,20 @@ sets up its [Connections](#connections) and companion drivers to match.
 
 <div style="font-size: small">
 
-| Mode                        | What the Shelly runs as                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `Switches`                  | Its outputs as separate switches                                                                 |
-| `Cover`                     | One cover                                                                                        |
-| `Three-Phase Meter`         | One meter across three phases                                                                    |
-| `Three Single-Phase Meters` | Three meters, one per circuit                                                                    |
-| `Dimmed Lights`             | Each output as its own dimmed light                                                              |
-| `RGB Light`                 | One color light                                                                                  |
-| `RGBW Light`                | One color light with a white channel                                                             |
-| `Color Light`               | One color light with a white channel (Gen1)                                                      |
-| `White`                     | On a Gen1 RGBW or RGBW2, four dimmed lights; on a Gen1 Bulb or Duo RGBW, one tunable white light |
-| `RGB + Tunable White`       | One color light and one tunable white light                                                      |
-| `Two Tunable White Lights`  | Two tunable white lights                                                                         |
-| `RGB + Two Dimmed Lights`   | One color light and two dimmed lights                                                            |
+| Mode                        | What the Shelly runs as                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------- |
+| `Switches`                  | Its outputs as separate switches                                                              |
+| `Cover`                     | One cover                                                                                     |
+| `Three-Phase Meter`         | One meter across three phases                                                                 |
+| `Three Single-Phase Meters` | Three meters, one per circuit                                                                 |
+| `Dimmed Lights`             | Each output as its own dimmed light                                                           |
+| `RGB Light`                 | One color light                                                                               |
+| `RGBW Light`                | One color light with a white channel                                                          |
+| `Color Light`               | One color light with a white channel (Gen1)                                                   |
+| `White`                     | On a Gen1 light controller, four dimmed lights; on a Gen1 color bulb, one tunable white light |
+| `RGB + Tunable White`       | One color light and one tunable white light                                                   |
+| `Two Tunable White Lights`  | Two tunable white lights                                                                      |
+| `RGB + Two Dimmed Lights`   | One color light and two dimmed lights                                                         |
 
 </div>
 
@@ -687,8 +686,7 @@ or off, toggle or pulse it, and see its last state while the Shelly is offline.
 ### Input N (provider, dynamic)
 
 A `CONTACT_SENSOR` connection for each input set to Switch in the Shelly app,
-Closed while the input is on; bind it to anything that takes a contact sensor. A
-Gen1 Uni's Detached input also gets one.
+Closed while the input is on; bind it to anything that takes a contact sensor.
 
 ### Input N Button (consumer, dynamic)
 
@@ -739,14 +737,14 @@ anything that takes a contact sensor.
 
 <div style="font-size: small">
 
-| Connection  | Binding Class    | Sensor                              | Opened while                    |
-| ----------- | ---------------- | ----------------------------------- | ------------------------------- |
-| Flood       | `CONTACT_SENSOR` | Each flood sensor                   | It detects water                |
-| Smoke       | `CONTACT_SENSOR` | A Plus Smoke or Gen1 Smoke          | It detects smoke                |
-| Door/Window | `CONTACT_SENSOR` | A Gen1 Door/Window or Door/Window 2 | The door or window is open      |
-| Motion      | `CONTACT_SENSOR` | A Gen1 Motion or Sense              | It detects motion               |
-| Gas         | `CONTACT_SENSOR` | A Gen1 Gas                          | It reports a mild or heavy leak |
-| Zone N      | `CONTACT_SENSOR` | Each presence zone                  | Someone is in the zone          |
+| Connection  | Binding Class    | Sensor                  | Opened while                    |
+| ----------- | ---------------- | ----------------------- | ------------------------------- |
+| Flood       | `CONTACT_SENSOR` | Each flood sensor       | It detects water                |
+| Smoke       | `CONTACT_SENSOR` | A smoke sensor          | It detects smoke                |
+| Door/Window | `CONTACT_SENSOR` | A door or window sensor | The door or window is open      |
+| Motion      | `CONTACT_SENSOR` | A motion sensor         | It detects motion               |
+| Gas         | `CONTACT_SENSOR` | A gas sensor            | It reports a mild or heavy leak |
+| Zone N      | `CONTACT_SENSOR` | Each presence zone      | Someone is in the zone          |
 
 </div>
 
@@ -766,16 +764,16 @@ anything that takes a contact sensor.
 | Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press. A Gen1 Shelly fires Long Pressed when the button is released. |
 | Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level; see [Power Settings](#power-settings).                                                               |
 | Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                                                              |
-| Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window or Door/Window 2 opens, and when it closes.                                                                                                                                       |
-| Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion or Sense detects motion, and when it no longer does.                                                                                                                                   |
+| Door/Window Opened / Door/Window Closed           | Fires when a door or window sensor opens, and when it closes.                                                                                                                                                   |
+| Motion Detected / Motion Cleared                  | Fires when a motion sensor detects motion, and when it no longer does.                                                                                                                                          |
 | Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                                                 |
 | Illumination Dark / Twilight / Bright             | Fires when a light sensor's reading changes to Dark, Twilight or Bright, one event for each.                                                                                                                    |
 | Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                                                        |
 | Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                                                        |
-| Gas Detected / Gas Cleared                        | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                                                             |
-| Gas Heavy Leak                                    | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                                                     |
-| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                                                               |
-| Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke or Gen1 Smoke detects smoke, and when it no longer does.                                                                                                                                |
+| Gas Detected / Gas Cleared                        | Fires when a gas sensor reports a mild or heavy leak, and when it reports none again.                                                                                                                           |
+| Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                                                                                   |
+| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                                                                                     |
+| Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                                                                                            |
 | Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                                                        |
 | Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                                                            |
 | `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                                                                                    |
@@ -820,7 +818,7 @@ does.
 | `Counter {N} Frequency`                    | NUMBER | The pulse rate of an input set to Count, in Hz.                                                                          |
 | `Input {N} Percent`                        | NUMBER | The reading of an input set to Analog, in percent.                                                                       |
 | `Counter {N} Value` / `Input {N} Value`    | NUMBER | A Count or Analog input's reading, in the unit set in the Shelly app. Present only when the input has scaling set there. |
-| `Analog {N} Voltage`                       | NUMBER | An analog input's voltage to 0.01 V, such as a Gen1 Uni's.                                                               |
+| `Analog {N} Voltage`                       | NUMBER | An analog input's voltage to 0.01 V.                                                                                     |
 
 </div>
 
@@ -828,16 +826,16 @@ does.
 
 <div style="font-size: small">
 
-| Variable                          | Type   | Description                                                                             |
-| --------------------------------- | ------ | --------------------------------------------------------------------------------------- |
-| `Temperature C` / `Temperature F` | NUMBER | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`. |
-| `Humidity`                        | NUMBER | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                           |
-| `Illuminance`                     | NUMBER | The light level in lux.                                                                 |
-| `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                        |
-| `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                |
-| `Smoke Muted`                     | BOOL   | Whether a Plus Smoke's alarm is muted. A second sensor's is `Smoke 2 Muted`.            |
-| `Battery`                         | NUMBER | The battery's charge in percent.                                                        |
-| `Signal`                          | NUMBER | The Wi-Fi signal in dBm.                                                                |
+| Variable                          | Type   | Description                                                                                              |
+| --------------------------------- | ------ | -------------------------------------------------------------------------------------------------------- |
+| `Temperature C` / `Temperature F` | NUMBER | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`.                  |
+| `Humidity`                        | NUMBER | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                                            |
+| `Illuminance`                     | NUMBER | The light level in lux.                                                                                  |
+| `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                                         |
+| `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                                 |
+| `Smoke Muted`                     | BOOL   | Whether a smoke sensor's alarm is muted, on one that can be muted. A second sensor's is `Smoke 2 Muted`. |
+| `Battery`                         | NUMBER | The battery's charge in percent.                                                                         |
+| `Signal`                          | NUMBER | The Wi-Fi signal in dBm.                                                                                 |
 
 </div>
 
@@ -868,7 +866,7 @@ does.
 
 | Variable                       | Type   | Description                                                                       |
 | ------------------------------ | ------ | --------------------------------------------------------------------------------- |
-| `Gas Alarm`                    | STRING | A Gen1 Gas's alarm: none, mild, heavy, test or unknown.                           |
+| `Gas Alarm`                    | STRING | A gas sensor's alarm: none, mild, heavy, test or unknown.                         |
 | `Gas Concentration`            | NUMBER | The gas concentration in ppm, while the device says it is valid.                  |
 | `Gas Sensor` / `Gas Self Test` | STRING | The gas sensor's state (warmup, normal or fault) and the result of its self-test. |
 | `Gas Valve`                    | STRING | The gas valve's state, such as opened, closed or not_connected.                   |
@@ -914,10 +912,10 @@ renames its variable, and its events keep their place in programming.
 | Refresh Device                                   |                 | Reads the device again, or reconnects.                                                |
 | Update Firmware                                  |                 | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-). |
 | Restart Device                                   |                 | Restarts the Shelly.                                                                  |
-| Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a Gen1 Gas's valve.                                                   |
-| Start Gas Self Test                              |                 | Starts a Gen1 Gas's sensor self-test.                                                 |
-| Mute Gas Alarm / Unmute Gas Alarm                |                 | Mutes or unmutes a Gen1 Gas's sounding alarm.                                         |
-| Mute Smoke Alarm                                 |                 | Mutes a Plus Smoke's alarm while it sounds.                                           |
+| Open Gas Valve / Close Gas Valve                 |                 | Opens or closes a gas sensor's valve.                                                 |
+| Start Gas Self Test                              |                 | Starts a gas sensor's self-test.                                                      |
+| Mute Gas Alarm / Unmute Gas Alarm                |                 | Mutes or unmutes a gas sensor's sounding alarm.                                       |
+| Mute Smoke Alarm                                 |                 | Mutes a smoke sensor's alarm while it sounds, on one that can be muted.               |
 | Press Virtual Button                             | Button, Press   | Presses a virtual button component: Single, Double, Triple or Long.                   |
 
 </div>
@@ -929,15 +927,14 @@ in the Driver Status table says what to do.
 
 **A Shelly is missing from [Device](#device) or
 [Find and Add Shellys](#find-and-add-shellys)**: Check that it is on the
-controller's local network, wake a battery Shelly by pressing its button, then
-search again.
+controller's local network, wake a battery Shelly (see
+[Battery Shellys](#battery-shellys)), then search again.
 
 **A battery Shelly never connects**: Run [Refresh Device](#refresh-device), then
-press its button again.
+wake it again.
 
 **A battery Shelly stops reporting after the controller's address changed**:
-Press the Shelly's button, then run [Refresh Device](#refresh-device) while it
-is awake.
+Wake the Shelly, then run [Refresh Device](#refresh-device) while it is awake.
 
 **[CoIoT Peer](#coiot-peer-read-only) ends in `after a restart`**: Pick
 `Restart Device` in [Device Specific Actions](#device-specific-actions). Restart

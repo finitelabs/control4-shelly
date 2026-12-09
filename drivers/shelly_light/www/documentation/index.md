@@ -113,7 +113,7 @@ RGBW, Bulb and first Vintage change at once with no fade.
 1. To add one by hand, use the "Search" tab to find "Shelly Light" and add it to
    the room, then bind its [Shelly](#shelly-consumer) connection to a **Light
    N** connection of the Shelly driver.
-1. On a dimmer that learns its load, such as a Gen4 Dimmer, pick `Calibrate` in
+1. On a dimmer that learns its load, pick `Calibrate` in
    [Device Specific Actions](#device-specific-actions). It dims smoothly only
    once it is calibrated.
 
@@ -237,7 +237,7 @@ only while Cloud Monitoring is Enabled.
 
 ### Device Settings
 
-Shows only on a dimmer whose Shelly can learn its load, such as a Gen4 Dimmer.
+Shows only on a dimmer whose Shelly can learn its load.
 
 #### Device Specific Actions
 

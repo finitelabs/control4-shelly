@@ -22,10 +22,10 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 driver for one Shelly BLU device, such as a BLU Button, BLU
-Door/Window, BLU Motion or BLU H&T, reported by every Shelly that hosts it. The
-**Shelly** driver owns the connection to each Shelly; this driver shows the
-device in programming and on its connections.
+A Control4 driver for one Shelly BLU device, a Bluetooth button or sensor,
+reported by every Shelly that hosts it. The **Shelly** driver owns the
+connection to each Shelly; this driver shows the device in programming and on
+its connections.
 
 # <span style="color:#4594D1">Index</span>
 
