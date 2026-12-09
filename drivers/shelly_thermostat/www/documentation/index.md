@@ -64,37 +64,27 @@ and programming like any other Control4 thermostat.
   connection
 - The heat setpoint, in Celsius or Fahrenheit as Navigator shows it
 - Valve position and battery as variables, and what the valve says is wrong in
-  Device Status
-- Start and stop a boost from programming
+  [Device Status](#device-status-read-only)
+- Start and stop a boost from [programming](#commands)
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver. The Shelly
-driver adds a Shelly Thermostat for each of its device's radiator valves and
-binds it, once it first reaches the device; the **Set Up Connected Devices**
-action on the Shelly driver does the same on demand. To set one up by hand, add
-this driver and bind its **Shelly** connection to a **Thermostat N** connection
-of the Shelly driver.
+Install this driver on the controller with the **Shelly** driver, which adds and
+binds a Shelly Thermostat for each radiator valve on its Shelly when it first
+reaches the device or runs **Set Up Connected Devices**. To add one by hand,
+bind its [Shelly](#shelly-consumer) connection to a **Thermostat N** connection
+of the **Shelly** driver.
 
-**Driver Status** reads `Waiting for thermostat` until the Shelly driver first
-tells it the valve, then `Connected`. While the Shelly can't be reached the
-thermostat shows offline in Navigator.
+A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
+takes targets from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A new
+target shows at once and is held while the valve takes it, which for a BLU TRV
+can be up to a minute; if the valve hasn't reported it after 90 seconds, or
+refuses it, the thermostat shows the valve's own target again.
 
-A valve only heats, so the thermostat's one mode is Heat and it has no Off: the
-lowest target a valve takes is 4 °C. A BLU TRV takes targets up to 30 °C, a Gen1
-TRV up to 31 °C. A new target shows at once and is held while the valve takes
-it, which for a BLU TRV can be up to a minute; if the valve hasn't reported it
-after 90 seconds, or refuses it, the thermostat shows the valve's own target
-again.
-
-A Gen1 TRV saves power, and can miss a target sent while it does. The Shelly
-driver then keeps the target and sends it again the next time the valve answers,
-at its next poll or report. Until the valve reports it as its own, the
-thermostat shows the new target and **Device Status** reads
-`Target waiting for the valve`. A newer target replaces one still waiting.
-
-A BLU TRV reports through its gateway. If the gateway hasn't heard from the
-valve for 30 minutes, **Device Status** reads `not heard`, until it does again.
+A Gen1 TRV saving power can miss a target. The **Shelly** driver keeps it and
+sends it again the next time the valve answers, and
+[Device Status](#device-status-read-only) reads `Target waiting for the valve`
+until the valve takes it.
 
 ## Driver Properties
 
@@ -112,8 +102,9 @@ Drivers" action.
 
 #### Automatic Updates \[ Off | **_On_** \]
 
-Enables or disables automatic driver updates via DriverCentral. Changing it on
-any item of this driver changes it on all of them.
+Enables or disables automatic driver updates. Default is `On`. Changing it on
+any Shelly driver changes it on all the drivers of the suite, so they update
+together.
 
 <!-- #endif -->
 
@@ -121,7 +112,17 @@ any item of this driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the current status of the driver.
+Displays the state of the thermostat:
+
+<div style="font-size: small">
+
+| Status                   | Meaning                                                                     |
+| ------------------------ | --------------------------------------------------------------------------- |
+| `Waiting for thermostat` | The **Shelly** driver has not yet told the thermostat which valve it is.    |
+| `Connected`              | The **Shelly** driver reaches the valve.                                    |
+| `Disconnected`           | The **Shelly** driver can't reach the valve. It shows offline in Navigator. |
+
+</div>
 
 #### Driver Version (read-only)
 
@@ -203,10 +204,19 @@ address is removed.
 
 #### Device Status (read-only)
 
-`OK`, or what the valve says is wrong, such as `not calibrated`, `not mounted`
-or `battery low`. Calibrate a valve in the Shelly app.
-`Target waiting for the valve` while a Gen1 TRV has yet to take a new target,
-and `not heard` while a BLU TRV's gateway hasn't heard from it for 30 minutes.
+Displays `OK`, or what is wrong with the valve. Several show together, separated
+by commas:
+
+<div style="font-size: small">
+
+| Status                                                    | Meaning                                                               |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `OK`                                                      | Nothing is wrong.                                                     |
+| `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. Calibrate a valve in the Shelly app. |
+| `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new target.                              |
+| `not heard`                                               | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.  |
+
+</div>
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -214,8 +224,8 @@ and `not heard` while a BLU TRV's gateway hasn't heard from it for 30 minutes.
 
 ### Diagnostics Snapshot
 
-Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
-Monitoring is Enabled.
+Prints a report in the Lua output, and sends it to Finite Labs only while
+[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
 
 <!-- #endif -->
 
@@ -223,12 +233,12 @@ Monitoring is Enabled.
 
 ### Shelly (consumer)
 
-Binds to a **Thermostat N** connection of the Shelly driver. Each Shelly
-Thermostat binds to one.
+Bind to a **Thermostat N** connection of the **Shelly** driver, one per Shelly
+Thermostat.
 
 ### Thermostat (provider)
 
-The valve's Control4 thermostat connection.
+The Control4 thermostat, which Navigator, keypads and programming use.
 
 ### Temperature (provider)
 
@@ -238,27 +248,31 @@ temperature.
 # <span style="color:#4594D1">Programming</span>
 
 The thermostat's events, conditionals and commands are Control4's own for a
-thermostat, with these as well.
+thermostat, with the variables and commands below as well.
 
 ## Variables
 
-| Variable         | Type   | Description                                                                                  |
-| ---------------- | ------ | -------------------------------------------------------------------------------------------- |
-| `Connected`      | BOOL   | True while the Shelly driver reaches the valve                                               |
-| `Valve Position` | NUMBER | How far the valve is open, 0 to 100; -1 while unknown, such as on a valve not yet calibrated |
-| `Battery Level`  | NUMBER | The valve's battery, 0 to 100                                                                |
-| `Boost Active`   | BOOL   | Whether a boost is running; a Gen1 TRV only, as the driver doesn't read a BLU TRV's boost    |
+<div style="font-size: small">
+
+| Variable         | Type    | Description                                                                                      |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------ |
+| `Connected`      | Boolean | True while the **Shelly** driver reaches the valve.                                              |
+| `Valve Position` | Number  | How far the valve is open, 0 to 100, or -1 while unknown, such as on a valve not yet calibrated. |
+| `Battery Level`  | Number  | The valve's battery, 0 to 100.                                                                   |
+| `Boost Active`   | Boolean | True while a boost runs. Gen1 TRV only.                                                          |
+
+</div>
 
 ## Commands
 
-### Start Boost
+<div style="font-size: small">
 
-Opens the valve fully for **Minutes**, or for the valve's own boost time when
-**Minutes** is 0.
+| Command       | Parameters                      | Description                                                                          |
+| ------------- | ------------------------------- | ------------------------------------------------------------------------------------ |
+| `Start Boost` | `Minutes`, 0 to 1000, default 0 | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0. |
+| `Stop Boost`  | None                            | Ends a boost.                                                                        |
 
-### Stop Boost
-
-Ends a boost.
+</div>
 
 # <span style="color:#4594D1">Support</span>
 

@@ -22,12 +22,10 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-One Shelly BLU device, such as a BLU Button, BLU Door/Window, BLU Motion or BLU
-H&T, reported by the Shellys that host it. It has the device's button links,
-contact sensor, temperature and humidity connections, its events and its
-variables. A device added to several Shellys, so each hears it from where it
-sits, has one Shelly BLU: every one of those Shellys reports to it, and a press
-that several of them hear is acted on once.
+A Control4 driver for one Shelly BLU device, such as a BLU Button, BLU
+Door/Window, BLU Motion or BLU H&T, reported by every Shelly that hosts it. The
+**Shelly** driver owns the connection to each Shelly; this driver shows the
+device in programming and on its connections.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -67,42 +65,27 @@ that several of them hear is acted on once.
 - Motion and door or window sensors as contact sensors
 - Temperature, humidity, illuminance and battery readings
 - One driver per device, however many Shellys hear it, with the Shellys that
-  hear it and their signal
-- One action adds the device to every Shelly in range
+  hear it and their signal in [Heard By](#heard-by-read-only)
+- [Add to Shellys in Range](#device-specific-actions) adds the device to every
+  Shelly in range
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver. Add the BLU
-device to a Shelly with the Shelly driver's **BLU Device** property, or in the
-Shelly app; the Shelly driver then adds a Shelly BLU for the device and binds
-it, unless the project has one for the device already. The **Set Up Connected
-Devices** action on the Shelly driver does the same on demand. To set one up by
-hand, add this driver and bind its **Shelly** connection to the device's
-connection on the Shelly driver.
+Install this driver on the controller with the **Shelly** driver, which adds and
+binds one Shelly BLU for each BLU device on its Shelly when it finds the device
+or runs **Set Up Connected Devices**. To add one by hand, bind its
+[Shelly](#shelly-consumer) connection to the device's connection on the
+**Shelly** driver.
 
-The Shelly BLU knows its device by its Bluetooth address, which the Shelly
-driver it is bound to gives it. The binding only sets it up: every Shelly that
-hosts the device reports to it, bound or not, and unbound it keeps its address.
-**Heard By** lists those Shellys.
+Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
+property, or in the Shelly app. Binding only sets the Shelly BLU up: every
+Shelly that hosts the device reports to it, as [Heard By](#heard-by-read-only)
+lists. For a device in range of more than one Shelly, `Add to Shellys in Range`
+in [Device Specific Actions](#device-specific-actions) adds it to all of them at
+once.
 
-For a device that more than one Shelly is in range of, pick
-`Add to Shellys in Range` in **Device Specific Actions**: every Shelly looks for
-the device for 30 seconds and adds it if it hears it. Press a button on the
-device, or open and close it, while they look, so it keeps sending. The Lua tab
-says what each Shelly did. A device that encrypts its reports is not added this
-way: add it on each Shelly in the Shelly driver's **BLU Device**, with its key.
-
-**Driver Status** reads `Online` while a Shelly that hosts the device can be
-reached, and `Offline: no Shelly has the device` once none can, as after the
-device is removed from every Shelly or those Shellys' drivers are removed. A
-second Shelly BLU for a device that has one already, as setting it up on two
-Shellys at once can add, says so in **Driver Status** within a minute and acts
-on nothing: remove it. If the first one is removed instead, the second takes
-over.
-
-A Shelly BLU never changes device. Bound to another device's connection on a
-Shelly driver, it lets that connection go and stays its own device's; the Shelly
-driver then sets that device up with a Shelly BLU of its own.
+A second Shelly BLU for the same device says so in
+[Driver Status](#driver-status-read-only); delete it.
 
 ## Driver Properties
 
@@ -120,8 +103,9 @@ Drivers" action.
 
 #### Automatic Updates \[ Off | **_On_** \]
 
-Enables or disables automatic driver updates via DriverCentral. Changing it on
-any item of this driver changes it on all of them.
+Enables or disables automatic driver updates. Default is `On`. Changing it on
+any Shelly driver changes it on all the drivers of the suite, so they update
+together.
 
 <!-- #endif -->
 
@@ -129,7 +113,19 @@ any item of this driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the current status of the driver.
+Displays the state of the device:
+
+<div style="font-size: small">
+
+| Status                                                                | Meaning                                                                                        |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `Online`                                                              | A Shelly that hosts the device can be reached.                                                 |
+| `Offline: no Shelly has the device`                                   | No Shelly that hosts the device can be reached, or no Shelly hosts it any more.                |
+| `Looking for the device on every Shelly`                              | `Add to Shellys in Range` is running; see [Device Specific Actions](#device-specific-actions). |
+| `Another Shelly BLU (name) is this device; remove this one`           | The named Shelly BLU already has this device, so this one acts on nothing. Delete this one.    |
+| `Not set up: bind it to a BLU device's connection on a Shelly driver` | The driver has no device yet. Bind its [Shelly](#shelly-consumer) connection.                  |
+
+</div>
 
 #### Driver Version (read-only)
 
@@ -211,23 +207,27 @@ address is removed.
 
 #### Bluetooth Address (read-only)
 
-The BLU device's address, given by the Shelly driver this one is bound to.
+Displays the BLU device's address, given by the **Shelly** driver this one is
+bound to.
 
 #### Device Specific Actions
 
-`Add to Shellys in Range` has every Shelly in the project look for the device
-for 30 seconds and add it when it hears it, so each one reports it. **Driver
-Status** reads `Looking for the device on every Shelly` until each one answers,
-and the Lua tab says what each did.
+Runs an action on the device, then goes back to `(Select)`.
+
+- `Add to Shellys in Range`: has every Shelly in the project look for the device
+  for 30 seconds and add it when it hears it. Press a button on the device, or
+  open and close it, while they look; the Lua tab says what each Shelly did. A
+  device that encrypts its reports is not added this way: add it on each Shelly
+  with the **Shelly** driver's **BLU Device** property and its key.
 
 #### Heard By (read-only)
 
-Every Shelly that has the device, by its driver's name, strongest signal first,
-each with the signal it last heard the device at.
+Lists every Shelly that has the device, by its driver's name, strongest signal
+first, each with the signal it last heard the device at.
 
 #### Signal (read-only)
 
-The signal the last Shelly heard the device at, in dBm.
+Displays the signal the last Shelly heard the device at, in dBm.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -235,8 +235,8 @@ The signal the last Shelly heard the device at, in dBm.
 
 ### Diagnostics Snapshot
 
-Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
-Monitoring is Enabled.
+Prints a report in the Lua output, and sends it to Finite Labs only while
+[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
 
 <!-- #endif -->
 
@@ -244,8 +244,8 @@ Monitoring is Enabled.
 
 ### Shelly (consumer)
 
-Binds to a BLU device's connection on the Shelly driver, which gives this driver
-the device's address. Each Shelly BLU binds to one.
+Bind to a BLU device's connection on the **Shelly** driver, which gives this
+driver the device's [Bluetooth Address](#bluetooth-address-read-only).
 
 ### Button / Button N (provider, dynamic)
 

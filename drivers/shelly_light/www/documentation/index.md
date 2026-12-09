@@ -45,6 +45,7 @@ Navigator, keypads and programming like any other Control4 light.
   <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
+  - [Commands](#commands)
   - [Variables](#variables)
 - [Support](#support)
 - [Changelog](#changelog)
@@ -70,31 +71,26 @@ Navigator, keypads and programming like any other Control4 light.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver. The Shelly
-driver adds a Shelly Light for each of its device's lights and binds it, once it
-first reaches the device; the **Set Up Connected Devices** action on the Shelly
-driver does the same on demand. To set one up by hand, add this driver and bind
-its **Shelly** connection to a **Light N** connection of the Shelly driver.
+Install this driver on the controller with the **Shelly** driver, which adds and
+binds a Shelly Light for each light on its Shelly when it first reaches the
+device or runs **Set Up Connected Devices**. To add one by hand, bind its
+[Shelly](#shelly-consumer) connection to a **Light N** connection of the
+**Shelly** driver.
 
-**Driver Status** reads `Connected` once the Shelly driver has told the light
-where it is. While the Shelly can't be reached the light shows offline in
-Navigator and keeps its last level.
-
-A dimmer that learns its load, such as a Gen4 Dimmer, needs calibrating once
-before it dims smoothly. Until it is, **Driver Status** reads
-`Not calibrated: pick Calibrate in Device Specific Actions`; see
-[Device Settings](#device-settings).
+A dimmer that learns its load, such as a Gen4 Dimmer, dims smoothly only once it
+is calibrated: pick `Calibrate` in
+[Device Specific Actions](#device-specific-actions).
 
 The light offers what its channel has: brightness on every light, the color
-wheel on a color light, and color temperature on a tunable white light. A light
-on a device in its color plus tunable white mode has both. On a color channel
-with white, the light drives the color channels only: picking a color turns the
-white channel off, and a light lit by its white channel alone shows as white.
-Presets, Dim-To-Warm, ramp rates, scenes and button colors are set on the light
-in Composer's Lighting tab as for any Control4 light; the Shelly runs each fade
-itself. A Gen2 or later Shelly's shortest fade is half a second, so a rate under
-500 ms, such as the default Click Rate Up of 250 ms, fades over half a second. A
-Gen1 light takes any rate, and changes at once on a rate of 0.
+wheel on a color light, color temperature on a tunable white light, and both on
+a device in its color plus tunable white mode. On a color channel with white,
+picking a color turns the white channel off, and a light lit by its white
+channel alone shows as white.
+
+Presets, Dim-To-Warm, ramp rates, scenes and button colors are set in Composer's
+Lighting tab as for any Control4 light. A Gen2 or later Shelly fades over at
+least half a second, so a shorter rate, such as the default Click Rate Up of 250
+ms, takes half a second; a Gen1 light takes any rate.
 
 ## Driver Properties
 
@@ -112,8 +108,9 @@ Drivers" action.
 
 #### Automatic Updates \[ Off | **_On_** \]
 
-Enables or disables automatic driver updates via DriverCentral. Changing it on
-any item of this driver changes it on all of them.
+Enables or disables automatic driver updates. Default is `On`. Changing it on
+any Shelly driver changes it on all the drivers of the suite, so they update
+together.
 
 <!-- #endif -->
 
@@ -121,9 +118,18 @@ any item of this driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the current status of the driver: `Connected`, `Disconnected`,
-`Calibrating`, or `Not calibrated: pick Calibrate in Device Specific Actions` on
-a dimmer that has not learned its load.
+Displays the state of the light:
+
+<div style="font-size: small">
+
+| Status                                                      | Meaning                                                                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `Connected`                                                 | The **Shelly** driver reaches the light.                                                                      |
+| `Disconnected`                                              | The **Shelly** driver can't reach the light. It shows offline in Navigator and keeps its last level.          |
+| `Calibrating`                                               | The dimmer is learning its load; see [Calibrated](#calibrated-read-only).                                     |
+| `Not calibrated: pick Calibrate in Device Specific Actions` | The dimmer has not learned its load. Pick `Calibrate` in [Device Specific Actions](#device-specific-actions). |
+
+</div>
 
 #### Driver Version (read-only)
 
@@ -207,20 +213,19 @@ Shows only on a dimmer whose Shelly can learn its load, such as a Gen4 Dimmer.
 
 #### Device Specific Actions
 
-Pick an action for this light; it goes back to `(Select)` once the action
-starts.
+Runs an action on the light, then goes back to `(Select)`.
 
-- 'Calibrate': has the dimmer learn its load. The light dims through its range,
-  and **Calibrated** reads `Yes` once it is done. It can also be run from
-  programming with the **Calibrate** command.
+- `Calibrate`: has the dimmer learn its load by dimming through its range.
+  [Calibrated](#calibrated-read-only) reads `Yes` once it is done. Programming
+  runs the same with the [Calibrate](#commands) command.
 
 > [!NOTE]
 > The light turns on and changes level by itself while it calibrates.
 
 #### Calibrated (read-only)
 
-`Yes` once the dimmer has learned its load, `Calibrating` while it learns, and
-`No` until it is calibrated.
+Displays `Yes` once the dimmer has learned its load, `Calibrating` while it
+learns, and `No` until it is calibrated.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -228,8 +233,8 @@ starts.
 
 ### Diagnostics Snapshot
 
-Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
-Monitoring is Enabled.
+Prints a report in the Lua output, and sends it to Finite Labs only while
+[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
 
 <!-- #endif -->
 
@@ -237,12 +242,12 @@ Monitoring is Enabled.
 
 ### Shelly (consumer)
 
-Binds to a **Light N** connection of the Shelly driver. Each Shelly Light binds
-to one light.
+Bind to a **Light N** connection of the **Shelly** driver, one light per Shelly
+Light.
 
 ### Light (provider)
 
-The light's Control4 light connection.
+The Control4 light, which Navigator, keypads and programming use.
 
 ### On Button Link / Toggle Button Link / Off Button Link (provider)
 
@@ -251,18 +256,28 @@ with the button's LEDs following the light.
 
 # <span style="color:#4594D1">Programming</span>
 
-The light's events and conditionals are Control4's own for a light. Its commands
-are a light's, plus **Calibrate** on a dimmer that learns its load, which does
-what 'Calibrate' in [Device Specific Actions](#device-specific-actions) does.
+The light's events, conditionals and commands are Control4's own for a light,
+with the command and variables below as well.
+
+## Commands
+
+<div style="font-size: small">
+
+| Command     | Parameters | Description                                                                                                                                               |
+| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Calibrate` | None       | Calibrates a dimmer that learns its load, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. Does nothing on a light that can't. |
+
+</div>
 
 ## Variables
 
 <div style="font-size: small">
 
-| Variable | Type   | Description                                                               |
-| -------- | ------ | ------------------------------------------------------------------------- |
-| `Power`  | Number | The light's power in watts, on a Shelly that meters its lights.           |
-| `Energy` | Number | The energy the light has used in kWh, on a Shelly that meters its lights. |
+| Variable    | Type    | Description                                                               |
+| ----------- | ------- | ------------------------------------------------------------------------- |
+| `Connected` | Boolean | True while the **Shelly** driver reaches the light.                       |
+| `Power`     | Number  | The light's power in watts, on a Shelly that meters its lights.           |
+| `Energy`    | Number  | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
 </div>
 
