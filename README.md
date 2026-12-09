@@ -357,9 +357,10 @@ none.
 - 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes
   this controller the device's CoIoT peer, so it reports changes at once. Pick
   'Restart Device' afterwards; the device takes the peer only when it restarts.
-  The device then stops multicasting CoIoT, so other systems reading it, such as
-  home automation hubs, lose its pushed changes. See
-  [Gen1 Shellys](#gen1-shellys).
+  A battery Shelly is set at its next wake and restarted then; see
+  [Gen1 Battery Shellys](#gen1-battery-shellys). The device then stops
+  multicasting CoIoT, so other systems reading it, such as home automation hubs,
+  lose its pushed changes. See [Gen1 Shellys](#gen1-shellys).
 
 'Update Firmware' and 'Restart Device' can also be run from programming, as can
 **Refresh Device**; see [Commands](#commands).
@@ -960,9 +961,15 @@ the call carries, fires its events, and reads the device while it may still be
 awake. A Button1 press told by its action fires once, not again when the read
 counts it. A call with the driver's key from a new address moves **IP Address**
 there, unless it holds a host name. If the controller's address or **Webhook
-Port** changes, wake the device again so the driver can move its URLs. The
-driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
-Controller for Updates' runs.
+Port** changes, wake the device again so the driver can move its URLs.
+
+The driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
+Controller for Updates' runs. Picked while the device sleeps, **CoIoT Peer**
+shows the peer `at its next wake`; at that wake the driver sets it and restarts
+the device, which takes it as it starts again. From then on the device sends a
+CoIoT message to this controller each time it wakes, and the driver reads it
+then, as well as on its action URLs. If the device refuses the restart, **CoIoT
+Peer** says `after a restart`: take its battery out and put it back.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
 connection, Motion Detected and Motion Cleared, `Illuminance` and `Battery`,
