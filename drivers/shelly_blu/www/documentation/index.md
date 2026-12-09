@@ -77,19 +77,19 @@ its connections.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-Works with BLU devices on a Shelly that can host them. The driver shows what
-each device reports:
+Works with BLU buttons and sensors on a Shelly that can host them.
 
-| BLU device                       | In Control4                                                                                                                                         |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| BLU Button and other BLU buttons | A [Button](#button--button-n-provider-dynamic) connection and press [events](#events) for each button                                               |
-| BLU Door/Window                  | A [Window](#motion--window-provider-dynamic) contact sensor, Opened and Closed events, and `Illuminance` and `Rotation` [variables](#variables)     |
-| BLU Motion                       | A [Motion](#motion--window-provider-dynamic) contact sensor, Motion Detected and Motion Cleared events, and an `Illuminance` [variable](#variables) |
-| BLU H&T                          | [Temperature and Humidity](#temperature--humidity-provider-dynamic) connections and their [variables](#variables)                                   |
-| BLU TRV                          | Not this driver: a BLU TRV on a BLU Gateway Gen3 is a **Shelly Thermostat**                                                                         |
+<div style="font-size: small">
 
-Every device also gives `Battery` and `Signal` [variables](#variables) and a
-Battery Low event.
+| BLU devices                      | Supported | Notes                                                       |
+| -------------------------------- | --------- | ----------------------------------------------------------- |
+| Buttons                          | ✅        |                                                             |
+| Door and window sensors          | ✅        |                                                             |
+| Motion sensors                   | ✅        |                                                             |
+| Temperature and humidity sensors | ✅        |                                                             |
+| BLU TRV                          | ❌        | On a BLU Gateway Gen3 it is a **Shelly Thermostat** instead |
+
+</div>
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -105,10 +105,7 @@ Battery Low event.
    connection on the Shelly driver.
 1. For a device in range of more than one Shelly, pick `Add to Shellys in Range`
    in [Device Specific Actions](#device-specific-actions) to add it to all of
-   them at once. Every Shelly that hosts the device reports to this one driver,
-   as [Heard By](#heard-by-read-only) lists.
-1. If [Driver Status](#driver-status-read-only) names another Shelly BLU for the
-   same device, delete this one.
+   them at once.
 
 ## Driver Properties
 
@@ -131,7 +128,7 @@ any Shelly driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the state of the device:
+Displays the current status of the driver.
 
 <div style="font-size: small">
 

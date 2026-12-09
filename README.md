@@ -195,9 +195,8 @@ appears; to do it again after a companion is unbound or deleted, run
   [**Shelly Light**](#shelly-light).
 - Each cover gets a [**Shelly Shade**](#shelly-shade), and a second one for its
   slats when slat control is on and the cover is calibrated.
-- Each radiator valve, a BLU TRV paired with a BLU Gateway Gen3 or a Gen1 Shelly
-  TRV, gets a [**Shelly Thermostat**](#shelly-thermostat) and no Shelly BLU. A
-  new setpoint can take up to a minute to reach a BLU TRV.
+- Each radiator valve gets a [**Shelly Thermostat**](#shelly-thermostat) and no
+  **Shelly BLU**.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 
@@ -226,7 +225,7 @@ have it send them only to this controller, pick
 [Device Specific Actions](#device-specific-actions), then `Restart Device`.
 Other systems reading the Shelly then stop getting its changes, and
 [CoIoT Peer](#coiot-peer-read-only) shows where it sends. A battery Gen1 Shelly
-is set and restarted at its next wake; until then CoIoT Peer shows
+is set and restarted at its next wake; until then CoIoT Peer ends in
 `at its next wake`.
 
 The driver may point the Shelly's empty action URLs at the controller, and they
@@ -243,20 +242,18 @@ Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
    seconds; the device's own guide has the steps.
 1. For a device that encrypts its reports, type its key from the Shelly app in
    [BLU Key](#blu-key).
-1. Pick `-- Scan` in [BLU Device](#blu-device). The scan runs for 30 seconds.
-   `-- Stop Scan` ends it early and lists what it found, and `-- Abort Scan`
-   ends it without listing anything new.
-1. Pick the device, marked `[ ]`, once the scan is done.
+1. Pick `-- Scan` in [BLU Device](#blu-device). The scan turns on the Shelly's
+   Bluetooth if it is off and runs for 30 seconds. `-- Stop Scan` ends it early
+   and lists what it found, and `-- Abort Scan` ends it without listing anything
+   new.
+1. Pick the device, marked `[ ]`, once the scan is done. Its readings show as
+   the device sends them.
 
-Scanning for or adding a device turns on the Shelly's Bluetooth, which hosting
-BLU devices needs. A reading shows after the device first sends it. BLU devices
-already added in the Shelly app also get a [**Shelly BLU**](#shelly-blu), and
-show in [BLU Device](#blu-device) marked `[X]`.
-
-Each BLU device gets one Shelly BLU, however many Shellys host it. Add a device
-to more than one Shelly so each can hear it from where it sits. They all report
-to the same Shelly BLU, and a press heard by several Shellys acts only once.
-Removing a device from a Shelly leaves its Shelly BLU in the project.
+Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
+device to more than one Shelly so each can hear it from where it sits. They all
+report to the same **Shelly BLU**, and a press heard by several Shellys acts
+only once. Removing a device from a Shelly leaves its **Shelly BLU** in the
+project.
 
 A BLU button linked to the Shelly's outputs in the Shelly app acts on them
 directly, and can work against programming on the same outputs.
@@ -282,7 +279,7 @@ of them.
 
 ##### Driver Status (read-only)
 
-Displays the state of the driver and its connection to the device.
+Displays the current status of the driver.
 
 <div style="font-size: small">
 
@@ -344,9 +341,9 @@ page. Leave it blank for a device without one.
 ##### Webhook Port
 
 Shown only when the Shelly is a [battery Shelly](#battery-shellys). Sets the
-controller port the device reports to; change it only if another service on the
-controller uses it. If the port is taken, the driver picks a free one nearby and
-shows it here.
+controller port the device reports to, from 1024 to 65535; change it only if
+another service on the controller uses it. If the port is taken, the driver
+picks a free one nearby and shows it here.
 
 ##### Encrypted Connection (read-only)
 
@@ -362,8 +359,8 @@ Displays the device's Wi-Fi signal in dBm.
 
 ##### Device Specific Actions
 
-Lists the actions this Shelly can take now. Picking one runs it, and the list
-goes back to `(Select)`; it hides when the Shelly has none.
+Shown only when this Shelly has an action to take. Lists the actions it can take
+now. Picking one runs it, and the list goes back to `(Select)`.
 
 <div style="font-size: small">
 
@@ -445,8 +442,9 @@ devices; see [Adding a BLU Device](#adding-a-blu-device).
 ##### CoIoT Peer (read-only)
 
 Shown only when [Model](#model-read-only) is a Gen1 Shelly. Displays the address
-the Shelly sends its changes to, or `multicast` while it announces them to the
-whole network, as it does by default. See [Gen1 Shellys](#gen1-shellys).
+the Shelly sends its changes to, `multicast` while it announces them to the
+whole network, as it does by default, or `Off` when CoIoT is turned off on the
+Shelly. See [Gen1 Shellys](#gen1-shellys).
 
 #### BLU Settings
 
@@ -480,9 +478,8 @@ output is in use, and below which it is idle, for its
 
 #### Find and Add Shellys
 
-Adds a driver for each supported Shelly on the network that isn't in the project
-yet. Each new driver goes in this driver's room and is named after its Shelly.
-If one is missing, run it again. See
+Adds a driver, named after its Shelly, for each supported Shelly on the network
+that isn't in the project yet; see
 [Adding Other Shellys](#adding-other-shellys).
 
 #### Refresh Device
@@ -492,11 +489,7 @@ connected.
 
 #### Set Up Connected Devices
 
-Adds and binds a [**Shelly Light**](#shelly-light),
-[**Shelly Shade**](#shelly-shade), [**Shelly BLU**](#shelly-blu) or
-[**Shelly Thermostat**](#shelly-thermostat) for each part of the Shelly that has
-none. The driver runs this itself when parts appear; run it by hand after
-unbinding or deleting one. See
+Adds and binds a companion driver for each part of the Shelly that has none; see
 [Connected Device Setup](#connected-device-setup).
 
 #### Update Drivers
@@ -551,7 +544,7 @@ A `SHELLY_THERMOSTAT` connection for a radiator valve, which a
 [**Shelly Thermostat**](#shelly-thermostat) binds to; see
 [Connected Device Setup](#connected-device-setup).
 
-### BLU device (provider, dynamic)
+### BLU N (provider, dynamic)
 
 A `SHELLY_BLU` connection for a BLU device the Shelly hosts, which a
 [**Shelly BLU**](#shelly-blu) binds to; see
@@ -559,10 +552,9 @@ A `SHELLY_BLU` connection for a BLU device the Shelly hosts, which a
 
 ### Temperature / Humidity (provider, dynamic)
 
-A `TEMPERATURE_VALUE` or `HUMIDITY_VALUE` connection for each sensor. The
-device's own sensor is Temperature, and add-on sensors are Temperature 2,
-Temperature 3 and so on. Bind it to a thermostat or anything that takes the
-reading.
+A `TEMPERATURE_VALUE` or `HUMIDITY_VALUE` connection for each sensor. The first
+sensor is Temperature or Humidity, and the others are numbered, as Temperature
+2\. Bind it to a thermostat or anything that takes the reading.
 
 ### Contact Sensors (provider, dynamic)
 
@@ -588,31 +580,31 @@ anything that takes a contact sensor.
 
 <div style="font-size: small">
 
-| Event                                             | Description                                                                                                                                                                                                     |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connected                                         | Fires each time the driver connects to the Shelly, at start, after a reconnect, after a Gen1 Shelly restarts, and each time a battery Shelly wakes.                                                             |
-| Lost Connection                                   | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                                                      |
-| Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts doesn't fire it.                               |
-| Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                                                               |
-| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up.                                                                                                                                                      |
-| Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press. A Gen1 Shelly fires Long Pressed when the button is released. |
-| Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level; see [Power Settings](#power-settings).                                                               |
-| Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                                                              |
-| Door/Window Opened / Door/Window Closed           | Fires when a door or window sensor opens, and when it closes.                                                                                                                                                   |
-| Motion Detected / Motion Cleared                  | Fires when a motion sensor detects motion, and when it no longer does.                                                                                                                                          |
-| Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                                                 |
-| Illumination Dark / Twilight / Bright             | Fires when a light sensor's reading changes to Dark, Twilight or Bright, one event for each.                                                                                                                    |
-| Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                                                        |
-| Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                                                        |
-| Gas Detected / Gas Cleared                        | Fires when a gas sensor reports a mild or heavy leak, and when it reports none again.                                                                                                                           |
-| Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                                                                                   |
-| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                                                                                     |
-| Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                                                                                            |
-| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                                                        |
-| Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                                                            |
-| `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                                                                                    |
-| `{Name}` Pressed / Double / Triple / Long Pressed | Fires when a virtual button component is pressed, from the Shelly app, a script or [Press Virtual Button](#commands).                                                                                           |
-| Battery Low                                       | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                                                    |
+| Event                                             | Description                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connected                                         | Fires each time the driver connects to the Shelly, at start, after a reconnect, after a Gen1 Shelly restarts, and each time a battery Shelly wakes.                                                                                                                                                                                                                              |
+| Lost Connection                                   | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                                                                                                                                                                                                                       |
+| Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts doesn't fire it.                                                                                                                                                                                                |
+| Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                                                                                                                                                                                                                                |
+| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up.                                                                                                                                                                                                                                                                                                                       |
+| Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. On a Gen2 or later Shelly, a double press also fires Pressed and Released for each press. A Gen1 Shelly reports a press only once it is over: a double or triple press fires its own event alone, and a single press or a hold fires Pressed, Long Pressed for a hold, and Released together. |
+| Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level; see [Power Settings](#power-settings).                                                                                                                                                                                                                                |
+| Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                                                                                                                                                                                                                               |
+| Door/Window Opened / Door/Window Closed           | Fires when a door or window sensor opens, and when it closes.                                                                                                                                                                                                                                                                                                                    |
+| Motion Detected / Motion Cleared                  | Fires when a motion sensor detects motion, and when it no longer does.                                                                                                                                                                                                                                                                                                           |
+| Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                                                                                                                                                                                                                  |
+| Illumination Dark / Twilight / Bright             | Fires when a light sensor's reading changes to Dark, Twilight or Bright, one event for each.                                                                                                                                                                                                                                                                                     |
+| Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                                                                                                                                                                                                                         |
+| Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                                                                                                                                                                                                                         |
+| Gas Detected / Gas Cleared                        | Fires when a gas sensor reports a mild or heavy leak, and when it reports none again.                                                                                                                                                                                                                                                                                            |
+| Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                                                                                                                                                                                                                                                    |
+| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                                                                                                                                                                                                                                                      |
+| Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                                                                                                                                                                                                                                                             |
+| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                                                                                                                                                                                                                         |
+| Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                                                                                                                                                                                                                             |
+| `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                                                                                                                                                                                                                                                     |
+| `{Name}` Pressed / Double / Triple / Long Pressed | Fires when a virtual button component is pressed, from the Shelly app, a script or [Press Virtual Button](#commands).                                                                                                                                                                                                                                                            |
+| Battery Low                                       | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                                                                                                                                                                                                                     |
 
 </div>
 
@@ -778,10 +770,9 @@ a battery Shelly by taking its battery out and putting it back.
 `Update failed: the Shelly couldn't download it`**: Pick `Update Firmware` in
 [Device Specific Actions](#device-specific-actions) again.
 
-**A BLU device doesn't show after a scan**: Check that
-[Zigbee](#zigbee-read-only) is `Off`, put the device in pairing mode just before
-the scan, and scan again. If [Driver Status](#driver-status-read-only) says a
-restart is needed to turn Bluetooth on, pick `Restart Device` first.
+**A BLU device doesn't show after a scan**: Put the device in pairing mode just
+before the scan, and scan again. If [Driver Status](#driver-status-read-only)
+says a restart is needed, pick `Restart Device` first.
 
 # <span style="color:#4594D1">Support</span>
 
@@ -839,9 +830,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   hosts
 - Added the Shelly's virtual components as variables Control4 programming can
   set, with Changed events and virtual button presses
-- Added firmware checks and updates, device modes and restarts from Composer and
-  programming
+- Added firmware checks and updates, device modes and restarts from Composer,
+  with update and restart commands for programming
 - Added a Connected conditional for programming
 - Added automatic driver updates for the whole suite
-- Added Gen1 support across the range, from the Shelly 1 and Shelly 2 to the
-  4Pro, 3EM, Bulb, RGBW, Smoke, Sense and Air

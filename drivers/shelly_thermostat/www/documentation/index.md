@@ -24,8 +24,8 @@ ______________________________________________________________________
 
 A Control4 thermostat for one Shelly radiator valve: a BLU TRV paired with a BLU
 Gateway Gen3, or a Gen1 Shelly TRV. The **Shelly** driver owns the connection to
-the device; this driver binds to it and shows the valve in Navigator, keypads
-and programming like any other Control4 thermostat.
+the device; this driver binds to it and shows the valve in Navigator and
+programming like any other Control4 thermostat.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -36,7 +36,6 @@ and programming like any other Control4 thermostat.
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Adding the Driver](#adding-the-driver)
-  - [Behavior](#behavior)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
@@ -44,6 +43,7 @@ and programming like any other Control4 thermostat.
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
   - [Connections](#connections)
+- [Setpoints](#setpoints)
 - [Programming](#programming)
   - [Variables](#variables)
   - [Commands](#commands)
@@ -92,21 +92,9 @@ and programming like any other Control4 thermostat.
    Thermostat** for each radiator valve on it and binds it. If one is missing,
    run the Shelly driver's **Set Up Connected Devices** action.
 1. To add one by hand, use the "Search" tab to find "Shelly Thermostat" and add
-   it to the room, then bind its [Shelly](#shelly-consumer) connection to a
-   **Thermostat N** connection of the Shelly driver.
-
-## Behavior
-
-A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
-takes setpoints from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A
-new setpoint shows at once and stays while the valve takes it. On a BLU TRV this
-can take up to a minute. If the valve refuses the setpoint, or hasn't reported
-it after 90 seconds, the thermostat shows the valve's own setpoint again.
-
-A Gen1 TRV saving power can miss a setpoint. The **Shelly** driver keeps it and
-sends it again the next time the valve answers, and
-[Device Status](#device-status-read-only) reads `Target waiting for the valve`
-until the valve takes it.
+   it to the room, then bind its [Shelly](#shelly-consumer) connection to the
+   valve's connection on the Shelly driver, named for the valve or **Thermostat
+   N**.
 
 ## Driver Properties
 
@@ -129,7 +117,7 @@ any Shelly driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the state of the thermostat:
+Displays the current status of the driver.
 
 <div style="font-size: small">
 
@@ -212,18 +200,31 @@ by commas:
 
 ### Thermostat (provider)
 
-The Control4 `THERMOSTAT` proxy connection, which Navigator, keypads and
-programming use.
+The Control4 `THERMOSTAT` proxy connection, which Navigator and programming use.
 
 ### Shelly (consumer)
 
-A `SHELLY_THERMOSTAT` connection. Bind it to a **Thermostat N** connection of
-the **Shelly** driver, one per Shelly Thermostat.
+A `SHELLY_THERMOSTAT` connection. Bind it to the valve's connection on the
+**Shelly** driver, named for the valve or **Thermostat N**, one per Shelly
+Thermostat.
 
 ### Temperature (provider)
 
 A `TEMPERATURE_VALUE` connection with the room temperature the valve reads, for
 another driver that takes a temperature.
+
+# <span style="color:#4594D1">Setpoints</span>
+
+A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
+takes setpoints from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A
+new setpoint shows at once and stays while the valve takes it. On a BLU TRV this
+can take up to a minute. If the valve refuses the setpoint, or hasn't reported
+it after 90 seconds, the thermostat shows the valve's own setpoint again.
+
+A Gen1 TRV saving power can miss a setpoint. The **Shelly** driver keeps it and
+sends it again the next time the valve answers, and
+[Device Status](#device-status-read-only) reads `Target waiting for the valve`
+until the valve takes it.
 
 # <span style="color:#4594D1">Programming</span>
 

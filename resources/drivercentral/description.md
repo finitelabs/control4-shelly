@@ -49,8 +49,8 @@ and BLU devices.
 - Power, energy and three-phase metering
 - Sensor readings, and battery Shellys that report each time they wake
 - The device's virtual components as variables Control4 programming can set
-- Firmware checks and updates, device modes and restarts from Composer and
-  Control4 programming
+- Firmware checks and updates, device modes and restarts from Composer, with
+  update and restart commands for Control4 programming
 
 ### Shelly Light
 

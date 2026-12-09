@@ -45,12 +45,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   hosts
 - Added the Shelly's virtual components as variables Control4 programming can
   set, with Changed events and virtual button presses
-- Added firmware checks and updates, device modes and restarts from Composer and
-  programming
+- Added firmware checks and updates, device modes and restarts from Composer,
+  with update and restart commands for programming
 - Added a Connected conditional for programming
 - Added automatic driver updates for the whole suite
-- Added Gen1 support across the range, from the Shelly 1 and Shelly 2 to the
-  4Pro, 3EM, Bulb, RGBW, Smoke, Sense and Air
   <!-- #ifdef DRIVERCENTRAL -->
 - Added a Support Code property, Cloud Monitoring and a Diagnostics Snapshot
   action

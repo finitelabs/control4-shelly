@@ -37,7 +37,6 @@ like any other Control4 blind.
 - [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Adding the Driver](#adding-the-driver)
-  - [Behavior](#behavior)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
     - [Cloud Settings](#cloud-settings)
@@ -86,21 +85,14 @@ like any other Control4 blind.
 1. Add the **Shelly** driver for the device and connect it (see that driver's
    documentation).
 1. When the Shelly driver first reaches the device, it adds a **Shelly Shade**
-   for each cover, plus one for its slats, and binds them. If one is missing,
-   run the Shelly driver's **Set Up Connected Devices** action.
+   for each cover and binds it, and a second one for the cover's slats once slat
+   control is on and the cover is calibrated. If one is missing, run the Shelly
+   driver's **Set Up Connected Devices** action.
 1. To add one by hand, use the "Search" tab to find "Shelly Shade" and add it to
    the room, then bind its [Shelly](#shelly-consumer) connection to a **Shade
    N** or **Shade N Tilt** connection of the Shelly driver.
 1. Calibrate the cover in the Shelly app, or with `Calibrate` in
    [Device Specific Actions](#device-specific-actions), before using it.
-
-## Behavior
-
-| Situation                                                  | Result                                                                                  |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Cover not calibrated                                       | Opens, closes and stops, but shows only open, closed or part way and can't take a level |
-| Cover moved from Control4, the Shelly app or a wall switch | The shade shows it moving as the device reports it                                      |
-| Level 0 and 100                                            | Closed and open, for the cover and for its slats                                        |
 
 ## Driver Properties
 
@@ -123,7 +115,7 @@ any Shelly driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the state of the shade:
+Displays the current status of the driver.
 
 <div style="font-size: small">
 
@@ -188,15 +180,17 @@ only while Cloud Monitoring is Enabled.
 #### Calibrated (read-only)
 
 Displays `Yes` once the cover has learned its travel, so it has a position, and
-`No` until then, with the reason if the device stopped the last calibration. See
-`Calibrate` in [Device Specific Actions](#device-specific-actions).
+`No` until then, with the reason if the device stopped the last calibration. A
+cover that is not calibrated opens, closes and stops, but shows only open,
+closed or part way and can't take a level. See `Calibrate` in
+[Device Specific Actions](#device-specific-actions).
 
 #### Device Specific Actions
 
 Runs an action on the shade, then goes back to `(Select)`.
 
-- `Calibrate`: has the cover learn its travel by running it to one end and back.
-  Programming runs the same with the [Calibrate](#commands) command.
+- `Calibrate`: has the cover learn its travel. Programming runs the same with
+  the [Calibrate](#commands) command.
 
 > [!WARNING]
 > The cover moves end to end while it calibrates. Make sure nothing is in its
@@ -214,12 +208,16 @@ instead.
 ### Blind (provider)
 
 The Control4 `BLIND` proxy connection, which Navigator, keypads and programming
-use. On a **Shade N Tilt** connection it is a louver.
+use. On a **Shade N Tilt** connection it is a louver. The shade shows the cover
+moving as the device reports it, whether it is moved from Control4, the Shelly
+app or a wall switch. Level 0 is closed and 100 is open, for the cover and for
+its slats.
 
 ### Shelly (consumer)
 
 A `SHELLY_SHADE` connection. Bind it to a **Shade N** or **Shade N Tilt**
-connection of the **Shelly** driver, one per Shelly Shade.
+connection of the **Shelly** driver, one per Shelly Shade. A cover named in the
+Shelly app has that name on its connections in place of **Shade N**.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -230,9 +228,9 @@ a blind, with the command below as well.
 
 <div style="font-size: small">
 
-| Command     | Parameters | Description                                                                                                                             |
-| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `Calibrate` | None       | Has the cover learn its travel, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. The cover moves end to end. |
+| Command     | Parameters | Description                                                                                                 |
+| ----------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `Calibrate` | None       | Has the cover learn its travel, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. |
 
 </div>
 

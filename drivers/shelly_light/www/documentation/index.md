@@ -77,29 +77,14 @@ Navigator, keypads and programming like any other Control4 light.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-| Shellys                                                             | Supported |
-| ------------------------------------------------------------------- | --------- |
-| Gen2, Gen3 and Gen4 dimmers and lights                              | ✅        |
-| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage | ✅        |
+<div style="font-size: small">
 
-Control4 shows the controls the light's channel has:
+| Shellys                                                             | Supported | Notes                                                         |
+| ------------------------------------------------------------------- | --------- | ------------------------------------------------------------- |
+| Gen2, Gen3 and Gen4 dimmers and lights                              | ✅        |                                                               |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage | ✅        | The RGBW, Bulb and first Vintage change at once, with no fade |
 
-| Light                                  | Controls in Control4                                    |
-| -------------------------------------- | ------------------------------------------------------- |
-| Dimmer                                 | On, off and dimming                                     |
-| Color                                  | On, off, dimming and the color wheel                    |
-| Color with white                       | On, off, dimming and the color wheel                    |
-| Tunable white                          | On, off, dimming and color temperature                  |
-| A device in `RGB + Tunable White` mode | On, off, dimming, the color wheel and color temperature |
-
-On a color channel with white, picking a color turns the white channel off, and
-a light lit by its white channel alone shows as white.
-
-Presets, Dim-To-Warm, ramp rates, scenes and button colors are set in Composer's
-Lighting tab as for any Control4 light. A Gen2 or later Shelly fades over at
-least half a second, so a shorter rate, such as the default Click Rate Up of 250
-ms, takes half a second. A Gen1 light fades for at most 5 seconds, and the Gen1
-RGBW, Bulb and first Vintage change at once with no fade.
+</div>
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -113,9 +98,9 @@ RGBW, Bulb and first Vintage change at once with no fade.
 1. To add one by hand, use the "Search" tab to find "Shelly Light" and add it to
    the room, then bind its [Shelly](#shelly-consumer) connection to a **Light
    N** connection of the Shelly driver.
-1. On a dimmer that learns its load, pick `Calibrate` in
-   [Device Specific Actions](#device-specific-actions). It dims smoothly only
-   once it is calibrated.
+1. If [Driver Status](#driver-status-read-only) reads
+   `Not calibrated: pick Calibrate in Device Specific Actions`, pick `Calibrate`
+   in [Device Specific Actions](#device-specific-actions).
 
 ## Driver Properties
 
@@ -138,7 +123,7 @@ any Shelly driver changes it on all of them.
 
 #### Driver Status (read-only)
 
-Displays the state of the light:
+Displays the current status of the driver.
 
 <div style="font-size: small">
 
@@ -208,12 +193,10 @@ Shows only on a dimmer whose Shelly can learn its load.
 
 Runs an action on the light, then goes back to `(Select)`.
 
-- `Calibrate`: has the dimmer learn its load by dimming through its range.
+- `Calibrate`: has the dimmer learn its load. The light turns on and dims
+  through its range by itself while it calibrates.
   [Calibrated](#calibrated-read-only) reads `Yes` once it is done. Programming
   runs the same with the [Calibrate](#commands) command.
-
-> [!NOTE]
-> The light turns on and changes level by itself while it calibrates.
 
 #### Calibrated (read-only)
 
@@ -225,7 +208,23 @@ learns, and `No` until it is calibrated.
 ### Light (provider)
 
 The Control4 `LIGHT_V2` proxy connection, which Navigator, keypads and
-programming use.
+programming use. Control4 shows the controls the light has:
+
+| Light                                  | Controls in Control4                                    |
+| -------------------------------------- | ------------------------------------------------------- |
+| Dimmer                                 | On, off and dimming                                     |
+| Color                                  | On, off, dimming and the color wheel                    |
+| Color with white                       | On, off, dimming and the color wheel                    |
+| Tunable white                          | On, off, dimming and color temperature                  |
+| A device in `RGB + Tunable White` mode | On, off, dimming, the color wheel and color temperature |
+
+On a color light with white, picking a color turns the white channel off, and a
+light lit by its white channel alone shows as white.
+
+A Gen2 or later Shelly fades over at least half a second, so a shorter rate,
+such as the default Click Rate Up of 250 ms, takes half a second. A Gen1 light
+fades for at most 5 seconds, and some change at once with no fade; see
+[Compatibility](#compatibility).
 
 ### Shelly (consumer)
 
