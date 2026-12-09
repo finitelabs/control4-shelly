@@ -41,9 +41,6 @@ binds companion drivers for its lights, covers, radiator valves and BLU devices.
   - [Shelly Thermostat](#shelly-thermostat)
   - [Shelly BLU](#shelly-blu)
 - [Compatibility](#compatibility)
-  - [Gen1 Shellys](#gen1-shellys)
-  - [Battery Shellys](#battery-shellys)
-    - [Gen1 Battery Shellys](#gen1-battery-shellys)
 - [Installer Setup](#installer-setup)
   <!-- #ifdef DRIVERCENTRAL -->
   - [DriverCentral Cloud Setup](#drivercentral-cloud-setup)
@@ -52,8 +49,8 @@ binds companion drivers for its lights, covers, radiator valves and BLU devices.
   - [Adding a Shelly](#adding-a-shelly)
     - [Adding Other Shellys](#adding-other-shellys)
     - [Connected Device Setup](#connected-device-setup)
-    - [Waking a Battery Shelly](#waking-a-battery-shelly)
-    - [Adding a Gen1 Shelly](#adding-a-gen1-shelly)
+    - [Battery Shellys](#battery-shellys)
+    - [Gen1 Shellys](#gen1-shellys)
     - [Adding a BLU Device](#adding-a-blu-device)
   - [Driver Setup](#driver-setup)
     - [Driver Properties](#driver-properties)
@@ -151,108 +148,30 @@ Each companion driver has its own documentation in Composer Pro.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-| Shellys                                                                              | Supported |
-| ------------------------------------------------------------------------------------ | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors       | ✅        |
-| Gen2 and later battery sensors                                                       | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                        | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air | ✅        |
-| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                  | ✅        |
-| Gen1 EM and 3EM                                                                      | ✅        |
-| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke, Button1, Motion, Sense and Gas   | ✅        |
-| Gen1 TRV                                                                             | ✅        |
-| BLU devices, through a Shelly that can host them                                     | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                                  | ✅        |
-| The Gen1 Sense's IR blaster                                                          | ❌        |
-| The Wall Display's thermostat                                                        | ❌        |
-
-## Gen1 Shellys
-
-Each Gen1 Shelly in the table above gets the same connections, variables and
-events as a Gen2 Shelly with the same parts.
-[Encrypted Connection](#encrypted-connection-read-only) stays `No`, since Gen1
-Shellys have none.
-
-By default a Gen1 Shelly announces its changes to the whole local network. To
-have it send them only to this controller, pick
-`Gen1: Use This Controller for Updates` in
-[Device Specific Actions](#device-specific-actions), then `Restart Device`.
-Other systems reading the Shelly then stop getting its changes, and
-[CoIoT Peer](#coiot-peer-read-only) shows where it sends.
-
-The driver may point the Shelly's empty action URLs at the controller, and they
-stay after the driver is removed. To clear them, open the device's web page, go
-to **Actions**, and empty each URL that points at the controller.
-
-A Gen1 input's presses fire their events once the device reports them, and a
-held button fires Long Pressed on release. An i3's Button inputs also fire Short
-Then Long Pressed and Long Then Short Pressed.
+The driver reads a Gen2, Gen3 or Gen4 Shelly's parts from the device, so it
+works with those models without listing each one. Gen1 Shellys are supported by
+model, and each gets the same connections, variables and events as a later
+Shelly with the same parts.
 
 <div style="font-size: small">
 
-| Model           | What it gets                                                                                      | Notes                                                                 |
-| --------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 1L              | Two inputs                                                                                        | Each input is Switch or Button as set for its relay in the Shelly app |
-| Shelly 2        | Power and energy for both relays on Output 1                                                      | It has one meter                                                      |
-| 4Pro            | Outputs 1 to 4, each with power and energy                                                        |                                                                       |
-| Air             | Output 1 with power and energy, and a Temperature connection for its probe                        |                                                                       |
-| Uni             | `Analog 1 Voltage`, and Temperature and Humidity connections for add-on sensors                   | A Detached input reads as a switch                                    |
-| EM              | Output 1, and the `Channel {N}` variables with reactive power                                     | Toggle works from the state the driver last saw                       |
-| 3EM             | Output 1, and the `Meter Phase {P}` and `Meter Total` variables                                   | Toggle works as on the EM                                             |
-| Sense           | A Motion connection, Motion Detected and Cleared, Temperature, Humidity, `Illuminance`, `Battery` | Changes come by announcement or the next read                         |
-| Gas             | A Gas connection, the `Gas` variables and events, and valve, self-test and alarm commands         |                                                                       |
-| Motion          | A Motion connection, Motion Detected and Cleared, `Illuminance` and `Battery`                     |                                                                       |
-| RGBW2, RGBW     | One color light in color mode, four dimmed lights in white mode                                   | The RGBW changes at once, with no fade                                |
-| Duo             | A tunable white light, 2700 K to 6500 K                                                           |                                                                       |
-| Duo RGBW, Bulb  | A color light in color mode, a tunable white light, 3000 K to 6500 K, in white mode               | The Bulb changes at once, with no fade                                |
-| Dimmer, Vintage | A dimmed light                                                                                    | The first Vintage changes at once, with no fade                       |
+| Shellys                                                                              | Supported | Notes                                                  |
+| ------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------ |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors       | ✅        |                                                        |
+| Gen2 and later battery sensors                                                       | ✅        | See [Battery Shellys](#battery-shellys)                |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                        | ✅        | See [Virtual Components](#virtual-components)          |
+| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air | ✅        | The Shelly 2 has one meter, shown on Output 1          |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                  | ✅        |                                                        |
+| Gen1 EM and 3EM                                                                      | ✅        | Toggle Output works from the state the driver last saw |
+| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke and Button1                       | ✅        | See [Battery Shellys](#battery-shellys)                |
+| Gen1 Motion, Sense and Gas                                                           | ✅        |                                                        |
+| Gen1 TRV                                                                             | ✅        |                                                        |
+| BLU devices, through a Shelly that can host them                                     | ✅        | See [Adding a BLU Device](#adding-a-blu-device)        |
+| BLU TRV, through a BLU Gateway Gen3                                                  | ✅        |                                                        |
+| The Gen1 Sense's IR blaster                                                          | ❌        |                                                        |
+| The Wall Display's thermostat                                                        | ❌        |                                                        |
 
 </div>
-
-Each Gen1 light gets a [**Shelly Light**](#shelly-light).
-[Device Mode](#device-mode) switches the RGBW, RGBW2, Bulb and Duo RGBW between
-color and white. Other Gen1 lights fade for at most 5 seconds.
-
-## Battery Shellys
-
-A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between
-reports. While it sleeps, [Driver Status](#driver-status-read-only) shows
-`Sleeping` and the driver keeps its last readings. Each time it wakes it reports
-to the controller on [Webhook Port](#webhook-port), and the driver updates its
-readings and fires its events. To wake one by hand, see
-[Waking a Battery Shelly](#waking-a-battery-shelly).
-
-The Plus Smoke is a battery Shelly too, so [Mute Smoke Alarm](#commands) reaches
-it only while it is awake, which it is while its alarm sounds.
-
-### Gen1 Battery Shellys
-
-These Gen1 Shellys sleep between reports. Each also shows `Battery`, fires
-Battery Low, and shows `Sleeping` while asleep.
-
-<div style="font-size: small">
-
-| Model         | What it gets                                                                           |
-| ------------- | -------------------------------------------------------------------------------------- |
-| H&T           | Temperature and Humidity connections and variables                                     |
-| Flood         | A Flood connection, Flood Detected and Flood Cleared, and Temperature                  |
-| Door/Window 2 | A Door/Window connection, Door/Window Opened and Closed, Temperature and `Illuminance` |
-| Door/Window   | The same as the Door/Window 2, without Temperature                                     |
-| Smoke         | A Smoke connection, Smoke Detected and Smoke Cleared, and Temperature; it has no mute  |
-| Button1       | An Input 1 Button link and the Input 1 press events                                    |
-
-</div>
-
-Its battery level updates only when the driver reads it awake. A Gen1 Smoke
-wakes and reports only when smoke starts and when it clears.
-
-If you pick `Gen1: Use This Controller for Updates` in
-[Device Specific Actions](#device-specific-actions) while the device sleeps, the
-driver points the device at this controller and restarts it at its next wake.
-Until then [CoIoT Peer](#coiot-peer-read-only) shows `at its next wake`.
-
-The Gen1 Motion stays on Wi-Fi, so it works as a powered Gen1 Shelly; see
-[Gen1 Shellys](#gen1-shellys).
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -347,18 +266,37 @@ appears; to do it again after a companion is unbound or deleted, run
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 
-### Waking a Battery Shelly
+### Battery Shellys
 
-Pick the Shelly in [Device](#device) or type its [IP Address](#ip-address), then
-press its button to wake it. The driver connects as soon as it is awake. On a
-Gen1 Door/Window, open or close it instead; on a Gen1 H&T, open the case and
-press the button inside. See [Battery Shellys](#battery-shellys).
+A battery Shelly, such as the H&T Gen3 or the Flood Gen4, sleeps between
+reports. To add one, pick it in [Device](#device) or type its
+[IP Address](#ip-address), then press its button to wake it. The driver connects
+as soon as it is awake. On a Gen1 Door/Window, open or close it instead; on a
+Gen1 H&T, open the case and press the button inside.
 
-### Adding a Gen1 Shelly
+While the Shelly sleeps, [Driver Status](#driver-status-read-only) shows
+`Sleeping` and the driver keeps its last readings. Each time it wakes it reports
+to the controller on [Webhook Port](#webhook-port), and the driver updates its
+readings and fires its events. A Gen1 Smoke wakes only when smoke starts and
+when it clears.
+
+### Gen1 Shellys
 
 Add a Gen1 Shelly as any other. If its login name isn't `admin`, enter it in
-[Username](#username). To have it report changes only to this controller, see
-[Gen1 Shellys](#gen1-shellys).
+[Username](#username).
+
+By default a Gen1 Shelly announces its changes to the whole local network. To
+have it send them only to this controller, pick
+`Gen1: Use This Controller for Updates` in
+[Device Specific Actions](#device-specific-actions), then `Restart Device`.
+Other systems reading the Shelly then stop getting its changes, and
+[CoIoT Peer](#coiot-peer-read-only) shows where it sends. A battery Gen1 Shelly
+is set and restarted at its next wake; until then CoIoT Peer shows
+`at its next wake`.
+
+The driver may point the Shelly's empty action URLs at the controller, and they
+stay after the driver is removed. To clear them, open the device's web page, go
+to **Actions**, and empty each URL that points at the controller.
 
 ### Adding a BLU Device
 
@@ -567,7 +505,8 @@ shows it here.
 ##### Encrypted Connection (read-only)
 
 Displays `Yes` when the driver's connection to the device is encrypted, and `No`
-otherwise. The driver chooses this itself; there is nothing to set.
+otherwise. The driver chooses this itself; there is nothing to set. A Gen1
+Shelly has no encrypted connection, so it stays `No`.
 
 ##### Signal Strength (read-only)
 
@@ -748,7 +687,8 @@ or off, toggle or pulse it, and see its last state while the Shelly is offline.
 ### Input N (provider, dynamic)
 
 A `CONTACT_SENSOR` connection for each input set to Switch in the Shelly app,
-Closed while the input is on; bind it to anything that takes a contact sensor.
+Closed while the input is on; bind it to anything that takes a contact sensor. A
+Gen1 Uni's Detached input also gets one.
 
 ### Input N Button (consumer, dynamic)
 
@@ -816,31 +756,31 @@ anything that takes a contact sensor.
 
 <div style="font-size: small">
 
-| Event                                             | Description                                                                                                                                                                       |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connected                                         | Fires each time the driver connects to the Shelly, at start, after a reconnect, after a Gen1 Shelly restarts, and each time a battery Shelly wakes.                               |
-| Lost Connection                                   | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                        |
-| Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts doesn't fire it. |
-| Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                                 |
-| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up.                                                                                                                        |
-| Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press.                                 |
-| Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level; see [Power Settings](#power-settings).                                 |
-| Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                                |
-| Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window or Door/Window 2 opens, and when it closes.                                                                                                         |
-| Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion or Sense detects motion, and when it no longer does.                                                                                                     |
-| Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                   |
-| Illumination Dark / Twilight / Bright             | Fires when a light sensor's reading changes to Dark, Twilight or Bright, one event for each.                                                                                      |
-| Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                          |
-| Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                          |
-| Gas Detected / Gas Cleared                        | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                               |
-| Gas Heavy Leak                                    | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                       |
-| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                                 |
-| Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke or Gen1 Smoke detects smoke, and when it no longer does.                                                                                                  |
-| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                          |
-| Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                              |
-| `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                                                      |
-| `{Name}` Pressed / Double / Triple / Long Pressed | Fires when a virtual button component is pressed, from the Shelly app, a script or [Press Virtual Button](#commands).                                                             |
-| Battery Low                                       | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                      |
+| Event                                             | Description                                                                                                                                                                                                     |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connected                                         | Fires each time the driver connects to the Shelly, at start, after a reconnect, after a Gen1 Shelly restarts, and each time a battery Shelly wakes.                                                             |
+| Lost Connection                                   | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                                                      |
+| Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts doesn't fire it.                               |
+| Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                                                               |
+| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up.                                                                                                                                                      |
+| Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. A double press also fires Pressed and Released for each press. A Gen1 Shelly fires Long Pressed when the button is released. |
+| Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level; see [Power Settings](#power-settings).                                                               |
+| Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                                                              |
+| Door/Window Opened / Door/Window Closed           | Fires when a Gen1 Door/Window or Door/Window 2 opens, and when it closes.                                                                                                                                       |
+| Motion Detected / Motion Cleared                  | Fires when a Gen1 Motion or Sense detects motion, and when it no longer does.                                                                                                                                   |
+| Zone `{N}` Occupied / Zone `{N}` Vacant           | Fires when someone enters an empty presence zone, and when the last one leaves.                                                                                                                                 |
+| Illumination Dark / Twilight / Bright             | Fires when a light sensor's reading changes to Dark, Twilight or Bright, one event for each.                                                                                                                    |
+| Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                                                        |
+| Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                                                        |
+| Gas Detected / Gas Cleared                        | Fires when a Gen1 Gas reports a mild or heavy leak, and when it reports none again.                                                                                                                             |
+| Gas Heavy Leak                                    | Fires when a Gen1 Gas reports a heavy leak.                                                                                                                                                                     |
+| Gas Self-Test Passed / Gas Sensor Fault           | Fires when a Gen1 Gas's self-test completes, and when its sensor reports a fault.                                                                                                                               |
+| Smoke Detected / Smoke Cleared                    | Fires when a Plus Smoke or Gen1 Smoke detects smoke, and when it no longer does.                                                                                                                                |
+| Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses. A reset of its count fires nothing.                                                                                                                        |
+| Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                                                                                            |
+| `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                                                                                    |
+| `{Name}` Pressed / Double / Triple / Long Pressed | Fires when a virtual button component is pressed, from the Shelly app, a script or [Press Virtual Button](#commands).                                                                                           |
+| Battery Low                                       | Fires when the battery falls to 20% or below. It fires again only after the battery has been back above 25%.                                                                                                    |
 
 </div>
 
