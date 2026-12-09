@@ -269,14 +269,14 @@ directly, and can work against programming on the same outputs.
 
 ##### Automatic Updates \[ Off | **_On_** \]
 
-Enables or disables automatic driver updates. Default is `On`. Changing it on
-any Shelly driver changes it on all the drivers of the suite, so they update
-together.
+Enables or disables automatic driver updates from GitHub releases. Changing it
+on any Shelly driver changes it on all of them.
 
 ##### Update Channel \[ **_Production_** | Prerelease \]
 
-Selects which release channel automatic updates pull from. Default is
-`Production`.
+Sets the update channel for which releases are considered during automatic
+updates from GitHub releases. Changing it on any Shelly driver changes it on all
+of them.
 
 #### Driver Settings
 
@@ -306,37 +306,15 @@ Displays the state of the driver and its connection to the device.
 
 ##### Driver Version (read-only)
 
-Displays the current version of the driver. To read it from Composer's Lua tab:
-
-```lua
-print(Properties["Driver Version"])
-```
-
-The Lua tab prints the build date it was stamped with:
-
-```
-20261014
-```
+Displays the current version of the driver.
 
 ##### Log Level \[ 0 - Fatal | 1 - Error | 2 - Warning | **_3 - Info_** | 4 - Debug | 5 - Trace | 6 - Ultra \]
 
 Sets the logging level. Default is `3 - Info`.
 
-> [!TIP]
-> To capture a log for a support request:
->
-> 1. Set **Log Level** to `5 - Trace`.
-> 1. Set **Log Mode** to `Print`.
-> 1. Send the output from Composer's Lua tab as described under
->    [Support](#support).
-
 ##### Log Mode \[ **_Off_** | Print | Log | Print and Log \]
 
-Sets the logging mode. Default is `Off`.
-
-> [!WARNING]
-> `Log` and `Print and Log` write to the controller's log files. Set it back to
-> `Off` when you are done.
+Sets the logging mode. Default is `Off`. It goes back to `Off` after 3 hours.
 
 #### Connection Settings
 
@@ -523,8 +501,8 @@ unbinding or deleting one. See
 
 #### Update Drivers
 
-Checks for and installs the latest versions of all the suite's drivers from
-[Update Channel](#update-channel--production--prerelease-).
+Trigger the driver to update from the latest release on GitHub, regardless of
+the current version.
 
 ## Connections
 
@@ -807,11 +785,10 @@ restart is needed to turn Bluetooth on, pick `Restart Device` first.
 
 # <span style="color:#4594D1">Support</span>
 
-If you have any questions or issues, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4 or
+Shelly, you can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
-
-> Include the driver version and the controller's OS version in the issue.
 
 <a href="https://www.buymeacoffee.com/derek.miller" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 

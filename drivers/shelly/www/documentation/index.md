@@ -184,10 +184,10 @@ Shelly with the same parts.
 > installed in your project you can continue to
 > [Driver Installation](#driver-installation).
 
-This driver suite relies on the DriverCentral Cloud driver to manage licensing
-and automatic updates. If you are new to using DriverCentral you can refer to
-their [Cloud Driver](https://help.drivercentral.io/407519-Cloud-Driver)
-documentation for setting it up.
+This driver relies on the DriverCentral Cloud driver to manage licensing and
+automatic updates. If you are new to using DriverCentral you can refer to their
+[Cloud Driver](https://help.drivercentral.io/407519-Cloud-Driver) documentation
+for setting it up.
 
 <!-- #endif -->
 
@@ -336,26 +336,31 @@ directly, and can work against programming on the same outputs.
 
 ##### Cloud Status (read-only)
 
-Displays the DriverCentral cloud license status. To refresh it, select the
-"DriverCentral Cloud" driver in the "System Design" tab and perform the "Check
-Drivers" action.
-
-<img alt="Check Drivers" src="./images/check-drivers.png" width="300"/>
+Displays the DriverCentral cloud license status. Without an active license,
+[Driver Status](#driver-status-read-only) reads `No active license` and the
+driver disconnects from the Shelly until a license is active again. The driver
+stops once five minutes pass without a license, and connects again as soon as
+one is active.
 
 <!-- #endif -->
 
 ##### Automatic Updates \[ Off | **_On_** \]
 
-Enables or disables automatic driver updates. Default is `On`. Changing it on
-any Shelly driver changes it on all the drivers of the suite, so they update
-together.
+<!-- #ifdef DRIVERCENTRAL -->
 
-<!-- #ifndef DRIVERCENTRAL -->
+Enables or disables automatic driver updates via DriverCentral. Changing it on
+any Shelly driver changes it on all of them.
+
+<!-- #else -->
+
+Enables or disables automatic driver updates from GitHub releases. Changing it
+on any Shelly driver changes it on all of them.
 
 ##### Update Channel \[ **_Production_** | Prerelease \]
 
-Selects which release channel automatic updates pull from. Default is
-`Production`.
+Sets the update channel for which releases are considered during automatic
+updates from GitHub releases. Changing it on any Shelly driver changes it on all
+of them.
 
 <!-- #endif -->
 
@@ -395,17 +400,7 @@ connect. Activate a license or trial; see
 
 ##### Driver Version (read-only)
 
-Displays the current version of the driver. To read it from Composer's Lua tab:
-
-```lua
-print(Properties["Driver Version"])
-```
-
-The Lua tab prints the build date it was stamped with:
-
-```
-20261014
-```
+Displays the current version of the driver.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -414,37 +409,17 @@ The Lua tab prints the build date it was stamped with:
 Sets the logging level. Default is `3 - Info`. While a Support Code has
 Composer's Lua tab open, it also offers `5 - Trace` and `6 - Ultra`.
 
-> [!TIP]
-> To capture a log for a support request:
->
-> 1. Set **Log Level** to `4 - Debug`.
-> 1. Set **Log Mode** to `Print`.
-> 1. Send the output from Composer's Lua tab as described under
->    [Support](#support).
-
 <!-- #else -->
 
 ##### Log Level \[ 0 - Fatal | 1 - Error | 2 - Warning | **_3 - Info_** | 4 - Debug | 5 - Trace | 6 - Ultra \]
 
 Sets the logging level. Default is `3 - Info`.
 
-> [!TIP]
-> To capture a log for a support request:
->
-> 1. Set **Log Level** to `5 - Trace`.
-> 1. Set **Log Mode** to `Print`.
-> 1. Send the output from Composer's Lua tab as described under
->    [Support](#support).
-
 <!-- #endif -->
 
 ##### Log Mode \[ **_Off_** | Print | Log | Print and Log \]
 
-Sets the logging mode. Default is `Off`.
-
-> [!WARNING]
-> `Log` and `Print and Log` write to the controller's log files. Set it back to
-> `Off` when you are done.
+Sets the logging mode. Default is `Off`. It goes back to `Off` after 3 hours.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -656,8 +631,8 @@ unbinding or deleting one. See
 
 #### Diagnostics Snapshot
 
-Prints a report in the Lua output, and sends it to Finite Labs only while
-[Cloud Monitoring](#cloud-monitoring--disabled--enabled-) is `Enabled`.
+Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
+Monitoring is Enabled.
 
 <!-- #endif -->
 
@@ -665,8 +640,8 @@ Prints a report in the Lua output, and sends it to Finite Labs only while
 
 #### Update Drivers
 
-Checks for and installs the latest versions of all the suite's drivers from
-[Update Channel](#update-channel--production--prerelease-).
+Trigger the driver to update from the latest release on GitHub, regardless of
+the current version.
 
 <!-- #endif -->
 
@@ -974,17 +949,16 @@ https://drivercentral.io/platforms/control4-drivers/utility/shelly-local
 
 <!-- #ifdef DRIVERCENTRAL -->
 
-If you have any questions or issues, you can contact us at
-[%%SUPPORT_EMAIL%%](mailto:__SUPPORT_EMAIL__) or call/text us at
-[%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
+If you have any questions or issues integrating this driver with Control4 or
+Shelly, you can contact us at [%%SUPPORT_EMAIL%%](mailto:__SUPPORT_EMAIL__) or
+call/text us at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4 or
+Shelly, you can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
-
-> Include the driver version and the controller's OS version in the issue.
 
 <a href="https://www.buymeacoffee.com/derek.miller" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
