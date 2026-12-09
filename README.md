@@ -146,10 +146,9 @@ Each companion driver has its own documentation in Composer Pro.
 ## Gen1 Shellys
 
 Each Gen1 Shelly in the table above gets the same connections, variables and
-events as a Gen2 Shelly with the same parts, except that a Gen1 Shelly with
-outputs gets no Temperature connection, since its own temperature isn't the
-room's. [Encrypted Connection](#encrypted-connection-read-only) stays `No`,
-since Gen1 Shellys have none.
+events as a Gen2 Shelly with the same parts.
+[Encrypted Connection](#encrypted-connection-read-only) stays `No`, since Gen1
+Shellys have none.
 
 By default a Gen1 Shelly announces its changes to the whole local network. To
 have it send them only to this controller, pick
