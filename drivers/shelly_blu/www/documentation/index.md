@@ -33,6 +33,7 @@ device in programming and on its connections.
 
 - [System Requirements](#system-requirements)
 - [Features](#features)
+- [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
@@ -47,6 +48,13 @@ device in programming and on its connections.
 - [Programming](#programming)
   - [Events](#events)
   - [Variables](#variables)
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+- [Developer Information](#developer-information)
+
+<!-- #endif -->
+
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -64,18 +72,24 @@ device in programming and on its connections.
   button links
 - Motion and door or window sensors as contact sensors
 - Temperature, humidity, illuminance and battery readings
-- One driver per device, however many Shellys hear it, with the Shellys that
-  hear it and their signal in [Heard By](#heard-by-read-only)
+- One driver per device, however many Shellys hear it, with each Shelly's signal
+  in [Heard By](#heard-by-read-only)
 - [Add to Shellys in Range](#device-specific-actions) adds the device to every
   Shelly in range
 
+# <span style="color:#4594D1">Compatibility</span>
+
+| Shellys                                          | Supported |
+| ------------------------------------------------ | --------- |
+| BLU devices, through a Shelly that can host them | ✅        |
+
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver, which adds and
-binds one Shelly BLU for each BLU device on its Shelly when it finds the device
-or runs **Set Up Connected Devices**. To add one by hand, bind its
-[Shelly](#shelly-consumer) connection to the device's connection on the
-**Shelly** driver.
+Install this driver on the controller alongside the **Shelly** driver. The
+Shelly driver adds and binds one Shelly BLU for each BLU device on its Shelly
+when it finds the device or runs **Set Up Connected Devices**. To add one by
+hand, bind its [Shelly](#shelly-consumer) connection to the device's connection
+on the **Shelly** driver.
 
 Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
 property, or in the Shelly app. Binding only sets the Shelly BLU up: every
@@ -222,12 +236,13 @@ Runs an action on the device, then goes back to `(Select)`.
 
 #### Heard By (read-only)
 
-Lists every Shelly that has the device, by its driver's name, strongest signal
-first, each with the signal it last heard the device at.
+Lists, by driver name, every Shelly that hosts the device and the signal each
+last heard it at, strongest first.
 
 #### Signal (read-only)
 
-Displays the signal the last Shelly heard the device at, in dBm.
+Displays, in dBm, the signal at which the Shelly that most recently heard the
+device heard it.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -250,8 +265,9 @@ driver the device's [Bluetooth Address](#bluetooth-address-read-only).
 ### Button / Button N (provider, dynamic)
 
 A button link connection for each button the device reports, numbered from 1
-when it has more than one. A press sends a tap on the link, and a long press a
-press and release, since a BLU button reports a press only once it ends.
+when it has more than one. A short press sends a tap on the link. A long press
+sends a press and a release together, because a BLU button reports a press only
+after it ends.
 
 ### Motion / Window (provider, dynamic)
 
@@ -268,34 +284,51 @@ A temperature or humidity connection for each such reading the device gives.
 
 <div style="font-size: small">
 
-| Event                                                                                                | Description                                                                                    |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Pressed / Double Pressed / Triple Pressed / Long Pressed / Long Double Pressed / Long Triple Pressed | Fires for each kind of press a button reports, once per press however many Shellys heard it.   |
-| Rotated Left / Rotated Right                                                                         | Fires when a button with a wheel is turned. Each appears once it is first turned.              |
-| Opened / Closed                                                                                      | Fires when a door or window sensor opens or closes.                                            |
-| Motion Detected / Motion Cleared                                                                     | Fires when a motion sensor sees motion, and when it no longer does.                            |
-| Battery Low                                                                                          | Fires when the battery falls to 20% or below, and again only after it has been back above 25%. |
+| Event                                                                                                                                          | Description                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Button Pressed / Button Double Pressed / Button Triple Pressed / Button Long Pressed / Button Long Double Pressed / Button Long Triple Pressed | Fires for each kind of press a button reports, once per press however many Shellys heard it.   |
+| Button Rotated Left / Button Rotated Right                                                                                                     | Fires when a button with a wheel is turned. Each appears once it is first turned.              |
+| Opened / Closed                                                                                                                                | Fires when a door or window sensor opens or closes.                                            |
+| Motion Detected / Motion Cleared                                                                                                               | Fires when a motion sensor sees motion, and when it no longer does.                            |
+| Battery Low                                                                                                                                    | Fires when the battery falls to 20% or below, and again only after it has been back above 25%. |
 
 </div>
 
-> **Note:** A device with more than one button names each event after its
-> button, as in Button 2 Pressed.
+> **Note:** A device with more than one button numbers each button in its
+> events, as in Button 2 Pressed.
 
 ## Variables
 
 <div style="font-size: small">
 
-| Variable                          | Type   | Description                                                                      |
-| --------------------------------- | ------ | -------------------------------------------------------------------------------- |
-| `Battery`                         | Number | The device's battery in percent.                                                 |
-| `Signal`                          | Number | The signal the last Shelly heard it at, in dBm.                                  |
-| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
-| `Humidity`                        | Number | The device's relative humidity.                                                  |
-| `Illuminance`                     | Number | The light level in lux.                                                          |
-| `Rotation`                        | Number | The device's tilt in degrees.                                                    |
-| `Address`                         | String | The device's Bluetooth address.                                                  |
+| Variable                          | Type   | Description                                                                           |
+| --------------------------------- | ------ | ------------------------------------------------------------------------------------- |
+| `Battery`                         | Number | The device's battery in percent.                                                      |
+| `Signal`                          | Number | The signal, in dBm, at which the Shelly that most recently heard the device heard it. |
+| `Temperature C` / `Temperature F` | Number | The device's temperature. A second reading is numbered, as in `Temperature 2 C`.      |
+| `Humidity`                        | Number | The device's relative humidity.                                                       |
+| `Illuminance`                     | Number | The light level in lux.                                                               |
+| `Rotation`                        | Number | The device's tilt in degrees.                                                         |
+| `Address`                         | String | The device's Bluetooth address.                                                       |
 
 </div>
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+# <span style="color:#4594D1">Developer Information</span>
+
+Copyright © 2026 Finite Labs LLC
+
+All information contained herein is, and remains the property of Finite Labs LLC
+and its suppliers, if any. The intellectual and technical concepts contained
+herein are proprietary to Finite Labs LLC and its suppliers and may be covered
+by U.S. and Foreign Patents, patents in process, and are protected by trade
+secret or copyright law. Dissemination of this information or reproduction of
+this material is strictly forbidden unless prior written permission is obtained
+from Finite Labs LLC. For the latest information, please visit
+https://drivercentral.io/platforms/control4-drivers/utility/shelly-local
+
+<!-- #endif -->
 
 # <span style="color:#4594D1">Support</span>
 

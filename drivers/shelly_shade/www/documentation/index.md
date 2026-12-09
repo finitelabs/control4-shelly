@@ -22,11 +22,11 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 blind for one cover of a Shelly, such as a 2PM in its cover mode: one
-Shelly Shade raises and lowers the cover, and a second one turns its slats when
-the cover has slat control on and is calibrated. The **Shelly** driver owns the
-connection to the device; this driver binds to it and shows the shade in
-Navigator, keypads and programming like any other Control4 blind.
+A Control4 blind for one cover of a Shelly. One Shelly Shade raises and lowers
+the cover, and a second one turns its slats when the cover has slat control on
+and is calibrated. The **Shelly** driver owns the connection to the device; this
+driver binds to it and shows the shade in Navigator, keypads and programming
+like any other Control4 blind.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -34,6 +34,7 @@ Navigator, keypads and programming like any other Control4 blind.
 
 - [System Requirements](#system-requirements)
 - [Features](#features)
+- [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
@@ -47,6 +48,13 @@ Navigator, keypads and programming like any other Control4 blind.
   - [Connections](#connections)
 - [Programming](#programming)
   - [Commands](#commands)
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+- [Developer Information](#developer-information)
+
+<!-- #endif -->
+
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -60,18 +68,25 @@ Navigator, keypads and programming like any other Control4 blind.
 # <span style="color:#4594D1">Features</span>
 
 - Open, close, stop and set a level
-- Slat tilt as a louver of its own
+- Slat tilt as its own shade
 - Calibration from Composer or programming
 - [Reverse Direction](#reverse-direction--no--yes--level-only-) for a motor
   wired the other way
 
+# <span style="color:#4594D1">Compatibility</span>
+
+| Shellys                               | Supported |
+| ------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 covers            | ✅        |
+| Gen1 Shelly 2 and 2.5 in `Cover` mode | ✅        |
+
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver, which adds and
-binds a Shelly Shade for each cover on its Shelly, and one for its slats, when
-it first reaches the device or runs **Set Up Connected Devices**. To add one by
-hand, bind its [Shelly](#shelly-consumer) connection to a **Shade N** or **Shade
-N Tilt** connection of the **Shelly** driver.
+Install this driver on the controller alongside the **Shelly** driver. The
+Shelly driver adds and binds a Shelly Shade for each cover, plus one for its
+slats, when it first reaches the device or runs **Set Up Connected Devices**. To
+add one by hand, bind its [Shelly](#shelly-consumer) connection to a **Shade N**
+or **Shade N Tilt** connection of the **Shelly** driver.
 
 Calibrate the cover in the Shelly app, or with `Calibrate` in
 [Device Specific Actions](#device-specific-actions), before using it. Until then
@@ -218,7 +233,8 @@ Runs an action on the shade, then goes back to `(Select)`.
 
 Reverses the shade for a motor wired the other way round. Pick `Yes` if Open
 closes the shade, or `Level Only` if it moves the right way but its level reads
-backwards. Prefer the Shelly app's own direction setting where it does the job.
+backwards. If the Shelly app offers a direction setting for the cover, use that
+instead.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -257,6 +273,23 @@ a blind, with the command below as well.
 | `Calibrate` | None       | Has the cover learn its travel, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. The cover moves end to end. |
 
 </div>
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+# <span style="color:#4594D1">Developer Information</span>
+
+Copyright © 2026 Finite Labs LLC
+
+All information contained herein is, and remains the property of Finite Labs LLC
+and its suppliers, if any. The intellectual and technical concepts contained
+herein are proprietary to Finite Labs LLC and its suppliers and may be covered
+by U.S. and Foreign Patents, patents in process, and are protected by trade
+secret or copyright law. Dissemination of this information or reproduction of
+this material is strictly forbidden unless prior written permission is obtained
+from Finite Labs LLC. For the latest information, please visit
+https://drivercentral.io/platforms/control4-drivers/utility/shelly-local
+
+<!-- #endif -->
 
 # <span style="color:#4594D1">Support</span>
 

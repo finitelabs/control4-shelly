@@ -33,6 +33,7 @@ and programming like any other Control4 thermostat.
 
 - [System Requirements](#system-requirements)
 - [Features](#features)
+- [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
@@ -47,6 +48,13 @@ and programming like any other Control4 thermostat.
 - [Programming](#programming)
   - [Variables](#variables)
   - [Commands](#commands)
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+- [Developer Information](#developer-information)
+
+<!-- #endif -->
+
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -67,21 +75,30 @@ and programming like any other Control4 thermostat.
   [Device Status](#device-status-read-only)
 - Start and stop a boost from [programming](#commands)
 
+# <span style="color:#4594D1">Compatibility</span>
+
+| Shellys                             | Supported |
+| ----------------------------------- | --------- |
+| Gen1 TRV                            | ✅        |
+| BLU TRV, through a BLU Gateway Gen3 | ✅        |
+| The Wall Display's thermostat       | ❌        |
+
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver, which adds and
-binds a Shelly Thermostat for each radiator valve on its Shelly when it first
-reaches the device or runs **Set Up Connected Devices**. To add one by hand,
-bind its [Shelly](#shelly-consumer) connection to a **Thermostat N** connection
-of the **Shelly** driver.
+Install this driver on the controller alongside the **Shelly** driver. The
+Shelly driver adds and binds a Shelly Thermostat for each radiator valve on its
+Shelly when it first reaches the device or runs **Set Up Connected Devices**. To
+add one by hand, bind its [Shelly](#shelly-consumer) connection to a
+**Thermostat N** connection of the **Shelly** driver.
 
 A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
-takes targets from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A new
-target shows at once and is held while the valve takes it, which for a BLU TRV
-can be up to a minute; if the valve hasn't reported it after 90 seconds, or
-refuses it, the thermostat shows the valve's own target again.
+takes setpoints from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A
+new setpoint shows at once and is held while the valve takes it, which can take
+up to a minute on a BLU TRV. If the valve refuses the setpoint, or hasn't
+reported it after 90 seconds, the thermostat shows the valve's own setpoint
+again.
 
-A Gen1 TRV saving power can miss a target. The **Shelly** driver keeps it and
+A Gen1 TRV saving power can miss a setpoint. The **Shelly** driver keeps it and
 sends it again the next time the valve answers, and
 [Device Status](#device-status-read-only) reads `Target waiting for the valve`
 until the valve takes it.
@@ -213,7 +230,7 @@ by commas:
 | --------------------------------------------------------- | --------------------------------------------------------------------- |
 | `OK`                                                      | Nothing is wrong.                                                     |
 | `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. Calibrate a valve in the Shelly app. |
-| `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new target.                              |
+| `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new setpoint.                            |
 | `not heard`                                               | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.  |
 
 </div>
@@ -273,6 +290,23 @@ thermostat, with the variables and commands below as well.
 | `Stop Boost`  | None                            | Ends a boost.                                                                        |
 
 </div>
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+# <span style="color:#4594D1">Developer Information</span>
+
+Copyright © 2026 Finite Labs LLC
+
+All information contained herein is, and remains the property of Finite Labs LLC
+and its suppliers, if any. The intellectual and technical concepts contained
+herein are proprietary to Finite Labs LLC and its suppliers and may be covered
+by U.S. and Foreign Patents, patents in process, and are protected by trade
+secret or copyright law. Dissemination of this information or reproduction of
+this material is strictly forbidden unless prior written permission is obtained
+from Finite Labs LLC. For the latest information, please visit
+https://drivercentral.io/platforms/control4-drivers/utility/shelly-local
+
+<!-- #endif -->
 
 # <span style="color:#4594D1">Support</span>
 

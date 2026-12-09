@@ -33,6 +33,7 @@ Navigator, keypads and programming like any other Control4 light.
 
 - [System Requirements](#system-requirements)
 - [Features](#features)
+- [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Driver Properties](#driver-properties)
     <!-- #ifdef DRIVERCENTRAL -->
@@ -45,8 +46,15 @@ Navigator, keypads and programming like any other Control4 light.
   <!-- #endif -->
   - [Connections](#connections)
 - [Programming](#programming)
-  - [Commands](#commands)
   - [Variables](#variables)
+  - [Commands](#commands)
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+- [Developer Information](#developer-information)
+
+<!-- #endif -->
+
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -69,13 +77,20 @@ Navigator, keypads and programming like any other Control4 light.
 - Power and energy variables on a Shelly that meters its lights
 - Calibration from Composer or programming, on a dimmer that learns its load
 
+# <span style="color:#4594D1">Compatibility</span>
+
+| Shellys                                                             | Supported |
+| ------------------------------------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 dimmers and lights                              | ✅        |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage | ✅        |
+
 # <span style="color:#4594D1">Installer Setup</span>
 
-Install this driver on the controller with the **Shelly** driver, which adds and
-binds a Shelly Light for each light on its Shelly when it first reaches the
-device or runs **Set Up Connected Devices**. To add one by hand, bind its
-[Shelly](#shelly-consumer) connection to a **Light N** connection of the
-**Shelly** driver.
+Install this driver on the controller alongside the **Shelly** driver. The
+Shelly driver adds and binds a Shelly Light for each light on its Shelly when it
+first reaches the device or runs **Set Up Connected Devices**. To add one by
+hand, bind its [Shelly](#shelly-consumer) connection to a **Light N** connection
+of the **Shelly** driver.
 
 A dimmer that learns its load, such as a Gen4 Dimmer, dims smoothly only once it
 is calibrated: pick `Calibrate` in
@@ -83,14 +98,15 @@ is calibrated: pick `Calibrate` in
 
 The light offers what its channel has: brightness on every light, the color
 wheel on a color light, color temperature on a tunable white light, and both on
-a device in its color plus tunable white mode. On a color channel with white,
+a device in its `RGB + Tunable White` mode. On a color channel with white,
 picking a color turns the white channel off, and a light lit by its white
 channel alone shows as white.
 
 Presets, Dim-To-Warm, ramp rates, scenes and button colors are set in Composer's
 Lighting tab as for any Control4 light. A Gen2 or later Shelly fades over at
 least half a second, so a shorter rate, such as the default Click Rate Up of 250
-ms, takes half a second; a Gen1 light takes any rate.
+ms, takes half a second. A Gen1 light fades for at most 5 seconds, and the Gen1
+RGBW, Bulb and first Vintage change at once with no fade.
 
 ## Driver Properties
 
@@ -257,17 +273,7 @@ with the button's LEDs following the light.
 # <span style="color:#4594D1">Programming</span>
 
 The light's events, conditionals and commands are Control4's own for a light,
-with the command and variables below as well.
-
-## Commands
-
-<div style="font-size: small">
-
-| Command     | Parameters | Description                                                                                                                                               |
-| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Calibrate` | None       | Calibrates a dimmer that learns its load, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. Does nothing on a light that can't. |
-
-</div>
+with the variables and command below as well.
 
 ## Variables
 
@@ -280,6 +286,33 @@ with the command and variables below as well.
 | `Energy`    | Number  | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
 </div>
+
+## Commands
+
+<div style="font-size: small">
+
+| Command     | Parameters | Description                                                                                                                                               |
+| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Calibrate` | None       | Calibrates a dimmer that learns its load, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. Does nothing on a light that can't. |
+
+</div>
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+# <span style="color:#4594D1">Developer Information</span>
+
+Copyright © 2026 Finite Labs LLC
+
+All information contained herein is, and remains the property of Finite Labs LLC
+and its suppliers, if any. The intellectual and technical concepts contained
+herein are proprietary to Finite Labs LLC and its suppliers and may be covered
+by U.S. and Foreign Patents, patents in process, and are protected by trade
+secret or copyright law. Dissemination of this information or reproduction of
+this material is strictly forbidden unless prior written permission is obtained
+from Finite Labs LLC. For the latest information, please visit
+https://drivercentral.io/platforms/control4-drivers/utility/shelly-local
+
+<!-- #endif -->
 
 # <span style="color:#4594D1">Support</span>
 
