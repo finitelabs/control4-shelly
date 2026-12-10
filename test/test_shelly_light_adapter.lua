@@ -41,6 +41,7 @@ local device = dimmer:declare({ kind = "light", color = false })
 T.eq("a dimmer dims, in whole percent", { device.dims, device.levelSteps }, { true, 100 })
 T.eq("with no color or whites", { device.color, device.cct }, { false, nil })
 T.eq("and fades itself", device.fade.kind, "device")
+T.eq("where a command for one aspect re-times the other's fade", device.fade.retimes, true)
 T.eq("as long as the proxy asks, with no limit given", device.fade.maxMs, nil)
 T.eq("and as short, with no shortest given", device.fade.minMs, nil)
 T.eq(

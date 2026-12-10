@@ -33,7 +33,15 @@ function Adapter:declare(info)
     cct = minK and maxK and { minK = minK, maxK = maxK } or nil,
     colorWhileOff = "send",
     levelSteps = LEVEL_STEPS,
-    fade = { kind = "device", curve = "linear", maxMs = tointeger(info.maxFadeMs), minMs = tointeger(info.minFadeMs) },
+    -- A Shelly stops a running fade when a call leaves its value out, so the Shelly driver names that value in each
+    -- call, and the fade then runs on over that call's time: a command for one aspect re-times the other.
+    fade = {
+      kind = "device",
+      curve = "linear",
+      retimes = true,
+      maxMs = tointeger(info.maxFadeMs),
+      minMs = tointeger(info.minFadeMs),
+    },
   }
 end
 
