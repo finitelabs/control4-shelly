@@ -513,70 +513,247 @@ do
   T.eq("nor one whose config has no input mode, as on a Gen1", dimmer:attached(), {})
 end
 
--- A tunable white that answers as a real one does: a call that leaves the level out stops a level fade where it is.
+-- Lights that answer as real ones do: a call that leaves the level out stops a level fade where it is, a call that
+-- names it runs it on over that call's time, and a status during a fade says where it ends in `transition`.
 T.section("a white picked while a level fades")
 local clock = 1796671200000
 ShimSetClock(function()
   return clock
 end)
-local lamp = { from = 5, to = 5, starts = clock, ends = clock, ct = 4000 }
-local function lampLevel()
+local lamps = {}
+local function lampNew(key, kind, level, on)
+  lamps[key] = {
+    kind = kind,
+    id = tonumber(key:match(":(%d+)$")),
+    from = level,
+    to = level,
+    starts = clock,
+    ends = clock,
+    on = on,
+  }
+  return lamps[key]
+end
+local function lampLevel(lamp)
   if clock >= lamp.ends then
     return lamp.to
   end
   return math.floor(lamp.from + (lamp.to - lamp.from) * (clock - lamp.starts) / (lamp.ends - lamp.starts) + 0.5)
 end
-local lampCalls = {}
-local whites = Lights:new(function(method, params)
-  lampCalls[#lampCalls + 1] = { method = method, params = params }
-  local level = lampLevel()
-  lamp.from, lamp.to = level, params.on and params.brightness or level
-  lamp.starts, lamp.ends = clock, clock + (params.transition_duration or 0) * 1000
-  lamp.ct = params.ct or lamp.ct
-  return deferred.new():resolve(nil)
+-- A lamp's status now, as a Shelly gives it: part way through a fade it shows where it is and names its end.
+local function lampStatus(lamp)
+  local status = lightStatus(lamp.id, { output = lamp.on, brightness = lampLevel(lamp), ct = lamp.ct, rgb = lamp.rgb })
+  if clock < lamp.ends then
+    status.transition = { target = { output = lamp.on, brightness = lamp.to } }
+  end
+  return status
+end
+local KINDS = { ["Light.Set"] = "light", ["RGB.Set"] = "rgb", ["RGBW.Set"] = "rgbw", ["CCT.Set"] = "cct" }
+local asked = {}
+local refuseFade = false
+local fades
+fades = Lights:new(function(method, params)
+  asked[#asked + 1] = { method = method, params = params }
+  if refuseFade then
+    return deferred.new():reject({ code = -103, message = "refused" })
+  end
+  local key = KINDS[method] .. ":" .. params.id
+  local lamp = lamps[key]
+  local level = lampLevel(lamp)
+  lamp.on = params.on
+  if params.on then
+    lamp.from, lamp.to = level, params.brightness or level
+    lamp.starts, lamp.ends = clock, clock + (params.transition_duration or 0) * 1000
+  else
+    -- An off keeps the level the light was set to, for its next on.
+    lamp.from, lamp.starts, lamp.ends = lamp.to, clock, clock
+  end
+  lamp.ct, lamp.rgb = params.ct or lamp.ct, params.rgb or lamp.rgb
+  -- Its answer, then its status with the change, as a Shelly sends them.
+  local d = deferred.new():resolve(nil)
+  fades:changed(key, lampStatus(lamp))
+  return d
 end, function()
   return true
 end)
-whites:sync(
-  { ["cct:7"] = { id = 7, ct_range = { 2700, 6500 } } },
-  { ["cct:7"] = lightStatus(7, { output = true, brightness = 5, ct = 4000 }) }
-)
-local lampBinding = bindings:getDynamicBinding("light", "cct:7")
-local function lampSet(body)
-  lampCalls = {}
-  RFP[lampBinding.bindingId](lampBinding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe(body) })
-  return lampCalls
+lampNew("cct:7", "cct", 5, true).ct = 4000
+lampNew("rgb:8", "rgb", 5, true).rgb = { 255, 0, 0 }
+lampNew("cct:8", "cct", 100, false).ct = 4000
+lampNew("rgb:9", "rgb", 5, true).rgb = { 255, 0, 0 }
+lampNew("rgbw:6", "rgbw", 5, true).rgb = { 255, 0, 0 }
+local fadeConfig, fadeStatus = {}, {}
+for key, lamp in pairs(lamps) do
+  fadeConfig[key] = { id = lamp.id, ct_range = lamp.kind == "cct" and { 2700, 6500 } or nil }
+  fadeStatus[key] = lampStatus(lamp)
 end
--- Where the lamp is once every fade has run, as its status then says.
-local function lampSettled()
+fades:sync(fadeConfig, fadeStatus)
+local function fadeSet(lightKey, body)
+  local binding = bindings:getDynamicBinding("light", lightKey)
+  asked = {}
+  RFP[binding.bindingId](binding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe(body) })
+  return asked
+end
+-- Where a lamp is once every fade has run, as its status then says.
+local function settledAt(key)
   clock = clock + 10000
-  whites:changed("cct:7", lightStatus(7, { output = true, brightness = lampLevel(), ct = lamp.ct }))
-  local _, told = stateTo(lampBinding.bindingId)
-  return { told.brightness, told.ct }
+  fades:changed(key, lampStatus(lamps[key]))
+  return { lampLevel(lamps[key]), lamps[key].ct }
 end
-lampSet({ on = true, brightness = 60, seconds = 2 })
+fadeSet("cct:7", { on = true, brightness = 60, seconds = 2 })
 clock = clock + 100
-local asked = lampSet({ on = true, ct = 3000, seconds = 0.5 })
+asked = fadeSet("cct:7", { on = true, ct = 3000, seconds = 0.5 })
 T.eq("the white's call names the level still fading", asked[1].params.brightness, 60)
-T.eq("so the lamp ends at the level and the white asked", lampSettled(), { 60, 3000 })
-lampSet({ on = true, brightness = 20, seconds = 2 })
+T.eq("so the lamp ends at the level and the white asked", settledAt("cct:7"), { 60, 3000 })
+fadeSet("cct:7", { on = true, brightness = 20, seconds = 2 })
 clock = clock + 10
-lampSet({ on = true, ct = 4500 })
-T.eq("on the way down too", lampSettled(), { 20, 4500 })
-asked = lampSet({ on = true, ct = 5000 })
+fadeSet("cct:7", { on = true, ct = 4500 })
+T.eq("on the way down too", settledAt("cct:7"), { 20, 4500 })
+asked = fadeSet("cct:7", { on = true, ct = 5000 })
 T.eq("a white names no level once that fade has ended", asked[1].params.brightness, nil)
-lampSet({ on = true, brightness = 80, seconds = 4 })
-lampSet({ on = false })
-asked = lampSet({ on = true })
+fadeSet("cct:7", { on = true, brightness = 80, seconds = 4 })
+fadeSet("cct:7", { on = false })
+asked = fadeSet("cct:7", { on = true })
 T.eq("nor after an off, which ends the fade", asked[1].params.brightness, nil)
-lampSet({ on = true, brightness = 70, seconds = 4 })
+fadeSet("cct:7", { on = true, brightness = 70, seconds = 4 })
 clock = clock + 10
-asked = lampSet({ on = true, brightness = 30, seconds = 1 })
+asked = fadeSet("cct:7", { on = true, brightness = 30, seconds = 1 })
 T.eq("a newer level is the one sent", asked[1].params.brightness, 30)
 clock = clock + 10
-asked = lampSet({ on = true, ct = 2700, seconds = 1 })
+asked = fadeSet("cct:7", { on = true, ct = 2700, seconds = 1 })
 T.eq("and the one a white then names", asked[1].params.brightness, 30)
-lampSettled()
+settledAt("cct:7")
+
+T.section("a value named again runs over the later call's time")
+fadeSet("cct:7", { on = true, brightness = 60, seconds = 0.5 })
+clock = clock + 100
+fadeSet("cct:7", { on = true, ct = 3200, seconds = 5 })
+clock = clock + 1900
+asked = fadeSet("cct:7", { on = true, ct = 3400, seconds = 1 })
+T.eq("so a second white, past the level's own time, still names it", asked[1].params.brightness, 60)
+T.eq("and the lamp gets there", settledAt("cct:7"), { 60, 3400 })
+fadeSet("rgb:9", { on = true, rgb = { 0, 255, 0 }, seconds = 0.5 })
+clock = clock + 100
+fadeSet("rgb:9", { on = true, brightness = 40, seconds = 5 })
+clock = clock + 1900
+asked = fadeSet("rgb:9", { on = true, brightness = 50, seconds = 1 })
+T.eq("a color named again is kept the same way", asked[1].params.rgb, { 0, 255, 0 })
+settledAt("rgb:9")
+
+T.section("a level named again on a color light")
+fadeSet("rgb:9", { on = true, brightness = 60, seconds = 2 })
+clock = clock + 100
+asked = fadeSet("rgb:9", { on = true, rgb = { 0, 0, 255 }, seconds = 0.5 })
+T.eq("a color's call names the level still fading", { asked[1].method, asked[1].params.brightness }, { "RGB.Set", 60 })
+T.eq("so the light ends there", settledAt("rgb:9")[1], 60)
+fadeSet("rgbw:6", { on = true, brightness = 60, seconds = 2 })
+clock = clock + 100
+asked = fadeSet("rgbw:6", { on = true, rgb = { 0, 0, 255 }, seconds = 0.5 })
+T.eq(
+  "and on an RGBW light, with its white off",
+  { asked[1].method, asked[1].params.brightness, asked[1].params.white },
+  { "RGBW.Set", 60, 0 }
+)
+T.eq("which ends there too", settledAt("rgbw:6")[1], 60)
+
+T.section("a change from elsewhere ends what is kept")
+fadeSet("cct:7", { on = true, brightness = 60, seconds = 5 })
+clock = clock + 1000
+fades:changed("cct:7", lampStatus(lamps["cct:7"]))
+asked = fadeSet("cct:7", { on = true, ct = 3000, seconds = 5 })
+T.eq("the light's own status part way through a fade keeps the level", asked[1].params.brightness, 60)
+clock = clock + 1000
+-- The Shelly app or a wall button sets 20: the fade ends and the status rests there.
+lamps["cct:7"].from, lamps["cct:7"].to, lamps["cct:7"].ends = 20, 20, clock
+fades:changed("cct:7", lampStatus(lamps["cct:7"]))
+clock = clock + 1000
+asked = fadeSet("cct:7", { on = true, ct = 3500 })
+T.eq("a white after another hand's level leaves that level alone", asked[1].params.brightness, nil)
+T.eq("so the lamp stays where that hand put it", settledAt("cct:7"), { 20, 3500 })
+fadeSet("cct:7", { on = true, brightness = 60, seconds = 5 })
+clock = clock + 1000
+-- Another hand fades it to 30 over its own time: the status names 30 as where it now ends.
+lamps["cct:7"].from, lamps["cct:7"].to = lampLevel(lamps["cct:7"]), 30
+lamps["cct:7"].starts, lamps["cct:7"].ends = clock, clock + 3000
+fades:changed("cct:7", lampStatus(lamps["cct:7"]))
+asked = fadeSet("cct:7", { on = true, ct = 3600 })
+T.eq("nor does one after another hand's fade", asked[1].params.brightness, nil)
+settledAt("cct:7")
+-- A status that shows the lamp as it was before the SET reached it says nothing about another hand.
+local stale = lampStatus(lamps["cct:7"])
+local quiet = fades.call
+fades.call = function(method, params)
+  asked[#asked + 1] = { method = method, params = params }
+  return deferred.new():resolve(nil)
+end
+fadeSet("cct:7", { on = true, brightness = 90, seconds = 5 })
+fades:changed("cct:7", stale)
+asked = fadeSet("cct:7", { on = true, ct = 3700, seconds = 5 })
+T.eq("a status from before the level reached the Shelly keeps it", asked[1].params.brightness, 90)
+fades.call = quiet
+fadeSet("cct:7", { on = true, brightness = 90 })
+settledAt("cct:7")
+
+T.section("a lost connection or a refusal ends what is kept")
+fadeSet("cct:7", { on = true, brightness = 40, seconds = 5 })
+fades:lost()
+fades:sync(fadeConfig, { ["cct:7"] = lampStatus(lamps["cct:7"]) })
+asked = fadeSet("cct:7", { on = true, ct = 3000 })
+T.eq("a white after the Shelly was lost names no level", asked[1].params.brightness, nil)
+settledAt("cct:7")
+refuseFade = true
+fadeSet("cct:7", { on = true, brightness = 75, seconds = 5 })
+refuseFade = false
+asked = fadeSet("cct:7", { on = true, ct = 3100 })
+T.eq("nor one after a level the Shelly refused", asked[1].params.brightness, nil)
+
+T.section("the level of a light with a color part and a white part")
+-- The color part is lit at 5 and fading to 60 when a white is picked.
+fades:sync(fadeConfig, { ["rgb:8"] = lampStatus(lamps["rgb:8"]), ["cct:8"] = lampStatus(lamps["cct:8"]) })
+fadeSet("rgbcct:8", { on = true, rgb = { 255, 0, 0 }, brightness = 60, seconds = 5 })
+clock = clock + 100
+asked = fadeSet("rgbcct:8", { on = true, ct = 3000, seconds = 1 })
+T.eq("a white takes the level the color part was fading to, not where it is", {
+  asked[1].method,
+  asked[1].params.brightness,
+}, { "CCT.Set", 60 })
+T.eq("and the color part goes dark", { asked[2].method, asked[2].params.on }, { "RGB.Set", false })
+clock = clock + 100
+asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 255, 0 }, seconds = 1 })
+T.eq("a color back takes it on the same way", { asked[1].method, asked[1].params.brightness }, { "RGB.Set", 60 })
+clock = clock + 10000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+-- The part going dark keeps no level: once the lit part's own has ended, a switch back takes the level shown.
+fadeSet("rgbcct:8", { on = true, brightness = 70, seconds = 5 })
+clock = clock + 100
+fadeSet("rgbcct:8", { on = true, ct = 3000, brightness = 30 })
+clock = clock + 2000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 0, 255 } })
+T.eq("a part that went dark brings no old level back", asked[1].params.brightness, 30)
+clock = clock + 10000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+-- Off, then on to 60 on the white part, and a white before the Shelly's status says the part is lit.
+fadeSet("rgbcct:8", { on = false })
+clock = clock + 10000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+local held = fades.call
+fades.call = function(method, params)
+  asked[#asked + 1] = { method = method, params = params }
+  return deferred.new():resolve(nil)
+end
+fadeSet("rgbcct:8", { on = true, ct = 3000, brightness = 60, seconds = 2 })
+asked = fadeSet("rgbcct:8", { on = true, ct = 3500 })
+T.eq("a white right after an on keeps the on's level, not the dark part's", asked[1].params.brightness, 60)
+fades.call = held
+fadeSet("rgbcct:8", { on = true, ct = 3000, brightness = 65, seconds = 5 })
+clock = clock + 100
+fadeSet("rgbcct:8", { on = false })
+clock = clock + 100
+asked = fadeSet("rgbcct:8", { on = true })
+T.check("an off ends the lit part's fade too", asked[1].params.brightness ~= 65, asked[1].params.brightness)
 ShimSetClock(nil)
 
 T.finish()

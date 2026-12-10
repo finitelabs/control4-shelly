@@ -1,7 +1,7 @@
 -- shelly_light's rigs for the conformance run (test/test_light_conformance.lua). Each loads the Shelly Light as it
 -- ships, bound to the Shelly driver's lights (src/shelly/lights.lua), and fakes only the device: a Shelly light
--- component that takes Light.Set, RGB.Set, RGBW.Set and CCT.Set, runs each change over its transition_duration, and
--- pushes its status as it starts and as it ends. The connection between the two drivers is carried on the case's
+-- component that takes Light.Set, RGB.Set, RGBW.Set and CCT.Set, runs each change over its transition_duration, stops
+-- a level fade where it is when a call leaves the level out, and pushes its status as it starts and as it ends. The connection between the two drivers is carried on the case's
 -- clock, as Director carries it.
 
 local C = require("light_conformance")
@@ -83,6 +83,11 @@ local function device(keys, clock, push)
       return deferred.new():reject({ code = -105, message = "No such component" })
     end
     local from = c.shown()
+    -- A call that leaves the level out stops a level fade where it is (measured on a Pro RGBWW PM: 5 to 60 ended at
+    -- 8), so the level it then keeps is the one it shows.
+    if c.run and c.output and params.on ~= false and not params.brightness then
+      c.brightness = math.max(1, math.floor(from + 0.5))
+    end
     if params.rgb then
       c.rgb = { params.rgb[1], params.rgb[2], params.rgb[3] }
     end
