@@ -218,12 +218,20 @@ T.eq("nothing opened", socket(), nil)
 
 T.section("picking a device")
 local persist = require("lib.persist")
+-- As after a Gen1 Shelly: its generation kept and its Username shown.
+local function asGen1()
+  persist:set("ShellyGen", 1)
+  PropertyVisibility["Username"], hidden["Username"] = true, 0
+end
+asGen1()
 T.capture(function()
   Properties["Device"] = "shellypro2-02000000beef (192.0.2.11)"
   OnPropertyChanged("Device")
 end)
 T.eq("sets IP Address", Properties["IP Address"], "192.0.2.11")
 T.eq("remembers its MAC", persist:get("ShellyMac"), "02000000beef")
+T.eq("and its generation", persist:get("ShellyGen"), 2)
+T.eq("which hides what only a Gen1 has, before the Shelly is asked", hidden["Username"], 1)
 T.eq("connects there", socket() and socket().url, "ws://192.0.2.11/rpc")
 T.eq("back to the idle item", Properties["Device"], "(Select)")
 T.eq(
@@ -237,15 +245,22 @@ T.section("following the device to a new address")
 do
   local s = socket()
   s.established(s)
+  -- The generation kept is an older guess: what the Shelly itself says is kept in its place, and applied.
+  asGen1()
   s:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
   s:reply({ sys = {} })
   s:reply({ wifi = { rssi = -60 } })
   T.eq("connected", Properties["Driver Status"], "Connected")
+  T.eq("the generation the Shelly gives is kept", persist:get("ShellyGen"), 2)
+  T.eq("and applied", hidden["Username"], 1)
   network = { PORCH, { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.41", port = 80, gen = 2 } }
   local before = searches
+  asGen1()
   s.offline(s)
   T.eq("losing it searches", searches, before + 1)
   T.eq("IP Address follows the MAC", Properties["IP Address"], "192.0.2.41")
+  T.eq("with the generation the search found", persist:get("ShellyGen"), 2)
+  T.eq("applied as it is kept", hidden["Username"], 1)
   T.eq("and reconnects there", socket().url, "ws://192.0.2.41/rpc")
   local s2 = socket()
   s2.established(s2)

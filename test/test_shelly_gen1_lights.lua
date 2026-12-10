@@ -68,6 +68,12 @@ T.eq(
   "/color/0?turn=on&red=0&green=0&blue=255&white=0&gain=40&transition=1000"
 )
 T.eq("off", set(strip, { on = false })[1], "/color/0?turn=off&transition=0")
+set(strip, { on = true, brightness = 55, seconds = 2 })
+T.eq(
+  "a color sent while a level fades names the level again",
+  set(strip, { on = true, rgb = { 0, 255, 0 }, seconds = 1 })[1],
+  "/color/0?turn=on&red=0&green=255&blue=0&white=0&gain=55&transition=1000"
+)
 
 T.section("the same RGBW2 in white")
 local white = { mode = "white", lights = { { name = "Cove" }, {}, {}, {} } }
