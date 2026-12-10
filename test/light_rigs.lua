@@ -1,8 +1,8 @@
 -- shelly_light's rigs for the conformance run (test/test_light_conformance.lua). Each loads the Shelly Light as it
 -- ships, bound to the Shelly driver's lights (src/shelly/lights.lua), and fakes only the device: a Shelly light
 -- component that takes Light.Set, RGB.Set, RGBW.Set and CCT.Set, runs each change over its transition_duration, stops
--- a level fade where it is when a call leaves the level out, and pushes its status as it starts and as it ends. The connection between the two drivers is carried on the case's
--- clock, as Director carries it.
+-- a level fade where it is when a call leaves the level out, and pushes its status as it starts and as it ends. The
+-- connection between the two drivers is carried on the case's clock, as Director carries it.
 
 local C = require("light_conformance")
 local D = require("light_drivers")
