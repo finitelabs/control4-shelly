@@ -239,14 +239,17 @@ Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
 
 1. Put the BLU device in its pairing mode. On most, hold the button for 10
    seconds; the device's own guide has the steps.
-1. For a device that encrypts its reports, type its key from the Shelly app in
-   [BLU Key](#blu-key).
 1. Pick `-- Scan` in [BLU Device](#blu-device). The scan turns on the Shelly's
    Bluetooth if it is off and runs for 30 seconds. `-- Stop Scan` ends it early
    and lists what it found, and `-- Abort Scan` ends it without listing anything
    new.
 1. Pick the device, marked `[ ]`, once the scan is done. Its readings show as
    the device sends them.
+
+A device that encrypts its reports is listed as `encrypted` and added the same
+way. The Shelly can't read it until it has the device's key, so its **Shelly
+BLU** asks for the key in Driver Status. Type it there once, in that driver's
+**BLU Key** property, and every Shelly that hosts the device gets it.
 
 Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
@@ -481,12 +484,6 @@ Shown only when the Shelly can host BLU devices. Lists the BLU devices the
 Shelly hosts, marked `[X]`, then those the last scan found, marked `[ ]`. Pick
 `-- Scan` to search, a `[ ]` device to add it, or an `[X]` device to remove it;
 see [Adding a BLU Device](#adding-a-blu-device).
-
-##### BLU Key
-
-Shown only with [BLU Device](#blu-device). Sets the key of a BLU device that
-encrypts its reports, typed before the device is picked. The driver clears it
-once a device is picked and never logs it.
 
 #### Power Settings
 
