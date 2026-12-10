@@ -29,6 +29,7 @@ local Finder = require("shelly.finder")
 local FloodSettings = require("shelly.flood_settings")
 local Gen1 = require("shelly.gen1")
 local Gen1Connection = require("shelly.gen1_connection")
+local Coiot = require("shelly.coiot")
 local Link = require("shelly.link")
 local Setup = require("shelly.setup")
 local Inputs = require("shelly.inputs")
@@ -72,17 +73,6 @@ local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 local GEN_PERSIST_KEY = "ShellyGen"
 --- The device's dynamic components' keys and config, with its MAC, for the first sync after a restart.
 local COMPONENTS_PERSIST_KEY = "ShellyComponents"
-
---- Where a Gen1 device's CoIoT datagrams arrive: a UDP port of this driver's own, the first free one from
---- COIOT_BASE_PORT plus the driver's id modulo COIOT_PORT_SPAN, so drivers on one controller don't collide.
-local COIOT_LISTENER = "shelly-coiot"
-local COIOT_BASE_PORT = 45000
-local COIOT_PORT_SPAN = 1000
-local COIOT_PORT_TRIES = 5
---- The port a Gen1 device sends CoIoT from.
-local COIOT_DEVICE_PORT = 5683
-local gCoiotPort = nil
-local closeCoiot
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
@@ -406,6 +396,8 @@ local setup = Setup:new({
   return gInitialized
 end)
 
+local coiot = Coiot:new()
+
 local callbacks = {
   onStatus = function(text, connected)
     if text == Connection.STATUS.SLEEPING and battery.failure then
@@ -529,41 +521,6 @@ local callbacks = {
   end,
 }
 
---- Stop listening for CoIoT.
-function closeCoiot()
-  if gCoiotPort then
-    pcall(function()
-      C4:DestroyServer(gCoiotPort)
-    end)
-    log:debug("Stopped listening for CoIoT on port %d", gCoiotPort)
-    gCoiotPort = nil
-  end
-end
-
---- The CoIoT peer a Gen1 device should send to: this controller, on the driver's own UDP port.
---- @return string|nil peer As 192.0.2.1:45123, or nil when no port could be opened.
-local function coiotPeer()
-  if not gCoiotPort then
-    local first = COIOT_BASE_PORT + (tointeger(C4:GetDeviceID()) or 0) % COIOT_PORT_SPAN
-    for port = first, first + COIOT_PORT_TRIES - 1 do
-      local ok, err = C4:CreateServer(port, "", true, COIOT_LISTENER)
-      if ok then
-        gCoiotPort = port
-        break
-      end
-      log:debug("No CoIoT listener on port %d: %s", port, tostring(err))
-    end
-    if not gCoiotPort then
-      log:warn(
-        "Could not listen for CoIoT; the Gen1 Shelly is read every %d seconds",
-        Gen1Connection.POLL_MS / ONE_SECOND
-      )
-      return nil
-    end
-  end
-  return string.format("%s:%d", C4:GetControllerNetworkAddress(), gCoiotPort)
-end
-
 --- @param extra table
 --- @return table
 local function withCallbacks(extra)
@@ -581,7 +538,9 @@ connection = Link:new({
   gen2 = gen2,
   gen1 = Gen1Connection:new(withCallbacks({
     timerPrefix = "ShellyGen1",
-    coiotPeer = coiotPeer,
+    coiotPeer = function()
+      return coiot:peer()
+    end,
     -- The device's MAC before the connection has read it, as after a driver restart.
     knownMac = function()
       return persist:get(MAC_PERSIST_KEY)
@@ -602,7 +561,7 @@ connection = Link:new({
     keepGen(gen)
     if gen ~= 1 then
       battery:serve(false)
-      closeCoiot()
+      coiot:close()
     end
   end,
 })
@@ -863,7 +822,7 @@ function OnDriverDestroyed()
   Discovery.stop()
   connection:stop()
   battery:stop()
-  closeCoiot()
+  coiot:close()
 end
 
 function OnDriverLateInit()
@@ -900,7 +859,7 @@ function OnDriverLateInit()
       stopFollowing()
       connection:stop()
       battery:stop()
-      closeCoiot()
+      coiot:close()
     end
   end)
   --#endif
@@ -1042,25 +1001,12 @@ function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
   battery.listener:connection(nHandle, strStatus)
 end
 
---- Whether data arrived on the CoIoT listener. A controller that passes no identifier gives the port; whether that is
---- the listener's or the device's own CoIoT port, 5683, a webhook's HTTP request is never CoIoT.
---- @return boolean
-local function isCoiot(data, port, identifier)
-  if identifier ~= nil then
-    return identifier == COIOT_LISTENER
-  end
-  port = tointeger(port)
-  return gCoiotPort ~= nil
-    and (port == gCoiotPort or port == COIOT_DEVICE_PORT)
-    and not tostring(data or ""):match("^%u+ ")
-end
-
 function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
   if identifier == Discovery.LISTENER then
     Discovery.heard(strData, strClientAddress, strPort)
     return
   end
-  if isCoiot(strData, strPort, identifier) then
+  if coiot:hears(strData, strPort, identifier) then
     connection.gen1:coiot(strData, strClientAddress)
     return
   end
