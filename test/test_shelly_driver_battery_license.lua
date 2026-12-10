@@ -95,7 +95,8 @@ Properties["IP Address"] = "192.0.2.17"
 Properties["Log Level"] = "6 - Ultra"
 Properties["Log Mode"] = "Print"
 
-local INFO = { id = "shellyfloodg4-02000000a007", mac = "02000000A007", gen = 4, app = "FloodSG4", ver = "1.6.0" }
+local INFO =
+  { id = "shellyfloodsg4-02000000a007", mac = "02000000A007", gen = 4, app = "FloodSensorG4", ver = "1.8.99" }
 local CONFIG = { ["flood:0"] = { id = 0, alarm_mode = "normal" }, ["devicepower:0"] = { id = 0 }, sys = {} }
 local STATUS = {
   ["flood:0"] = { id = 0, alarm = false, mute = false },

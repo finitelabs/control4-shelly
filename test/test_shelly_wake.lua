@@ -30,7 +30,7 @@ local HT_STATUS = {
 T.section("telling a battery device apart")
 do
   T.truthy("H&T Gen3 by its app", Wake.isBattery({ app = "HTG3" }, {}, {}))
-  T.truthy("Flood Gen4 by its app", Wake.isBattery({ app = "FloodSG4" }, {}, {}))
+  T.truthy("Flood Gen4 by its app", Wake.isBattery({ app = "FloodSensorG4" }, {}, {}))
   T.truthy("a wakeup period", Wake.isBattery({ app = "X" }, { sys = { sleep = { wakeup_period = 3600 } } }, {}))
   T.truthy("a wakeup period on sys", Wake.isBattery({ app = "X" }, { sys = { wakeup_period = 3600 } }, {}))
   T.truthy("a battery devicepower", Wake.isBattery({ app = "X" }, {}, HT_STATUS))

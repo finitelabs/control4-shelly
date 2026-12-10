@@ -1,8 +1,8 @@
 {
   "name": "Mock Flood S Gen4",
   "gen": 4,
-  "model": "S4SN-0071A",
-  "app": "FloodSG4",
+  "model": "S4SN-0071Z",
+  "app": "FloodSensorG4",
   "id_prefix": "shellyfloodsg4",
   "mac": "02000000A005",
   "ip": "192.0.2.15",
