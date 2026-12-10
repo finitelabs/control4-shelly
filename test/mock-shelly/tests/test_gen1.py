@@ -128,6 +128,92 @@ async def test_dimmer_light_brightness_and_transition(mock):
     assert (await client.get("/light/3?turn=on")).status == 400
 
 
+CALIBRATION = ("calibrated", "calib_progress", "calib_status", "calib_running")
+
+
+async def calibration(client):
+    status = await (await client.get("/status")).json()
+    return tuple(status.get(key) for key in CALIBRATION)
+
+
+async def test_dimmer2_learns_its_load(mock, clock):
+    inst, client = await mock("gen1-dimmer2")
+    await client.get("/light/0?turn=on&brightness=70")
+    assert await calibration(client) == (False, 0, 0, 0)
+    assert (await (await client.get("/settings")).json())["calibrated"] is False
+    settings = await (await client.get("/settings?calibrate=1")).json()
+    assert settings["calibrated"] is False
+    assert await calibration(client) == (False, 0, 0, 1)
+    clock.advance(9)
+    assert await calibration(client) == (False, 0, 0, 1)
+    clock.advance(1)
+    assert await calibration(client) == (False, 50, 0, 1)
+    clock.advance(60)
+    assert await calibration(client) == (False, 72, 0, 1)
+    clock.advance(54)
+    assert await calibration(client) == (False, 93, 0, 1)
+    light = (await (await client.get("/status")).json())["lights"][0]
+    assert light["ison"] is True and light["brightness"] == 70
+    clock.advance(1)
+    assert await calibration(client) == (True, 100, 0, 0)
+    light = (await (await client.get("/status")).json())["lights"][0]
+    assert light["ison"] is False and light["brightness"] == 10
+    assert (await (await client.get("/settings")).json())["calibrated"] is True
+    clock.advance(600)
+    assert await calibration(client) == (True, 100, 0, 0)
+
+
+async def test_dimmer2_settings_show_a_calibration_that_ended_unread(mock, clock):
+    inst, client = await mock("gen1-dimmer2")
+    await client.get("/settings?calibrate=1")
+    clock.advance(125)
+    assert (await (await client.get("/settings")).json())["calibrated"] is True
+    assert await calibration(client) == (True, 100, 0, 0)
+
+
+async def test_dimmer2_calibration_is_forgotten_and_stopped(mock, clock):
+    inst, client = await mock("gen1-dimmer2")
+    await client.get("/settings?calibrate=1")
+    clock.advance(125)
+    assert await calibration(client) == (True, 100, 0, 0)
+    settings = await (await client.get("/settings?calibrate=0")).json()
+    assert settings["calibrated"] is False
+    assert await calibration(client) == (False, 0, 0, 0)
+    await client.get("/settings?calibrate=1")
+    clock.advance(30)
+    assert await calibration(client) == (False, 57, 0, 1)
+    await client.get("/settings?calibrate_cancel=1")
+    assert await calibration(client) == (False, 0, 0, 0)
+    clock.advance(600)
+    assert await calibration(client) == (False, 0, 0, 0)
+    assert (await (await client.get("/settings")).json())["calibrated"] is False
+    # Nothing runs, so there is nothing to stop.
+    assert (await client.get("/settings?calibrate_cancel=1")).status == 200
+    assert await calibration(client) == (False, 0, 0, 0)
+
+
+async def test_dimmer_says_less_of_its_calibration(mock, clock):
+    inst, client = await mock("gen1-dimmer")
+    assert await calibration(client) == (None, 0, None, None)
+    assert (await (await client.get("/settings")).json())["calibrated"] is False
+    await client.get("/settings?calibrate=1")
+    clock.advance(70)
+    assert await calibration(client) == (None, 72, None, None)
+    clock.advance(55)
+    assert await calibration(client) == (None, 100, None, None)
+    assert (await (await client.get("/settings")).json())["calibrated"] is True
+
+
+async def test_a_device_with_no_load_to_learn_ignores_calibrate(mock, clock):
+    inst, client = await mock("gen1-1pm")
+    response = await client.get("/settings?calibrate=1")
+    assert response.status == 200
+    assert "calibrated" not in await response.json()
+    clock.advance(125)
+    assert await calibration(client) == (None, None, None, None)
+    assert "calibrated" not in await (await client.get("/settings")).json()
+
+
 async def test_presses_count_on_inputs(mock):
     inst, client = await mock("gen1-1pm")
     await client.post("/_mock/press", json={"input": 0, "event": "L"})

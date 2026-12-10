@@ -48,7 +48,11 @@
         "event": "",
         "event_cnt": 0
       }
-    ]
+    ],
+    "calibrated": false,
+    "calib_progress": 0,
+    "calib_status": 0,
+    "calib_running": 0
   },
   "settings": {
     "lights": [
@@ -59,7 +63,8 @@
         "auto_off": 0,
         "btn_type": "toggle"
       }
-    ]
+    ],
+    "calibrated": false
   },
   "actions": {
     "btn1_on_url": [
