@@ -1,11 +1,12 @@
 -- Tests for drivers/shelly/driver.lua with a Gen1 dimmer that learns its load: its Shelly Light is told whether the
 -- dimmer has learned it, a CALIBRATE from the Shelly Light becomes the device's own request, and the device is read
--- again while it learns, until it says it has.
+-- again while it learns, until it says it has. A Gen1 dimmer that doesn't say in /status whether it has is offered
+-- no calibration.
 --
--- The device is a Dimmer 2 on firmware 1.14.0, as one answered: within two seconds of the request /status shows
--- calib_running 1 with calib_progress 0, which stays 0 for about ten seconds, then goes from 50 up to 93; then in
--- one step calibrated is true, calib_progress 100 and calib_running 0, and the light is off at brightness 10. The
--- whole run took 125 seconds.
+-- The device is a Dimmer 2 on firmware 1.14.0, as one answered: /status still shows calib_running 0 as the request
+-- is answered and shows 1 within two seconds, with calib_progress 0, which stays 0 for about ten seconds, then goes
+-- from 50 up to 93; then in one step calibrated is true, calib_progress 100 and calib_running 0, and the light is
+-- off at brightness 10. The whole run took 125 seconds.
 --
 -- Run from the driver root:
 --   make test
@@ -185,9 +186,16 @@ T.eq("is the device's own request", asked("/settings%?calibrate=1$"), 1)
 T.eq("and nothing else", asked("calibrate"), 1)
 answer("/settings%?calibrate=1$", SETTINGS)
 T.eq("then the device is read", waiting("/status$"), 1)
+-- The device has answered, but its status doesn't show it learning yet.
+answer("/status$", status(false, 0, 0))
+info = stateTo(binding)
+T.eq("which may not show it learning yet", info and info.calibrating, false)
+T.eq("so the device is read again a moment later", waiting("/status$"), 0)
+ShimFireTimers("ShellyGen1Calibrate")
+T.eq("without waiting for the next poll", waiting("/status$"), 1)
 answer("/status$", status(false, 1, 0))
 info = stateTo(binding)
-T.eq("which shows it learning", info and info.calibrating, true)
+T.eq("and then it shows it learning", info and info.calibrating, true)
 T.eq("not yet learned", info and info.calibrated, false)
 T.eq("and still able to", info and info.calibrates, true)
 
@@ -216,8 +224,55 @@ local reads = asked("/status$")
 ShimFireTimers("ShellyLightCalibration0")
 T.eq("and the device is read no more for it", asked("/status$"), reads)
 
+T.section("a refresh after it has learned its load")
+EC.Refresh_Device()
+answer("/shelly$", SHELLY)
+answer("/settings$", SETTINGS)
+info, state = stateTo(binding)
+T.eq("still shows it learned, from the last reading taken", info and info.calibrated, true)
+T.eq("and not learning", info and info.calibrating, false)
+T.eq("at the level the device left it", state and state.brightness, 10)
+ShimFireTimers("ShellyLightCalibration0")
+T.eq("with nothing read for a calibration that is over", asked("/status$"), reads)
+
 T.section("CALIBRATE on a dimmer that has learned its load")
 ReceivedFromProxy(binding, "CALIBRATE", {})
 T.eq("is sent again", asked("/settings%?calibrate=1$"), 2)
+answer("/settings%?calibrate=1$", SETTINGS)
+answer("/status$", status(true, 0, 100, 10))
+T.eq("with no read left waiting", waiting("/status$") + waiting("calibrate"), 0)
+
+T.section("a Gen1 dimmer that doesn't say whether it has learned its load")
+do
+  -- The driver starts again with a Dimmer as its device, which its /settings says isn't calibrated.
+  persist:set("ShellyMac", "02000000b026")
+  ShimRestartDirector()
+  proxied = {}
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  answer("/shelly$", { type = "SHDM-1", mac = "02000000B026", auth = false, fw = "20230913-114008/v1.14.0-gcb84623" })
+  answer("/settings$", {
+    device = { hostname = "shellydimmer-02000000B026" },
+    lights = { { name = "Den", btn_type = "one_button" } },
+    calibrated = false,
+    coiot = { enabled = true, peer = "" },
+  })
+  local raw = status(nil, nil, 0)
+  answer("/status$", raw)
+  T.eq("connected", Properties["Driver Status"], "Connected")
+  local light = bindings:getDynamicBinding("light", "light:0")
+  T.truthy("its light keeps its connection", light and light.bindingId == binding)
+  info, state = stateTo(binding)
+  T.truthy("its Shelly Light is told where the light is", info and state)
+  T.eq("and that this dimmer can't learn its load from here", info and info.calibrates, false)
+  T.eq("so nothing of whether it has", info and info.calibrated, nil)
+  local sent = asked("calibrate")
+  ReceivedFromProxy(binding, "CALIBRATE", {})
+  T.eq("and a CALIBRATE asks nothing of the device", asked("calibrate"), sent)
+end
 
 T.finish()

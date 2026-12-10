@@ -240,19 +240,33 @@ do
     T.eq("and its progress of 100 isn't a run", light.calibration, nil)
     T.eq("its level still reads", light.brightness, 70)
 
-    -- A Dimmer says whether it is calibrated in /settings alone.
-    local plain = { lights = { { ison = true, brightness = 40 } }, meters = { { power = 9, is_valid = true } } }
-    local learned = { lights = { { name = "Den" } }, calibrated = true }
+    -- Whether it has is read from /status alone, which says so as it changes; /settings is read once.
     local unlearned = { lights = { { name = "Den" } }, calibrated = false }
-    T.eq("from /settings when /status doesn't say", Gen1.status(plain, unlearned, DIMMER)["light:0"].flags, {
-      "uncalibrated",
-    })
-    T.eq("calibrated from /settings", Gen1.status(plain, learned, DIMMER)["light:0"].flags, nil)
+    local learned = { lights = { { name = "Den" } }, calibrated = true }
     T.eq(
-      "/status wins over /settings read earlier",
+      "/settings read before it learned doesn't say it hasn't",
       Gen1.status(raw(true, 0, 100), unlearned, DIMMER2)["light:0"].flags,
       nil
     )
+    T.eq("nor /settings that it has", Gen1.status(raw(false, 0, 0), learned, DIMMER2)["light:0"].flags, {
+      "uncalibrated",
+    })
+    local silent = raw(nil, nil, nil)
+    T.eq("a /status that doesn't say leaves it unsaid", Gen1.status(silent, unlearned, DIMMER2)["light:0"].flags, nil)
+
+    -- A Dimmer is read as a light with no load to learn, whatever its /settings and /status hold.
+    local plain = {
+      lights = { { ison = true, brightness = 40 } },
+      meters = { { power = 9, is_valid = true } },
+      calib_progress = 0,
+    }
+    local dimmer = Gen1.status(plain, unlearned, DIMMER)["light:0"]
+    T.eq("a Dimmer isn't said to be uncalibrated on its /settings' word", dimmer.flags, nil)
+    T.eq("nor to learn its load", dimmer.calibration, nil)
+    dimmer = Gen1.status(raw(false, 1, 50), unlearned, DIMMER)["light:0"]
+    T.eq("whatever its reading holds", dimmer.flags, nil)
+    T.eq("or says is running", dimmer.calibration, nil)
+    T.eq("its level still reads", dimmer.brightness, 70)
 
     local vintage = { type = "SHVIN-1", num_meters = 1 }
     local other = Gen1.status(raw(false, 1, 50), unlearned, vintage)["light:0"]
@@ -270,8 +284,8 @@ do
       Gen1.request("Light.Calibrate", { id = 0 }, DIMMER2),
       "/settings?calibrate=1"
     )
-    T.eq("and a Dimmer", Gen1.request("Light.Calibrate", { id = 0 }, DIMMER), "/settings?calibrate=1")
-    T.eq("another light has no such request", Gen1.request("Light.Calibrate", { id = 0 }, vintage), nil)
+    T.eq("a Dimmer has no such request", Gen1.request("Light.Calibrate", { id = 0 }, DIMMER), nil)
+    T.eq("nor another light", Gen1.request("Light.Calibrate", { id = 0 }, vintage), nil)
     T.eq(
       "nor a white channel",
       Gen1.request("Light.Calibrate", { id = 0 }, { type = "SHRGBW2" }, { mode = "white" }),
@@ -279,9 +293,9 @@ do
     )
     T.eq("nor a device of no known model", Gen1.request("Light.Calibrate", { id = 0 }), nil)
 
-    T.eq("a dimmer's methods", Gen1.methods(DIMMER2), { methods = { "Light.Calibrate" } })
-    T.eq("a Dimmer's too", Gen1.methods(DIMMER), { methods = { "Light.Calibrate" } })
-    T.eq("another model has none of them", Gen1.methods(vintage), { methods = {} })
+    T.eq("a Dimmer 2's methods", Gen1.methods(DIMMER2), { methods = { "Light.Calibrate" } })
+    T.eq("a Dimmer has none of them", Gen1.methods(DIMMER), { methods = {} })
+    T.eq("nor another model", Gen1.methods(vintage), { methods = {} })
     T.eq("nor a device not read yet", Gen1.methods(nil), { methods = {} })
   end
 

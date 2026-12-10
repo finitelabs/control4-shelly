@@ -57,6 +57,9 @@ Gen1Connection.__index = Gen1Connection
 Gen1Connection.POLL_MS = 30 * ONE_SECOND
 Gen1Connection.MOVING_POLL_MS = ONE_SECOND
 
+--- How long after it is asked a dimmer's calibration shows in its status.
+Gen1Connection.CALIBRATE_START_MS = 3 * ONE_SECOND
+
 --- How long the device takes to look for firmware after /ota/check.
 Gen1Connection.OTA_CHECK_MS = 5 * ONE_SECOND
 
@@ -160,7 +163,7 @@ end
 function Gen1Connection:_drop()
   self.generation = self.generation + 1
   self.reading, self.readAgain = false, false
-  for _, name in ipairs({ "Reconnect", "Poll", "CoIoT" }) do
+  for _, name in ipairs({ "Reconnect", "Poll", "CoIoT", "Calibrate" }) do
     CancelTimer(self:_timer(name))
   end
   if self.connected then
@@ -656,8 +659,13 @@ function Gen1Connection:call(method, params)
     end)
   elseif method == "Light.GetStatus" then
     local id = tointeger(Select(params, "id")) or 0
-    return self:_get("/status"):next(function(status)
-      return Gen1.status(status, self.settings, self.shelly)["light:" .. id]
+    local generation = self.generation
+    return self:_get("/status"):next(function(raw)
+      -- Taken as any read is, so a later read starts from what this one saw.
+      if generation == self.generation then
+        self:_take(raw)
+      end
+      return self.status["light:" .. id]
     end)
   elseif method == "TRV.GetStatus" then
     return self:_get("/status"):next(function(status)
@@ -670,6 +678,18 @@ function Gen1Connection:call(method, params)
   local path = Gen1.request(method, params, self.shelly, self.settings, self.status)
   if not path then
     return deferred.new():reject({ code = -32601, message = "a Gen1 Shelly has no " .. method })
+  end
+  if method == "Light.Calibrate" then
+    -- The device answers before its calibration shows in its status, so that is read again a moment later.
+    local generation = self.generation
+    return self:_command(path):next(function(body)
+      SetTimer(self:_timer("Calibrate"), Gen1Connection.CALIBRATE_START_MS, function()
+        if generation == self.generation then
+          self:read()
+        end
+      end)
+      return body
+    end)
   end
   if method == "Shelly.SetProfile" then
     -- /settings answers with the settings in the new mode; they are taken before /status is read in it.
@@ -761,7 +781,7 @@ function Gen1Connection:wake()
 end
 
 --- Apply a report that arrived another way, as the Gen2 connection does.
---- @param method string NotifyStatus or NotifyEvent.
+--- @param method string NotifyStatus, NotifyFullStatus or NotifyEvent.
 --- @param params table
 function Gen1Connection:apply(method, params)
   if method == "NotifyStatus" or method == "NotifyFullStatus" then

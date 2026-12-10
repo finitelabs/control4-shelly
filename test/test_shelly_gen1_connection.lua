@@ -705,9 +705,11 @@ do
       calib_running = running,
     }
   end
+  local DIMMER2 = { type = "SHDM-2", mac = "02000000B025", fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 }
+  local SETTINGS = { lights = { { name = "Den" } }, calibrated = false, coiot = { enabled = false } }
   h.conn:configure("192.0.2.25", "")
-  h.answer({ type = "SHDM-2", mac = "02000000B025", fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 })
-  h.answer({ lights = { { name = "Den" } }, calibrated = false, coiot = { enabled = false } })
+  h.answer(DIMMER2)
+  h.answer(SETTINGS)
   h.answer(dimmer(false, 0, 0))
   T.eq("it hasn't learned its load", h.conn.status["light:0"].flags, { "uncalibrated" })
   local before = #h.requests
@@ -722,13 +724,25 @@ do
     started = true
   end)
   T.eq("told to learn it", h.last().url, "http://192.0.2.25/settings?calibrate=1")
+  T.falsy("nothing is read again before the device answers", timerPending("Calibrate"))
   h.answer({ calibrated = false })
   T.truthy("resolves", started)
   T.eq("then /status is read", h.last().url, "http://192.0.2.25/status")
   h.changes = {}
+  -- The device has answered, but its status doesn't show it learning yet.
+  h.answer(dimmer(false, 0, 0))
+  T.eq("which may not show it learning yet", h.conn.status["light:0"].calibration, nil)
+  T.eq("so nothing is told", #h.changes, 0)
+  T.truthy("and it is read again a moment later", timerPending("Calibrate"))
+  before = #h.requests
+  ShimFireTimers("G1Calibrate")
+  T.eq("with one read", #h.requests, before + 1)
+  T.eq("of /status", h.last().url, "http://192.0.2.25/status")
+  T.falsy("once", timerPending("Calibrate"))
   h.answer(dimmer(false, 1, 0))
   T.eq("which shows it learning", h.conn.status["light:0"].calibration, { progress = 0 })
   T.eq("told as a change", h.changes[1] and h.changes[1].key, "light:0")
+  h.changes = {}
   local light
   h.conn:call("Light.GetStatus", { id = 0 }):next(function(result)
     light = result
@@ -740,19 +754,94 @@ do
   T.eq("with its level", light and light.brightness, 10)
   T.eq("calibrated", light and light.flags, nil)
   T.eq("and not learning", light and light.calibration, nil)
-  T.eq("a read on asking changes nothing by itself", h.conn.status["light:0"].calibration, { progress = 0 })
+  T.eq("the read is taken as any other, so the status held is the one it saw", h.conn.status["light:0"], light)
+  T.eq("and what changed is told", h.changes[1] and h.changes[1].key, "light:0")
+  T.eq("once", #h.changes, 1)
+  T.eq("with the light it saw", h.changes[1] and h.changes[1].value, light)
   local none = "unset"
+  h.changes = {}
   h.conn:call("Light.GetStatus", { id = 3 }):next(function(result)
     none = result
   end)
   h.answer(dimmer(true, 0, 100, 10))
   T.eq("a light the device doesn't have reads as nothing", none, nil)
+  T.eq("and a read that shows nothing new tells nothing", #h.changes, 0)
+
+  -- A refresh reads /shelly and /settings and builds the status again from the last /status taken.
+  h.conn:refresh()
+  h.answer(DIMMER2)
+  h.answer(SETTINGS)
+  T.eq("a refresh builds on what that read saw", h.conn.status["light:0"].calibration, nil)
+  T.eq("so the dimmer still has learned its load", h.conn.status["light:0"].flags, nil)
+  T.eq("at the level it was left", h.conn.status["light:0"].brightness, 10)
+
   h.changes = {}
-  h.conn:apply("NotifyFullStatus", { ["light:0"] = light })
-  T.eq("a whole status takes the place of the one held", h.conn.status["light:0"], light)
-  T.eq("so what it leaves out is gone", h.conn.status["light:0"].calibration, nil)
+  local whole = { id = 0, output = true, brightness = 55 }
+  h.conn:apply("NotifyFullStatus", { ["light:0"] = whole })
+  T.eq("a whole status takes the place of the one held", h.conn.status["light:0"], whole)
   T.eq("and is told", h.changes[1] and h.changes[1].key, "light:0")
-  T.eq("with the status", h.changes[1] and h.changes[1].value, light)
+  T.eq("with the status", h.changes[1] and h.changes[1].value, whole)
+  h.changes = {}
+  h.conn:apply("NotifyFullStatus", { ["light:0"] = whole })
+  T.eq("and told again when it is the same, as whoever asked for it waits to hear", #h.changes, 1)
+end
+
+T.section("a dimmer told to learn its load isn't read again for it once the driver has another device")
+do
+  local h = newHarness()
+  local function dimmer(running)
+    return {
+      lights = { { ison = false, brightness = 70, source = "input" } },
+      meters = { { power = 0, total = 0, is_valid = true } },
+      calibrated = false,
+      calib_progress = 0,
+      calib_status = 0,
+      calib_running = running,
+    }
+  end
+  local function connect(host, mac)
+    h.conn:configure(host, "")
+    h.answer({ type = "SHDM-2", mac = mac, fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 })
+    h.answer({ lights = { { name = "Den" } }, calibrated = false, coiot = { enabled = false } })
+    h.answer(dimmer(0))
+  end
+  connect("192.0.2.25", "02000000B025")
+  h.conn:call("Light.Calibrate", { id = 0 })
+  h.answer({ calibrated = false })
+  h.answer(dimmer(0))
+  T.truthy("a read waits for the calibration to show", timerPending("Calibrate"))
+  h.conn:stop()
+  T.falsy("which a stop takes back", timerPending("Calibrate"))
+
+  -- The device's answer comes after the driver has moved to another one.
+  connect("192.0.2.25", "02000000B025")
+  h.conn:call("Light.Calibrate", { id = 0 })
+  T.eq("asked to learn it", h.last().url, "http://192.0.2.25/settings?calibrate=1")
+  local asked = h.last()
+  h.conn:configure("192.0.2.26", "")
+  asked.done = true
+  asked.d:resolve({ code = 200, body = { calibrated = false } })
+  h.answer({ type = "SHDM-2", mac = "02000000B026", fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 })
+  h.answer({ lights = { { name = "Hall" } }, calibrated = false, coiot = { enabled = false } })
+  h.answer(dimmer(0))
+  T.eq("connected to the other device", h.status(), "Connected")
+  T.eq("with nothing waiting", #h.waiting(), 0)
+  local before = #h.requests
+  ShimFireTimers("G1Calibrate")
+  T.eq("the first device's calibration reads nothing from the second", #h.requests, before)
+
+  -- A read of the first device's light that is answered after the driver has moved on.
+  h.conn:call("Light.GetStatus", { id = 0 })
+  local read = h.last()
+  read.done = true
+  h.conn:configure("192.0.2.27", "")
+  h.answer({ type = "SHDM-2", mac = "02000000B027", fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 })
+  h.answer({ lights = { { name = "Stairs" } }, calibrated = false, coiot = { enabled = false } })
+  h.answer(dimmer(0))
+  h.changes = {}
+  read.d:resolve({ code = 200, body = dimmer(1) })
+  T.eq("a late answer from one device isn't taken as another's", h.conn.status["light:0"].calibration, nil)
+  T.eq("nor told", #h.changes, 0)
 end
 
 T.section("a device with no load to learn lists no such method")

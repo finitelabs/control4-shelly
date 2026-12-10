@@ -122,8 +122,9 @@ local LIGHTS = {
 }
 local DIMMED = { kind = "light", path = "/light/" }
 
---- The dimmers that learn their load, by a calibration the device runs itself.
-local CALIBRATES = { ["SHDM-1"] = true, ["SHDM-2"] = true }
+--- The dimmers that learn their load by a calibration the device runs itself, and say in /status whether they have
+--- and whether one runs.
+local CALIBRATES = { ["SHDM-2"] = true }
 
 --- The modes of models whose /settings may not list them.
 local MODES = {
@@ -870,11 +871,7 @@ function Gen1.status(status, settings, shelly)
         entry.ct = tointeger(light.temp)
       elseif CALIBRATES[shelly.type] then
         -- A dimmer that hasn't learned its load says so as a Gen2 one does, and one learning it says how far it is.
-        local calibrated = status.calibrated
-        if type(calibrated) ~= "boolean" then
-          calibrated = settings.calibrated
-        end
-        entry.flags = calibrated == false and { "uncalibrated" } or nil
+        entry.flags = status.calibrated == false and { "uncalibrated" } or nil
         if tonumber(status.calib_running) == 1 then
           entry.calibration = { progress = tonumber(status.calib_progress) }
         end
