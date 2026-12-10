@@ -15,9 +15,8 @@ local PropertyList = require("shelly.property_list")
 local BluList = {}
 BluList.__index = BluList
 
---- The picker, and the key for a device that encrypts its reports.
+--- The picker.
 BluList.DEVICE = "BLU Device"
-BluList.KEY = "BLU Key"
 
 BluList.SCAN = " --  Scan"
 BluList.SCANNING = " --  Scanning..."
@@ -33,12 +32,11 @@ function BluList:new(blu)
   return setmetatable({ blu = blu, found = {}, hosted = {} }, self)
 end
 
---- Show BLU Device and BLU Key, and their group, only on a Shelly that can host BLU devices.
+--- Show BLU Device, and its group, only on a Shelly that can host BLU devices.
 --- @param shown boolean
 function BluList:showProperties(shown)
   C4:SetPropertyAttribs("BLU", shown and 0 or 1)
   SetPropertyVisible(BluList.DEVICE, shown)
-  SetPropertyVisible(BluList.KEY, shown)
 end
 
 --- Show the Shelly's BLU devices and what the last scan found in BLU Device, unless a scan runs.

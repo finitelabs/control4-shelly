@@ -1,6 +1,7 @@
 -- Tests for drivers/shelly_blu/driver.lua: one BLU device reported by several Shelly drivers. Its address from the
 -- Shelly driver bound to it; a press heard by two Shellys acted on once; the last Shelly to hear it; offline once no
--- Shelly has it; and a restart.
+-- Shelly has it; a restart; and BLU Key, the key of a device that encrypts its reports, given to each Shelly that has
+-- the device.
 --
 -- Run from the driver root:
 --   make test
@@ -35,8 +36,9 @@ local function sentTo(id)
   return table.concat(out, ",")
 end
 local devices = {}
-function C4:SendToDevice(id, command, params)
-  devices[#devices + 1] = { to = id, command = command, body = DeserializeSafe(params.body) }
+function C4:SendToDevice(id, command, params, _, logCommand)
+  devices[#devices + 1] =
+    { to = id, command = command, body = DeserializeSafe(params.body), raw = params.body, logCommand = logCommand }
 end
 local fired = {}
 function C4:FireEventByID(id)
@@ -369,5 +371,151 @@ pick("Add to Shellys in Range")
 from(HOST_A, Protocol.SPREAD_RESULT, { result = "not heard" })
 ShimFireTimers("ShellyBluSpread")
 T.eq("or when the wait is up", shown["Driver Status"], "Online")
+
+T.section("BLU Key")
+-- Made up: no device has this key.
+local SECRET = "00112233445566778899aabbccddeeff"
+local NEEDS = "Needs its key: the device encrypts its reports; type its key in BLU Key"
+local WAITING = "Waiting for the device's next report to check its key"
+local printed = {}
+local realPrint = print
+print = function(...)
+  local parts = {}
+  for i = 1, select("#", ...) do
+    parts[i] = tostring((select(i, ...)))
+  end
+  printed[#printed + 1] = table.concat(parts, " ")
+end
+local function logged(text)
+  for _, line in ipairs(printed) do
+    if line:lower():find(text:lower(), 1, true) then
+      return true
+    end
+  end
+  return false
+end
+local function keysSent()
+  local out, to = {}, {}
+  for _, d in ipairs(devices) do
+    if d.command == Protocol.KEY then
+      out[#out + 1] = d
+      to[#to + 1] = tostring(d.to)
+    end
+  end
+  table.sort(to)
+  return out, table.concat(to, ",")
+end
+local function typeKey(text)
+  Properties["BLU Key"] = text
+  OnPropertyChanged("BLU Key")
+end
+T.truthy(
+  "is a password property, which Composer hides",
+  xml:find(
+    "<name>BLU Key</name>%s*<type>STRING</type>%s*<default/>%s*<description>[^<]*</description>%s*<password>true</password>"
+  )
+)
+ShimSetDevices(HOSTS)
+ShimRestartDirector()
+Properties["Log Level"] = "6 - Ultra"
+Properties["Log Mode"] = "Print"
+DEBUGPRINT = true
+devices, proxied, shown = {}, {}, {}
+start()
+state(HOST_B, { battery = 77, keyed = false, unreadable = false, heard = 90 })
+T.eq("a device every Shelly reads needs none", shown["Driver Status"], "Online")
+devices = {}
+state(HOST_A, {
+  battery = 50,
+  keyed = false,
+  unreadable = true,
+  heard = 100,
+  readings = { { obj = 5, idx = 0, value = 999 } },
+})
+T.eq("a Shelly that can't read the device, with no key typed, asks for it", shown["Driver Status"], NEEDS)
+T.eq("what that Shelly says of the battery isn't shown as new", Variables["Battery"], "77")
+T.eq("nor its readings", Variables["Illuminance"], "120")
+T.eq("it is still heard by that Shelly", shown["Heard By"], "Garage Shelly (-60 dBm), Hall Shelly (-60 dBm)")
+T.eq("with no key held, none is sent", #keysSent(), 0)
+
+typeKey("123456")
+T.eq("one that isn't 32 hex characters is cleared", shown["BLU Key"], "")
+T.eq("and Driver Status says why", shown["Driver Status"], "BLU Key must be 32 hex characters; it was cleared")
+T.eq("and none is sent", #keysSent(), 0)
+typeKey(SECRET:sub(1, 31) .. "g")
+T.eq("nor is one with another character", shown["BLU Key"], "")
+shown["BLU Key"] = nil
+typeKey("")
+T.eq("an empty one is no key, and no mistake", shown["BLU Key"], nil)
+
+printed = {}
+typeKey(" 00112233 44556677 8899AABB CCDDEEFF ")
+local sent, sentTo = keysSent()
+T.eq("a key goes to every Shelly driver", sentTo, HOST_A .. "," .. HOST_B)
+T.eq("for this device", Select(sent, 1, "body", "addr"), ADDR)
+T.eq("from this Shelly BLU", Select(sent, 1, "body", "device"), ME)
+T.eq("as 32 lowercase hex digits, spaces dropped", Select(sent, 1, "body", "key"), SECRET)
+T.eq("kept out of the controller's log", Select(sent, 1, "logCommand"), false)
+T.eq("the property keeps it", shown["BLU Key"], nil)
+T.eq("until the Shelly hears the device again, it waits", shown["Driver Status"], WAITING)
+T.falsy("the key is never logged, at the fullest log level", logged(SECRET))
+T.falsy("nor the message that carries it", sent[1] and logged(sent[1].raw))
+T.falsy("nor what was typed", logged("8899AABB"))
+
+devices = {}
+state(HOST_A, { keyed = false, unreadable = true, heard = 100 })
+state(HOST_A, { keyed = true, unreadable = true, heard = 100 })
+T.eq("a Shelly given the key isn't given it again", #keysSent(), 0)
+T.eq("and is waited on while it hasn't heard the device since", shown["Driver Status"], WAITING)
+state(HOST_A, { keyed = true, unreadable = true, heard = 101 })
+T.eq(
+  "one that heard it again and still can't read it has a key that doesn't fit",
+  shown["Driver Status"],
+  "The key in BLU Key does not fit the device"
+)
+state(HOST_A, { keyed = true, unreadable = true, heard = 102 })
+T.eq("and isn't given the same key again", #keysSent(), 0)
+
+local OTHER = "ffeeddccbbaa99887766554433221100"
+typeKey(OTHER)
+sent, sentTo = keysSent()
+T.eq("another key goes to every Shelly driver", sentTo, HOST_A .. "," .. HOST_B)
+T.eq("and is waited on anew", shown["Driver Status"], WAITING)
+state(HOST_A, { battery = 50, keyed = true, unreadable = false, heard = 103 })
+T.eq("once the Shelly reads the device, it is Online", shown["Driver Status"], "Online")
+T.eq("and its battery shows", Variables["Battery"], "50")
+
+devices = {}
+state(HOST_A, { keyed = false, unreadable = true, heard = 104 })
+sent, sentTo = keysSent()
+T.eq("a Shelly that lost the key is given it", sentTo, tostring(HOST_A))
+T.eq("the key held", Select(sent, 1, "body", "key"), OTHER)
+state(HOST_A, { keyed = false, unreadable = true, heard = 105 })
+T.eq("once, however often it says so", #keysSent(), 1)
+T.falsy("still never logged", logged(OTHER) or logged(sent[1].raw))
+state(HOST_A, { keyed = true, unreadable = false, heard = 106 })
+
+T.section("BLU Key after a restart")
+ShimRestartDirector()
+devices, proxied, shown = {}, {}, {}
+start()
+T.eq("the key is kept, and not sent to every Shelly again", #keysSent(), 0)
+state(HOST_A, { keyed = true, unreadable = false, heard = 107 })
+T.eq("a Shelly that has it is given nothing", #keysSent(), 0)
+state(HOST_B, { keyed = false, unreadable = true, heard = 108 })
+sent, sentTo = keysSent()
+T.eq("one that lacks it is given it when it reports the device", sentTo, tostring(HOST_B))
+T.eq("the key typed before the restart", Select(sent, 1, "body", "key"), OTHER)
+T.eq("and is waited on", shown["Driver Status"], WAITING)
+
+devices = {}
+typeKey("")
+sent, sentTo = keysSent()
+T.eq("clearing the key tells every Shelly driver", sentTo, HOST_A .. "," .. HOST_B)
+T.eq("to forget it", Select(sent, 1, "body", "key"), nil)
+T.eq("and a Shelly that can't read the device has it asked for again", shown["Driver Status"], NEEDS)
+T.falsy("no key was logged through any of it", logged(SECRET) or logged(OTHER))
+DEBUGPRINT = false
+print = realPrint
 
 T.finish()

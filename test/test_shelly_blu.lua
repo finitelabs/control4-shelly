@@ -1,6 +1,7 @@
 -- Tests for src/shelly/blu.lua: each BLU device a Shelly hosts gets a connection and, when none in the project has its
 -- address, a Shelly BLU; what the Shelly hears goes to the Shelly BLU with the device's address, from every Shelly
--- that hosts it; adding a found device, and what a Shelly that can't host them says.
+-- that hosts it; adding a found device; what a Shelly says of a device's key, and taking the key its Shelly BLU gives;
+-- and what a Shelly that can't host them says.
 --
 -- Run from the driver root:
 --   make test
@@ -323,22 +324,14 @@ T.eq("adds by address and name", callsOf("BTHome.AddDevice")[1].params.config.ad
 T.eq("with no key for a plain one", callsOf("BTHome.AddDevice")[1].params.config.key, nil)
 T.eq("and gives its component", added, "bthomedevice:204")
 T.eq("which leaves the found list", #hostA.found, 1)
-local refused
-hostA:add(hostA.found[1], " "):next(nil, function(reason)
-  refused = reason
-end)
-T.truthy("an encrypted one needs its key", refused and refused:find("BLU Key", 1, true))
-T.eq("and isn't sent without it", #callsOf("BTHome.AddDevice"), 1)
 answers["BTHome.AddDevice"] = { key = "bthomedevice:205" }
 added = nil
-hostA:add(hostA.found[1], "00112233 44556677 8899aabb ccddeeff"):next(function(key)
+T.truthy("the next one found encrypts its reports", hostA.found[1].encrypted)
+hostA:add(hostA.found[1]):next(function(key)
   added = key
 end)
-T.eq(
-  "with its key, spaces dropped",
-  callsOf("BTHome.AddDevice")[2].params.config.key,
-  "00112233445566778899aabbccddeeff"
-)
+T.eq("and is added the same way", callsOf("BTHome.AddDevice")[2].params.config.addr, "7c:c6:b6:00:00:0a")
+T.eq("with no key, which its Shelly BLU gives", callsOf("BTHome.AddDevice")[2].params.config.key, nil)
 T.eq("a result under key is read too", added, "bthomedevice:205")
 
 T.section("a Shelly that can't host")
@@ -495,11 +488,12 @@ T.eq("by its address", callsOf("BTHome.AddDevice")[1].params.config.addr, WANT)
 T.eq("one it doesn't hear isn't", spreadOn(Blu:new(call), WANT, { { addr = "7c:c6:b6:00:00:31" } }), "not heard")
 local adds = #callsOf("BTHome.AddDevice")
 T.eq(
-  "an encrypted one is left to add by hand",
+  "one that encrypts its reports is added too",
   spreadOn(Blu:new(call), WANT, { { addr = WANT, encrypted = true } }),
-  "needs key"
+  "added"
 )
-T.eq("and isn't added", #callsOf("BTHome.AddDevice"), adds)
+T.eq("without a key", callsOf("BTHome.AddDevice")[adds + 1].params.config.key, nil)
+T.eq("and no answer says a key is needed", Protocol.SPREAD_RESULTS["needs key"], nil)
 local stopping = Blu:new(call)
 local stoppedAs
 stopping:spread(WANT):next(function(r)
@@ -517,6 +511,105 @@ answers["BTHome.StartDeviceDiscovery"] = { code = 404, message = "No handler for
 T.eq("a Shelly with no BLU gateway", spreadOn(Blu:new(call), WANT), "can't host")
 answers["BTHome.StartDeviceDiscovery"] = { code = -114, message = "bluetooth_disabled" }
 T.eq("another refusal to look", spreadOn(Blu:new(call), WANT), "failed")
+
+T.section("what a Shelly says of a device's key")
+local KEYED, SECRET = "7c:c6:b6:00:00:40", "00112233445566778899aabbccddeeff"
+companions[9040] = KEYED
+project()
+local replaced = {}
+local keys = Blu:new(call, 555, function(key, status)
+  replaced[#replaced + 1] = { key = key, status = status }
+end)
+local keyConfig = { ["bthomedevice:240"] = { id = 240, addr = KEYED, name = "Tough" } }
+-- As a 2PM Gen4 showed a device that encrypts its reports and that it has no key for.
+local unread = { id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 100 }
+local function lastState()
+  local states = toldTo(9040, Protocol.STATE)
+  return states[#states] and states[#states].body
+end
+told = {}
+keys:sync(keyConfig, { ["bthomedevice:240"] = unread })
+T.eq("one it can't read for want of a key is told as unreadable", lastState().unreadable, true)
+T.eq("with no key on the Shelly", lastState().keyed, false)
+T.eq("when the Shelly last heard it", lastState().heard, 100)
+T.eq("and no battery, as the Shelly has none to give", lastState().battery, nil)
+told = {}
+keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, battery = 94, key = false } })
+T.eq("a plain device isn't", lastState().unreadable, false)
+T.eq("though the Shelly has no key for it either", lastState().keyed, false)
+told = {}
+keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, errors = { "parse_failed" } } })
+T.eq("another error isn't a missing key", lastState().unreadable, false)
+T.eq("a Shelly that doesn't say whether it has a key is told as not saying", lastState().keyed, nil)
+told = {}
+keys:changed("bthomedevice:240", unread)
+T.eq("an error that comes in a report is told", lastState() and lastState().unreadable, true)
+
+T.section("a device the Shelly can't read is read whole at each report")
+calls, told, replaced = {}, {}, {}
+answers["BTHomeDevice.GetStatus"] =
+  { id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 130 }
+keys:changed("bthomedevice:240", { id = 240, rssi = -53, last_updated_ts = 130 })
+T.eq("the report itself is not taken for what the Shelly reads", #callsOf("BTHomeDevice.GetStatus"), 1)
+T.eq("heard again and still unreadable is told, with when", lastState() and lastState().heard, 130)
+T.eq("the whole status takes the place of the one held", Select(replaced, 1, "key"), "bthomedevice:240")
+calls, told = {}, {}
+keys:changed("bthomedevice:240", { id = 240, rssi = -53, last_updated_ts = 130 })
+T.eq("the same again is read", #callsOf("BTHomeDevice.GetStatus"), 1)
+T.eq("and tells nothing new", #told, 0)
+calls, told = {}, {}
+answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = true, last_updated_ts = 140 }
+keys:changed("bthomedevice:240", { id = 240, last_updated_ts = 140 })
+T.eq("once the Shelly reads it, it is told as readable", lastState() and lastState().unreadable, false)
+T.eq("with a key", lastState().keyed, true)
+T.eq("and its battery", lastState().battery, 93)
+T.eq("and what it reports is asked for", #callsOf("BTHomeDevice.GetKnownObjects"), 1)
+calls, told = {}, {}
+keys:changed("bthomedevice:240", { id = 240, rssi = -50, key = true, last_updated_ts = 150 })
+T.eq("one it reads isn't read whole again", #callsOf("BTHomeDevice.GetStatus"), 0)
+T.eq("nor told for being heard", #told, 0)
+
+T.section("a Shelly BLU gives its device's key")
+printed = {}
+calls, told = {}, {}
+answers["BTHomeDevice.SetConfig"] = { restart_required = false }
+answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = false, last_updated_ts = 150 }
+keys:changed("bthomedevice:240", { id = 240, rssi = -50, key = false, last_updated_ts = 150 })
+calls, told = {}, {}
+answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = true, last_updated_ts = 150 }
+T.truthy("a Shelly that has the device takes it", keys:key({ addr = KEYED:upper(), key = SECRET:upper() }))
+local set = callsOf("BTHomeDevice.SetConfig")[1]
+T.eq("for that device", set and set.params.id, 240)
+T.eq("as lowercase hex", set and set.params.config.key, SECRET)
+T.eq("then reads the device again", #callsOf("BTHomeDevice.GetStatus"), 1)
+T.eq("and tells its Shelly BLU it has a key", lastState() and lastState().keyed, true)
+local logged = false
+for _, line in ipairs(printed) do
+  logged = logged or line:lower():find(SECRET, 1, true) ~= nil
+end
+T.falsy("the key is never logged", logged)
+calls = {}
+T.truthy("no key has it forget the one it had", keys:key({ addr = KEYED }))
+T.eq("sent as null", callsOf("BTHomeDevice.SetConfig")[1].params.config.key, require("shelly.rpc").NULL)
+calls = {}
+T.falsy("a Shelly without the device does nothing", keys:key({ addr = "7c:c6:b6:00:00:41", key = SECRET }))
+T.falsy("nor does one given something that isn't a key", keys:key({ addr = KEYED, key = "0011" }))
+T.eq("so the Shelly is asked nothing", #calls, 0)
+answers["BTHomeDevice.SetConfig"] = { code = -103, message = "Invalid key" }
+calls, told = {}, {}
+keys:key({ addr = KEYED, key = SECRET })
+T.eq("a key the Shelly refuses isn't followed by a read", #callsOf("BTHomeDevice.GetStatus"), 0)
+T.eq("and tells nothing", #told, 0)
+
+T.section("what makes a key")
+T.eq("32 hex digits, in lower case", Protocol.keyOf("00112233445566778899AABBCCDDEEFF"), SECRET)
+T.eq("with spaces dropped", Protocol.keyOf(" 00112233 44556677\t8899aabb ccddeeff\n"), SECRET)
+T.eq("not fewer", Protocol.keyOf("0011223344556677"), nil)
+T.eq("not more", Protocol.keyOf(SECRET .. "00"), nil)
+T.eq("not other characters", Protocol.keyOf("0011223344556677889g9aabbccddeeff"), nil)
+T.eq("not six digits", Protocol.keyOf("123456"), nil)
+T.eq("not nothing", Protocol.keyOf(""), nil)
+T.eq("not another type", Protocol.keyOf(123), nil)
 
 print = realPrint
 T.section("sends")

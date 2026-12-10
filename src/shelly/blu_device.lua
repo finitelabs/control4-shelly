@@ -17,6 +17,12 @@
 --- button's tap and hold. Several Shellys can hear one press, so each press is acted on once: a report naming a packet
 --- already acted on is dropped, and so is the same press from another Shelly within PRESS_WINDOW_MS when either report
 --- names no packet; two that name different packets are two presses. Readings take the latest report from any Shelly.
+---
+--- A device that encrypts its reports is read only by a Shelly that has its key. The key is kept here, for the one
+--- device, and given to each Shelly that has the device and says it lacks one or can't read it: once for each key,
+--- until that Shelly reads the device. A Shelly that still can't read the device at the next report it hears after
+--- taking the key has one that doesn't fit. What a Shelly that can't read the device says of its battery and readings
+--- is from before, and isn't shown as new.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -46,6 +52,12 @@ require("lib.utils")
 --- @class BluHost
 --- @field name string
 --- @field rssi number|nil
+--- @field keyed boolean|nil Whether its Shelly has a key for the device; nil when it doesn't say.
+--- @field unreadable boolean|nil Whether its Shelly can't read the device's reports.
+--- @field heard integer|nil When its Shelly last heard the device, as that Shelly counts time.
+--- @field sent boolean|nil Whether it was given the key held now and hasn't read the device since.
+--- @field sentHeard integer|nil What `heard` was when it was given the key.
+--- @field bad boolean|nil Whether it heard the device again with the key and still couldn't read it.
 
 --- @class ShellyBluDevice
 --- @field addr string|nil Its Bluetooth address, lowercase.
@@ -56,6 +68,8 @@ require("lib.utils")
 --- @field battery number|nil
 --- @field batteryLow boolean|nil
 --- @field recent table[] The presses acted on lately, newest last.
+--- @field key string|nil The device's key, as 32 hex digits, for one that encrypts its reports.
+--- @field onKey fun(host: integer, key: string)|nil Gives one Shelly driver the key.
 local BluDevice = {}
 BluDevice.__index = BluDevice
 
@@ -462,19 +476,82 @@ function BluDevice:_heard(body)
   return host
 end
 
+--- Hold the device's key, or none. Every Shelly that has the device is taken as given it: the driver sends it to
+--- them all.
+--- @param key string|nil 32 hex digits.
+function BluDevice:setKey(key)
+  self.key = key
+  for _, entry in pairs(self.hosts) do
+    entry.sent = key ~= nil or nil
+    entry.sentHeard = entry.heard
+    entry.bad = nil
+  end
+end
+
+--- What the device's key still wants, when a Shelly can't read the device.
+--- @return string|nil need "needed" with no key held, "bad" when a Shelly heard the device again with the key and
+--- still can't read it, "waiting" until one has; nil while every Shelly reads it.
+function BluDevice:keyNeed()
+  local unreadable, bad = false, false
+  for _, entry in pairs(self.hosts) do
+    unreadable = unreadable or entry.unreadable == true
+    bad = bad or entry.bad == true
+  end
+  if not unreadable then
+    return nil
+  end
+  if not self.key then
+    return "needed"
+  end
+  return bad and "bad" or "waiting"
+end
+
+--- Take what a Shelly says of the device's key, and give that Shelly the key when it lacks one.
+--- @param host integer
+--- @param body BluState
+function BluDevice:_keyed(host, body)
+  local entry = self.hosts[host]
+  entry.keyed = nil
+  if type(body.keyed) == "boolean" then
+    entry.keyed = body.keyed
+  end
+  entry.unreadable = body.unreadable == true
+  entry.heard = tointeger(body.heard)
+  if not entry.unreadable and entry.keyed ~= false then
+    entry.sent, entry.sentHeard, entry.bad = nil, nil, nil
+    return
+  end
+  if not self.key then
+    return
+  end
+  if not entry.sent then
+    entry.sent, entry.sentHeard, entry.bad = true, entry.heard, nil
+    if self.onKey then
+      self.onKey(host, self.key)
+    end
+  elseif entry.unreadable and entry.keyed ~= false and (entry.heard == nil or entry.heard ~= entry.sentHeard) then
+    -- It has the key and heard the device since, or doesn't say when it heard it.
+    entry.bad = true
+  end
+end
+
 --- What a Shelly last heard of the device.
 --- @param body BluState
 function BluDevice:state(body)
-  if not self:_heard(body) then
+  local host = self:_heard(body)
+  if not host then
     return
   end
+  self:_keyed(host, body)
   for _, idx in ipairs(type(body.buttons) == "table" and body.buttons or {}) do
     if tointeger(idx) then
       self:_button(tointeger(idx))
     end
   end
-  self:_battery(body.battery)
-  self:_readings(body.readings)
+  if body.unreadable ~= true then
+    self:_battery(body.battery)
+    self:_readings(body.readings)
+  end
   self:_save()
 end
 

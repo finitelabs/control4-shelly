@@ -225,7 +225,9 @@ local shades = Shades:new(call, isConnected)
 local thermostats = Thermostats:new(call, isConnected)
 local sensors = Sensors:new()
 local floodSettings = FloodSettings:new(call, isConnected)
-local blu = Blu:new(call)
+local blu = Blu:new(call, nil, function(key, status)
+  driver.connection:apply("NotifyFullStatus", { [key] = status })
+end)
 local bluList = BluList:new(blu)
 local meters = Meters:new()
 local gas = Gas:new()
@@ -1080,8 +1082,7 @@ local function scanForBlu()
   end
 end
 
---- Picking a found BLU device adds it to the Shelly, with BLU Key for one that encrypts its reports; picking one the
---- Shelly has removes it.
+--- Picking a found BLU device adds it to the Shelly; picking one the Shelly has removes it.
 function OPC.BLU_Device(propertyValue)
   log:trace("OPC.BLU_Device('%s')", propertyValue)
   if not gInitialized or IsEmpty(propertyValue) or propertyValue == SELECT_OPTION then
@@ -1121,22 +1122,17 @@ function OPC.BLU_Device(propertyValue)
     return
   end
   --#endif
-  -- The key is for this one device: it doesn't stay for the next, added or not.
-  local bluKey = found.encrypted and Properties[BluList.KEY] or nil
-  UpdateProperty(BluList.KEY, "")
-  blu:add(found, bluKey):next(function(key)
+  blu:add(found):next(function(key)
     log:print("Added %s as %s", Blu.itemOf(found), tostring(key))
+    if found.encrypted then
+      log:print("It encrypts its reports: type its key in BLU Key on its Shelly BLU, so the Shelly can read them")
+    end
     bluList:show(blu.found)
     driver.connection:reloadConfig()
     driver.connection:refresh()
   end, function(reason)
     log:print("%s", tostring(reason))
   end)
-end
-
-OPC.suppressDebug[BluList.KEY] = true
-function OPC.BLU_Key(propertyValue)
-  log:trace("OPC.BLU_Key('%s')", not IsEmpty(propertyValue) and "****" or "")
 end
 
 --- Set up every group whose device has parts, on asking. Setup also runs on its own after each sync, so this is for
@@ -1219,6 +1215,14 @@ EC[BluProtocol.SPREAD] = function(params)
     bluList:showScanning()
     log:print("Looking for the BLU device %s for %d seconds, as its Shelly BLU asked", addr, Blu.SCAN_SECONDS)
   end
+end
+
+--- A Shelly BLU gives its device's key, or takes it back. Never logged: the message is the key.
+EC.suppressDebug[BluProtocol.KEY] = true
+EC[BluProtocol.KEY] = function(params)
+  local body = BluProtocol.read(params)
+  log:trace("EC.%s(%s)", BluProtocol.KEY, tostring(Select(body, "addr")))
+  blu:key(body)
 end
 
 --- Another Shelly driver asks this one to bind its Shelly BLU for a device.

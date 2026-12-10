@@ -1,6 +1,7 @@
 --- Shelly BLU: one BLU (Bluetooth) device, such as a BLU Button or BLU Door/Window, keyed by its Bluetooth address.
 --- Every Shelly driver whose Shelly hosts the device reports it here (shelly.blu_protocol); what it shows is
---- shelly.blu_device's.
+--- shelly.blu_device's. For a device that encrypts its reports, BLU Key holds its key, which every Shelly that has the
+--- device is given.
 
 require("lib.utils")
 require("drivers-common-public.global.handlers")
@@ -31,6 +32,10 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- @type integer|nil
 local gDuplicateOf = nil
 
+--- The key of a device that encrypts its reports, and what Driver Status says of one typed that isn't a key.
+local BLU_KEY = "BLU Key"
+local KEY_REFUSED = "BLU Key must be 32 hex characters; it was cleared"
+
 local DEVICE_ACTIONS = "Device Specific Actions"
 local SELECT_OPTION = "(Select)"
 local SPREAD_ACTION = "Add to Shellys in Range"
@@ -59,6 +64,12 @@ local function showStatus()
       "Another Shelly BLU (%s) is this device; remove this one",
       C4:GetDeviceDisplayName(gDuplicateOf) or tostring(gDuplicateOf)
     )
+  elseif device:keyNeed() == "needed" then
+    status = "Needs its key: the device encrypts its reports; type its key in BLU Key"
+  elseif device:keyNeed() == "bad" then
+    status = "The key in BLU Key does not fit the device"
+  elseif device:keyNeed() == "waiting" then
+    status = "Waiting for the device's next report to check its key"
   elseif device:online() then
     status = "Online"
   else
@@ -74,6 +85,16 @@ device.onHost = function(_, rssi)
   UpdateProperty("Heard By", device:heardBy())
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end
+
+--- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log.
+--- @param host integer
+--- @param key string|nil
+local function sendKey(host, key)
+  if device.addr then
+    Protocol.send(host, Protocol.KEY, { addr = device.addr, key = key, device = tointeger(C4:GetDeviceID()) }, true)
+  end
+end
+device.onKey = sendKey
 
 --- Ask every Shelly driver for the device.
 local function askHosts()
@@ -299,6 +320,35 @@ function OPC.Log_Mode(propertyValue)
   OnPropertyChanged("Log Level")
 end
 
+--- The device's key, for one that encrypts its reports. Never logged. One that isn't 32 hex characters is cleared.
+--- A change goes to every Shelly driver, so each Shelly that has the device takes the key or forgets it; at a start
+--- the key is only taken up, and a Shelly that lacks it is given it when it reports the device.
+OPC.suppressDebug[BLU_KEY] = true
+function OPC.BLU_Key(propertyValue)
+  log:trace("OPC.BLU_Key('%s')", not IsEmpty(propertyValue) and "****" or "")
+  local key = Protocol.keyOf(propertyValue)
+  local refused = key == nil and type(propertyValue) == "string" and propertyValue:match("%S") ~= nil
+  if refused then
+    log:warn("BLU Key must be 32 hex characters, as the device's key is; cleared it")
+    UpdateProperty(BLU_KEY, "")
+  end
+  if key ~= device.key then
+    device:setKey(key)
+    if gInitialized then
+      log:print(
+        key and "Giving the device's key to every Shelly that has it" or "Every Shelly forgets the device's key"
+      )
+      for id in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
+        sendKey(tointeger(id), key)
+      end
+      showStatus()
+    end
+  end
+  if refused and gInitialized then
+    UpdateProperty("Driver Status", KEY_REFUSED)
+  end
+end
+
 function OPC.Device_Specific_Actions(propertyValue)
   log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
   if not gInitialized or propertyValue ~= SPREAD_ACTION then
@@ -321,6 +371,7 @@ EC[Protocol.STATE] = function(params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:state(body)
+    showStatus()
   end
 end
 

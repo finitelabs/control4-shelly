@@ -1,6 +1,7 @@
 -- Tests for drivers/shelly/driver.lua's BLU wiring: a connection and a Shelly BLU set up for each BLU device on sync,
--- what the Shelly hears sent to that Shelly BLU, BLU Device scanning, adding what the Shelly found and removing what it has, the key
--- kept out of the log, and the Shelly BLUs told when the driver goes.
+-- what the Shelly hears sent to that Shelly BLU, BLU Device scanning, adding what the Shelly found and removing what
+-- it has, a device's key taken from its Shelly BLU and kept out of the log, and the Shelly BLUs told when the driver
+-- goes.
 --
 -- Run from the driver root:
 --   make test
@@ -35,6 +36,7 @@ end
 function FakeSocket:Start() end
 function FakeSocket:Send(text)
   self.sent[#self.sent + 1] = JSON:decode(text)
+  self.sent[#self.sent].text = text
 end
 function FakeSocket:delete(onComplete)
   self.deleted = true
@@ -159,7 +161,8 @@ end)
 T.truthy("loads and starts", ok, err)
 T.eq("BLU Device hidden until the Shelly says it can host", attribs["BLU Device"], 1)
 T.eq("and offers Scan from the start", lists["BLU Device"], "(Select), --  Scan")
-T.eq("and BLU Key", attribs["BLU Key"], 1)
+T.eq("no BLU Key on the Shelly driver: a device's key is its Shelly BLU's", Properties["BLU Key"], nil)
+T.eq("so none is shown or hidden", attribs["BLU Key"], nil)
 
 local s = sockets[#sockets]
 local function sync(config, status)
@@ -201,7 +204,6 @@ T.eq("a connection for each BLU device", hall and hall.displayName, "Hall")
 T.eq("named as the Shelly names it", door and door.displayName, "Back Door")
 T.eq("no BLU variables on the Shelly driver", Variables["BLU_1_BATTERY"], nil)
 T.eq("a Shelly with BTHome shows BLU Device", attribs["BLU Device"], 0)
-T.eq("and BLU Key", attribs["BLU Key"], 0)
 
 T.section("BLU setup")
 local blus
@@ -261,6 +263,79 @@ told = {}
 ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION }) })
 T.eq("is told the device", #toldTo(COMPANION, Protocol.STATE), 1)
 
+T.section("a Shelly BLU gives its device's key")
+local secret = "0123456789abcdef0123456789abcdef"
+local function keyed(addr, key)
+  ExecuteCommand(Protocol.KEY, { body = SerializeSafe({ addr = addr, key = key, device = COMPANION }) })
+end
+printed = {}
+told = {}
+local sets = #s:calls("BTHomeDevice.SetConfig")
+DEBUGPRINT = true
+keyed(HALL, secret)
+DEBUGPRINT = false
+local set = s:calls("BTHomeDevice.SetConfig")[sets + 1]
+T.eq("the Shelly is given it for that device", set and set.params.id, 200)
+T.eq("as the device's key", set and set.params.config.key, secret)
+T.eq("nothing is told before the Shelly answers", #toldTo(COMPANION, Protocol.STATE), 0)
+s:answer("BTHomeDevice.SetConfig", { restart_required = false })
+local reads = s:calls("BTHomeDevice.GetStatus")
+T.eq("then the device is read again", reads[#reads] and reads[#reads].params.id, 200)
+s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 90, key = true, last_updated_ts = 50 })
+T.eq("and its Shelly BLU told the Shelly has a key", Select(toldTo(COMPANION, Protocol.STATE), 1, "keyed"), true)
+T.falsy("the key is never logged, at the fullest log level", said(secret))
+T.falsy("nor in any other case", said(secret:upper()))
+T.falsy("nor the message that carried it", said(SerializeSafe({ addr = HALL, key = secret, device = COMPANION })))
+T.truthy("the command is named with its address only", said("EC." .. Protocol.KEY .. "(" .. HALL .. ")"))
+T.truthy(
+  "while other commands are still shown",
+  (function()
+    printed = {}
+    DEBUGPRINT = true
+    ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = "02:00:00:00:b0:98", device = COMPANION }) })
+    DEBUGPRINT = false
+    return said("ExecuteCommand: " .. Protocol.ASK)
+  end)()
+)
+sets = #s:calls("BTHomeDevice.SetConfig")
+keyed(HALL, nil)
+set = s:calls("BTHomeDevice.SetConfig")[sets + 1]
+T.truthy("no key has the Shelly forget it", set and set.text:find('"key":null', 1, true))
+s:answer("BTHomeDevice.SetConfig", { restart_required = false })
+s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 90, key = false, last_updated_ts = 50 })
+sets = #s:calls("BTHomeDevice.SetConfig")
+keyed("02:00:00:00:b0:99", secret)
+T.eq("a key for a device this Shelly doesn't have is left alone", #s:calls("BTHomeDevice.SetConfig"), sets)
+keyed(HALL, "not a key")
+T.eq("and so is one that isn't a key", #s:calls("BTHomeDevice.SetConfig"), sets)
+
+T.section("a device the Shelly can't read")
+told = {}
+s:notify("NotifyStatus", {
+  ["bthomedevice:200"] = { id = 200, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 60 },
+})
+local unread = toldTo(COMPANION, Protocol.STATE)[1]
+T.eq("is told to its Shelly BLU as unreadable", unread and unread.unreadable, true)
+T.eq("with no key on the Shelly", unread and unread.keyed, false)
+T.eq("and when the Shelly heard it", unread and unread.heard, 60)
+told = {}
+local objects = #s:calls("BTHomeDevice.GetKnownObjects")
+reads = #s:calls("BTHomeDevice.GetStatus")
+-- The Shelly's next report lists only what changed, so nothing in it says the error went.
+s:notify("NotifyStatus", { ["bthomedevice:200"] = { id = 200, rssi = -53, key = true, last_updated_ts = 61 } })
+T.eq("its next report has the driver read it whole", #s:calls("BTHomeDevice.GetStatus"), reads + 1)
+T.eq("and tells nothing by itself", #toldTo(COMPANION, Protocol.STATE), 0)
+s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -53, battery = 90, key = true, last_updated_ts = 61 })
+local readNow = toldTo(COMPANION, Protocol.STATE)[1]
+T.eq("which shows the Shelly reads it now", readNow and readNow.unreadable, false)
+T.eq("with its key", readNow and readNow.keyed, true)
+T.eq("and what the device reports is asked for again", #s:calls("BTHomeDevice.GetKnownObjects"), objects + 1)
+told = {}
+s:notify("NotifyStatus", { ["bthomedevice:200"] = { id = 200, battery = 80 } })
+local later = toldTo(COMPANION, Protocol.STATE)[1]
+T.eq("a later report doesn't bring the old error back", later and later.unreadable, false)
+T.eq("and is told as any other", later and later.battery, 80)
+
 T.section("Scan in BLU Device")
 OPC.BLU_Device(" --  Scan")
 local start = s:calls("BTHome.StartDeviceDiscovery")[1]
@@ -295,34 +370,25 @@ T.eq(
 T.truthy("and says so", said("Found 2 BLU device(s)"))
 
 T.section("BLU Device")
-Properties["BLU Key"] = ""
-OPC.BLU_Device("[  ] SBHT-003C (02:00:00:00:b0:04) encrypted")
-T.eq("an encrypted one isn't added without its key", #s:calls("BTHome.AddDevice"), 0)
-T.truthy("and says where to type it", said("type its key from the Shelly app in BLU Key"))
-local secret = "0123456789abcdef0123456789abcdef"
 printed = {}
-Properties["BLU Key"] = secret
-OnPropertyChanged("BLU Key")
 OPC.BLU_Device("[  ] SBHT-003C (02:00:00:00:b0:04) encrypted")
 local add = s:calls("BTHome.AddDevice")[1]
-T.eq("adds it with its key", add and add.params.config.key, secret)
+T.eq("one that encrypts its reports is added like any other", add and add.params.config.addr, "02:00:00:00:b0:04")
+T.eq("with no key", add and add.params.config.key, nil)
 local reloads = #s:calls("Shelly.GetConfig")
 s:answer("BTHome.AddDevice", { added = "bthomedevice:202" })
 T.truthy("says it's added", said("Added SBHT-003C"))
-T.eq("clears the key", shown["BLU Key"], "")
+T.truthy("and where its key is typed", said("BLU Key on its Shelly BLU"))
 T.eq(
   "drops it from the list",
   lists["BLU Device"],
   "(Select), --  Scan,[X] Back Door (02:00:00:00:b0:02),[X] Hall (02:00:00:00:b0:01),[  ] SBMO-003Z (02:00:00:00:b0:03)"
 )
 T.eq("and reads the Shelly's settings again", #s:calls("Shelly.GetConfig"), reloads + 1)
-T.falsy("the key is never logged", said(secret))
-shown["BLU Key"] = nil
-Properties["BLU Key"] = secret
+printed = {}
 OPC.BLU_Device("[  ] SBMO-003Z (02:00:00:00:b0:03)")
-T.eq("a key left there is cleared when one that doesn't encrypt is picked", shown["BLU Key"], "")
 local plain = s:calls("BTHome.AddDevice")[2]
-T.eq("which is added without it", plain and plain.params.config.key, nil)
+T.eq("one that doesn't encrypt is added the same way", plain and plain.params.config.key, nil)
 s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
 OPC.BLU_Device(" --  Scan")
 s:answer("BTHome.StartDeviceDiscovery", JSON.null)
@@ -337,12 +403,10 @@ s:notify("NotifyEvent", {
   },
 })
 printed = {}
-shown["BLU Key"] = nil
-Properties["BLU Key"] = secret
 OPC.BLU_Device("[  ] SBBT-002C (02:00:00:00:b0:05) encrypted")
 s:answer("BTHome.AddDevice", nil, { code = -103, message = "Too many devices" })
 T.truthy("an add that fails says why", said("Too many devices"))
-T.eq("and clears the key too", shown["BLU Key"], "")
+T.falsy("and says nothing of a key for a device it didn't add", said("BLU Key"))
 
 T.section("Scan, Stop Scan and Abort Scan in BLU Device")
 local scans = #s:calls("BTHome.StartDeviceDiscovery")
