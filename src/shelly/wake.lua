@@ -11,7 +11,7 @@
 -- which the listener asks of every report.
 
 --- Apps that always run on batteries.
-local BATTERY_APPS = { HTG3 = true, FloodSG4 = true }
+local BATTERY_APPS = { HTG3 = true, FloodSensorG4 = true }
 
 --- Webhooks a battery Shelly keeps.
 local BATTERY_HOOK_LIMIT = 10
