@@ -10,13 +10,12 @@ A profile may say a device has no CoIoT settings (coiot: false, as the Plug), th
 some turns (relay_turns, as the 3EM's on and off), that its lights take no fade (no_transition) or answer
 only at /light (light_routes_only, as the first RGBW).
 
-A dimmer whose /settings has calibrated learns its load when asked with /settings?calibrate=1. A Dimmer 2 on
-firmware 1.14.0 took 125 seconds: /status showed calib_running 1 at once with calib_progress 0, which stayed 0
-for about ten seconds and then went from 50 up to 93; then in one step calibrated was true, calib_progress 100
-and calib_running 0, and the light was off at brightness 10. /status shows of this only the fields the profile
-gives it: all four on a Dimmer 2, calib_progress alone on a Dimmer. calibrate=0 forgets the calibration and
-calibrate_cancel=1 stops one that runs; neither was seen on a device, nor was a run on a calibrated one, which
-here forgets what was learned as it starts.
+A device whose /settings has calibrated, as the Dimmer 2's does, learns its load when asked with
+/settings?calibrate=1. A run lasts 125 seconds. /status shows calib_running 1 from a second after the request,
+with calib_progress 0 until ten seconds in and then rising from 50 to 93. As the run ends, calibrated is true,
+calib_progress 100 and calib_running 0 in one step, and the light is off at brightness 10. calibrate=0 forgets
+the calibration, calibrate_cancel=1 stops a run, and a run on a calibrated device forgets what was learned as it
+starts; those three are the mock's own reading of the parameters, not behaviour taken from a device.
 
 A battery device (the H&T, Flood, Door/Window, Smoke and Button1) sleeps and answers nothing while it does. It
 wakes on a change, calls the URLs of each enabled action the change stands for, then sleeps again. Its
@@ -194,16 +193,17 @@ class Gen1Device:
                 self._changed()
         return None
 
-    # How long a dimmer takes to learn its load, how long it shows no progress first, and the progress it
-    # shows from then until it ends.
+    # How long a dimmer takes to learn its load, how long after the request /status shows it running, how
+    # long it shows no progress, and the progress it shows from then until it ends.
     CALIBRATE_S = 125.0
+    CALIBRATE_START_S = 1.0
     CALIBRATE_QUIET_S = 10.0
     CALIBRATE_PROGRESS = (50, 93)
     # The level a calibration leaves the light at, off.
     CALIBRATED_BRIGHTNESS = 10
 
     def _calibration(self):
-        """What /status says of the calibration, on a model whose /status has each field."""
+        """What /status says of the calibration, in each of these fields the profile's /status has."""
         if self.calibrate_at is None:
             progress = 100 if self.calibrated else 0
             return {
@@ -212,7 +212,8 @@ class Gen1Device:
                 "calib_status": 0,
                 "calib_running": 0,
             }
-        shown = self.clock() - self.calibrate_at - self.CALIBRATE_QUIET_S
+        since = self.clock() - self.calibrate_at
+        shown = since - self.CALIBRATE_QUIET_S
         progress = 0
         if shown >= 0:
             first, last = self.CALIBRATE_PROGRESS
@@ -222,7 +223,7 @@ class Gen1Device:
             "calibrated": False,
             "calib_progress": progress,
             "calib_status": 0,
-            "calib_running": 1,
+            "calib_running": 1 if since >= self.CALIBRATE_START_S else 0,
         }
 
     def _settle_calibration(self):

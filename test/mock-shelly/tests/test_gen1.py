@@ -143,8 +143,11 @@ async def test_dimmer2_learns_its_load(mock, clock):
     assert (await (await client.get("/settings")).json())["calibrated"] is False
     settings = await (await client.get("/settings?calibrate=1")).json()
     assert settings["calibrated"] is False
+    # The request is answered before /status shows the run.
+    assert await calibration(client) == (False, 0, 0, 0)
+    clock.advance(1)
     assert await calibration(client) == (False, 0, 0, 1)
-    clock.advance(9)
+    clock.advance(8)
     assert await calibration(client) == (False, 0, 0, 1)
     clock.advance(1)
     assert await calibration(client) == (False, 50, 0, 1)
@@ -192,20 +195,11 @@ async def test_dimmer2_calibration_is_forgotten_and_stopped(mock, clock):
     assert await calibration(client) == (False, 0, 0, 0)
 
 
-async def test_dimmer_says_less_of_its_calibration(mock, clock):
-    inst, client = await mock("gen1-dimmer")
-    assert await calibration(client) == (None, 0, None, None)
-    assert (await (await client.get("/settings")).json())["calibrated"] is False
-    await client.get("/settings?calibrate=1")
-    clock.advance(70)
-    assert await calibration(client) == (None, 72, None, None)
-    clock.advance(55)
-    assert await calibration(client) == (None, 100, None, None)
-    assert (await (await client.get("/settings")).json())["calibrated"] is True
-
-
-async def test_a_device_with_no_load_to_learn_ignores_calibrate(mock, clock):
-    inst, client = await mock("gen1-1pm")
+@pytest.mark.parametrize("profile", ["gen1-1pm", "gen1-dimmer"])
+async def test_a_device_whose_settings_say_nothing_of_calibration_ignores_calibrate(
+    mock, clock, profile
+):
+    inst, client = await mock(profile)
     response = await client.get("/settings?calibrate=1")
     assert response.status == 200
     assert "calibrated" not in await response.json()
