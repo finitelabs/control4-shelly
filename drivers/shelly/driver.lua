@@ -91,16 +91,27 @@ local COIOT_DEVICE_PORT = 5683
 local gCoiotPort = nil
 local closeCoiot
 local showDeviceActions
+local lights
 
---- Show Username and CoIoT Peer only for a Gen1 device, the one generation with a login name that can change and
---- with CoIoT.
-local function showGen1()
+--- Apply what the device's saved generation decides. Username and CoIoT Peer show only for a Gen1 device, the one
+--- generation with a login name that can change and with CoIoT. A Gen1 light fades for at most 5 s, which its Shelly
+--- Light offers and times its ramps by, and changes at once on a 0 fade; a later one refuses any fade under 0.5 s.
+local function applyGen()
   local gen1 = persist:get(GEN_PERSIST_KEY) == 1
   SetPropertyVisible("Username", gen1)
   SetPropertyVisible("CoIoT Peer", gen1)
+  lights.maxFadeMs = gen1 and Gen1.MAX_TRANSITION_MS or nil
+  lights.minFadeMs = gen1 and 0 or Lights.MIN_FADE_MS
   if showDeviceActions then
     showDeviceActions()
   end
+end
+
+--- Save the device's generation and apply it, so nothing that follows from it waits for the device to be asked again.
+--- @param gen integer|nil
+local function keepGen(gen)
+  persist:set(GEN_PERSIST_KEY, gen)
+  applyGen()
 end
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
@@ -272,7 +283,7 @@ end, function()
   return connection:isConnected()
 end)
 local inputs = Inputs:new()
-local lights = Lights:new(function(method, params)
+lights = Lights:new(function(method, params)
   return connection:call(method, params)
 end, function()
   return connection:isConnected()
@@ -415,8 +426,7 @@ local callbacks = {
     keepTlsPort(conn.tlsPort)
     local gen = tointeger(Select(conn.info, "gen"))
     if gen and gen ~= persist:get(GEN_PERSIST_KEY) then
-      persist:set(GEN_PERSIST_KEY, gen)
-      showGen1()
+      keepGen(gen)
     end
     showDevice(conn)
     if connected then
@@ -578,12 +588,7 @@ connection = Link:new({
   timerPrefix = "Shelly",
   onStatus = callbacks.onStatus,
   onGen = function(gen)
-    persist:set(GEN_PERSIST_KEY, gen)
-    -- A Gen1 light fades for at most 5 s, which its Shelly Light offers and times its ramps by, and changes at once
-    -- on a 0 fade; a later one refuses any fade under 0.5 s.
-    lights.maxFadeMs = gen == 1 and Gen1.MAX_TRANSITION_MS or nil
-    lights.minFadeMs = gen == 1 and 0 or Lights.MIN_FADE_MS
-    showGen1()
+    keepGen(gen)
     if gen ~= 1 then
       battery:serve(false)
       closeCoiot()
@@ -685,7 +690,7 @@ local function follow(found)
         -- How it answers where it is now, as the search saw it; a plain try that's redirected finds it otherwise.
         keepTlsPort(device.tlsPort or (device.port == 443 and 443 or nil))
       end
-      persist:set(GEN_PERSIST_KEY, device.gen)
+      keepGen(device.gen)
       if device.ip ~= ip then
         log:info("The Shelly answers at %s now; following it", device.ip)
         UpdateProperty("IP Address", device.ip)
@@ -835,7 +840,7 @@ function OnDriverInit()
   thermostats:restore()
   power:hideLevels()
   battery:restore()
-  showGen1()
+  applyGen()
   -- Shown once the device is read, on one that has modes or Zigbee.
   SetPropertyVisible(System.DEVICE_MODE, false)
   SetPropertyVisible(System.ZIGBEE, false)
@@ -1006,8 +1011,7 @@ function OPC.Device(propertyValue)
     persist:delete(MAC_PERSIST_KEY)
   end
   keepTlsPort(device.tlsPort)
-  persist:set(GEN_PERSIST_KEY, device.gen)
-  showGen1()
+  keepGen(device.gen)
   gLost = false
   stopFollowing()
   UpdateProperty("IP Address", device.ip)
