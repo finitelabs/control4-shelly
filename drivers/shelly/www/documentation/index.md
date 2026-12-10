@@ -554,6 +554,32 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 > in the Shelly app. Connections the new mode doesn't have are removed with
 > their bindings.
 
+##### Flood Alarm Mode
+
+Shown only on a Gen2 or later Shelly with a flood sensor. Sets how the sensor
+alarms, with the modes the Shelly app offers.
+
+<div style="font-size: small">
+
+| Mode              | What the Shelly does                                                    |
+| ----------------- | ----------------------------------------------------------------------- |
+| `Flood: Intense`  | Reports water and sounds its alarm often; the Shelly's button mutes it. |
+| `Flood: Normal`   | Reports water and sounds its alarm; the Shelly's button mutes it.       |
+| `Flood: Economic` | Reports water with no sound.                                            |
+| `Rain`            | Reports when water appears and when it clears, with no sound.           |
+
+</div>
+
+A Shelly that sleeps takes a change to this or to
+[Flood Hold Time](#flood-hold-time--0---60-default-0-) at its next wake; see
+[Battery Shellys](#battery-shellys). Until then the property shows the change.
+
+##### Flood Hold Time \[ 0 - 60, default: **_0_** \]
+
+Shown only on a Gen2 or later Shelly with a flood sensor. The seconds water must
+stay, or stay away, before the Shelly reports it. The Shelly takes steps of 5
+seconds, so a typed value goes to the nearest step.
+
 ##### Zigbee (read-only)
 
 Shown only when the Shelly can run Zigbee. Displays `On`, with its network state
@@ -876,6 +902,7 @@ renames its variable, and its events keep their place in programming.
 | Start Gas Self Test                              |                 | Starts a gas sensor's self-test.                                                      |
 | Mute Gas Alarm / Unmute Gas Alarm                |                 | Mutes or unmutes a gas sensor's sounding alarm.                                       |
 | Mute Smoke Alarm                                 |                 | Mutes a smoke sensor's alarm while it sounds, on one that can be muted.               |
+| Set Flood Alarm Mode                             | Mode            | Sets a flood sensor's alarm mode, as [Flood Alarm Mode](#flood-alarm-mode) does.      |
 | Press Virtual Button                             | Button, Press   | Presses a virtual button component: Single, Double, Triple or Long.                   |
 
 </div>

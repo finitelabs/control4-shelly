@@ -168,6 +168,18 @@ do
   local before = #fired
   T.eq("stops listening for webhooks", webhook("c=flood:0&e=alarm"), nil)
   T.eq("fires nothing", #fired, before)
+  local persist = require("lib.persist")
+  ExecuteCommand("Set Flood Alarm Mode", { Mode = "Rain" })
+  T.eq(
+    "the driver knows the Flood's alarm mode",
+    Select(persist:get("ShellyFloodSettings"), "device", "alarm_mode"),
+    "normal"
+  )
+  T.eq(
+    "and the Set Flood Alarm Mode command keeps no change for it",
+    Select(persist:get("ShellyFloodSettings"), "wanted", "alarm_mode"),
+    nil
+  )
 end
 
 T.section("the license comes back")

@@ -23,6 +23,37 @@ async def test_a_flood_alarm_is_pushed(mock, rpc):
     assert note["params"]["flood:0"] == {"alarm": True}
 
 
+async def test_a_flood_sensor_takes_its_four_alarm_modes_and_a_hold_time(mock, rpc):
+    inst, client = await mock("flood-s-gen4")
+    r = await rpc(client)
+    assert (await r.call("Flood.GetConfig", {"id": 0}))["result"] == {
+        "id": 0,
+        "name": None,
+        "alarm_mode": "normal",
+        "report_holdoff": 0,
+    }
+    for mode in ("disabled", "intense", "rain", "normal"):
+        answer = await r.call("Flood.SetConfig", {"id": 0, "config": {"alarm_mode": mode}})
+        assert answer["result"] == {"restart_required": False}
+        await r.note()
+        assert (await r.call("Flood.GetConfig", {"id": 0}))["result"]["alarm_mode"] == mode
+    refused = await r.call("Flood.SetConfig", {"id": 0, "config": {"alarm_mode": "economic"}})
+    assert refused["error"] == {
+        "code": -103,
+        "message": "Invalid argument 'alarm_mode': not supported mode!",
+    }
+    assert (await r.call("Flood.GetConfig", {"id": 0}))["result"]["alarm_mode"] == "normal"
+    both = {"alarm_mode": "rain", "report_holdoff": 30}
+    assert "result" in await r.call("Flood.SetConfig", {"id": 0, "config": both})
+    await r.note()
+    config = (await r.call("Shelly.GetConfig"))["result"]["flood:0"]
+    assert config["alarm_mode"] == "rain" and config["report_holdoff"] == 30
+    for hold in (61, -5, "10", True):
+        refused = await r.call("Flood.SetConfig", {"id": 0, "config": {"report_holdoff": hold}})
+        assert refused["error"]["code"] == -103
+    assert (await r.call("Flood.GetConfig", {"id": 0}))["result"]["report_holdoff"] == 30
+
+
 async def test_a_presence_zone_counts_people(mock, rpc):
     inst, client = await mock("presence-gen4")
     r = await rpc(client)

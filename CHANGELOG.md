@@ -34,7 +34,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
 - Added temperature, humidity, flood, door and window, motion, presence, smoke
-  and gas readings as variables and events, with Battery Low
+  and gas readings as variables and events, with Battery Low, and a flood
+  sensor's alarm mode and hold time from Composer
 - Added support for battery Shellys, which the driver reads each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
   with ramps
