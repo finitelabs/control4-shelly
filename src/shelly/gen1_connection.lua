@@ -661,8 +661,10 @@ function Gen1Connection:call(method, params)
     local id = tointeger(Select(params, "id")) or 0
     local generation = self.generation
     return self:_get("/status"):next(function(raw)
-      -- Taken as any read is, so a later read starts from what this one saw.
-      if generation == self.generation then
+      -- Taken as any read is, so a later read starts from what this one saw. A read already on its way is taken
+      -- when it answers instead: taken after this one it could be the older of the two, and its lower uptime and
+      -- press counts would read as a restart and as presses.
+      if generation == self.generation and not self.reading then
         self:_take(raw)
       end
       return self.status["light:" .. id]

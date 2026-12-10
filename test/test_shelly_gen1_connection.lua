@@ -844,6 +844,53 @@ do
   T.eq("nor told", #h.changes, 0)
 end
 
+T.section("a calibration's read that answers while another read is on its way is left to that read")
+do
+  local h = newHarness()
+  local function dimmer(running, uptime, presses)
+    return {
+      lights = { { ison = false, brightness = 70, source = "input" } },
+      meters = { { power = 0, total = 0, is_valid = true } },
+      inputs = { { input = 0, event = "S", event_cnt = presses }, { input = 0, event = "", event_cnt = 0 } },
+      calibrated = false,
+      calib_progress = 0,
+      calib_status = 0,
+      calib_running = running,
+      uptime = uptime,
+    }
+  end
+  h.conn:configure("192.0.2.28", "")
+  h.answer({ type = "SHDM-2", mac = "02000000B028", fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 })
+  h.answer({ lights = { { name = "Den", btn_type = "one_button" } }, calibrated = false, coiot = { enabled = false } })
+  h.answer(dimmer(1, 100, 0))
+  -- A poll's read goes out, then the calibration's, and the device answers the later one first.
+  h.conn:read()
+  local poll = h.last()
+  h.conn:call("Light.GetStatus", { id = 0 })
+  local asked = h.last()
+  T.truthy("two reads are on their way", poll ~= asked and not poll.done and not asked.done)
+  h.changes, h.events = {}, {}
+  local before = #h.requests
+  asked.done = true
+  asked.d:resolve({ code = 200, body = dimmer(0, 105, 1) })
+  T.eq(
+    "the later read's answer isn't taken ahead of the earlier",
+    h.conn.status["light:0"].calibration,
+    { progress = 0 }
+  )
+  T.eq("so its press isn't told", #h.events, 0)
+  poll.done = true
+  poll.d:resolve({ code = 200, body = dimmer(1, 103, 0) })
+  T.eq("the earlier read is taken when it answers", h.conn.status["light:0"].calibration, { progress = 0 })
+  T.eq("and isn't read as a restart: nothing more is asked of the device", #h.requests, before)
+  T.eq("nor as a press", #h.events, 0)
+  local told = false
+  for _, change in ipairs(h.changes) do
+    told = told or change.key == "light:0"
+  end
+  T.falsy("and the light, unchanged, isn't told", told)
+end
+
 T.section("a device with no load to learn lists no such method")
 do
   local h = newHarness()
