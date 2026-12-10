@@ -108,8 +108,6 @@ local gNames = {}
 --- talking to it.
 local gWrongDevice = false
 
-local startFollowing, stopFollowing, connectDevice
-
 --- Driver Status while another Shelly answers at the driver's address.
 local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
 
@@ -200,40 +198,33 @@ local gConnectionStatus = nil
 --- Whether the device has settings it applies only once restarted.
 local gRestartNeeded = false
 
-local connection
+--- The device's connection and its wake-up, each built after the parts that call it, so they reach it here.
+--- @type { connection: ShellyLink, battery: ShellyBattery }
+local driver = {}
 
-local outputs = Outputs:new(function(method, params)
-  return connection:call(method, params)
-end, function()
-  return connection:isConnected()
-end)
+--- Calls a method on the device.
+--- @param method string
+--- @param params table|nil
+--- @return table answer A promise of the device's answer.
+local function call(method, params)
+  return driver.connection:call(method, params)
+end
+
+--- @return boolean connected Whether the device can be called now.
+local function isConnected()
+  return driver.connection:isConnected()
+end
+
+local outputs = Outputs:new(call, isConnected)
 local inputs = Inputs:new()
-local lights = Lights:new(function(method, params)
-  return connection:call(method, params)
-end, function()
-  return connection:isConnected()
-end, function(key, status)
-  connection:apply("NotifyFullStatus", { [key] = status })
+local lights = Lights:new(call, isConnected, function(key, status)
+  driver.connection:apply("NotifyFullStatus", { [key] = status })
 end)
-local shades = Shades:new(function(method, params)
-  return connection:call(method, params)
-end, function()
-  return connection:isConnected()
-end)
-local thermostats = Thermostats:new(function(method, params)
-  return connection:call(method, params)
-end, function()
-  return connection:isConnected()
-end)
+local shades = Shades:new(call, isConnected)
+local thermostats = Thermostats:new(call, isConnected)
 local sensors = Sensors:new()
-local floodSettings = FloodSettings:new(function(method, params)
-  return connection:call(method, params)
-end, function()
-  return connection:isConnected()
-end)
-local blu = Blu:new(function(method, params)
-  return connection:call(method, params)
-end)
+local floodSettings = FloodSettings:new(call, isConnected)
+local blu = Blu:new(call)
 local bluList = BluList:new(blu)
 local meters = Meters:new()
 local gas = Gas:new()
@@ -243,21 +234,18 @@ local virtuals = Virtuals:new(function(method, params)
     return deferred.new():reject({ message = "no active license" })
   end
   --#endif
-  return connection:call(method, params)
+  return driver.connection:call(method, params)
 end)
-local system = System:new(function(method, params)
-  return connection:call(method, params)
-end, function()
+local system = System:new(call, function()
   C4:FireEventByID(EVENT.FIRMWARE_UPDATE_AVAILABLE)
 end)
 local power = Power:new(function()
   return gInitialized == true
 end)
-local battery
 
 --- List what Device Specific Actions can do for this Shelly now, and hide it when that is nothing.
 local function showDeviceActions()
-  if not battery then
+  if not driver.battery then
     return
   end
   local items = { SELECT_OPTION }
@@ -265,7 +253,7 @@ local function showDeviceActions()
     items[#items + 1] = UPDATE_FIRMWARE_ACTION
   end
   -- The generation is known once the driver has reached its device, which a blank driver hasn't.
-  if not battery.battery and persist:get(GEN_PERSIST_KEY) ~= nil then
+  if not driver.battery.battery and persist:get(GEN_PERSIST_KEY) ~= nil then
     items[#items + 1] = RESTART_ACTION
   end
   if persist:get(GEN_PERSIST_KEY) == 1 then
@@ -315,7 +303,7 @@ local function showDriverStatus(text)
   end
   local shown = gConnectionStatus or Connection.STATUS.CONNECTING
   if gRestartNeeded and (shown == Connection.STATUS.CONNECTED or shown == Connection.STATUS.SLEEPING) then
-    local how = battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
+    local how = driver.battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
     shown = string.format("%s: restart needed (%s to apply)", shown, how)
   end
   UpdateProperty("Driver Status", shown)
@@ -341,233 +329,8 @@ local function showRestartNeeded(needed)
   showDriverStatus()
 end
 
---- The companions the driver gives the device's parts, with the persist key each kind is remembered under.
-local setup = Setup:new({
-  { parts = lights, key = "ShellyLightsSetUp", noun = "light", plural = "lights", Plural = "Lights" },
-  { parts = shades, key = "ShellyShadesSetUp", noun = "shade", plural = "shades", Plural = "Shades" },
-  -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
-  {
-    parts = blu,
-    key = "ShellyBluSetUp",
-    noun = "BLU device",
-    plural = "BLU devices",
-    Plural = "BLU devices",
-    spares = false,
-  },
-  {
-    parts = thermostats,
-    key = "ShellyThermostatsSetUp",
-    noun = "thermostat",
-    plural = "thermostats",
-    Plural = "Thermostats",
-  },
-}, function()
-  return gInitialized
-end)
-
-local coiot = Coiot:new()
-
-local callbacks = {
-  onStatus = function(text, connected)
-    if text == Connection.STATUS.SLEEPING and battery.failure then
-      text = battery.failure
-    end
-    showConnectionStatus(text)
-    if text:find("^Offline") then
-      gLost = true
-      startFollowing()
-    elseif text ~= Connection.STATUS.CONNECTING then
-      -- Connected, or refused for a password: the device answers where it is.
-      gLost = false
-      stopFollowing()
-    end
-  end,
-  onSync = function(conn, connected)
-    local other = learnMac(conn.info)
-    if other then
-      -- The driver's device may have moved, and this one taken its address.
-      log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
-      gWrongDevice = true
-      conn:stop()
-      showConnectionStatus(string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
-      gLost = true
-      startFollowing()
-      return
-    end
-    -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
-    keepTlsPort(conn.tlsPort)
-    local gen = tointeger(Select(conn.info, "gen"))
-    if gen and gen ~= persist:get(GEN_PERSIST_KEY) then
-      keepGen(gen)
-    end
-    showDevice(conn)
-    if connected then
-      showRestartNeeded(Select(conn.status, "sys", "restart_required"))
-    end
-    showSignal(conn.status.wifi)
-    system:sync(conn.info, conn.config, conn.status, connected)
-    outputs:sync(conn.config, conn.status)
-    inputs:sync(conn.config, conn.status)
-    power:sync(conn.config, conn.status)
-    meters:sync(conn.config, conn.status)
-    gas:sync(conn.config, conn.status)
-    sensors:sync(conn.config, conn.status)
-    floodSettings:sync(conn.config)
-    blu:sync(conn.config, conn.status)
-    bluList:show(blu.found)
-    bluList:showProperties(conn.config.bthome ~= nil and not system.zigbee)
-    lights:sync(conn.config, conn.status)
-    if shades:sync(conn.config, conn.status) then
-      setup:removed(shades)
-    end
-    if thermostats:sync(conn.config, conn.status) then
-      setup:removed(thermostats)
-    end
-    setup:due(true)
-    if connected then
-      C4:FireEventByID(EVENT.CONNECTED)
-    end
-    battery:synced(conn, connected)
-    showDeviceActions()
-  end,
-  onChange = function(key, status)
-    if key == "wifi" then
-      showSignal(status)
-    elseif key == "sys" then
-      showRestartNeeded(Select(status, "restart_required"))
-    end
-    system:changed(key, status)
-    outputs:changed(key, status)
-    inputs:changed(key, status)
-    power:changed(key, status)
-    meters:changed(key, status)
-    gas:changed(key, status)
-    sensors:changed(key, status)
-    blu:changed(key, status)
-    lights:changed(key, status)
-    virtuals:changed(key, status)
-    thermostats:changed(key, status)
-    if shades:changed(key, status) then
-      if shades:sync(connection.config, connection.status) then
-        setup:removed(shades)
-      end
-      setup:due(false)
-    end
-  end,
-  onComponents = function(conn)
-    virtuals:sync(conn.components)
-    local kept = {}
-    for _, component in ipairs(conn.components) do
-      kept[#kept + 1] = { key = component.key, config = component.config }
-    end
-    persist:set(COMPONENTS_PERSIST_KEY, { mac = conn.componentsMac, components = kept })
-  end,
-  onEvent = function(event)
-    battery:event(event)
-    if event.event == "config_changed" then
-      if event.component == "sys" and event.restart_required == true then
-        showRestartNeeded(true)
-      end
-      connection:reloadConfig()
-    elseif event.component == "sys" and (event.event == "component_added" or event.event == "component_removed") then
-      connection:loadComponents()
-    elseif not system:event(event) and not blu:event(event) and not virtuals:event(event) then
-      inputs:event(event)
-    end
-  end,
-  onLost = function()
-    UpdateProperty("Encrypted Connection", "No")
-    blu:lost()
-    lights:lost()
-    shades:lost()
-    thermostats:lost()
-    if not gWrongDevice and not battery.battery then
-      C4:FireEventByID(EVENT.LOST_CONNECTION)
-    end
-  end,
-  onHeard = function()
-    thermostats:heard()
-  end,
-}
-
---- @param extra table
---- @return table
-local function withCallbacks(extra)
-  for k, v in pairs(callbacks) do
-    extra[k] = v
-  end
-  return extra
-end
-
-local gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" }))
-local keptComponents = persist:get(COMPONENTS_PERSIST_KEY)
-gen2:restoreComponents(Select(keptComponents, "mac"), Select(keptComponents, "components"))
-
-connection = Link:new({
-  gen2 = gen2,
-  gen1 = Gen1Connection:new(withCallbacks({
-    timerPrefix = "ShellyGen1",
-    coiotPeer = function()
-      return coiot:peer()
-    end,
-    -- The device's MAC before the connection has read it, as after a driver restart.
-    knownMac = function()
-      return persist:get(MAC_PERSIST_KEY)
-    end,
-    onPeer = function(text)
-      UpdateProperty("CoIoT Peer", text)
-    end,
-    actionUrl = function()
-      if not battery:serve(true) then
-        return nil
-      end
-      return battery:base() .. Gen1Connection.ACTION_PATH .. "?k=" .. battery:key()
-    end,
-  })),
-  timerPrefix = "Shelly",
-  onStatus = callbacks.onStatus,
-  onGen = function(gen)
-    keepGen(gen)
-    if gen ~= 1 then
-      battery:serve(false)
-      coiot:close()
-    end
-  end,
-})
-
-battery = Battery:new({
-  connection = connection,
-  owner = C4:GetDeviceID(),
-  controllerAddress = function()
-    return C4:GetControllerNetworkAddress()
-  end,
-  deviceAddress = ipAddress,
-  onFailure = showConnectionStatus,
-  onOther = function(path, params, address)
-    if path ~= Gen1Connection.ACTION_PATH then
-      return false
-    end
-    -- The generation kept, as a call may come at a restart before the connection is set up.
-    if persist:get(GEN_PERSIST_KEY) == 1 then
-      connection.gen1:report(params)
-    end
-    -- A device that sleeps can't be looked for on the network, so a call with the driver's key tells where it is.
-    battery:follow(address)
-    connection:wake()
-    return true
-  end,
-  follow = function(address)
-    -- A host name in IP Address is the installer's, and is kept.
-    local ip = ipAddress()
-    if ip ~= "" and not ip:match("^%d+%.%d+%.%d+%.%d+$") then
-      return
-    end
-    UpdateProperty("IP Address", address)
-    connectDevice()
-  end,
-})
-
-function connectDevice()
+--- Connect to the device at IP Address, as its saved generation and port say to.
+local function connectDevice()
   log:trace("connectDevice()")
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
@@ -576,7 +339,7 @@ function connectDevice()
   end
   --#endif
   gWrongDevice = false
-  connection:configure(
+  driver.connection:configure(
     Properties["IP Address"],
     Properties["Password"],
     persist:get(TLS_PORT_PERSIST_KEY),
@@ -674,7 +437,8 @@ local function refreshDevices()
   end)
 end
 
-function stopFollowing()
+--- Stop looking for the driver's device.
+local function stopFollowing()
   gFollowing = false
   CancelTimer(FOLLOW_TIMER)
 end
@@ -687,7 +451,7 @@ local function followTick()
 end
 
 --- Look for the driver's device now, and again with a growing wait while it cannot be reached.
-function startFollowing()
+local function startFollowing()
   if gFollowing or IsEmpty(persist:get(MAC_PERSIST_KEY)) then
     return
   end
@@ -695,6 +459,232 @@ function startFollowing()
   gFollowDelay = FOLLOW_FIRST_MS
   followTick()
 end
+
+--- The companions the driver gives the device's parts, with the persist key each kind is remembered under.
+local setup = Setup:new({
+  { parts = lights, key = "ShellyLightsSetUp", noun = "light", plural = "lights", Plural = "Lights" },
+  { parts = shades, key = "ShellyShadesSetUp", noun = "shade", plural = "shades", Plural = "Shades" },
+  -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
+  {
+    parts = blu,
+    key = "ShellyBluSetUp",
+    noun = "BLU device",
+    plural = "BLU devices",
+    Plural = "BLU devices",
+    spares = false,
+  },
+  {
+    parts = thermostats,
+    key = "ShellyThermostatsSetUp",
+    noun = "thermostat",
+    plural = "thermostats",
+    Plural = "Thermostats",
+  },
+}, function()
+  return gInitialized
+end)
+
+local coiot = Coiot:new()
+
+local callbacks = {
+  onStatus = function(text, connected)
+    if text == Connection.STATUS.SLEEPING and driver.battery.failure then
+      text = driver.battery.failure
+    end
+    showConnectionStatus(text)
+    if text:find("^Offline") then
+      gLost = true
+      startFollowing()
+    elseif text ~= Connection.STATUS.CONNECTING then
+      -- Connected, or refused for a password: the device answers where it is.
+      gLost = false
+      stopFollowing()
+    end
+  end,
+  onSync = function(conn, connected)
+    local other = learnMac(conn.info)
+    if other then
+      -- The driver's device may have moved, and this one taken its address.
+      log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
+      gWrongDevice = true
+      conn:stop()
+      showConnectionStatus(string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
+      gLost = true
+      startFollowing()
+      return
+    end
+    -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
+    keepTlsPort(conn.tlsPort)
+    local gen = tointeger(Select(conn.info, "gen"))
+    if gen and gen ~= persist:get(GEN_PERSIST_KEY) then
+      keepGen(gen)
+    end
+    showDevice(conn)
+    if connected then
+      showRestartNeeded(Select(conn.status, "sys", "restart_required"))
+    end
+    showSignal(conn.status.wifi)
+    system:sync(conn.info, conn.config, conn.status, connected)
+    outputs:sync(conn.config, conn.status)
+    inputs:sync(conn.config, conn.status)
+    power:sync(conn.config, conn.status)
+    meters:sync(conn.config, conn.status)
+    gas:sync(conn.config, conn.status)
+    sensors:sync(conn.config, conn.status)
+    floodSettings:sync(conn.config)
+    blu:sync(conn.config, conn.status)
+    bluList:show(blu.found)
+    bluList:showProperties(conn.config.bthome ~= nil and not system.zigbee)
+    lights:sync(conn.config, conn.status)
+    if shades:sync(conn.config, conn.status) then
+      setup:removed(shades)
+    end
+    if thermostats:sync(conn.config, conn.status) then
+      setup:removed(thermostats)
+    end
+    setup:due(true)
+    if connected then
+      C4:FireEventByID(EVENT.CONNECTED)
+    end
+    driver.battery:synced(conn, connected)
+    showDeviceActions()
+  end,
+  onChange = function(key, status)
+    if key == "wifi" then
+      showSignal(status)
+    elseif key == "sys" then
+      showRestartNeeded(Select(status, "restart_required"))
+    end
+    system:changed(key, status)
+    outputs:changed(key, status)
+    inputs:changed(key, status)
+    power:changed(key, status)
+    meters:changed(key, status)
+    gas:changed(key, status)
+    sensors:changed(key, status)
+    blu:changed(key, status)
+    lights:changed(key, status)
+    virtuals:changed(key, status)
+    thermostats:changed(key, status)
+    if shades:changed(key, status) then
+      if shades:sync(driver.connection.config, driver.connection.status) then
+        setup:removed(shades)
+      end
+      setup:due(false)
+    end
+  end,
+  onComponents = function(conn)
+    virtuals:sync(conn.components)
+    local kept = {}
+    for _, component in ipairs(conn.components) do
+      kept[#kept + 1] = { key = component.key, config = component.config }
+    end
+    persist:set(COMPONENTS_PERSIST_KEY, { mac = conn.componentsMac, components = kept })
+  end,
+  onEvent = function(event)
+    driver.battery:event(event)
+    if event.event == "config_changed" then
+      if event.component == "sys" and event.restart_required == true then
+        showRestartNeeded(true)
+      end
+      driver.connection:reloadConfig()
+    elseif event.component == "sys" and (event.event == "component_added" or event.event == "component_removed") then
+      driver.connection:loadComponents()
+    elseif not system:event(event) and not blu:event(event) and not virtuals:event(event) then
+      inputs:event(event)
+    end
+  end,
+  onLost = function()
+    UpdateProperty("Encrypted Connection", "No")
+    blu:lost()
+    lights:lost()
+    shades:lost()
+    thermostats:lost()
+    if not gWrongDevice and not driver.battery.battery then
+      C4:FireEventByID(EVENT.LOST_CONNECTION)
+    end
+  end,
+  onHeard = function()
+    thermostats:heard()
+  end,
+}
+
+--- @param extra table
+--- @return table
+local function withCallbacks(extra)
+  for k, v in pairs(callbacks) do
+    extra[k] = v
+  end
+  return extra
+end
+
+local gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" }))
+local keptComponents = persist:get(COMPONENTS_PERSIST_KEY)
+gen2:restoreComponents(Select(keptComponents, "mac"), Select(keptComponents, "components"))
+
+driver.connection = Link:new({
+  gen2 = gen2,
+  gen1 = Gen1Connection:new(withCallbacks({
+    timerPrefix = "ShellyGen1",
+    coiotPeer = function()
+      return coiot:peer()
+    end,
+    -- The device's MAC before the connection has read it, as after a driver restart.
+    knownMac = function()
+      return persist:get(MAC_PERSIST_KEY)
+    end,
+    onPeer = function(text)
+      UpdateProperty("CoIoT Peer", text)
+    end,
+    actionUrl = function()
+      if not driver.battery:serve(true) then
+        return nil
+      end
+      return driver.battery:base() .. Gen1Connection.ACTION_PATH .. "?k=" .. driver.battery:key()
+    end,
+  })),
+  timerPrefix = "Shelly",
+  onStatus = callbacks.onStatus,
+  onGen = function(gen)
+    keepGen(gen)
+    if gen ~= 1 then
+      driver.battery:serve(false)
+      coiot:close()
+    end
+  end,
+})
+
+driver.battery = Battery:new({
+  connection = driver.connection,
+  owner = C4:GetDeviceID(),
+  controllerAddress = function()
+    return C4:GetControllerNetworkAddress()
+  end,
+  deviceAddress = ipAddress,
+  onFailure = showConnectionStatus,
+  onOther = function(path, params, address)
+    if path ~= Gen1Connection.ACTION_PATH then
+      return false
+    end
+    -- The generation kept, as a call may come at a restart before the connection is set up.
+    if persist:get(GEN_PERSIST_KEY) == 1 then
+      driver.connection.gen1:report(params)
+    end
+    -- A device that sleeps can't be looked for on the network, so a call with the driver's key tells where it is.
+    driver.battery:follow(address)
+    driver.connection:wake()
+    return true
+  end,
+  follow = function(address)
+    -- A host name in IP Address is the installer's, and is kept.
+    local ip = ipAddress()
+    if ip ~= "" and not ip:match("^%d+%.%d+%.%d+%.%d+$") then
+      return
+    end
+    UpdateProperty("IP Address", address)
+    connectDevice()
+  end,
+})
 
 --- Connect, and list the Shellys on the network in Device when the driver has no address yet.
 local function start()
@@ -778,7 +768,7 @@ function OnDriverInit()
   shades:restore()
   thermostats:restore()
   power:hideLevels()
-  battery:restore()
+  driver.battery:restore()
   applyGen()
   -- Shown once the device is read, on one that has modes or Zigbee.
   SetPropertyVisible(System.DEVICE_MODE, false)
@@ -789,8 +779,8 @@ function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
   stopFollowing()
   Discovery.stop()
-  connection:stop()
-  battery:stop()
+  driver.connection:stop()
+  driver.battery:stop()
   coiot:close()
 end
 
@@ -822,12 +812,12 @@ function OnDriverLateInit()
   drivercentral:startGate(function(licensed)
     showDriverStatus(licensed and "Online" or drivercentral.UNLICENSED_STATUS)
     if licensed then
-      battery:restore()
+      driver.battery:restore()
       start()
     else
       stopFollowing()
-      connection:stop()
-      battery:stop()
+      driver.connection:stop()
+      driver.battery:stop()
       coiot:close()
     end
   end)
@@ -958,16 +948,16 @@ end
 
 function OPC.Webhook_Port(propertyValue)
   log:trace("OPC.Webhook_Port('%s')", propertyValue)
-  battery:setPort(propertyValue)
+  driver.battery:setPort(propertyValue)
 end
 
 function OnServerStatusChanged(nPort, strStatus)
   log:debug("OnServerStatusChanged(%s, %s)", nPort, strStatus)
-  battery:serverStatus(tonumber(nPort), strStatus)
+  driver.battery:serverStatus(tonumber(nPort), strStatus)
 end
 
 function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
-  battery.listener:connection(nHandle, strStatus)
+  driver.battery.listener:connection(nHandle, strStatus)
 end
 
 function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
@@ -976,10 +966,10 @@ function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
     return
   end
   if coiot:hears(strData, strPort, identifier) then
-    connection.gen1:coiot(strData, strClientAddress)
+    driver.connection.gen1:coiot(strData, strClientAddress)
     return
   end
-  battery.listener:data(nHandle, strData, strClientAddress)
+  driver.battery.listener:data(nHandle, strData, strClientAddress)
 end
 
 --#ifdef DRIVERCENTRAL
@@ -1055,7 +1045,7 @@ local function scanForBlu()
     return
   end
   --#endif
-  if not connection:isConnected() then
+  if not driver.connection:isConnected() then
     log:print("Connect to the Shelly first; it looks for the BLU devices")
     return
   end
@@ -1114,7 +1104,7 @@ function OPC.BLU_Device(propertyValue)
   if hosted then
     blu:remove(hosted):next(function()
       log:print("Removed %s from the Shelly", hosted.name)
-      connection:loadComponents()
+      driver.connection:loadComponents()
     end, function(reason)
       log:print("%s", tostring(reason))
     end)
@@ -1136,8 +1126,8 @@ function OPC.BLU_Device(propertyValue)
   blu:add(found, bluKey):next(function(key)
     log:print("Added %s as %s", Blu.itemOf(found), tostring(key))
     bluList:show(blu.found)
-    connection:reloadConfig()
-    connection:refresh()
+    driver.connection:reloadConfig()
+    driver.connection:refresh()
   end, function(reason)
     log:print("%s", tostring(reason))
   end)
@@ -1161,7 +1151,7 @@ function EC.Set_Up_Connected_Devices()
   if setup:askAll() then
     return
   end
-  if connection:isConnected() then
+  if driver.connection:isConnected() then
     log:print("This Shelly has nothing to set up")
   else
     log:print("Connect to the Shelly first, so the driver knows its parts")
@@ -1207,11 +1197,11 @@ EC[BluProtocol.SPREAD] = function(params)
     return
   end
   --#endif
-  if not connection:isConnected() then
+  if not driver.connection:isConnected() then
     answer("offline")
     return
   end
-  if system.zigbee or Select(connection, "config", "bthome") == nil then
+  if system.zigbee or Select(driver.connection, "config", "bthome") == nil then
     answer("can't host")
     return
   end
@@ -1219,8 +1209,8 @@ EC[BluProtocol.SPREAD] = function(params)
     bluList:show(blu.found)
     if result == "added" then
       log:print("Added the BLU device %s, as its Shelly BLU asked", addr)
-      connection:reloadConfig()
-      connection:refresh()
+      driver.connection:reloadConfig()
+      driver.connection:refresh()
     end
     answer(result)
   end)
@@ -1244,7 +1234,7 @@ function EC.Refresh_Device()
     return
   end
   --#endif
-  connection:refresh()
+  driver.connection:refresh()
 end
 
 --- Whether the driver may act on the device now, saying why not.
@@ -1258,7 +1248,7 @@ local function canAct(doing, whileAsleep)
     return false
   end
   --#endif
-  if not connection:isConnected() and not (whileAsleep and battery.battery) then
+  if not driver.connection:isConnected() and not (whileAsleep and driver.battery.battery) then
     log:print("Not %s: the Shelly isn't connected", doing)
     return false
   end
@@ -1280,9 +1270,9 @@ function TC.SHELLY_CONNECTED(strConditionName, tParams)
   log:trace("TC.SHELLY_CONNECTED(%s, %s)", strConditionName, tParams)
   local test = Select(tParams, "VALUE") == "Connected"
   if Select(tParams, "LOGIC") == "NOT_EQUAL" then
-    return test ~= connection:isConnected()
+    return test ~= driver.connection:isConnected()
   end
-  return test == connection:isConnected()
+  return test == driver.connection:isConnected()
 end
 
 function EC.Restart_Device()
@@ -1306,7 +1296,7 @@ function EC.Gen1_Use_This_Controller_for_Updates()
   log:print(
     "Making this controller the Shelly's CoIoT peer: it stops multicasting, so other systems reading it lose its pushed changes"
   )
-  if not connection.gen1:useForCoiot() then
+  if not driver.connection.gen1:useForCoiot() then
     log:warn("Could not listen for CoIoT, so the Shelly's peer is left as it is")
   end
 end
@@ -1413,7 +1403,7 @@ local function gasCall(doing, method)
     log:warn("Not %s: this Shelly has no gas sensor", doing)
     return
   end
-  connection:call(method, { id = 0 }):next(nil, function(err)
+  driver.connection:call(method, { id = 0 }):next(nil, function(err)
     log:warn("Could not finish %s: %s", doing, tostring(Select(err, "message")))
   end)
 end
@@ -1439,7 +1429,7 @@ function EC.Mute_Smoke_Alarm()
     return
   end
   local ids = {}
-  for key, _ in pairs(Select(connection, "status") or {}) do
+  for key, _ in pairs(Select(driver.connection, "status") or {}) do
     local id = tointeger(key:match("^smoke:(%d+)$"))
     if id then
       ids[#ids + 1] = id
@@ -1451,7 +1441,7 @@ function EC.Mute_Smoke_Alarm()
   end
   table.sort(ids)
   for _, id in ipairs(ids) do
-    connection:call("Smoke.Mute", { id = id }):next(nil, function(err)
+    driver.connection:call("Smoke.Mute", { id = id }):next(nil, function(err)
       log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
     end)
   end
