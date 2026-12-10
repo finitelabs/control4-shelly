@@ -30,7 +30,7 @@ local FloodSettings = require("shelly.flood_settings")
 local Gen1 = require("shelly.gen1")
 local Gen1Connection = require("shelly.gen1_connection")
 local Link = require("shelly.link")
-local companions = require("lib.companions")
+local Setup = require("shelly.setup")
 local Inputs = require("shelly.inputs")
 local Lights = require("shelly.lights")
 local Meters = require("shelly.meters")
@@ -63,13 +63,6 @@ local EVENT = {
   LOST_CONNECTION = 2,
   FIRMWARE_UPDATE_AVAILABLE = 3,
 }
-
---- Persist keys for the lights, shades, thermostats and BLU devices the last full setup of each gave a companion, as
---- their signature() gave them.
-local LIGHTS_SET_UP_KEY = "ShellyLightsSetUp"
-local SHADES_SET_UP_KEY = "ShellyShadesSetUp"
-local BLU_SET_UP_KEY = "ShellyBluSetUp"
-local THERMOSTATS_SET_UP_KEY = "ShellyThermostatsSetUp"
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
@@ -250,9 +243,6 @@ local gConnectionStatus = nil
 local gRestartNeeded = false
 
 local connection
-local setUpDue
-local groupRemoved
-local GROUPS
 
 local outputs = Outputs:new(function(method, params)
   return connection:call(method, params)
@@ -392,6 +382,30 @@ local function showRestartNeeded(needed)
   showDriverStatus()
 end
 
+--- The companions the driver gives the device's parts, with the persist key each kind is remembered under.
+local setup = Setup:new({
+  { parts = lights, key = "ShellyLightsSetUp", noun = "light", plural = "lights", Plural = "Lights" },
+  { parts = shades, key = "ShellyShadesSetUp", noun = "shade", plural = "shades", Plural = "Shades" },
+  -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
+  {
+    parts = blu,
+    key = "ShellyBluSetUp",
+    noun = "BLU device",
+    plural = "BLU devices",
+    Plural = "BLU devices",
+    spares = false,
+  },
+  {
+    parts = thermostats,
+    key = "ShellyThermostatsSetUp",
+    noun = "thermostat",
+    plural = "thermostats",
+    Plural = "Thermostats",
+  },
+}, function()
+  return gInitialized
+end)
+
 local callbacks = {
   onStatus = function(text, connected)
     if text == Connection.STATUS.SLEEPING and battery.failure then
@@ -443,12 +457,12 @@ local callbacks = {
     showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
     lights:sync(conn.config, conn.status)
     if shades:sync(conn.config, conn.status) then
-      groupRemoved(GROUPS[2])
+      setup:removed(shades)
     end
     if thermostats:sync(conn.config, conn.status) then
-      groupRemoved(GROUPS[4])
+      setup:removed(thermostats)
     end
-    setUpDue(true)
+    setup:due(true)
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
@@ -474,9 +488,9 @@ local callbacks = {
     thermostats:changed(key, status)
     if shades:changed(key, status) then
       if shades:sync(connection.config, connection.status) then
-        groupRemoved(GROUPS[2])
+        setup:removed(shades)
       end
-      setUpDue(false)
+      setup:due(false)
     end
   end,
   onComponents = function(conn)
@@ -1254,105 +1268,6 @@ function OPC.BLU_Key(propertyValue)
   log:trace("OPC.BLU_Key('%s')", not IsEmpty(propertyValue) and "****" or "")
 end
 
---- The companions the driver gives the device's parts. Each group is set up once its parts are first known and again
---- when they change, as its signature() tells, and remembered under its key once every part has a companion.
-GROUPS = {
-  { parts = lights, key = LIGHTS_SET_UP_KEY, noun = "light", plural = "lights", Plural = "Lights" },
-  { parts = shades, key = SHADES_SET_UP_KEY, noun = "shade", plural = "shades", Plural = "Shades" },
-  -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
-  {
-    parts = blu,
-    key = BLU_SET_UP_KEY,
-    noun = "BLU device",
-    plural = "BLU devices",
-    Plural = "BLU devices",
-    spares = false,
-  },
-  {
-    parts = thermostats,
-    key = THERMOSTATS_SET_UP_KEY,
-    noun = "thermostat",
-    plural = "thermostats",
-    Plural = "Thermostats",
-  },
-}
-
---- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one. One
---- setup runs at a time; the next group due, or asked for, runs once it ends.
---- @param group table One of GROUPS.
-local function setUp(group)
-  if companions.running then
-    return
-  end
-  group.asked = nil
-  local signature = group.parts:signature()
-  -- A setup that fails runs again at the next sync, not straight away.
-  group.tried = signature
-  local needs = group.parts:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
-  if #needs == 0 then
-    persist:set(group.key, signature)
-    log:print("This Shelly has no %s to set up", group.plural)
-    setUpDue(false)
-    return
-  end
-  log:print("Setting up %d %s(s)", #needs, group.noun)
-  local removals = group.removals
-  companions:setup(needs, { spares = group.spares ~= false and "room" or nil }):next(function(result)
-    log:print(
-      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
-      group.Plural,
-      result.kept,
-      result.rebound,
-      result.spares,
-      result.added,
-      result.failed
-    )
-    if #result.missing > 0 then
-      log:warn("The controller has no %s, so no %s was added", table.concat(result.missing, ", "), group.noun)
-    elseif result.failed == 0 and group.removals == removals then
-      -- A connection that went while this ran took its binding, so the next setUpDue runs the group again.
-      persist:set(group.key, signature)
-    end
-    -- A sync while this setup ran found it running and set nothing up.
-    setUpDue(false)
-  end, function(err)
-    log:warn("Could not set up %s: %s", group.plural, tostring(err))
-    setUpDue(false)
-  end)
-end
-
---- Set up the first group whose parts changed since its last full setup, once the driver has started.
---- @param synced boolean The device was just read: a group whose setup failed is tried again.
-function setUpDue(synced)
-  if not gInitialized then
-    return
-  end
-  for _, group in ipairs(GROUPS) do
-    if synced then
-      group.tried = nil
-    end
-  end
-  if companions.running then
-    return
-  end
-  for _, group in ipairs(GROUPS) do
-    local signature = group.parts:signature()
-    if group.asked or (signature ~= persist:get(group.key, "") and signature ~= group.tried) then
-      setUp(group)
-      return
-    end
-  end
-end
-
---- A group's connection went with its binding, so the group needs a setup even if the same one comes back first,
---- or while its own setup runs.
---- @param group table One of GROUPS.
-function groupRemoved(group)
-  persist:delete(group.key)
-  group.tried = nil
-  group.removals = (group.removals or 0) + 1
-end
-
 --- Set up every group whose device has parts, on asking. Setup also runs on its own after each sync, so this is for
 --- when a companion was removed or bound to something else by hand.
 function EC.Set_Up_Connected_Devices()
@@ -1363,28 +1278,14 @@ function EC.Set_Up_Connected_Devices()
     return
   end
   --#endif
-  local due = {}
-  for _, group in ipairs(GROUPS) do
-    if group.parts:signature() ~= "" then
-      due[#due + 1] = group
-    end
-  end
-  if #due == 0 then
-    if connection:isConnected() then
-      log:print("This Shelly has nothing to set up")
-    else
-      log:print("Connect to the Shelly first, so the driver knows its parts")
-    end
+  if setup:askAll() then
     return
   end
-  for _, group in ipairs(due) do
-    group.asked = true
+  if connection:isConnected() then
+    log:print("This Shelly has nothing to set up")
+  else
+    log:print("Connect to the Shelly first, so the driver knows its parts")
   end
-  if companions.running then
-    log:print("A setup is already running; the connected devices will follow")
-    return
-  end
-  setUpDue(false)
 end
 
 --- A Shelly BLU started and asks after its device.
@@ -1399,8 +1300,7 @@ EC[BluProtocol.REFUSED] = function(params)
   log:trace("EC.%s(%s)", BluProtocol.REFUSED, params)
   if blu:refused(BluProtocol.read(params)) then
     SetTimer("ShellyBluRetry", 5 * ONE_SECOND, function()
-      GROUPS[3].asked = true
-      setUpDue(false)
+      setup:ask(blu)
     end)
   end
 end
