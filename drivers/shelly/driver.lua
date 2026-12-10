@@ -198,8 +198,9 @@ local gConnectionStatus = nil
 --- Whether the device has settings it applies only once restarted.
 local gRestartNeeded = false
 
---- The device's connection and its wake-up, each built after the parts that call it, so they reach it here.
---- @type { connection: ShellyLink, battery: ShellyBattery }
+--- The device's connection and its wake-up, each built after the parts that call it, so they reach it here. Both are
+--- set by the time the driver starts.
+--- @type { connection: ShellyLink|nil, battery: ShellyBattery|nil }
 local driver = {}
 
 --- Calls a method on the device.

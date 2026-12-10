@@ -9,8 +9,10 @@ local persist = require("lib.persist")
 local companions = require("lib.companions")
 
 --- @class ShellySetupParts The parts of one kind: shelly.lights, shelly.shades, shelly.blu or shelly.thermostats.
---- @field signature fun(self: ShellySetupParts): string The parts' keys in one string; empty when there are none.
---- @field needs fun(self: ShellySetupParts, itemName: string): CompanionNeed[] A companion for each part.
+--- @field signature fun(self: ShellySetupParts): string What names the parts, in one string that changes when the
+---   device's set of them does; empty when there are none.
+--- @field needs fun(self: ShellySetupParts, itemName: string): CompanionNeed[] The companions the parts need, each
+---   kind by its own rule; itemName is this driver's name in the project.
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
