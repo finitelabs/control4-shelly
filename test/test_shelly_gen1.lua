@@ -207,6 +207,82 @@ do
     T.eq("on", status["light:0"].output, true)
     T.eq("brightness", status["light:0"].brightness, 42)
     T.eq("power", status["light:0"].apower, 30)
+    T.eq("a reading that says nothing of its load says nothing", status["light:0"].flags, nil)
+    T.eq("nor of learning it", status["light:0"].calibration, nil)
+  end
+
+  T.section("dimmer: learning its load")
+  do
+    local DIMMER2 = { type = "SHDM-2", num_meters = 1 }
+    local DIMMER = { type = "SHDM-1", num_meters = 1 }
+    local settings = { lights = { { name = "Den" } } }
+    -- /status as a Dimmer 2 gives it: not calibrated, calibrating, and calibrated.
+    local function raw(calibrated, running, progress)
+      return {
+        lights = { { ison = false, brightness = 70, source = "input" } },
+        meters = { { power = 0, total = 0, is_valid = true } },
+        calibrated = calibrated,
+        calib_progress = progress,
+        calib_status = 0,
+        calib_running = running,
+      }
+    end
+    local light = Gen1.status(raw(false, 0, 0), settings, DIMMER2)["light:0"]
+    T.eq("one that hasn't learned its load says so", light.flags, { "uncalibrated" })
+    T.eq("and isn't learning it", light.calibration, nil)
+    light = Gen1.status(raw(false, 1, 0), settings, DIMMER2)["light:0"]
+    T.eq("one learning it hasn't yet", light.flags, { "uncalibrated" })
+    T.eq("and says it started", light.calibration, { progress = 0 })
+    light = Gen1.status(raw(false, 1, 93), settings, DIMMER2)["light:0"]
+    T.eq("and how far it is", light.calibration, { progress = 93 })
+    light = Gen1.status(raw(true, 0, 100), settings, DIMMER2)["light:0"]
+    T.eq("one that has says nothing", light.flags, nil)
+    T.eq("and its progress of 100 isn't a run", light.calibration, nil)
+    T.eq("its level still reads", light.brightness, 70)
+
+    -- A Dimmer says whether it is calibrated in /settings alone.
+    local plain = { lights = { { ison = true, brightness = 40 } }, meters = { { power = 9, is_valid = true } } }
+    local learned = { lights = { { name = "Den" } }, calibrated = true }
+    local unlearned = { lights = { { name = "Den" } }, calibrated = false }
+    T.eq("from /settings when /status doesn't say", Gen1.status(plain, unlearned, DIMMER)["light:0"].flags, {
+      "uncalibrated",
+    })
+    T.eq("calibrated from /settings", Gen1.status(plain, learned, DIMMER)["light:0"].flags, nil)
+    T.eq(
+      "/status wins over /settings read earlier",
+      Gen1.status(raw(true, 0, 100), unlearned, DIMMER2)["light:0"].flags,
+      nil
+    )
+
+    local vintage = { type = "SHVIN-1", num_meters = 1 }
+    local other = Gen1.status(raw(false, 1, 50), unlearned, vintage)["light:0"]
+    T.eq("a light that isn't a dimmer has no load to learn", other.flags, nil)
+    T.eq("whatever its reading holds", other.calibration, nil)
+    local white = { mode = "white", lights = { {}, {}, {}, {} }, calibrated = false }
+    local channels = raw(false, 1, 50)
+    channels.lights = { { ison = true, mode = "white", brightness = 80 } }
+    local channel = Gen1.status(channels, white, { type = "SHRGBW2", num_meters = 4 })["light:0"]
+    T.eq("nor a white channel", channel.flags, nil)
+    T.eq("nor does it learn one", channel.calibration, nil)
+
+    T.eq(
+      "a Dimmer 2 is told to learn it",
+      Gen1.request("Light.Calibrate", { id = 0 }, DIMMER2),
+      "/settings?calibrate=1"
+    )
+    T.eq("and a Dimmer", Gen1.request("Light.Calibrate", { id = 0 }, DIMMER), "/settings?calibrate=1")
+    T.eq("another light has no such request", Gen1.request("Light.Calibrate", { id = 0 }, vintage), nil)
+    T.eq(
+      "nor a white channel",
+      Gen1.request("Light.Calibrate", { id = 0 }, { type = "SHRGBW2" }, { mode = "white" }),
+      nil
+    )
+    T.eq("nor a device of no known model", Gen1.request("Light.Calibrate", { id = 0 }), nil)
+
+    T.eq("a dimmer's methods", Gen1.methods(DIMMER2), { methods = { "Light.Calibrate" } })
+    T.eq("a Dimmer's too", Gen1.methods(DIMMER), { methods = { "Light.Calibrate" } })
+    T.eq("another model has none of them", Gen1.methods(vintage), { methods = {} })
+    T.eq("nor a device not read yet", Gen1.methods(nil), { methods = {} })
   end
 
   local RGBW2 = { type = "SHRGBW2", mac = "02000000B003", fw = "x/v1.14.0", num_meters = 1 }

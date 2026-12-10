@@ -690,6 +690,87 @@ do
   T.eq("on turns off", h.last().url, "http://192.0.2.24/relay/0?turn=off")
 end
 
+T.section("a dimmer learning its load: its methods, its light read on asking, and a whole status taken")
+do
+  local h = newHarness()
+  -- /status as a Dimmer 2 gives it.
+  local function dimmer(calibrated, running, progress, brightness)
+    return {
+      lights = { { ison = false, brightness = brightness or 70, source = "input" } },
+      meters = { { power = 0, total = 0, is_valid = true } },
+      inputs = { { input = 0, event = "", event_cnt = 0 }, { input = 0, event = "", event_cnt = 0 } },
+      calibrated = calibrated,
+      calib_progress = progress,
+      calib_status = 0,
+      calib_running = running,
+    }
+  end
+  h.conn:configure("192.0.2.25", "")
+  h.answer({ type = "SHDM-2", mac = "02000000B025", fw = "20230913-114008/v1.14.0-gcb84623", num_meters = 1 })
+  h.answer({ lights = { { name = "Den" } }, calibrated = false, coiot = { enabled = false } })
+  h.answer(dimmer(false, 0, 0))
+  T.eq("it hasn't learned its load", h.conn.status["light:0"].flags, { "uncalibrated" })
+  local before = #h.requests
+  local methods
+  h.conn:call("Shelly.ListMethods", {}):next(function(result)
+    methods = result
+  end)
+  T.eq("its methods say it can", methods, { methods = { "Light.Calibrate" } })
+  T.eq("with nothing asked of the device", #h.requests, before)
+  local started
+  h.conn:call("Light.Calibrate", { id = 0 }):next(function()
+    started = true
+  end)
+  T.eq("told to learn it", h.last().url, "http://192.0.2.25/settings?calibrate=1")
+  h.answer({ calibrated = false })
+  T.truthy("resolves", started)
+  T.eq("then /status is read", h.last().url, "http://192.0.2.25/status")
+  h.changes = {}
+  h.answer(dimmer(false, 1, 0))
+  T.eq("which shows it learning", h.conn.status["light:0"].calibration, { progress = 0 })
+  T.eq("told as a change", h.changes[1] and h.changes[1].key, "light:0")
+  local light
+  h.conn:call("Light.GetStatus", { id = 0 }):next(function(result)
+    light = result
+  end)
+  T.eq("its light is read from /status", h.last().url, "http://192.0.2.25/status")
+  T.eq("not answered before the device is", light, nil)
+  h.answer(dimmer(true, 0, 100, 10))
+  T.eq("and comes back as a light", light and light.id, 0)
+  T.eq("with its level", light and light.brightness, 10)
+  T.eq("calibrated", light and light.flags, nil)
+  T.eq("and not learning", light and light.calibration, nil)
+  T.eq("a read on asking changes nothing by itself", h.conn.status["light:0"].calibration, { progress = 0 })
+  local none = "unset"
+  h.conn:call("Light.GetStatus", { id = 3 }):next(function(result)
+    none = result
+  end)
+  h.answer(dimmer(true, 0, 100, 10))
+  T.eq("a light the device doesn't have reads as nothing", none, nil)
+  h.changes = {}
+  h.conn:apply("NotifyFullStatus", { ["light:0"] = light })
+  T.eq("a whole status takes the place of the one held", h.conn.status["light:0"], light)
+  T.eq("so what it leaves out is gone", h.conn.status["light:0"].calibration, nil)
+  T.eq("and is told", h.changes[1] and h.changes[1].key, "light:0")
+  T.eq("with the status", h.changes[1] and h.changes[1].value, light)
+end
+
+T.section("a device with no load to learn lists no such method")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  local methods
+  h.conn:call("Shelly.ListMethods", {}):next(function(result)
+    methods = result
+  end)
+  T.eq("none", methods, { methods = {} })
+  local refused
+  h.conn:call("Light.Calibrate", { id = 0 }):next(nil, function(err)
+    refused = err
+  end)
+  T.eq("and a call to learn one is refused as a method it lacks", refused and refused.code, -32601)
+end
+
 T.section("wake reads at once")
 do
   local h = newHarness()
