@@ -346,7 +346,7 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "")
     T.eq("plain first", h.socket().url, "ws://192.0.2.10/rpc")
-    h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+    h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
     ShimFireTimers()
     T.eq("a redirect to HTTPS connects again at once", #h.sockets, 2)
     T.eq("over wss on 443", h.socket().url, "wss://192.0.2.10/rpc")
@@ -363,7 +363,7 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10:18101", "")
     local s = h.socket()
-    s.buf = "HTTP/1.1 302 Found\r\nLocation: https://203.0.113.9:18443/rpc\r\n\r\n"
+    s.upgradeAnswer = "HTTP/1.1 302 Found\r\nLocation: https://203.0.113.9:18443/rpc\r\n\r\n"
     s.closedByRemote(s)
     T.eq("a redirect then a close is followed too", #h.sockets, 2)
     T.eq("to the port it names, at the driver's own host", h.socket().url, "wss://192.0.2.10:18443/rpc")
@@ -374,7 +374,7 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "", 443)
     T.eq("a port known from before connects over wss straight away", h.socket().url, "wss://192.0.2.10/rpc")
-    h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+    h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
     ShimFireTimers()
     T.eq("a redirect on wss isn't followed again", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
     h.conn:configure("192.0.2.10", "")
@@ -428,7 +428,7 @@ do
       ShimFireTimers()
     end
     T.eq("a plain try", h.socket().url, "ws://192.0.2.10/rpc")
-    h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10:9443/rpc\r\n\r\n"
+    h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10:9443/rpc\r\n\r\n"
     h.socket().closedByRemote(h.socket())
     T.eq("that is redirected goes back to wss at once, on the port named", h.socket().url, "wss://192.0.2.10:9443/rpc")
     T.eq("which is kept", h.conn.tlsPort, 9443)

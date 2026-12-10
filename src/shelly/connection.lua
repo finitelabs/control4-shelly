@@ -254,11 +254,9 @@ function Connection:connect()
   self.socket = socket
   -- The module empties buf before it calls Offline, so the device's answer to the upgrade is kept here.
   local parse = socket.parseHTTPPacket
-  if type(parse) == "function" then
-    socket.parseHTTPPacket = function(s, ...)
-      s.upgradeAnswer = s.buf
-      return parse(s, ...)
-    end
+  socket.parseHTTPPacket = function(s, ...)
+    s.upgradeAnswer = s.buf
+    return parse(s, ...)
   end
   socket:SetEstablishedFunction(function()
     if current() then
@@ -297,13 +295,10 @@ end
 --- socket after the redirect or leave it open, so both paths ask.
 --- @private
 --- @param socket table The socket the answer arrived on. Its upgradeAnswer is what the device sent before the
----   upgrade, kept by connect(); buf stands in on a socket that has none.
+---   upgrade, kept by connect().
 --- @return boolean redirected Whether the answer was a redirect to HTTPS.
 function Connection:_redirectedToHttps(socket)
-  local answer = socket.upgradeAnswer
-  if IsEmpty(answer) then
-    answer = socket.buf or ""
-  end
+  local answer = socket.upgradeAnswer or ""
   local location = answer:match("^HTTP/1%.%d 30%d") and answer:match("\n[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:%s*([^\r\n]*)")
   -- Only the port is taken, so a redirect can't send the connection to another host.
   local _, port = Https.parse(location)
