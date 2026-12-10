@@ -107,8 +107,9 @@ local function applyGen()
   end
 end
 
---- Save the device's generation and apply it, so nothing that follows from it waits for the device to be asked again.
---- @param gen integer|nil
+--- Save the device's generation, or forget it, and apply it, so nothing that follows from it waits for the device to
+--- be asked again.
+--- @param gen integer|nil nil for a device not known yet.
 local function keepGen(gen)
   persist:set(GEN_PERSIST_KEY, gen)
   applyGen()
@@ -966,12 +967,11 @@ function OPC.IP_Address(propertyValue)
   if gInitialized then
     persist:delete(MAC_PERSIST_KEY)
     persist:delete(TLS_PORT_PERSIST_KEY)
-    persist:delete(GEN_PERSIST_KEY)
+    keepGen(nil)
     Lights.forgetInputModes()
     floodSettings:forget()
     gLost = false
     stopFollowing()
-    showDeviceActions()
     connectDevice()
   end
 end
