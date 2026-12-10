@@ -1,6 +1,10 @@
 --- Fills a DYNAMIC_LIST property in Composer together with the item it shows picked.
 local PropertyList = {}
 
+--- The idle item of a list whose items are picked to act: shown again after each pick, so the same item can be
+--- picked twice.
+PropertyList.SELECT = "(Select)"
+
 --- Show a DYNAMIC_LIST's items with one of them picked.
 ---
 --- Composer shows nothing picked after a list arrives without a value, while Director keeps the value it had, and
