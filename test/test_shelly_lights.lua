@@ -513,4 +513,70 @@ do
   T.eq("nor one whose config has no input mode, as on a Gen1", dimmer:attached(), {})
 end
 
+-- A tunable white that answers as a real one does: a call that leaves the level out stops a level fade where it is.
+T.section("a white picked while a level fades")
+local clock = 1796671200000
+ShimSetClock(function()
+  return clock
+end)
+local lamp = { from = 5, to = 5, starts = clock, ends = clock, ct = 4000 }
+local function lampLevel()
+  if clock >= lamp.ends then
+    return lamp.to
+  end
+  return math.floor(lamp.from + (lamp.to - lamp.from) * (clock - lamp.starts) / (lamp.ends - lamp.starts) + 0.5)
+end
+local lampCalls = {}
+local whites = Lights:new(function(method, params)
+  lampCalls[#lampCalls + 1] = { method = method, params = params }
+  local level = lampLevel()
+  lamp.from, lamp.to = level, params.on and params.brightness or level
+  lamp.starts, lamp.ends = clock, clock + (params.transition_duration or 0) * 1000
+  lamp.ct = params.ct or lamp.ct
+  return deferred.new():resolve(nil)
+end, function()
+  return true
+end)
+whites:sync(
+  { ["cct:7"] = { id = 7, ct_range = { 2700, 6500 } } },
+  { ["cct:7"] = lightStatus(7, { output = true, brightness = 5, ct = 4000 }) }
+)
+local lampBinding = bindings:getDynamicBinding("light", "cct:7")
+local function lampSet(body)
+  lampCalls = {}
+  RFP[lampBinding.bindingId](lampBinding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe(body) })
+  return lampCalls
+end
+-- Where the lamp is once every fade has run, as its status then says.
+local function lampSettled()
+  clock = clock + 10000
+  whites:changed("cct:7", lightStatus(7, { output = true, brightness = lampLevel(), ct = lamp.ct }))
+  local _, told = stateTo(lampBinding.bindingId)
+  return { told.brightness, told.ct }
+end
+lampSet({ on = true, brightness = 60, seconds = 2 })
+clock = clock + 100
+local asked = lampSet({ on = true, ct = 3000, seconds = 0.5 })
+T.eq("the white's call names the level still fading", asked[1].params.brightness, 60)
+T.eq("so the lamp ends at the level and the white asked", lampSettled(), { 60, 3000 })
+lampSet({ on = true, brightness = 20, seconds = 2 })
+clock = clock + 10
+lampSet({ on = true, ct = 4500 })
+T.eq("on the way down too", lampSettled(), { 20, 4500 })
+asked = lampSet({ on = true, ct = 5000 })
+T.eq("a white names no level once that fade has ended", asked[1].params.brightness, nil)
+lampSet({ on = true, brightness = 80, seconds = 4 })
+lampSet({ on = false })
+asked = lampSet({ on = true })
+T.eq("nor after an off, which ends the fade", asked[1].params.brightness, nil)
+lampSet({ on = true, brightness = 70, seconds = 4 })
+clock = clock + 10
+asked = lampSet({ on = true, brightness = 30, seconds = 1 })
+T.eq("a newer level is the one sent", asked[1].params.brightness, 30)
+clock = clock + 10
+asked = lampSet({ on = true, ct = 2700, seconds = 1 })
+T.eq("and the one a white then names", asked[1].params.brightness, 30)
+lampSettled()
+ShimSetClock(nil)
+
 T.finish()

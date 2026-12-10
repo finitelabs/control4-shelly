@@ -24,8 +24,9 @@ require("lib.utils")
 --- @field status table<string, table> Its components' last status, by component key.
 --- @field white boolean|nil A joined light's part last lit or set: true for its whites, false for its color.
 --- @field watching boolean|nil Whether its calibration is being read again.
---- @field fading table<string, { rgb: integer[]|nil, ct: integer|nil, ends: number }>|nil The color or white last
---- sent to each of its components, by component key, and when that fade ends on the controller's clock.
+--- @field fading table<string, table<string, { value: any, ends: number }>>|nil The color (rgb), white (ct) and
+--- level (brightness) last sent to each of its components, by component key, and when each fade ends on the
+--- controller's clock.
 
 --- @class ShellyLights
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
@@ -64,7 +65,7 @@ Lights.DETACHED = "detached"
 -- Persist key for the input modes the driver replaced with detached, by component key, to put back on request.
 local INPUT_MODES_KEY = "ShellyLightInputModes"
 
--- How long past its own time a color or white fade is taken to still run: the call's way there and its first status.
+-- How long past its own time a fade is taken to still run: the call's way there and its first status.
 local FADE_SLACK_MS = 1000
 
 -- A tunable white's range where its config gives none.
@@ -331,6 +332,13 @@ function Lights:tell(item)
   }, "NOTIFY")
 end
 
+--- The level a Shelly takes for a SET's: a whole percent, never 0 on a light left on.
+--- @param brightness number|nil
+--- @return integer|nil
+local function levelOf(brightness)
+  return brightness and math.max(1, math.min(100, math.floor(brightness + 0.5))) or nil
+end
+
 --- One component's call for a SET.
 --- @param kind string Its component's kind.
 --- @param id integer
@@ -340,8 +348,8 @@ end
 --- @return table params
 local function setCall(kind, id, set, on)
   local params = { id = id, on = on }
-  if on and set.brightness then
-    params.brightness = math.max(1, math.min(100, math.floor(set.brightness + 0.5)))
+  if on then
+    params.brightness = levelOf(set.brightness)
   end
   -- Always sent: with none the Shelly fades over its own Transition Duration (3 s by default). The light library
   -- never asks less than the device's shortest, which it is told in the light's info.
@@ -355,31 +363,54 @@ local function validRgb(rgb)
   return type(rgb) == "table" and rgbOf({ rgb = rgb }) or nil
 end
 
---- The color or white of a fade still running on a component. A Shelly stops a running fade where it is when a call
---- leaves that value out, so a level sent just after a color, as Control4 sends a scene, names the color again.
+--- The color, white or level of a fade still running on a component. A Shelly stops a running fade where it is when
+--- a call leaves that value out. So a level sent just after a color, as Control4 sends a scene, names the color
+--- again, and a color sent while a level fades names the level again.
 --- @param item ShellyLightItem
 --- @param key string The component.
---- @param on boolean Whether the call leaves it on: an off needs no color.
---- @return { rgb: integer[]|nil, ct: integer|nil }
-local function running(item, key, on)
-  local fade = on and item.fading and item.fading[key]
+--- @param field "rgb"|"ct"|"brightness"
+--- @param on boolean Whether the call leaves it on: an off needs none of them.
+--- @return integer[]|integer|nil value
+local function running(item, key, field, on)
+  local fade = on and Select(item.fading, key, field)
   if fade and C4:GetTime() < fade.ends then
-    return fade
+    return fade.value
   end
-  return {}
+  return nil
 end
 
---- Keep the color or white a SET named for a component until its fade ends.
+--- Keep the color, white or level a SET named for a component until its fade ends.
 --- @param item ShellyLightItem
 --- @param key string The component.
---- @param field "rgb"|"ct"
+--- @param field "rgb"|"ct"|"brightness"
 --- @param value integer[]|integer|nil What was sent; nothing is kept without one.
 --- @param seconds number|nil The fade's time.
 local function sent(item, key, field, value, seconds)
   if value ~= nil then
     item.fading = item.fading or {}
-    item.fading[key] = { [field] = value, ends = C4:GetTime() + (seconds or 0) * 1000 + FADE_SLACK_MS }
+    item.fading[key] = item.fading[key] or {}
+    item.fading[key][field] = { value = value, ends = C4:GetTime() + (seconds or 0) * 1000 + FADE_SLACK_MS }
   end
+end
+
+--- The level a call to a component carries: the SET's, or else the one still fading there. An off ends that fade, so
+--- a later on doesn't bring its level back.
+--- @param item ShellyLightItem
+--- @param key string The component.
+--- @param set ShellyLightSet
+--- @param on boolean
+--- @param level number|nil A level the call carries for another reason, in place of the SET's.
+--- @return integer|nil brightness
+local function levelFor(item, key, set, on, level)
+  if not on then
+    if Select(item.fading, key) then
+      item.fading[key].brightness = nil
+    end
+    return nil
+  end
+  local named = levelOf(set.brightness or level)
+  sent(item, key, "brightness", named, set.seconds)
+  return named or running(item, key, "brightness", on)
 end
 
 --- The calls that put a light where a SET asks.
@@ -405,9 +436,9 @@ function Lights:calls(item, set)
     out[#out + 1] = { method = method, params = params }
   end
   if mainKey then
-    local extra = {}
+    local extra = { brightness = levelFor(item, mainKey, set, on) }
     if item.kind == "rgb" or item.kind == "rgbw" then
-      rgb = rgb or running(item, mainKey, on).rgb
+      rgb = rgb or running(item, mainKey, "rgb", on)
       if rgb then
         extra.rgb = rgb
         if item.kind == "rgbw" then
@@ -416,7 +447,7 @@ function Lights:calls(item, set)
       end
       sent(item, mainKey, "rgb", named.rgb, set.seconds)
     elseif item.kind == "cct" then
-      ct = ct or running(item, mainKey, on).ct
+      ct = ct or running(item, mainKey, "ct", on)
       extra.ct = ct
       sent(item, mainKey, "ct", named.ct, set.seconds)
     end
@@ -436,14 +467,16 @@ function Lights:calls(item, set)
     level = tonumber(Select(item.status, other, "brightness"))
   end
   if white then
-    ct = ct or running(item, whiteKey, on).ct
-    add("cct", { ct = ct, brightness = level })
+    ct = ct or running(item, whiteKey, "ct", on)
+    add("cct", { ct = ct, brightness = levelFor(item, whiteKey, set, on, level) })
     sent(item, whiteKey, "ct", named.ct, set.seconds)
   else
-    rgb = rgb or running(item, colorKey, on).rgb
-    add("rgb", { rgb = rgb, brightness = level })
+    rgb = rgb or running(item, colorKey, "rgb", on)
+    add("rgb", { rgb = rgb, brightness = levelFor(item, colorKey, set, on, level) })
     sent(item, colorKey, "rgb", named.rgb, set.seconds)
   end
+  -- The part going dark keeps no level for its next on.
+  levelFor(item, other, set, false)
   -- Only one part is lit at a time.
   if Select(item.status, other, "output") == true then
     local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
