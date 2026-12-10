@@ -246,10 +246,12 @@ Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
 1. Pick the device, marked `[ ]`, once the scan is done. Its readings show as
    the device sends them.
 
-A device that encrypts its reports is listed as `encrypted` and added the same
-way. The Shelly can't read it until it has the device's key, so its **Shelly
-BLU** asks for the key in Driver Status. Type it there once, in that driver's
-**BLU Key** property, and every Shelly that hosts the device gets it.
+A scan doesn't find a device whose security is on, which encrypts its reports.
+Turn its security off in the Shelly app, add the device, then turn security back
+on if it is wanted. From then on a Shelly can't read the device until it has the
+device's key, so its **Shelly BLU** asks for the key in Driver Status. Type it
+there once, in that driver's **BLU Key** property, and every Shelly that hosts
+the device gets it.
 
 Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
@@ -796,8 +798,10 @@ a battery Shelly by taking its battery out and putting it back.
 [Device Specific Actions](#device-specific-actions) again.
 
 **A BLU device doesn't show after a scan**: Put the device in pairing mode just
-before the scan, and scan again. If [Driver Status](#driver-status-read-only)
-says a restart is needed, pick `Restart Device` first.
+before the scan, and scan again. A device whose security is on doesn't show
+until it is turned off; see [Adding a BLU Device](#adding-a-blu-device). If
+[Driver Status](#driver-status-read-only) says a restart is needed, pick
+`Restart Device` first.
 
 # <span style="color:#4594D1">Support</span>
 

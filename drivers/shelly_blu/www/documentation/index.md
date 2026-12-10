@@ -208,9 +208,10 @@ Displays the BLU device's Bluetooth address.
 Sets the key of a device that encrypts its reports. Leave it empty for any other
 device.
 
-The key is 32 hex characters, read from the device with Shelly's own tools.
-Spaces and letter case don't matter. The 6-digit code that turns encryption on
-is not the key.
+The key is 32 hex characters. Read it from the device with the Shelly BLE Debug
+app; the Shelly app doesn't show it. The device makes a new key each time its
+security is turned on, so read it again after that. Spaces and letter case don't
+matter. The 6-digit code that turns security on is not the key.
 
 The driver gives the key to every Shelly that hosts the device, and to any that
 hosts it later. Until a Shelly has the key it can't read the device, so the
@@ -226,7 +227,8 @@ Runs an action on the device, then goes back to `(Select)`.
 
 - `Add to Shellys in Range`: has every Shelly in the project look for the device
   for 30 seconds and add it when it hears it. Press a button on the device, or
-  open and close it, while they look; the Lua tab says what each Shelly did.
+  open and close it, while they look; the Lua tab says what each Shelly did. A
+  device whose security is on isn't found, so run it before turning security on.
 
 #### Heard By (read-only)
 
