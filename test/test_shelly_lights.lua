@@ -550,6 +550,7 @@ end
 local KINDS = { ["Light.Set"] = "light", ["RGB.Set"] = "rgb", ["RGBW.Set"] = "rgbw", ["CCT.Set"] = "cct" }
 local asked = {}
 local refuseFade = false
+local statusHeld
 local fades
 fades = Lights:new(function(method, params)
   asked[#asked + 1] = { method = method, params = params }
@@ -568,9 +569,14 @@ fades = Lights:new(function(method, params)
     lamp.from, lamp.starts, lamp.ends = lamp.to, clock, clock
   end
   lamp.ct, lamp.rgb = params.ct or lamp.ct, params.rgb or lamp.rgb
-  -- Its answer, then its status with the change, as a Shelly sends them.
+  -- Its answer, then its status with the change, as a Shelly sends them. The status is a moment behind the answer:
+  -- held, it waits as it does when a second command leaves before it is back.
   local d = deferred.new():resolve(nil)
-  fades:changed(key, lampStatus(lamp))
+  if statusHeld then
+    statusHeld[#statusHeld + 1] = { key = key, status = lampStatus(lamp) }
+  else
+    fades:changed(key, lampStatus(lamp))
+  end
   return d
 end, function()
   return true
@@ -754,6 +760,88 @@ fadeSet("rgbcct:8", { on = false })
 clock = clock + 100
 asked = fadeSet("rgbcct:8", { on = true })
 T.check("an off ends the lit part's fade too", asked[1].params.brightness ~= 65, asked[1].params.brightness)
+
+T.section("an on and a color sent before the Shelly's status is back")
+-- Each status the Shelly sent while held, in the order it sent them.
+local function statusesArrive()
+  local held = statusHeld or {}
+  statusHeld = nil
+  for _, each in ipairs(held) do
+    fades:changed(each.key, each.status)
+  end
+end
+local function partsLit()
+  return { lamps["rgb:8"].on, lamps["cct:8"].on }
+end
+-- Dark, with the color part the one last lit.
+fadeSet("rgbcct:8", { on = true, rgb = { 255, 216, 148 }, brightness = 40 })
+fadeSet("rgbcct:8", { on = false })
+clock = clock + 10000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+T.eq("dark", partsLit(), { false, false })
+statusHeld = {}
+asked = fadeSet("rgbcct:8", { on = true, brightness = 60 })
+T.eq("an on lights the part last lit", { #asked, asked[1].method, asked[1].params.on }, { 1, "RGB.Set", true })
+asked = fadeSet("rgbcct:8", { on = true, ct = 3000 })
+T.eq("a white right behind it lights the white part", { asked[1].method, asked[1].params.on }, { "CCT.Set", true })
+T.eq("at the on's level", asked[1].params.brightness, 60)
+T.eq(
+  "and turns off the color part the on just lit",
+  { #asked, asked[2] and asked[2].method, asked[2] and asked[2].params.on },
+  { 2, "RGB.Set", false }
+)
+asked = fadeSet("rgbcct:8", { on = true, ct = 3200 })
+T.eq("a part just turned off isn't turned off again", #asked, 1)
+statusesArrive()
+T.eq("so only the white part is lit", partsLit(), { false, true })
+clock = clock + 10000
+asked = fadeSet("rgbcct:8", { on = true, ct = 3400 })
+T.eq("and a part that is off, and wasn't just lit, is sent no off", #asked, 1)
+-- The mirror: dark with the white part last lit, an on, then a color right behind it.
+fadeSet("rgbcct:8", { on = false })
+clock = clock + 10000
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+statusHeld = {}
+asked = fadeSet("rgbcct:8", { on = true, brightness = 45 })
+T.eq("an on lights the white part when it was last", { #asked, asked[1].method, asked[1].params.on }, {
+  1,
+  "CCT.Set",
+  true,
+})
+asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 0, 255 } })
+T.eq("a color right behind it lights the color part at the on's level", {
+  asked[1].method,
+  asked[1].params.on,
+  asked[1].params.brightness,
+}, { "RGB.Set", true, 45 })
+T.eq(
+  "and turns off the white part the on just lit",
+  { #asked, asked[2] and asked[2].method, asked[2] and asked[2].params.on },
+  { 2, "CCT.Set", false }
+)
+statusesArrive()
+T.eq("so only the color part is lit", partsLit(), { true, false })
+-- Another hand turns the color part off and lights the white at the Shelly: its status is what counts again.
+clock = clock + 100
+lamps["rgb:8"].on, lamps["cct:8"].on = false, true
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 255, 0 } })
+T.eq("a part another hand lit since is turned off too", { #asked, asked[2] and asked[2].method }, { 2, "CCT.Set" })
+-- A status that never comes back: once it has had its time, the last status is what counts.
+clock = clock + 10000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+fadeSet("rgbcct:8", { on = false })
+clock = clock + 10000
+fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+statusHeld = {}
+fadeSet("rgbcct:8", { on = true, brightness = 50 })
+statusHeld = nil
+clock = clock + 10000
+asked = fadeSet("rgbcct:8", { on = true, ct = 3000 })
+T.eq("an on whose status never came stops counting after its time", #asked, 1)
 ShimSetClock(nil)
 
 T.finish()

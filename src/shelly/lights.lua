@@ -25,8 +25,9 @@ require("lib.utils")
 --- @field white boolean|nil A joined light's part last lit or set: true for its whites, false for its color.
 --- @field watching boolean|nil Whether its calibration is being read again.
 --- @field fading table<string, table<string, { value: any, ends: number, seen: boolean }>>|nil The color (rgb), white
---- (ct) and level (brightness) last sent to each of its components, by component key, when each fade ends on the
---- controller's clock, and whether the device has shown it is going there.
+--- (ct) and level (brightness) last sent to each of its components, and on a joined light whether the part was left
+--- on (output), by component key, when each fade ends on the controller's clock, and whether the device has shown it
+--- is going there.
 
 --- @class ShellyLights
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
@@ -379,11 +380,15 @@ local function running(item, key, field, on)
   return nil
 end
 
---- Whether two values of a field are the same: a level or a white as numbers, a color channel by channel.
+--- Whether two values of a field are the same: a level or a white as numbers, a color channel by channel, on or off
+--- as it is.
 --- @param a any
 --- @param b any
 --- @return boolean
 local function sameValue(a, b)
+  if type(a) == "boolean" or type(b) == "boolean" then
+    return a == b
+  end
   if type(a) == "table" and type(b) == "table" then
     return tonumber(a[1]) == tonumber(b[1]) and tonumber(a[2]) == tonumber(b[2]) and tonumber(a[3]) == tonumber(b[3])
   end
@@ -434,6 +439,20 @@ local function endLevel(item, key)
   if Select(item.fading, key) then
     item.fading[key].brightness = nil
   end
+end
+
+--- Whether a part of a joined light is lit, as far as the driver knows: what it last sent the part, until the Shelly's
+--- status has had the time to show it, and else that status. Control4 sends an on and its color a few milliseconds
+--- apart, before the Shelly has said the first took.
+--- @param item ShellyLightItem
+--- @param key string The part's component.
+--- @return boolean
+local function partLit(item, key)
+  local asked = Select(item.fading, key, "output")
+  if asked and C4:GetTime() < asked.ends then
+    return asked.value
+  end
+  return Select(item.status, key, "output") == true
 end
 
 --- Drop each value kept for a component once the device, having shown it was going there, heads somewhere else:
@@ -535,10 +554,12 @@ function Lights:calls(item, set)
     add("rgb", { rgb = carried(item, colorKey, "rgb", rgb, set, on), brightness = level })
   end
   -- Only one part is lit at a time.
-  if Select(item.status, other, "output") == true then
+  if partLit(item, other) then
     local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
     out[#out + 1] = { method = SET_METHOD[otherKind], params = params }
+    sent(item, other, "output", false, set.seconds)
   end
+  sent(item, lit, "output", on, set.seconds)
   return out
 end
 
