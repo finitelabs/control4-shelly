@@ -26,15 +26,15 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   network with no cloud service or hub
 - Added Find and Add Shellys, which adds a driver for every Shelly on the
   network
-- Added encrypted connections on Shellys that offer one, found and used on their
-  own
+- Added encrypted connections, used automatically on every Shelly that offers
+  one
 - Added a Control4 connection for each relay, input and button, with events for
   every press, variables and commands
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
 - Added temperature, humidity, flood, door and window, motion, presence, smoke
   and gas readings as variables and events, with Battery Low
-- Added battery Shellys that sleep between reports, read each time they wake
+- Added support for battery Shellys, which the driver reads each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
   with ramps
 - Added the Shelly Shade driver for covers and their slats, with calibration
@@ -45,12 +45,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   hosts
 - Added the Shelly's virtual components as variables Control4 programming can
   set, with Changed events and virtual button presses
-- Added firmware checks and updates, device modes and restarts from Composer and
-  programming
+- Added firmware checks and updates, device modes and restarts from Composer,
+  with update and restart commands for programming
 - Added a Connected conditional for programming
 - Added automatic driver updates for the whole suite
-- Added Gen1 support across the range, from the Shelly 1 and Shelly 2 to the
-  4Pro, 3EM, Bulb, RGBW, Smoke, Sense and Air
   <!-- #ifdef DRIVERCENTRAL -->
 - Added a Support Code property, Cloud Monitoring and a Diagnostics Snapshot
   action
