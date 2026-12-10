@@ -157,7 +157,7 @@ T.section("a unit that redirects to HTTPS")
 UpdateProperty("IP Address", "192.0.2.31")
 OnPropertyChanged("IP Address")
 T.eq("is tried plain first", socket().url, "ws://192.0.2.31/rpc")
-socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.31/rpc\r\n\r\n"
+socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.31/rpc\r\n\r\n"
 socket().closedByRemote(socket())
 T.eq("then over wss", socket().url, "wss://192.0.2.31/rpc")
 sync(socket())
@@ -180,7 +180,7 @@ network = {}
 socket().closedByRemote(socket())
 ShimFireTimers()
 T.eq("the reconnect is tried plain", socket().url, "ws://192.0.2.40/rpc")
-socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.40/rpc\r\n\r\n"
+socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.40/rpc\r\n\r\n"
 socket().closedByRemote(socket())
 T.eq("the other unit's redirect is followed", socket().url, "wss://192.0.2.40/rpc")
 network = { { key = "02000000a040", mac = "02000000a040", ip = "192.0.2.41", port = 80, gen = 2 } }
@@ -195,7 +195,7 @@ sync(socket(), "02000000A060")
 network = {}
 socket().closedByRemote(socket())
 ShimFireTimers()
-socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.60/rpc\r\n\r\n"
+socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.60/rpc\r\n\r\n"
 socket().closedByRemote(socket())
 sync(socket(), "02000000B060")
 T.eq("the driver keeps its address", Properties["IP Address"], "192.0.2.60")
@@ -208,7 +208,7 @@ end
 T.section("following a device known to take encrypted connections to one that takes plain")
 UpdateProperty("IP Address", "192.0.2.50")
 OnPropertyChanged("IP Address")
-socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.50/rpc\r\n\r\n"
+socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.50/rpc\r\n\r\n"
 socket().closedByRemote(socket())
 sync(socket(), "02000000A050")
 T.eq("encrypted", Properties["Encrypted Connection"], "Yes")
@@ -221,7 +221,7 @@ T.eq("and tried plain, as the search saw it", socket().url, "ws://192.0.2.51/rpc
 T.section("a device known to take encrypted connections that takes plain ones now, at the same address")
 UpdateProperty("IP Address", "192.0.2.70")
 OnPropertyChanged("IP Address")
-socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.70/rpc\r\n\r\n"
+socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.70/rpc\r\n\r\n"
 socket().closedByRemote(socket())
 sync(socket(), "02000000A070")
 network = {}
@@ -245,7 +245,7 @@ end
 T.section("Encrypted Connection once not connected")
 UpdateProperty("IP Address", "192.0.2.80")
 OnPropertyChanged("IP Address")
-socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.80/rpc\r\n\r\n"
+socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.80/rpc\r\n\r\n"
 socket().closedByRemote(socket())
 sync(socket(), "02000000A080")
 T.eq("shows Yes while connected", Properties["Encrypted Connection"], "Yes")

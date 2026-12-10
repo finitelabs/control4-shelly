@@ -321,6 +321,9 @@ Shows only for a battery Shelly. The port on the controller that the device
 reports to. The driver picks one; change it only if another service on the
 controller uses that port. The device takes the new port the next time it wakes.
 If the port is taken, the driver picks a free one nearby and shows it here.
+Until the device's reports move there at its next wake, the driver keeps trying
+the old port every 15 seconds, since the device still calls it. This covers a
+port held for a moment after a driver update.
 
 #### Encrypted Connection (read-only)
 
@@ -359,9 +362,10 @@ none.
 - 'Gen1: Use This Controller for Updates': shows only for a Gen1 Shelly. Makes
   this controller the device's CoIoT peer, so it reports changes at once. Pick
   'Restart Device' afterwards; the device takes the peer only when it restarts.
-  The device then stops multicasting CoIoT, so other systems reading it, such as
-  home automation hubs, lose its pushed changes. See
-  [Gen1 Shellys](#gen1-shellys).
+  A battery Shelly is set at its next wake and restarted then; see
+  [Gen1 Battery Shellys](#gen1-battery-shellys). The device then stops
+  multicasting CoIoT, so other systems reading it, such as home automation hubs,
+  lose its pushed changes. See [Gen1 Shellys](#gen1-shellys).
 
 'Update Firmware' and 'Restart Device' can also be run from programming, as can
 **Refresh Device**; see [Commands](#commands).
@@ -779,11 +783,13 @@ connects, then:
   and connects to read the device's full status while it is still awake. The
   driver refuses a report without its key.
 
-To add a battery Shelly, wake it first: press its button, then pick it in
-**Device** or type its **IP Address** while it is awake. Press the button again
-after changing **Webhook Port** or the device's profile, or wait for its next
-report, so the driver can set its webhooks. The driver keeps listening on the
-old port until it has moved them.
+To add a battery Shelly, pick it in **Device** or type its **IP Address**, then
+wake it: press its button. For 10 minutes after the address is set, until it
+first answers, the driver asks the device every second and connects the moment
+it is awake. If the 10 minutes pass first, pick **Refresh Device**, then wake it
+again. Press the button again after changing **Webhook Port** or the device's
+profile, or wait for its next report, so the driver can set its webhooks. The
+driver keeps listening on the old port until it has moved them.
 
 A report with the driver's key from a new address means the device moved: the
 driver sets **IP Address** to it and connects there. An **IP Address** that
@@ -942,11 +948,12 @@ reads the device while it is awake: an action URL call carries no battery level.
 Each shows `Sleeping` in **Driver Status** while asleep, keeping its last
 readings across restarts.
 
-To add one, wake it first: press its button (on a Door/Window, open or close it;
-on the H&T, open the case and press the button inside), then pick it in
-**Device** or type its **IP Address** while it is awake. The driver reads it,
-listens on **Webhook Port**, and points each of its report and sensor actions
-that has no other URL at the controller: `report_url` on the H&T, Flood and both
+To add one, pick it in **Device** or type its **IP Address**, then wake it:
+press its button (on a Door/Window, open or close it; on the H&T, open the case
+and press the button inside). The driver catches it awake as a Gen2 battery
+Shelly is caught (see [Battery Shellys](#battery-shellys)), reads it, listens on
+**Webhook Port**, and points each of its report and sensor actions that has no
+other URL at the controller: `report_url` on the H&T, Flood and both
 Door/Windows, `open_url` and `close_url` on both Door/Windows,
 `flood_detected_url` and `flood_gone_url` on the Flood, `fire_detected_url` and
 `fire_gone_url` on the Smoke, and the four push actions on the Button1. Each URL
@@ -959,9 +966,15 @@ the call carries, fires its events, and reads the device while it may still be
 awake. A Button1 press told by its action fires once, not again when the read
 counts it. A call with the driver's key from a new address moves **IP Address**
 there, unless it holds a host name. If the controller's address or **Webhook
-Port** changes, wake the device again so the driver can move its URLs. The
-driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
-Controller for Updates' runs.
+Port** changes, wake the device again so the driver can move its URLs.
+
+The driver never sets the CoIoT peer of a battery Shelly unless 'Gen1: Use This
+Controller for Updates' runs. Picked while the device sleeps, **CoIoT Peer**
+shows the peer `at its next wake`; at that wake the driver sets it and restarts
+the device, which takes it as it starts again. From then on the device sends a
+CoIoT message to this controller each time it wakes, and the driver reads it
+then, as well as on its action URLs. If the device refuses the restart, **CoIoT
+Peer** says `after a restart`: take its battery out and put it back.
 
 The Motion stays on Wi-Fi, so it connects like a powered Gen1 Shelly: a Motion
 connection, Motion Detected and Motion Cleared, `Illuminance` and `Battery`,

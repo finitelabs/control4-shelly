@@ -346,7 +346,7 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "")
     T.eq("plain first", h.socket().url, "ws://192.0.2.10/rpc")
-    h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+    h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
     ShimFireTimers()
     T.eq("a redirect to HTTPS connects again at once", #h.sockets, 2)
     T.eq("over wss on 443", h.socket().url, "wss://192.0.2.10/rpc")
@@ -363,7 +363,7 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10:18101", "")
     local s = h.socket()
-    s.buf = "HTTP/1.1 302 Found\r\nLocation: https://203.0.113.9:18443/rpc\r\n\r\n"
+    s.upgradeAnswer = "HTTP/1.1 302 Found\r\nLocation: https://203.0.113.9:18443/rpc\r\n\r\n"
     s.closedByRemote(s)
     T.eq("a redirect then a close is followed too", #h.sockets, 2)
     T.eq("to the port it names, at the driver's own host", h.socket().url, "wss://192.0.2.10:18443/rpc")
@@ -374,7 +374,7 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "", 443)
     T.eq("a port known from before connects over wss straight away", h.socket().url, "wss://192.0.2.10/rpc")
-    h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+    h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
     ShimFireTimers()
     T.eq("a redirect on wss isn't followed again", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
     h.conn:configure("192.0.2.10", "")
@@ -428,7 +428,7 @@ do
       ShimFireTimers()
     end
     T.eq("a plain try", h.socket().url, "ws://192.0.2.10/rpc")
-    h.socket().buf = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10:9443/rpc\r\n\r\n"
+    h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10:9443/rpc\r\n\r\n"
     h.socket().closedByRemote(h.socket())
     T.eq("that is redirected goes back to wss at once, on the port named", h.socket().url, "wss://192.0.2.10:9443/rpc")
     T.eq("which is kept", h.conn.tlsPort, 9443)
@@ -741,6 +741,43 @@ do
     )
     conn:stop()
     package.loaded["drivers-common-public.module.websocket"] = nil
+  end
+end
+
+-- Tests through the real WebSocket module: a Shelly that takes only encrypted
+-- connections answers the plain upgrade with a redirect and closes the
+-- connection, and the module empties its buffer before it reports the close.
+do
+  T.section("a redirect to HTTPS and a close, through the WebSocket module")
+  do
+    T.unload("^drivers%-common%-public%.module%.websocket$", "^shelly%.connection$")
+    local Connection = require("shelly.connection")
+    local log = require("lib.logging")
+    local conn = Connection:new({ src = "c4-test", timerPrefix = "Redirect", onStatus = function() end })
+    conn:configure("192.0.2.10", "")
+    local plain = conn.socket
+    T.eq("plain first", plain and plain.url, "ws://192.0.2.10/rpc")
+    local binding = plain.netBinding
+    OCS[binding](binding, 80, "ONLINE")
+    -- As an i4 Gen3 on firmware 2.2.0 with enhanced security answered.
+    RFN[binding](
+      binding,
+      80,
+      "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://192.0.2.10/rpc\r\nContent-Length: 0\r\n"
+        .. "Cache-Control: no-store\r\nServer: ShellyHTTP/1.0.0\r\nConnection: close\r\n\r\n"
+    )
+    log:setOutputPrintEnabled(true)
+    local _, _, printed = T.capture(function()
+      OCS[binding](binding, 80, "OFFLINE")
+    end)
+    log:setOutputPrintEnabled(false)
+    T.eq("the module's buffer is empty by the time it reports the close", plain.buf, "")
+    T.eq("the redirect's port is taken all the same", conn.tlsPort, 443)
+    T.truthy("and logged", printed:find("accepts only encrypted connections; connecting on port 443", 1, true), printed)
+    ShimFireTimers()
+    T.eq("the connection opens again over wss", conn.socket and conn.socket.url, "wss://192.0.2.10/rpc")
+    conn:stop()
+    ShimFireTimers()
   end
 end
 
