@@ -72,6 +72,9 @@ local lists = {}
 function C4:UpdatePropertyList(name, value)
   lists[name] = value
 end
+function C4:UpdateProperty(name, value)
+  Properties[name] = value
+end
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -106,6 +109,21 @@ function companions:setup(needs, options)
 end
 function C4:GetDeviceDisplayName()
   return "Kitchen Shelly"
+end
+
+-- Found at start: another Shelly, to pick from Device.
+require("shelly.discovery").search = function()
+  return deferred.new():resolve({
+    {
+      key = "02000000a020",
+      id = "shellydimmerg4us-02000000a020",
+      mac = "02000000a020",
+      ip = "192.0.2.20",
+      port = 80,
+      gen = 4,
+      app = "DimmerG4US",
+    },
+  })
 end
 
 local ok, err = T.capture(function()
@@ -242,5 +260,65 @@ T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)
 T.eq("each light is told", lastTo(light0.bindingId), "UPDATE_DISCONNECT")
+
+T.section("kept input modes and another Shelly")
+--- Answer the newest socket's sync as a dimmer with this MAC, whose light has this input mode.
+local function connect(mac, inMode)
+  local n = socket()
+  n.established(n)
+  n:reply({ id = "shellydimmerg4us-" .. mac:lower(), mac = mac, gen = 4, app = "DimmerG4US", ver = "1.6.0" })
+  n:reply({ ["light:0"] = { id = 0, in_mode = inMode }, ["input:0"] = { id = 0, type = "button" }, sys = {} })
+  n:reply({ ["light:0"] = { id = 0, output = true, brightness = 40 }, ["input:0"] = { id = 0 } })
+  return n
+end
+--- The device says its config changed, and answers the read that follows with this input mode.
+local function changed(n, rev, inMode)
+  n.message(
+    n,
+    '{"src":"dev","method":"NotifyEvent","params":{"ts":'
+      .. rev
+      .. ',"events":[{"component":"light:0","event":"config_changed","restart_required":false,"ts":'
+      .. rev
+      .. ',"cfg_rev":'
+      .. rev
+      .. "}]}}"
+  )
+  n:reply({ ["light:0"] = { id = 0, in_mode = inMode }, ["input:0"] = { id = 0, type = "button" }, sys = {} })
+end
+local function detach(n, rev)
+  Properties["Device Specific Actions"] = "Detach Buttons from Lights"
+  OnPropertyChanged("Device Specific Actions")
+  n:reply({ restart_required = false })
+  changed(n, rev, "detached")
+end
+local function offersReattach()
+  return (lists["Device Specific Actions"] or ""):find("Reattach", 1, true) ~= nil
+end
+
+UpdateProperty("IP Address", "192.0.2.10")
+OnPropertyChanged("IP Address")
+local first = connect("02000000A002", "dim")
+detach(first, 30)
+T.eq("a light the driver detached can be reattached", offersReattach(), true)
+UpdateProperty("IP Address", "192.0.2.11")
+OnPropertyChanged("IP Address")
+local typed = connect("02000000A002", "detached")
+T.eq("a typed address forgets the modes kept for the Shelly before", offersReattach(), false)
+
+changed(typed, 40, "dim")
+detach(typed, 41)
+T.eq("a mode kept again", offersReattach(), true)
+local other
+for item in (lists["Device"] or ""):gmatch("[^,]+") do
+  if item:find("192.0.2.20", 1, true) then
+    other = item
+  end
+end
+T.truthy("another Shelly is listed in Device", other)
+UpdateProperty("Device", other)
+OnPropertyChanged("Device")
+T.eq("picking it connects there", socket().url, "ws://192.0.2.20/rpc")
+connect("02000000A020", "detached")
+T.eq("and forgets the modes kept for the Shelly before", offersReattach(), false)
 
 T.finish()
