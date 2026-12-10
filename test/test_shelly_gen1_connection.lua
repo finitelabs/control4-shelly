@@ -889,6 +889,32 @@ do
     told = told or change.key == "light:0"
   end
   T.falsy("and the light, unchanged, isn't told", told)
+
+  -- The other way round: the calibration's read goes out first, a poll's after it, and the poll answers first.
+  h.conn:call("Light.GetStatus", { id = 0 })
+  asked = h.last()
+  h.conn:read()
+  poll = h.last()
+  T.truthy("two reads are on their way again", poll ~= asked and not poll.done and not asked.done)
+  poll.done = true
+  poll.d:resolve({ code = 200, body = dimmer(0, 110, 1) })
+  T.eq("the later read, answered first, shows the run over", h.conn.status["light:0"].calibration, nil)
+  h.changes, h.events = {}, {}
+  before = #h.requests
+  asked.done = true
+  asked.d:resolve({ code = 200, body = dimmer(1, 108, 0) })
+  T.eq("the earlier read's answer, coming last, isn't taken", h.conn.status["light:0"].calibration, nil)
+  T.eq("so it isn't read as a restart", #h.requests, before)
+  T.eq("nor as a press", #h.events, 0)
+  T.eq("and nothing is told", #h.changes, 0)
+
+  -- An action's call that reports state arrives while the calibration's read is awaited.
+  h.conn:call("Light.GetStatus", { id = 0 })
+  asked = h.last()
+  h.conn:report({ a = "motion_on" })
+  asked.done = true
+  asked.d:resolve({ code = 200, body = dimmer(1, 112, 1) })
+  T.eq("a read sent before an action's call isn't taken either", h.conn.status["light:0"].calibration, nil)
 end
 
 T.section("a device with no load to learn lists no such method")

@@ -98,6 +98,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 --- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
 ---   URL call for that same press, arriving after the read, doesn't tell it again.
 --- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
+--- @field reads integer Readings of /status sent, so one answered after a later one isn't taken.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil, knownMac?: fun(): string|nil }
@@ -132,6 +133,7 @@ function Gen1Connection:new(opts)
   instance.waking = false
   instance.pressExpected, instance.pressReadAt = {}, {}
   instance.reports = 0
+  instance.reads = 0
   return instance
 end
 
@@ -484,6 +486,7 @@ function Gen1Connection:read()
     return
   end
   self.reading = true
+  self.reads = self.reads + 1
   CancelTimer(self:_timer("Poll"))
   local generation, reports = self.generation, self.reports
   self:_get("/status"):next(function(raw)
@@ -659,12 +662,15 @@ function Gen1Connection:call(method, params)
     end)
   elseif method == "Light.GetStatus" then
     local id = tointeger(Select(params, "id")) or 0
-    local generation = self.generation
+    -- Its status is taken as any read's is, so a later read starts from what this one saw. It is left alone when
+    -- another reading was on its way as this one was sent, when one has been sent since, or when an action's call
+    -- has come: answered out of order, the older status would be taken last, and its lower uptime and press
+    -- counts would read as a restart and as presses.
+    local alone = not self.reading
+    self.reads = self.reads + 1
+    local generation, reads, reports = self.generation, self.reads, self.reports
     return self:_get("/status"):next(function(raw)
-      -- Taken as any read is, so a later read starts from what this one saw. A read already on its way is taken
-      -- when it answers instead: taken after this one it could be the older of the two, and its lower uptime and
-      -- press counts would read as a restart and as presses.
-      if generation == self.generation and not self.reading then
+      if alone and generation == self.generation and reads == self.reads and reports == self.reports then
         self:_take(raw)
       end
       return self.status["light:" .. id]
