@@ -233,6 +233,19 @@
         <description>The Shelly's mode; changing it restarts the Shelly.</description>
       </property>
       <property>
+        <name>Flood Alarm Mode</name>
+        <type>DYNAMIC_LIST</type>
+        <description>How the flood sensor alarms; a Shelly that sleeps takes a change at its next wake.</description>
+      </property>
+      <property>
+        <name>Flood Hold Time</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>0</minimum>
+        <maximum>60</maximum>
+        <default>0</default>
+        <description>Seconds water must stay, or stay away, before the flood sensor reports it, in steps of 5.</description>
+      </property>
+      <property>
         <name>Zigbee</name>
         <type>STRING</type>
         <default/>
@@ -454,6 +467,22 @@
       <command>
         <name>Mute Smoke Alarm</name>
         <description>Mute NAME's smoke alarm</description>
+      </command>
+      <command>
+        <name>Set Flood Alarm Mode</name>
+        <description>Set NAME's flood alarm mode to PARAM1</description>
+        <params>
+          <param>
+            <name>Mode</name>
+            <type>LIST</type>
+            <items>
+              <item>Flood: Intense</item>
+              <item>Flood: Normal</item>
+              <item>Flood: Economic</item>
+              <item>Rain</item>
+            </items>
+          </param>
+        </params>
       </command>
       <command>
         <name>Press Virtual Button</name>

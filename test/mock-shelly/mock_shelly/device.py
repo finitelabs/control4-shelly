@@ -40,6 +40,23 @@ class RpcError(Exception):
         self.message = message
 
 
+FLOOD_ALARM_MODES = ("disabled", "normal", "intense", "rain")
+
+
+def check_flood_config(cfg):
+    """Refuse a flood setting the device doesn't take.
+
+    The alarm_mode refusal is a Flood Gen4's own answer. A real unit's answer to a report_holdoff out of range
+    hasn't been read, so that one is the mock's wording.
+    """
+    if "alarm_mode" in cfg and cfg["alarm_mode"] not in FLOOD_ALARM_MODES:
+        raise RpcError(INVALID_ARGUMENT, "Invalid argument 'alarm_mode': not supported mode!")
+    if "report_holdoff" in cfg:
+        hold = cfg["report_holdoff"]
+        if isinstance(hold, bool) or not isinstance(hold, (int, float)) or not 0 <= hold <= 60:
+            raise RpcError(INVALID_ARGUMENT, "report_holdoff must be 0 to 60 seconds")
+
+
 def delta(old, new):
     """What NotifyStatus carries: changed keys, with removed keys as null."""
     out = {}
@@ -264,6 +281,8 @@ class Device:
         cfg = params.get("config")
         if not isinstance(cfg, dict):
             raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config'!")
+        if key.startswith("flood:"):
+            check_flood_config(cfg)
         self.components[key]["config"] = components.deep_merge(self.components[key]["config"], cfg)
         if key.startswith("cover:"):
             st = self.components[key]["status"]

@@ -26,6 +26,7 @@ local BluProtocol = require("shelly.blu_protocol")
 local Connection = require("shelly.connection")
 local Discovery = require("shelly.discovery")
 local Finder = require("shelly.finder")
+local FloodSettings = require("shelly.flood_settings")
 local Gen1 = require("shelly.gen1")
 local Gen1Connection = require("shelly.gen1_connection")
 local Link = require("shelly.link")
@@ -289,6 +290,13 @@ end, function()
   return connection:isConnected()
 end)
 local sensors = Sensors:new()
+local floodSettings = FloodSettings:new(function(method, params)
+  return connection:call(method, params)
+end, function()
+  return connection:isConnected()
+end, function()
+  connection:reloadConfig()
+end)
 local blu = Blu:new(function(method, params)
   return connection:call(method, params)
 end)
@@ -424,6 +432,7 @@ local callbacks = {
     meters:sync(conn.config, conn.status)
     gas:sync(conn.config, conn.status)
     sensors:sync(conn.config, conn.status)
+    floodSettings:sync(conn.config)
     blu:sync(conn.config, conn.status)
     showBluList(blu.found)
     showBluProperties(conn.config.bthome ~= nil and not system.zigbee)
@@ -819,6 +828,7 @@ function OnDriverInit()
   outputs:restore()
   inputs:restore()
   sensors:restore()
+  floodSettings:restore()
   gas:restore()
   blu:restore()
   showBluProperties(next(bindings:getDynamicBindings(Blu.NAMESPACE)) ~= nil)
@@ -955,6 +965,7 @@ function OPC.IP_Address(propertyValue)
     persist:delete(TLS_PORT_PERSIST_KEY)
     persist:delete(GEN_PERSIST_KEY)
     Lights.forgetInputModes()
+    floodSettings:forget()
     gLost = false
     stopFollowing()
     showDeviceActions()
@@ -989,6 +1000,7 @@ function OPC.Device(propertyValue)
   log:info("Using the Shelly %s", propertyValue)
   if device.mac ~= persist:get(MAC_PERSIST_KEY) then
     Lights.forgetInputModes()
+    floodSettings:forget()
   end
   if device.mac then
     persist:set(MAC_PERSIST_KEY, device.mac)
@@ -1665,6 +1677,42 @@ function EC.Mute_Smoke_Alarm()
       log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
     end)
   end
+end
+
+--- Picking a mode puts the Shelly's flood sensor in it; a Shelly that sleeps takes it at its next wake.
+function OPC.Flood_Alarm_Mode(propertyValue)
+  log:trace("OPC.Flood_Alarm_Mode('%s')", propertyValue)
+  if not gInitialized or IsEmpty(propertyValue) or propertyValue == floodSettings:modeLabel() then
+    return
+  end
+  if not canAct("changing the flood alarm mode", true) then
+    floodSettings:show()
+    return
+  end
+  floodSettings:setMode(propertyValue)
+end
+
+function EC.Set_Flood_Alarm_Mode(params)
+  log:trace("EC.Set_Flood_Alarm_Mode(%s)", params)
+  if canAct("changing the flood alarm mode", true) then
+    floodSettings:setMode(Select(params, "Mode"))
+  end
+end
+
+--- A typed time goes to the Shelly's flood sensor at the nearest step it takes; a Shelly that sleeps takes it at its
+--- next wake.
+function OPC.Flood_Hold_Time(propertyValue)
+  log:trace("OPC.Flood_Hold_Time('%s')", propertyValue)
+  if not gInitialized or IsEmpty(propertyValue) or floodSettings:hold() == nil then
+    return
+  end
+  if
+    FloodSettings.holdOf(propertyValue) == floodSettings:hold() or not canAct("changing the flood hold time", true)
+  then
+    floodSettings:show()
+    return
+  end
+  floodSettings:setHold(propertyValue)
 end
 
 --- The Press Virtual Button command's lists: the device's virtual buttons, and the presses.
