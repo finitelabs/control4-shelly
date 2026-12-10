@@ -90,30 +90,6 @@ local COIOT_PORT_TRIES = 5
 local COIOT_DEVICE_PORT = 5683
 local gCoiotPort = nil
 local closeCoiot
-local showDeviceActions
-local lights
-
---- Apply what the device's saved generation decides. Username and CoIoT Peer show only for a Gen1 device, the one
---- generation with a login name that can change and with CoIoT. A Gen1 light fades for at most 5 s, which its Shelly
---- Light offers and times its ramps by, and changes at once on a 0 fade; a later one refuses any fade under 0.5 s.
-local function applyGen()
-  local gen1 = persist:get(GEN_PERSIST_KEY) == 1
-  SetPropertyVisible("Username", gen1)
-  SetPropertyVisible("CoIoT Peer", gen1)
-  lights.maxFadeMs = gen1 and Gen1.MAX_TRANSITION_MS or nil
-  lights.minFadeMs = gen1 and 0 or Lights.MIN_FADE_MS
-  if showDeviceActions then
-    showDeviceActions()
-  end
-end
-
---- Save the device's generation, or forget it, and apply it, so nothing that follows from it waits for the device to
---- be asked again.
---- @param gen integer|nil nil for a device not known yet.
-local function keepGen(gen)
-  persist:set(GEN_PERSIST_KEY, gen)
-  applyGen()
-end
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
@@ -284,7 +260,7 @@ end, function()
   return connection:isConnected()
 end)
 local inputs = Inputs:new()
-lights = Lights:new(function(method, params)
+local lights = Lights:new(function(method, params)
   return connection:call(method, params)
 end, function()
   return connection:isConnected()
@@ -331,7 +307,7 @@ end)
 local battery
 
 --- List what Device Specific Actions can do for this Shelly now, and hide it when that is nothing.
-function showDeviceActions()
+local function showDeviceActions()
   if not battery then
     return
   end
@@ -356,6 +332,26 @@ function showDeviceActions()
   SetPropertyVisible(DEVICE_ACTIONS, #items > 1)
 end
 system.onShown = showDeviceActions
+
+--- Apply what the device's saved generation decides. Username and CoIoT Peer show only for a Gen1 device, the one
+--- generation with a login name that can change and with CoIoT. A Gen1 light fades for at most 5 s, which its Shelly
+--- Light offers and times its ramps by, and changes at once on a 0 fade; a later one refuses any fade under 0.5 s.
+local function applyGen()
+  local gen1 = persist:get(GEN_PERSIST_KEY) == 1
+  SetPropertyVisible("Username", gen1)
+  SetPropertyVisible("CoIoT Peer", gen1)
+  lights.maxFadeMs = gen1 and Gen1.MAX_TRANSITION_MS or nil
+  lights.minFadeMs = gen1 and 0 or Lights.MIN_FADE_MS
+  showDeviceActions()
+end
+
+--- Save the device's generation, or forget it, and apply it, so nothing that follows from it waits for the device to
+--- be asked again.
+--- @param gen integer|nil nil for a device not known yet.
+local function keepGen(gen)
+  persist:set(GEN_PERSIST_KEY, gen)
+  applyGen()
+end
 
 --- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for.
 --- @param text string|nil Online, or the license's state; nil keeps the last.
