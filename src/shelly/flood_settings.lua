@@ -6,8 +6,9 @@
 ---   device takes 0 to 60 in steps of 5.
 ---
 --- Each property shows the device's value and is hidden on a device whose config carries none. A change goes to a
---- connected device at once. A battery Shelly is asleep most of the time, so its change is kept, through a driver
---- restart too, and sent when the Shelly next wakes; until then the property shows the change.
+--- connected device at once, each setting in a call of its own. A battery Shelly is asleep most of the time, so its
+--- change is kept, through a driver restart too, and sent when the Shelly next wakes; until then the property shows
+--- the change. The device says when its config changed, and the driver reads it again then.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -23,7 +24,6 @@ require("lib.utils")
 --- @class ShellyFloodSettings
 --- @field call fun(method: string, params: table|nil): table A promise of the device's answer.
 --- @field isConnected fun(): boolean Whether the device can be called now.
---- @field reload fun() Reads the device's settings again.
 --- @field ids integer[] The flood components with an alarm mode, as last synced, in order.
 --- @field configs table<integer, ShellyFloodValues> Each one's settings on the device.
 --- @field device ShellyFloodValues The device's settings, as last read; empty when it has none.
@@ -115,13 +115,11 @@ end
 
 --- @param call fun(method: string, params: table|nil): table
 --- @param isConnected fun(): boolean
---- @param reload fun()
 --- @return ShellyFloodSettings
-function FloodSettings:new(call, isConnected, reload)
+function FloodSettings:new(call, isConnected)
   return setmetatable({
     call = call,
     isConnected = isConnected,
-    reload = reload,
     ids = {},
     configs = {},
     device = {},
@@ -201,96 +199,85 @@ function FloodSettings:forget()
   self:show()
 end
 
---- Send the waiting changes to each flood sensor that doesn't have them yet, if the device can be called now. Both
---- settings go in one call.
+--- Send the first waiting change to each flood sensor that doesn't have it yet, if the device can be called now, and
+--- then the next. Each setting goes in a call of its own, the mode first, so a refusal is of that setting alone.
 --- @private
 function FloodSettings:_send()
-  if self.busy or not next(self.wanted) or #self.ids == 0 or not self.isConnected() then
+  if self.busy or #self.ids == 0 or not self.isConnected() then
     return
   end
-  local sent = { alarm_mode = self.wanted.alarm_mode, report_holdoff = self.wanted.report_holdoff }
-  local ids, configs = self.ids, self.configs
-  local calls = {}
-  for _, id in ipairs(ids) do
-    local config = {}
-    for _, field in ipairs(FIELDS) do
-      if sent[field] ~= nil and configs[id][field] ~= sent[field] then
-        config[field] = sent[field]
-      end
-    end
-    if next(config) then
-      calls[#calls + 1] = { id = id, config = config }
+  local field
+  for _, name in ipairs(FIELDS) do
+    if self.wanted[name] ~= nil then
+      field = name
+      break
     end
   end
-  --- The calls are over: the device has what they set so far.
+  if not field then
+    return
+  end
+  local value = self.wanted[field]
+  local ids = {}
+  for _, id in ipairs(self.ids) do
+    if self.configs[id][field] ~= value then
+      ids[#ids + 1] = id
+    end
+  end
+  --- The calls are over: the device has what they set, and a change it has no longer waits.
   local function settle()
     self.busy = false
-    if self.configs == configs then
-      self.device = read(configs[ids[1]])
-    end
-  end
-  local function done()
-    settle()
-    for _, field in ipairs(FIELDS) do
-      if self.wanted[field] == self.device[field] then
-        self.wanted[field] = nil
+    self.device = read(self.configs[self.ids[1]])
+    for _, name in ipairs(FIELDS) do
+      if self.wanted[name] == self.device[name] then
+        self.wanted[name] = nil
       end
     end
-    self:_keep()
-    self:show()
   end
-  if #calls == 0 then
-    done()
-    return
-  end
-  self.busy = true
   local function step(i)
-    local call = calls[i]
-    if not call then
+    local id = ids[i]
+    if not id then
       return nil
     end
-    return self.call("Flood.SetConfig", { id = call.id, config = call.config }):next(function()
-      for field, value in pairs(call.config) do
-        configs[call.id][field] = value
+    return self.call("Flood.SetConfig", { id = id, config = { [field] = value } }):next(function()
+      -- A sync while the call was on its way may have replaced what was read before it, or dropped the sensor.
+      if self.configs[id] then
+        self.configs[id][field] = value
       end
       return step(i + 1)
     end)
   end
+  if #ids == 0 then
+    settle()
+    self.wanted[field] = nil
+    self:_keep()
+    self:show()
+    self:_send()
+    return
+  end
+  self.busy = true
   step(1):next(function()
-    done()
-    for _, field in ipairs(FIELDS) do
-      if sent[field] ~= nil then
-        log:print("The Shelly's %s is now %s", NAMES[field], say(field, sent[field]))
-      end
-    end
-    if next(self.wanted) then
-      self:_send()
-    else
-      -- The device's answer names no values, so its settings are read again to show what it stored.
-      self.reload()
-    end
+    settle()
+    log:print("The Shelly's %s is now %s", NAMES[field], say(field, value))
+    self:_keep()
+    self:show()
+    self:_send()
   end, function(err)
     settle()
     if Select(err, "code") == -1 then
       -- No answer, as from a Shelly that went back to sleep: not a refusal, so the change still waits.
-      log:info("The Shelly didn't answer the flood settings change; it waits for the Shelly's next wake")
-    else
-      for _, field in ipairs(FIELDS) do
-        if sent[field] ~= nil then
-          log:warn(
-            "The Shelly refused %s as its %s: %s",
-            say(field, sent[field]),
-            NAMES[field],
-            tostring(Select(err, "message"))
-          )
-          if self.wanted[field] == sent[field] then
-            self.wanted[field] = nil
-          end
-        end
-      end
+      log:info("The Shelly didn't answer the %s change; it waits for the Shelly's next wake", NAMES[field])
+      self:_keep()
+      self:show()
+      return
+    end
+    log:warn("The Shelly refused %s as its %s: %s", say(field, value), NAMES[field], tostring(Select(err, "message")))
+    if self.wanted[field] == value then
+      self.wanted[field] = nil
     end
     self:_keep()
     self:show()
+    -- The other setting, or a pick made while this one was on its way, still goes while the device is awake.
+    self:_send()
   end)
 end
 

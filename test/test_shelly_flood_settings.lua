@@ -33,17 +33,15 @@ local FloodSettings = require("shelly.flood_settings")
 local MODE, HOLD = FloodSettings.MODE_PROPERTY, FloodSettings.HOLD_PROPERTY
 
 --- A device that answers when the test says so. Each call waits in `calls` with its promise.
-local calls, connected, reloads = {}, true, 0
+local calls, connected = {}, true
 local function make()
-  calls, connected, reloads = {}, true, 0
+  calls, connected = {}, true
   return FloodSettings:new(function(method, params)
     local d = deferred.new()
     calls[#calls + 1] = { method = method, params = params, d = d }
     return d
   end, function()
     return connected
-  end, function()
-    reloads = reloads + 1
   end)
 end
 local function flood(mode, hold)
@@ -78,7 +76,7 @@ do
   T.eq("and calls nothing", #calls, 0)
 end
 
-T.section("a flood sensor whose cable is unplugged reports no mode")
+T.section("a flood sensor whose config has a null alarm mode")
 do
   local settings = make()
   settings:sync({ ["flood:0"] = { id = 0, alarm_mode = nil, report_holdoff = 0 } })
@@ -119,7 +117,6 @@ do
   T.eq("shows the pick meanwhile", Properties[MODE], "Flood: Intense")
   last().d:resolve({ restart_required = false })
   T.eq("keeps showing it", Properties[MODE], "Flood: Intense")
-  T.eq("reads the settings again for what the device stored", reloads, 1)
   T.eq("and keeps nothing to send", Select(persist:get("ShellyFloodSettings"), "wanted", "alarm_mode"), nil)
   settings:sync({ ["flood:0"] = flood("intense", 0) })
   T.eq("sends nothing more", #calls, 1)
@@ -203,15 +200,75 @@ do
   T.eq("a sleeping device is sent nothing", #calls, 1)
   connected = true
   settings:sync({ ["flood:0"] = flood("rain", 10) })
-  T.eq("both waiting changes go in one call", #calls, 2)
-  T.eq("with both settings", last().params, { id = 0, config = { alarm_mode = "disabled", report_holdoff = 30 } })
+  T.eq("the wake sends the mode first, in a call of its own", #calls, 2)
+  T.eq("with the mode alone", last().params, { id = 0, config = { alarm_mode = "disabled" } })
+  last().d:resolve({ restart_required = false })
+  T.eq("then the time, in another", #calls, 3)
+  T.eq("with the time alone", last().params, { id = 0, config = { report_holdoff = 30 } })
   last().d:resolve({ restart_required = false })
   T.eq("the mode shows", Properties[MODE], "Flood: Economic")
   T.eq("and the time", Properties[HOLD], "30")
+  T.eq("and nothing more is sent", #calls, 3)
 
   settings:sync({ ["flood:0"] = flood("disabled", 25) })
-  T.eq("what the device stored shows after it is read again", Properties[HOLD], "25")
-  T.eq("with nothing sent for it", #calls, 2)
+  T.eq("what the device stored shows once it is read again", Properties[HOLD], "25")
+  T.eq("with nothing sent for it", #calls, 3)
+end
+
+T.section("the mode refused while the hold time is taken")
+do
+  local settings = make()
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  connected = false
+  settings:setMode("Flood: Normal")
+  settings:setHold(30)
+  connected = true
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  T.eq("the mode goes first", last().params, { id = 0, config = { alarm_mode = "normal" } })
+  last().d:reject({ code = -103, message = "Invalid argument 'alarm_mode': not supported mode!" })
+  T.eq("its refusal still sends the time", calls[2] and calls[2].params, { id = 0, config = { report_holdoff = 30 } })
+  calls[2].d:resolve({ restart_required = false })
+  T.eq("the mode shows the device's again", Properties[MODE], "Rain")
+  T.eq("and the time is the one typed", Properties[HOLD], "30")
+  T.eq("which no longer waits", Select(persist:get("ShellyFloodSettings"), "wanted", "report_holdoff"), nil)
+end
+
+T.section("a sync while a change is on its way")
+do
+  local settings = make()
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  settings:setMode("Flood: Normal")
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  T.eq("carrying the settings from before it sends nothing more", #calls, 1)
+  calls[1].d:resolve({ restart_required = false })
+  T.eq("and once the device takes the change, it isn't sent again", #calls, 1)
+  T.eq("the mode shows", Properties[MODE], "Flood: Normal")
+  T.eq("and no longer waits", Select(persist:get("ShellyFloodSettings"), "wanted", "alarm_mode"), nil)
+end
+
+T.section("a device that no longer has a setting")
+do
+  local settings = make()
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  connected = false
+  settings:setMode("Flood: Normal")
+  settings:setHold(20)
+  connected = true
+  settings:sync({ ["flood:0"] = { id = 0, alarm_mode = "rain" } })
+  T.eq("is sent the one it has", last().params, { id = 0, config = { alarm_mode = "normal" } })
+  last().d:resolve({ restart_required = false })
+  T.eq("and not the one it lost", #calls, 1)
+  T.eq("whose property hides", hidden[HOLD], 1)
+  T.eq("and whose pick is dropped", Select(persist:get("ShellyFloodSettings"), "wanted", "report_holdoff"), nil)
+
+  connected = false
+  settings:setMode("Flood: Intense")
+  connected = true
+  settings:sync({ ["switch:0"] = { id = 0 } })
+  T.eq("a device with no flood sensor now is sent nothing", #calls, 1)
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  T.eq("and the pick doesn't come back with the sensor", #calls, 1)
+  T.eq("which shows its own mode", Properties[MODE], "Rain")
 end
 
 T.section("a pick made while another is on its way")
@@ -225,17 +282,41 @@ do
   T.eq("then goes too", last().params, { id = 0, config = { alarm_mode = "rain" } })
   last().d:resolve({ restart_required = false })
   T.eq("and shows", Properties[MODE], "Rain")
-  T.eq("with the settings read again once the last is in", reloads, 1)
+end
+
+T.section("a pick made while one the device then refuses is on its way")
+do
+  local settings = make()
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  settings:setMode("Flood: Normal")
+  settings:setMode("Flood: Intense")
+  calls[1].d:reject({ code = -103, message = "Invalid argument 'alarm_mode': not supported mode!" })
+  T.eq("goes out after the refusal", calls[2] and calls[2].params, { id = 0, config = { alarm_mode = "intense" } })
+  calls[2].d:resolve({ restart_required = false })
+  T.eq("and shows", Properties[MODE], "Flood: Intense")
 end
 
 T.section("a Shelly with two flood sensors")
 do
+  local function second(mode)
+    return { id = 1, alarm_mode = mode, report_holdoff = 0 }
+  end
   local settings = make()
-  settings:sync({ ["flood:0"] = flood("rain", 0), ["flood:1"] = { id = 1, alarm_mode = "normal", report_holdoff = 0 } })
+  settings:sync({ ["flood:0"] = flood("rain", 0), ["flood:1"] = second("normal") })
   T.eq("shows the first one's mode", Properties[MODE], "Rain")
   settings:setMode("Flood: Normal")
   T.eq("sends the mode to the one not in it", last().params, { id = 0, config = { alarm_mode = "normal" } })
+  last().d:resolve({ restart_required = false })
   T.eq("and not to the other", #calls, 1)
+
+  settings = make()
+  settings:sync({ ["flood:0"] = flood("rain", 0), ["flood:1"] = second("rain") })
+  settings:setMode("Flood: Normal")
+  T.eq("with both in another mode, the first is sent it", last().params.id, 0)
+  last().d:resolve({ restart_required = false })
+  T.eq("then the second", calls[2] and calls[2].params, { id = 1, config = { alarm_mode = "normal" } })
+  calls[2].d:resolve({ restart_required = false })
+  T.eq("and that is all", #calls, 2)
 end
 
 T.section("another Shelly")

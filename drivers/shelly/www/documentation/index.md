@@ -556,8 +556,8 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 
 ##### Flood Alarm Mode
 
-Shown only when the Shelly has a flood sensor. Sets how the sensor alarms, with
-the modes the Shelly app offers.
+Shown only on a Gen2 or later Shelly with a flood sensor. Sets how the sensor
+alarms, with the modes the Shelly app offers.
 
 <div style="font-size: small">
 
@@ -576,9 +576,9 @@ A Shelly that sleeps takes a change to this or to
 
 ##### Flood Hold Time \[ 0 - 60, default: **_0_** \]
 
-Shown only when the Shelly has a flood sensor. The seconds water must stay, or
-stay away, before the Shelly reports it. The Shelly takes steps of 5 seconds, so
-a typed value goes to the nearest step.
+Shown only on a Gen2 or later Shelly with a flood sensor. The seconds water must
+stay, or stay away, before the Shelly reports it. The Shelly takes steps of 5
+seconds, so a typed value goes to the nearest step.
 
 ##### Zigbee (read-only)
 

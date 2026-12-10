@@ -1,6 +1,7 @@
 -- Tests for drivers/shelly/driver.lua with a battery flood sensor: Flood Alarm Mode and Flood Hold Time show what the
 -- Shelly has, a change goes to it while it is awake and waits for its next wake while it sleeps, and the Set Flood
--- Alarm Mode command does what the property does.
+-- Alarm Mode command does what the property does. The fake Shelly says its config changed after each change it
+-- takes, as a Gen2 or later Shelly does, and the driver reads its config again then.
 --
 -- Run from the driver root:
 --   make test
@@ -138,13 +139,14 @@ local hookPort, hookKey
 
 --- Answer every call the driver has sent on a socket and not had answered, as the device would, until it sends no
 --- more.
+local rev = 10
 local function serve(s, device)
   local i, nextId = 1, 0
   while s.sent[i] do
     local call = s.sent[i]
     if call.method and not call.answered then
       call.answered = true
-      local result, failure
+      local result, failure, changed
       if call.method == "Shelly.GetDeviceInfo" then
         result = device.info
       elseif call.method == "Shelly.GetConfig" then
@@ -162,7 +164,11 @@ local function serve(s, device)
           for name, value in pairs(change) do
             flood[name] = value
           end
+          for name, value in pairs(device.stores or {}) do
+            flood[name] = value
+          end
           result = { restart_required = false }
+          changed = true
         end
       elseif call.method == "Webhook.List" then
         result = { hooks = {}, rev = 1 }
@@ -177,6 +183,11 @@ local function serve(s, device)
         failure = { code = 404, message = "No handler for " .. call.method }
       end
       s.message(s, JSON:encode({ id = call.id, src = "dev", result = result, error = failure }))
+      if changed then
+        rev = rev + 1
+        local event = { component = "sys", event = "config_changed", restart_required = false, cfg_rev = rev }
+        s.message(s, JSON:encode({ src = "dev", method = "NotifyEvent", params = { ts = rev, events = { event } } }))
+      end
     end
     i = i + 1
   end
@@ -259,11 +270,26 @@ T.eq("goes to the Shelly at the nearest step", flood.config["flood:0"].report_ho
 T.eq("which shows", Properties[HOLD], "10")
 T.eq("with the mode left alone", changes()[2].config, { report_holdoff = 10 })
 
+T.section("a time the Shelly stores as another")
+flood.stores = { report_holdoff = 15 }
+pick(HOLD, "20")
+serve(socket(), flood)
+flood.stores = nil
+T.eq("is sent as typed", changes()[3].config, { report_holdoff = 20 })
+T.eq(
+  "and the property shows what the Shelly stored, read again after it said its config changed",
+  Properties[HOLD],
+  "15"
+)
+pick(HOLD, "10")
+serve(socket(), flood)
+T.eq("the time goes back", flood.config["flood:0"].report_holdoff, 10)
+
 T.section("changes made while it sleeps")
 sleep()
 pick(MODE, "Flood: Intense")
 pick(HOLD, "30")
-T.eq("send nothing", #changes(), 2)
+T.eq("send nothing", #changes(), 4)
 T.eq("the mode picked shows", Properties[MODE], "Flood: Intense")
 T.eq("and the time typed", Properties[HOLD], "30")
 T.eq("while the Shelly keeps its own", flood.config["flood:0"].alarm_mode, "normal")
@@ -282,20 +308,21 @@ do
   T.eq("Flood Alarm Mode still shows", hidden[MODE], 0)
   T.eq("with the mode picked", Properties[MODE], "Flood: Intense")
   T.eq("and Flood Hold Time with the time typed", Properties[HOLD], "30")
-  T.eq("and nothing is sent to a Shelly that sleeps", #changes(), 2)
+  T.eq("and nothing is sent to a Shelly that sleeps", #changes(), 4)
 end
 
 T.section("its next wake")
 alarm(flood)
-T.eq("takes both in one call", #changes(), 3)
-T.eq("with the mode and the time", changes()[3], { id = 0, config = { alarm_mode = "intense", report_holdoff = 30 } })
+T.eq("takes each in a call of its own", #changes(), 6)
+T.eq("the mode first", changes()[5], { id = 0, config = { alarm_mode = "intense" } })
+T.eq("then the time", changes()[6], { id = 0, config = { report_holdoff = 30 } })
 T.eq("the Shelly has the mode", flood.config["flood:0"].alarm_mode, "intense")
 T.eq("and the time", flood.config["flood:0"].report_holdoff, 30)
 T.eq("the mode shows", Properties[MODE], "Flood: Intense")
 T.eq("and the time", Properties[HOLD], "30")
 sleep()
 alarm(flood)
-T.eq("the wake after that is sent nothing", #changes(), 3)
+T.eq("the wake after that is sent nothing", #changes(), 6)
 
 T.section("a mode set in the Shelly app")
 sleep()
@@ -304,13 +331,13 @@ flood.config["flood:0"].report_holdoff = 5
 alarm(flood)
 T.eq("shows at the Shelly's next wake", Properties[MODE], "Flood: Economic")
 T.eq("as does its time", Properties[HOLD], "5")
-T.eq("and is left as it is", #changes(), 3)
+T.eq("and is left as it is", #changes(), 6)
 
 T.section("the Set Flood Alarm Mode command")
 sleep()
 ExecuteCommand("Set Flood Alarm Mode", { Mode = "Rain" })
 T.eq("shows its mode while the Shelly sleeps", Properties[MODE], "Rain")
-T.eq("sends nothing yet", #changes(), 3)
+T.eq("sends nothing yet", #changes(), 6)
 alarm(flood)
 T.eq("and the Shelly takes it when it wakes", flood.config["flood:0"].alarm_mode, "rain")
 ExecuteCommand("Set Flood Alarm Mode", { Mode = "Flood: Normal" })
@@ -318,7 +345,7 @@ serve(socket(), flood)
 T.eq("an awake Shelly takes it at once", flood.config["flood:0"].alarm_mode, "normal")
 ExecuteCommand("Set Flood Alarm Mode", { Mode = "Loud" })
 serve(socket(), flood)
-T.eq("a mode that isn't one of the four is sent nowhere", #changes(), 5)
+T.eq("a mode that isn't one of the four is sent nowhere", #changes(), 8)
 T.eq("and the property keeps the Shelly's mode", Properties[MODE], "Flood: Normal")
 
 T.section("a mode the Shelly refuses")
@@ -327,11 +354,11 @@ do
   pick(MODE, "Flood: Intense")
   serve(socket(), flood)
   MODES.intense = true
-  T.eq("is asked for", changes()[6].config, { alarm_mode = "intense" })
+  T.eq("is asked for", changes()[9].config, { alarm_mode = "intense" })
   T.eq("shows the Shelly's mode again", Properties[MODE], "Flood: Normal")
   sleep()
   alarm(flood)
-  T.eq("and isn't tried again at the next wake", #changes(), 6)
+  T.eq("and isn't tried again at the next wake", #changes(), 9)
 end
 
 T.section("a typed IP Address forgets a change that waits")
@@ -344,7 +371,7 @@ do
   T.eq("and hides the mode until it has read that Shelly", hidden[MODE], 1)
   local other = floodDevice("02000000A008", "intense", 0)
   wake(other)
-  T.eq("which is sent nothing", #changes(), 6)
+  T.eq("which is sent nothing", #changes(), 9)
   T.eq("and keeps its mode", other.config["flood:0"].alarm_mode, "intense")
   T.eq("which shows", Properties[MODE], "Flood: Intense")
 
@@ -364,7 +391,7 @@ do
   T.eq("picking it connects there", socket().url, "ws://192.0.2.30/rpc")
   local picked = floodDevice("02000000A030", "normal", 0)
   wake(picked)
-  T.eq("and it is sent nothing", #changes(), 6)
+  T.eq("and it is sent nothing", #changes(), 9)
   T.eq("so it keeps its mode", picked.config["flood:0"].alarm_mode, "normal")
   T.eq("which shows", Properties[MODE], "Flood: Normal")
   T.eq("with its time", Properties[HOLD], "0")
@@ -378,7 +405,7 @@ do
   T.eq("and Flood Hold Time", hidden[HOLD], 1)
   ExecuteCommand("Set Flood Alarm Mode", { Mode = "Rain" })
   serve(socket(), relay)
-  T.eq("and the command sends it nothing", #changes(), 6)
+  T.eq("and the command sends it nothing", #changes(), 9)
 end
 
 T.finish()
