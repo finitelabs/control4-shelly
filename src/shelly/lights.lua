@@ -8,6 +8,7 @@
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
+local persist = require("lib.persist")
 local Protocol = require("shelly.light_protocol")
 
 require("drivers-common-public.global.lib")
@@ -52,6 +53,16 @@ local CALIBRATION_TIMER = "ShellyLightCalibration"
 
 -- The RPC method that sets each kind of component.
 local SET_METHOD = { light = "Light.Set", rgb = "RGB.Set", rgbw = "RGBW.Set", cct = "CCT.Set" }
+
+-- The RPC method that sets each kind of component's config.
+local SET_CONFIG_METHOD =
+  { light = "Light.SetConfig", rgb = "RGB.SetConfig", rgbw = "RGBW.SetConfig", cct = "CCT.SetConfig" }
+
+--- A light's input mode in which its buttons leave it alone and only report presses.
+Lights.DETACHED = "detached"
+
+-- Persist key for the input modes the driver replaced with detached, by component key, to put back on request.
+local INPUT_MODES_KEY = "ShellyLightInputModes"
 
 -- How long past its own time a color or white fade is taken to still run: the call's way there and its first status.
 local FADE_SLACK_MS = 1000
@@ -597,6 +608,80 @@ local function keyKind(key)
   return parseKey(key, KIND_ORDER)
 end
 
+--- The lights' components whose own buttons drive them on the device: an input mode other than detached.
+--- @return { key: string, mode: string }[]
+function Lights:attached()
+  local list = {}
+  for part, item in pairs(self.parts) do
+    local mode = Select(item.config, part, "in_mode")
+    if type(mode) == "string" and mode ~= Lights.DETACHED then
+      list[#list + 1] = { key = part, mode = mode }
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.key < b.key
+  end)
+  return list
+end
+
+--- The components the driver detached that are still detached, with the input mode each had before.
+--- @return { key: string, mode: string }[]
+function Lights:detachedByDriver()
+  local list = {}
+  for part, mode in pairs(persist:get(INPUT_MODES_KEY) or {}) do
+    local item = self.parts[part]
+    if item and Select(item.config, part, "in_mode") == Lights.DETACHED then
+      list[#list + 1] = { key = part, mode = mode }
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.key < b.key
+  end)
+  return list
+end
+
+--- Forget the input modes kept to put back, as when the driver is pointed at another Shelly.
+function Lights.forgetInputModes()
+  persist:delete(INPUT_MODES_KEY)
+end
+
+--- Set a component's input mode.
+--- @param part string
+--- @param mode string
+--- @return Deferred
+function Lights:_setInputMode(part, mode)
+  local kind, id = split(part)
+  return self.call(SET_CONFIG_METHOD[kind], { id = id, config = { in_mode = mode } })
+end
+
+--- Detach each light's buttons, keeping the mode each had so it can be put back.
+function Lights:detach()
+  for _, found in ipairs(self:attached()) do
+    self:_setInputMode(found.key, Lights.DETACHED):next(function()
+      local kept = persist:get(INPUT_MODES_KEY) or {}
+      kept[found.key] = found.mode
+      persist:set(INPUT_MODES_KEY, kept)
+      log:print("Detached the buttons of %s, which was in %s mode", found.key, found.mode)
+    end, function(err)
+      log:warn("Could not detach the buttons of %s: %s", found.key, tostring(Select(err, "message") or err))
+    end)
+  end
+end
+
+--- Put back the input mode of each light the driver detached.
+function Lights:reattach()
+  for _, found in ipairs(self:detachedByDriver()) do
+    self:_setInputMode(found.key, found.mode):next(function()
+      local kept = persist:get(INPUT_MODES_KEY) or {}
+      kept[found.key] = nil
+      persist:set(INPUT_MODES_KEY, next(kept) and kept or nil)
+      log:print("Gave the buttons of %s back their %s mode", found.key, found.mode)
+    end, function(err)
+      log:warn("Could not give back the buttons of %s: %s", found.key, tostring(Select(err, "message") or err))
+    end)
+  end
+end
+
 --- Take Shelly Lights' messages on the connections saved from before, until the device is reached.
 function Lights:restore()
   for key, binding in pairs(bindings:getDynamicBindings(Lights.BINDINGS_NAMESPACE)) do
@@ -672,7 +757,28 @@ function Lights:sync(config, status)
     self:tell(item)
     self:_watch(item)
   end
+  self:_forgetReattached()
   self:_readMethods()
+end
+
+--- Forget the kept mode of a light set to another mode since it was detached, as in the Shelly app.
+function Lights:_forgetReattached()
+  local kept = persist:get(INPUT_MODES_KEY)
+  if not kept then
+    return
+  end
+  local stale = false
+  for part in pairs(kept) do
+    local item = self.parts[part]
+    local now = item and Select(item.config, part, "in_mode")
+    if type(now) == "string" and now ~= Lights.DETACHED then
+      kept[part] = nil
+      stale = true
+    end
+  end
+  if stale then
+    persist:set(INPUT_MODES_KEY, next(kept) and kept or nil)
+  end
 end
 
 --- Tell a light's Shelly Light about a component's new status, when it is one of its parts.

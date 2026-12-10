@@ -248,6 +248,8 @@ local DEVICE_ACTIONS = "Device Specific Actions"
 local UPDATE_FIRMWARE_ACTION = "Update Firmware"
 local RESTART_ACTION = "Restart Device"
 local COIOT_ACTION = "Gen1: Use This Controller for Updates"
+local DETACH_ACTION = "Detach Buttons from Lights"
+local REATTACH_ACTION = "Reattach Buttons to Lights"
 
 --- Online, or the license's state, which Driver Status shows in place of the device's.
 local gDriverStatus = nil
@@ -325,6 +327,12 @@ function showDeviceActions()
   end
   if persist:get(GEN_PERSIST_KEY) == 1 then
     items[#items + 1] = COIOT_ACTION
+  end
+  if #lights:attached() > 0 then
+    items[#items + 1] = DETACH_ACTION
+  end
+  if #lights:detachedByDriver() > 0 then
+    items[#items + 1] = REATTACH_ACTION
   end
   PropertyList.show(DEVICE_ACTIONS, items, SELECT_OPTION)
   SetPropertyVisible(DEVICE_ACTIONS, #items > 1)
@@ -946,6 +954,7 @@ function OPC.IP_Address(propertyValue)
     persist:delete(MAC_PERSIST_KEY)
     persist:delete(TLS_PORT_PERSIST_KEY)
     persist:delete(GEN_PERSIST_KEY)
+    Lights.forgetInputModes()
     gLost = false
     stopFollowing()
     showDeviceActions()
@@ -978,6 +987,9 @@ function OPC.Device(propertyValue)
     return
   end
   log:info("Using the Shelly %s", propertyValue)
+  if device.mac ~= persist:get(MAC_PERSIST_KEY) then
+    Lights.forgetInputModes()
+  end
   if device.mac then
     persist:set(MAC_PERSIST_KEY, device.mac)
   else
@@ -1522,6 +1534,14 @@ function OPC.Device_Specific_Actions(propertyValue)
     EC.Restart_Device()
   elseif propertyValue == COIOT_ACTION then
     EC.Gen1_Use_This_Controller_for_Updates()
+  elseif propertyValue == DETACH_ACTION then
+    if canAct("detaching the buttons") then
+      lights:detach()
+    end
+  elseif propertyValue == REATTACH_ACTION then
+    if canAct("reattaching the buttons") then
+      lights:reattach()
+    end
   end
 end
 

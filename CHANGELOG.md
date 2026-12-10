@@ -29,7 +29,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added encrypted connections, used automatically on every Shelly that offers
   one
 - Added a Control4 connection for each relay, input and button, with events for
-  every press, variables and commands
+  every press, variables and commands, and an action that hands a dimmer's own
+  buttons to Control4
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
 - Added temperature, humidity, flood, door and window, motion, presence, smoke

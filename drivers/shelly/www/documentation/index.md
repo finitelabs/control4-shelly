@@ -483,11 +483,13 @@ now. Picking one runs it, and the list goes back to `(Select)`.
 
 <div style="font-size: small">
 
-| Action                                  | Shown when                                         | What it does                                                                                                                                                                                      |
-| --------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Update Firmware`                       | The Shelly offers newer firmware                   | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-); [Firmware Update](#firmware-update-read-only) shows progress. The driver never updates firmware on its own. |
-| `Restart Device`                        | The driver has reached a Shelly that doesn't sleep | Restarts the Shelly.                                                                                                                                                                              |
-| `Gen1: Use This Controller for Updates` | The Shelly is a Gen1                               | Has the Shelly send its changes to this controller; see [Gen1 Shellys](#gen1-shellys).                                                                                                            |
+| Action                                  | Shown when                                                                   | What it does                                                                                                                                                                                      |
+| --------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Update Firmware`                       | The Shelly offers newer firmware                                             | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-); [Firmware Update](#firmware-update-read-only) shows progress. The driver never updates firmware on its own. |
+| `Restart Device`                        | The driver has reached a Shelly that doesn't sleep                           | Restarts the Shelly.                                                                                                                                                                              |
+| `Gen1: Use This Controller for Updates` | The Shelly is a Gen1                                                         | Has the Shelly send its changes to this controller; see [Gen1 Shellys](#gen1-shellys).                                                                                                            |
+| `Detach Buttons from Lights`            | A light's own buttons control it on the Shelly, as on a Gen2 or later dimmer | Sets those buttons' inputs to Detached, so the buttons only send their presses to Control4. While the controller is offline, they don't control the light.                                        |
+| `Reattach Buttons to Lights`            | Buttons that `Detach Buttons from Lights` detached are still detached        | Gives those buttons back the input mode they had.                                                                                                                                                 |
 
 </div>
 
@@ -655,7 +657,8 @@ pressing or holding that keypad button.
 
 > [!TIP]
 > On a Gen2 or later dimmer, if an input's button link controls the dimmer's own
-> light, set that input to Detached in the Shelly app. Otherwise the dimmer dims
+> light, pick `Detach Buttons from Lights` in
+> [Device Specific Actions](#device-specific-actions). Otherwise the dimmer dims
 > the light itself while the button is held and Control4 ramps it too, so a hold
 > doesn't dim smoothly.
 
