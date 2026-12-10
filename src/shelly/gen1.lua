@@ -122,6 +122,9 @@ local LIGHTS = {
 }
 local DIMMED = { kind = "light", path = "/light/" }
 
+--- The dimmers that learn their load, by a calibration the device runs itself.
+local CALIBRATES = { ["SHDM-1"] = true, ["SHDM-2"] = true }
+
 --- The modes of models whose /settings may not list them.
 local MODES = {
   SHRGBW2 = { "color", "white" },
@@ -865,6 +868,16 @@ function Gen1.status(status, settings, shelly)
         entry.white = tonumber(light.white)
       elseif lights.kind == "cct" then
         entry.ct = tointeger(light.temp)
+      elseif CALIBRATES[shelly.type] then
+        -- A dimmer that hasn't learned its load says so as a Gen2 one does, and one learning it says how far it is.
+        local calibrated = status.calibrated
+        if type(calibrated) ~= "boolean" then
+          calibrated = settings.calibrated
+        end
+        entry.flags = calibrated == false and { "uncalibrated" } or nil
+        if tonumber(status.calib_running) == 1 then
+          entry.calibration = { progress = tonumber(status.calib_progress) }
+        end
       end
       out[lights.kind .. ":" .. (i - 1)] = entry
     end
@@ -953,6 +966,13 @@ local function clamp(value, lo, hi)
   return n and math.max(lo, math.min(hi, math.floor(n + 0.5))) or nil
 end
 
+--- The Gen2 methods a device has that only some Gen1 devices do, as Shelly.ListMethods gives them.
+--- @param shelly table|nil /shelly
+--- @return { methods: string[] }
+function Gen1.methods(shelly)
+  return { methods = CALIBRATES[Select(shelly, "type")] and { "Light.Calibrate" } or {} }
+end
+
 --- The Gen1 request for a Gen2 call, or nil when Gen1 has none.
 --- @param method string
 --- @param params table|nil
@@ -996,6 +1016,8 @@ function Gen1.request(method, params, shelly, settings, status)
       { "brightness", clamp(params.brightness, 0, 100) },
       { "transition", fade },
     })
+  elseif method == "Light.Calibrate" and CALIBRATES[model] then
+    return Gen1.url("/settings", { { "calibrate", 1 } })
   elseif method == "RGBW.Set" and lights.kind == "rgbw" then
     local rgb = list(params.rgb)
     return Gen1.url(lights.path .. id, {

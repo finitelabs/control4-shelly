@@ -38,7 +38,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   sensor's alarm mode and hold time from Composer
 - Added support for battery Shellys, which the driver reads each time they wake
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
-  with ramps
+  with ramps, and calibration from Composer on a dimmer that learns its load
 - Added the Shelly Shade driver for covers and their slats, with calibration
   from Composer
 - Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and

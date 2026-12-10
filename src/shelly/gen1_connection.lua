@@ -634,6 +634,8 @@ function Gen1Connection:call(method, params)
   end
   if method == "Shelly.ListProfiles" then
     return deferred.new():resolve(Gen1.profiles(self.settings, self.shelly))
+  elseif method == "Shelly.ListMethods" then
+    return deferred.new():resolve(Gen1.methods(self.shelly))
   elseif method == "Shelly.CheckForUpdate" then
     return self
       :_get("/ota/check")
@@ -651,6 +653,11 @@ function Gen1Connection:call(method, params)
     local id = tointeger(Select(params, "id")) or 0
     return self:_get("/roller/" .. id):next(function(roller)
       return Gen1.cover(roller, id)
+    end)
+  elseif method == "Light.GetStatus" then
+    local id = tointeger(Select(params, "id")) or 0
+    return self:_get("/status"):next(function(status)
+      return Gen1.status(status, self.settings, self.shelly)["light:" .. id]
     end)
   elseif method == "TRV.GetStatus" then
     return self:_get("/status"):next(function(status)
@@ -757,7 +764,7 @@ end
 --- @param method string NotifyStatus or NotifyEvent.
 --- @param params table
 function Gen1Connection:apply(method, params)
-  if method == "NotifyStatus" then
+  if method == "NotifyStatus" or method == "NotifyFullStatus" then
     for key, value in pairs(params or {}) do
       self.status[key] = value
       if self.opts.onChange then
