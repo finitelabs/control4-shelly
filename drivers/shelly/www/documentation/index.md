@@ -322,7 +322,8 @@ Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
 report to the same **Shelly BLU**, and a press heard by several Shellys acts
 only once. Removing a device from a Shelly leaves its **Shelly BLU** in the
-project.
+project. `Update Firmware` updates the Shelly only; for a BLU device's own
+firmware, see the **Shelly BLU** driver's documentation.
 
 A BLU button linked to the Shelly's outputs in the Shelly app acts on them
 directly, and can work against programming on the same outputs.
