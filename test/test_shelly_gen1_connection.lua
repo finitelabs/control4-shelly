@@ -213,6 +213,54 @@ do
   w.answer(SHELLY)
   w.answer(nil, 401)
   T.eq("a refused login names both", w.status(), "Username or Password Incorrect")
+  -- Each action URL call wakes the connection.
+  local sent = #w.requests
+  w.conn:wake()
+  T.eq("a wake sends the refused login no second time", #w.requests, sent)
+  T.eq("and the status stays", w.status(), "Username or Password Incorrect")
+  w.conn:refresh()
+  T.eq("Refresh Device asks again", #w.requests, sent + 1)
+  w.answer(SHELLY)
+  w.answer(nil, 401)
+  sent = #w.requests
+  w.conn:wake()
+  T.eq("and a second refusal holds again", #w.requests, sent)
+  w.conn:configure("192.0.2.21", "good")
+  w.answer(SHELLY)
+  w.answer(settings())
+  w.answer(status(false, 0))
+  T.truthy("a new login connects", w.conn:isConnected())
+  sent = #w.requests
+  w.conn:wake()
+  T.eq("and a wake reads again", #w.requests, sent + 1)
+  w.answer(nil, 401)
+  T.eq("a login refused while connected", w.status(), "Username or Password Incorrect")
+  sent = #w.requests
+  w.conn:wake()
+  T.eq("is held too", #w.requests, sent)
+  sent = #h.requests
+  h.conn:wake()
+  T.eq("with no password typed a wake asks again, as no login is sent", #h.requests, sent + 1)
+end
+
+T.section("a sleeping device that refused the login isn't asked at its CoIoT reports")
+do
+  local h = newHarness({ password = "bad" })
+  h.conn:setSleepy(true)
+  h.connect()
+  h.conn:read()
+  h.answer(nil, 401)
+  T.eq("refused", h.status(), "Username or Password Incorrect")
+  local sent = #h.requests
+  h.conn:coiot(coap(1, '{"G":[[0,9103,1]]}'), "192.0.2.21")
+  T.eq("a datagram sends nothing", #h.requests, sent)
+  h.conn:configure("192.0.2.21", "good")
+  h.answer(SHELLY)
+  h.answer(nil, 0)
+  T.eq("asleep with the new login", h.status(), Connection.STATUS.SLEEPING)
+  sent = #h.requests
+  h.conn:coiot(coap(2, '{"G":[[0,9103,2]]}'), "192.0.2.21")
+  T.truthy("and its next datagram wakes the driver", #h.requests > sent)
 end
 
 T.section("no answer retries, further apart each time")

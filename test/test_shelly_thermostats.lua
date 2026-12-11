@@ -339,6 +339,112 @@ T.eq("a boost that didn't reach it is told refused, not held", params.refused, 7
 refuse = false
 refusal = { code = -1, message = "Deadline exceeded" }
 
+T.section("a Gen1 TRV gets one target at a time, the newest")
+local function setTarget(celsius, id)
+  ReceivedFromProxy(
+    trv.bindingId,
+    "ENTITY_COMMAND",
+    { body = SerializeSafe({ op = "target", targetC = celsius, id = id }) }
+  )
+end
+--- The targets sent since a call count.
+local function targetsSince(count)
+  local out = {}
+  for i = count + 1, #calls do
+    out[#out + 1] = calls[i].method == "TRV.SetTarget" and calls[i].params.target_C or calls[i].method
+  end
+  return out
+end
+local timedOut = { code = 0, message = "timed out" }
+-- A TRV saving power misses the first target, whose request times out after a second one was asked for.
+heldAll = {}
+before = #calls
+setTarget(20, 20)
+setTarget(21, 21)
+T.eq("a newer target waits for the one on its way", targetsSince(before), { 20 })
+heldAll[1]:reject(timedOut)
+T.eq("which missed, so the newer one goes instead of it", targetsSince(before), { 20, 21 })
+heldAll[2]:resolve(nil)
+heldAll = nil
+T.eq("and nothing waits for the valve", gen1.items["trv:0"].unsent, nil)
+before = #calls
+gen1:heard()
+T.eq("so hearing the valve sends no older target over it", #calls, before)
+
+heldAll = {}
+before = #calls
+setTarget(22, 22)
+setTarget(23, 23)
+setTarget(24, 24)
+heldAll[1]:resolve(nil)
+T.eq("of the targets asked for meanwhile only the last is sent", targetsSince(before), { 22, 24 })
+heldAll[2]:resolve(nil)
+heldAll = nil
+
+refuse, refusal = true, timedOut
+setTarget(19, 25)
+refuse = false
+heldAll = {}
+before = #calls
+gen1:heard()
+setTarget(25, 26)
+T.eq("a target asked for while a missed one is sent again waits for that call", targetsSince(before), { 19 })
+heldAll[1]:resolve(nil)
+T.eq("and goes after it", targetsSince(before), { 19, 25 })
+heldAll[2]:resolve(nil)
+heldAll = nil
+T.eq("with nothing left waiting", gen1.items["trv:0"].unsent, nil)
+
+refuse, refusal = true, timedOut
+setTarget(27, 27)
+refusal = { code = 400, message = "Bad target_t" }
+proxied = {}
+gen1:heard()
+info, state, params = toldTo(trv.bindingId)
+T.eq("a waiting target the valve then refuses is told refused", params and params.refused, 27)
+T.eq("and waits no more", params and params.waiting, nil)
+refuse = false
+before = #calls
+gen1:heard()
+T.eq("nor is it sent again", #calls, before)
+refusal = { code = -1, message = "Deadline exceeded" }
+
+T.section("a target that waits for a Gen1 TRV outlasts a restart")
+refuse, refusal = true, timedOut
+setTarget(22.5, 28)
+refuse = false
+RFP[trv.bindingId] = nil
+local restarted = newThermostats()
+restarted:restore()
+T.eq("the driver knows it again", restarted.items["trv:0"].unsent, 22.5)
+proxied = {}
+restarted:sync({ ["trv:0"] = { id = 0 } }, { ["trv:0"] = trvStatus })
+info, state, params = toldTo(trv.bindingId)
+T.eq("and tells it as waiting", params.waiting, 22.5)
+before = #calls
+restarted:heard()
+T.eq("sends it once the valve answers", targetsSince(before), { 22.5 })
+info, state, params = toldTo(trv.bindingId)
+T.eq("after which nothing waits", params.waiting, nil)
+RFP[trv.bindingId] = nil
+restarted = newThermostats()
+restarted:restore()
+T.eq("nor after the next restart", restarted.items["trv:0"].unsent, nil)
+
+refuse = true
+setTarget(23.5, 29)
+refuse = false
+T.eq("a target waits", restarted.items["trv:0"].unsent, 23.5)
+restarted:forget()
+before = #calls
+restarted:heard()
+T.eq("a driver pointed at another Shelly sends it nothing of it", #calls, before)
+RFP[trv.bindingId] = nil
+restarted = newThermostats()
+restarted:restore()
+T.eq("after a restart either", restarted.items["trv:0"].unsent, nil)
+refusal = { code = -1, message = "Deadline exceeded" }
+
 T.section("a BLU TRV its gateway hasn't heard")
 local blu = newThermostats()
 local bluConfig = { ["blutrv:202"] = { id = 202, addr = "28:68:47:f0:2a:bc", trv = "bthomedevice:202" } }

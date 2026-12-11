@@ -4,9 +4,13 @@
 --- A BLU TRV paired with a BLU Gateway is the gateway's blutrv:N, whose calls go to the valve through BluTrv.Call; a
 --- Gen1 Shelly TRV is its own trv:0, which the Gen1 adapter gives in the same shape. Connections are keyed by
 --- component, so they stay put when the device's name for a valve changes, and go when the device no longer has it.
+---
+--- A Gen1 TRV gets one target at a time: a newer one waits for the call on its way and replaces any older one still
+--- waiting. One that didn't reach the valve is kept, across a restart too, and sent again once the valve answers.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
+local persist = require("lib.persist")
 local Protocol = require("shelly.thermostat_protocol")
 
 require("drivers-common-public.global.lib")
@@ -19,6 +23,9 @@ require("lib.utils")
 --- @field name string Its name: the device's, or Thermostat N.
 --- @field bindingId integer|nil Its SHELLY_THERMOSTAT connection.
 --- @field status table|nil Its last status.
+--- @field wanted { target: number, id: integer|nil }|nil A Gen1 TRV's newest target, in Celsius, that it hasn't taken
+---   yet, and the id of the command that asked for it.
+--- @field sending number|nil The target on its way to a Gen1 TRV.
 --- @field unsent number|nil A Gen1 TRV's target, in Celsius, that didn't reach it; sent again once it answers.
 
 --- @class ShellyThermostats
@@ -30,6 +37,9 @@ local Thermostats = {}
 Thermostats.__index = Thermostats
 
 Thermostats.BINDINGS_NAMESPACE = "thermostat"
+
+--- Where the targets that didn't reach a valve are kept, by valve.
+local UNSENT_KEY = "ShellyThermostatUnsent"
 
 --- How long a BLU TRV may go unheard before its gateway is asked again, and the valve shown as not heard if the
 --- gateway still has nothing newer. Shelly's docs give no report interval, so this is generous.
@@ -228,53 +238,103 @@ function Thermostats:command(item, command)
     self:tell(item, "answer", id)
     return
   end
-  local unsent = item.kind == "trv" and command.op == "target" and params.target_C or nil
-  if unsent then
-    -- A newer target replaces one still waiting, so a read answering while it is out doesn't send the old one after it.
-    item.unsent = nil
+  if item.kind == "trv" and command.op == "target" then
+    item.wanted = { target = params.target_C, id = id }
+    self:_setUnsent(item, nil)
+    self:_sendTarget(item)
+    return
   end
-  self.call(method, params):next(function()
-    if unsent then
-      item.unsent = nil
-    end
-  end, function(err)
-    local code = tonumber(Select(err, "code")) or 0
-    if unsent and (code < 400 or code >= 500) then
-      -- A TRV saving power can miss a request; it gets the target once it answers again.
-      log:info("%s: the TRV didn't take %s °C; sending it again once it answers", item.name, tostring(unsent))
-      item.unsent = unsent
-      self:tell(item, "answer")
-      return nil
-    end
+  self.call(method, params):next(nil, function(err)
     log:warn("%s: the Shelly refused %s: %s", item.name, method, tostring(err and err.message))
     self:tell(item, "answer", id)
     return nil
   end)
 end
 
+--- Send a Gen1 TRV the newest target it hasn't taken, unless a target is on its way: that call's end sends it.
+--- @private
+--- @param item ShellyThermostatItem
+function Thermostats:_sendTarget(item)
+  if not item.wanted or item.sending ~= nil or not self.connected() then
+    return
+  end
+  local target = item.wanted.target
+  item.sending = target
+  self.call("TRV.SetTarget", { id = 0, target_C = target }):next(function()
+    item.sending = nil
+    if not item.wanted or item.wanted.target ~= target then
+      self:_sendTarget(item)
+      return
+    end
+    item.wanted = nil
+    if item.unsent ~= nil then
+      self:_setUnsent(item, nil)
+      self:tell(item, "answer")
+    end
+  end, function(err)
+    item.sending = nil
+    local wanted = item.wanted
+    if not wanted or wanted.target ~= target then
+      self:_sendTarget(item)
+      return nil
+    end
+    local code = tonumber(Select(err, "code")) or 0
+    if code >= 400 and code < 500 then
+      log:warn("%s: the Shelly refused TRV.SetTarget: %s", item.name, tostring(err and err.message))
+      item.wanted = nil
+      self:_setUnsent(item, nil)
+      self:tell(item, "answer", wanted.id)
+      return nil
+    end
+    if item.unsent == target then
+      log:debug("%s: the TRV still didn't take %s °C: %s", item.name, tostring(target), tostring(err and err.message))
+      return nil
+    end
+    -- A TRV saving power can miss a request; it gets the target once it answers again.
+    log:info("%s: the TRV didn't take %s °C; sending it again once it answers", item.name, tostring(target))
+    self:_setUnsent(item, target)
+    self:tell(item, "answer")
+    return nil
+  end)
+end
+
+--- Set or clear the target that didn't reach a valve, and keep it for a restart.
+--- @private
+--- @param item ShellyThermostatItem
+--- @param target number|nil
+function Thermostats:_setUnsent(item, target)
+  if item.unsent == target then
+    return
+  end
+  item.unsent = target
+  self:_keep()
+end
+
+--- @private
+function Thermostats:_keep()
+  local kept = {}
+  for key, item in pairs(self.items) do
+    kept[key] = item.unsent
+  end
+  if next(kept) then
+    persist:set(UNSENT_KEY, kept)
+  else
+    persist:delete(UNSENT_KEY)
+  end
+end
+
+--- Forget the targets that wait for a valve, as when the driver is pointed at another Shelly.
+function Thermostats:forget()
+  for _, item in pairs(self.items) do
+    item.wanted, item.unsent = nil, nil
+  end
+  self:_keep()
+end
+
 --- The device answered: send each Gen1 TRV the target that didn't reach it.
 function Thermostats:heard()
   for _, item in pairs(self.items) do
-    if item.unsent and not item.resending and self.connected() then
-      local target = item.unsent
-      item.resending = true
-      self.call("TRV.SetTarget", { id = 0, target_C = target }):next(function()
-        item.resending = nil
-        if item.unsent == target then
-          item.unsent = nil
-          self:tell(item, "answer")
-        end
-      end, function(err)
-        item.resending = nil
-        log:debug(
-          "%s: the TRV still didn't take %s °C: %s",
-          item.name,
-          tostring(target),
-          tostring(err and err.message)
-        )
-        return nil
-      end)
-    end
+    self:_sendTarget(item)
   end
 end
 
@@ -333,11 +393,19 @@ function Thermostats:_add(key, name)
   return item
 end
 
---- Take Shelly Thermostats' messages on the connections saved from before, until the device is reached.
+--- Take Shelly Thermostats' messages on the connections saved from before, until the device is reached, and pick up
+--- the targets that waited for a valve before a restart.
 function Thermostats:restore()
   for key, binding in pairs(bindings:getDynamicBindings(Thermostats.BINDINGS_NAMESPACE)) do
     if parseKey(key) and not self.items[key] and binding.displayName then
       self:_add(key, binding.displayName)
+    end
+  end
+  local kept = persist:get(UNSENT_KEY)
+  for key, target in pairs(type(kept) == "table" and kept or {}) do
+    local item = self.items[key]
+    if item and item.kind == "trv" and type(target) == "number" and not item.wanted then
+      item.wanted, item.unsent = { target = target }, target
     end
   end
 end
@@ -408,6 +476,9 @@ function Thermostats:sync(config, status)
       removed = true
     end
   end
+  if removed then
+    self:_keep()
+  end
   for _, item in pairs(self.items) do
     self:tell(item, "snapshot")
   end
@@ -425,8 +496,12 @@ function Thermostats:changed(key, status)
   self.taken[key] = (self.taken[key] or 0) + 1
   item.status = status
   local target = finite(status.target_C)
-  if item.unsent and target and math.abs(target - item.unsent) < 0.05 then
-    item.unsent = nil
+  if item.wanted and target and math.abs(target - item.wanted.target) < 0.05 then
+    -- The valve has the target as its own; a call on its way for it ends as taken.
+    if item.sending == nil then
+      item.wanted = nil
+    end
+    self:_setUnsent(item, nil)
   end
   self:tell(item, "report")
 end

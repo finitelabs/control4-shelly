@@ -2,9 +2,10 @@
 --- switch component (switch:0 is Output 1).
 ---
 --- A command shows its new state on the connection at once and sends it; the variable and the events follow only the
---- device's own status reports, and a refused command puts the connection back. A command while the device is not
---- connected is not sent. The connection, variable and events are keyed by component, so they stay put when the
---- device's name for an output changes, and go when the device no longer has the output.
+--- device's own status reports, and a refused command, or one the device reports nothing of in time, puts the
+--- connection back. A command while the device is not connected is not sent. The connection, variable and events are
+--- keyed by component, so they stay put when the device's name for an output changes, and go when the device no longer
+--- has the output.
 
 local deferred = require("deferred")
 local log = require("lib.logging")
@@ -25,7 +26,7 @@ require("lib.utils")
 --- @field bindingId integer|nil Its RELAY connection.
 --- @field state boolean|nil Its state as the device last reported it, nil until it does.
 --- @field shown boolean|nil The state its connection shows, which leads `state` while a command is pending.
---- @field pending { expected: boolean|nil, at: number }|nil The latest command not yet confirmed or refused.
+--- @field pending { expected: boolean|nil, at: number }|nil The latest command not yet confirmed, refused or given up.
 
 --- @class ShellyOutputs
 --- @field call fun(method: string, params: table): Deferred Sends a call to the device.
@@ -37,8 +38,11 @@ Outputs.__index = Outputs
 Outputs.BINDINGS_NAMESPACE = "relay"
 Outputs.EVENTS_NAMESPACE = "relay"
 
---- How long a command's expected state outlasts reports that still show the state from before it.
+--- How long a command's expected state outlasts reports that still show the state from before it, and how long the
+--- connection shows it with no report from the device.
 Outputs.PENDING_S = 5
+
+local PENDING_TIMER = "ShellyOutputPending"
 
 --- @param key string
 --- @return integer|nil id
@@ -79,6 +83,13 @@ function Outputs:_show(item, on)
   end
 end
 
+--- End the wait for an output's pending command.
+--- @param item ShellyOutput
+function Outputs:_settle(item)
+  CancelTimer(PENDING_TIMER .. item.key)
+  item.pending = nil
+end
+
 --- Take a state the device reported: the variable and events follow it, and the connection too, unless a pending
 --- command expects otherwise and has not yet outlasted the reports from before it. The first state since the driver
 --- loaded is no change, so it fires no event.
@@ -101,12 +112,13 @@ function Outputs:report(item, on)
   if pending and pending.expected ~= nil and on ~= pending.expected and os.time() - pending.at < Outputs.PENDING_S then
     return
   end
-  item.pending = nil
+  self:_settle(item)
   self:_show(item, on)
 end
 
---- Send a command for an output, showing `expected` on its connection until the device answers; a refusal puts the
---- connection back to the device's last reported state. Nothing is sent while the device is not connected.
+--- Send a command for an output, showing `expected` on its connection until the device answers; a refusal, or no
+--- report within the window, puts the connection back to the device's last reported state. Nothing is sent while the
+--- device is not connected.
 --- @param item ShellyOutput
 --- @param method string Switch.Set or Switch.Toggle.
 --- @param params table
@@ -117,15 +129,29 @@ function Outputs:_send(item, method, params, expected)
     log:warn("%s: not switching, the Shelly is not connected", item.name)
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
-  local pending = { expected = expected, at = os.time() }
+  local pending = { at = os.time() }
+  -- A command for the state the output has, with none before it unsettled, changes nothing: no report from before
+  -- it shows another state, so one that does is a real change.
+  if item.pending ~= nil or expected ~= item.state then
+    pending.expected = expected
+  end
   item.pending = pending
   if expected ~= nil and item.state ~= nil then
     self:_show(item, expected)
   end
+  -- The device reports only a change, so a command that changes nothing is never confirmed.
+  SetTimer(PENDING_TIMER .. item.key, Outputs.PENDING_S * ONE_SECOND, function()
+    if item.pending == pending and self.items[item.key] == item then
+      item.pending = nil
+      if item.state ~= nil then
+        self:_show(item, item.state)
+      end
+    end
+  end)
   return self.call(method, params):next(nil, function(err)
     log:warn("%s: the Shelly refused %s: %s", item.name, method, tostring(err and err.message))
     if item.pending == pending then
-      item.pending = nil
+      self:_settle(item)
       if item.state ~= nil then
         self:_show(item, item.state)
       end
@@ -230,6 +256,7 @@ function Outputs:_remove(key)
   if id then
     values:delete(variableOf(id))
   end
+  CancelTimer(PENDING_TIMER .. key)
   self.items[key] = nil
 end
 

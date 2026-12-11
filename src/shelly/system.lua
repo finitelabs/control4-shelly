@@ -49,6 +49,11 @@ System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
 --- updating, with no restart, is an update that didn't run.
 System.GEN1_START_S = 20
 
+--- How long a mode change is waited on. The device restarts to apply one, and the reconnect that follows tells how
+--- it went; a device that takes the call and never restarts would otherwise refuse every later pick.
+System.MODE_TIMER = "ShellyModeChange"
+System.MODE_TIMEOUT_MS = 3 * ONE_MINUTE
+
 --- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
 --- @class ShellyModes
 --- @field current fun(info: table): string|nil The mode the device is in, or nil for one with a single mode.
@@ -424,6 +429,7 @@ function System:_syncMode(info, connected)
       log:warn("The Shelly stayed in %s mode, not %s", System.labelOf(mode), System.labelOf(self.changingTo))
     end
     self.changingTo = nil
+    CancelTimer(System.MODE_TIMER)
   end
   if connected or not self.modeNames then
     self.modes.list(self.call):next(function(names)
@@ -486,12 +492,20 @@ function System:setMode(value)
     System.labelOf(name)
   )
   self.changingTo = name
+  SetTimer(System.MODE_TIMER, System.MODE_TIMEOUT_MS, function()
+    log:warn("Couldn't confirm the change to %s mode; check the Shelly", System.labelOf(name))
+    self.changingTo = nil
+    if self.mode then
+      UpdateProperty(System.DEVICE_MODE, self:modeLabel())
+    end
+  end)
   return self.modes.set(self.call, name):next(nil, function(err)
     if lost(err) then
       log:info("The connection dropped before the Shelly answered the mode change; the reconnect will tell")
       return
     end
     self.changingTo = nil
+    CancelTimer(System.MODE_TIMER)
     log:warn("Could not change the Shelly to %s mode: %s", System.labelOf(name), messageOf(err))
     UpdateProperty(System.DEVICE_MODE, self:modeLabel())
   end)

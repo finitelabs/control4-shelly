@@ -295,6 +295,7 @@ Displays the current status of the driver.
 | `Connected`                                                       | The driver has a live connection.                                                                                                                                                                                                                |
 | `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep. To read it now, wake it.                                                                                                                                                                         |
 | `Connected: restart needed ('Restart Device' to apply)`           | The Shelly has changed settings it applies only after a restart. Pick `Restart Device` in [Device Specific Actions](#device-specific-actions). On a battery Shelly it reads `restart the Shelly to apply`: take its battery out and put it back. |
+| `Sleeping: flood settings wait for the next wake`                 | A change to [Flood Alarm Mode](#flood-alarm-mode) or [Flood Hold Time](#flood-hold-time--0---60-default-0-) waits for a [battery Shelly](#battery-shellys), which takes it the next time it wakes.                                               |
 | `Not configured: pick a Shelly in Device or enter its IP Address` | [IP Address](#ip-address) is blank. Pick the Shelly in [Device](#device) or type its [IP Address](#ip-address).                                                                                                                                  |
 | `Password Required`                                               | The device has a password and [Password](#password) is blank. Enter the Shelly's password there.                                                                                                                                                 |
 | `Password Incorrect`                                              | The device refused [Password](#password). Enter the right one; the driver waits for a new one before it tries again.                                                                                                                             |
@@ -459,7 +460,8 @@ alarms, with the modes the Shelly app offers.
 
 A Shelly that sleeps takes a change to this or to
 [Flood Hold Time](#flood-hold-time--0---60-default-0-) at its next wake; see
-[Battery Shellys](#battery-shellys). Until then the property shows the change.
+[Battery Shellys](#battery-shellys). Until then the property shows the change
+and [Driver Status](#driver-status-read-only) says that it waits.
 
 ##### Flood Hold Time \[ 0 - 60, default: **_0_** \]
 

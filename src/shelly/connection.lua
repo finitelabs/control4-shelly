@@ -82,6 +82,7 @@ local STATUS = {
 --- @field generation integer Counts sockets, so callbacks from an old one are ignored.
 --- @field delay integer Seconds before the next reconnect.
 --- @field sleepy boolean Whether the device sleeps between reports, so a lost connection means asleep.
+--- @field held boolean Whether a refused login holds it until a new password, a refresh or the lockout's end.
 local Connection = {}
 Connection.__index = Connection
 
@@ -157,6 +158,7 @@ function Connection:new(opts)
   instance.generation = 0
   instance.delay = RECONNECT_FIRST_S
   instance.sleepy = false
+  instance.held = false
   instance.rpc = RpcClient:new({
     src = opts.src,
     send = function(text, secret)
@@ -226,6 +228,7 @@ function Connection:configure(host, password, tlsPort)
   log:trace("Connection:configure(%s, %s)", host, not IsEmpty(password) and "****" or "")
   self.host = host or ""
   self.passwordText = password or ""
+  self.held = false
   self.rpc:resetAuth()
   self.tlsPort = tonumber(tlsPort)
   self.wssFailures = 0
@@ -387,13 +390,17 @@ function Connection:_failed(err)
     local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.PASSWORD_INCORRECT
     log:warn("%s: %s", self.host, text)
     self:stop()
+    -- With no password no login is sent, so asking again costs nothing; a refused one is held.
+    self.held = not IsEmpty(self.passwordText)
     self:_setStatus(text, false)
     return
   end
   if err.code == 429 then
     self:stop()
+    self.held = true
     self:_setStatus(string.format(STATUS.LOCKED_OUT, LOCKOUT_WAIT_S), false)
     SetTimer(self.timerPrefix .. "Reconnect", LOCKOUT_WAIT_S * ONE_SECOND, function()
+      self.held = false
       self:connect()
     end)
     return
@@ -480,6 +487,7 @@ end
 --- Read the full status again, as after a reconnect.
 function Connection:refresh()
   if not (self.socket and self.connected) then
+    self.held = false
     self:connect()
     return
   end
@@ -627,14 +635,15 @@ end
 --- @param sleepy boolean
 function Connection:setSleepy(sleepy)
   self.sleepy = sleepy == true
-  if self.sleepy and not self.socket and Timer[self.timerPrefix .. "Reconnect"] then
+  if self.sleepy and not self.held and not self.socket and Timer[self.timerPrefix .. "Reconnect"] then
     self:_scheduleReconnect()
   end
 end
 
---- The device woke: connect, unless a connection is open or under way.
+--- The device woke: connect, unless a connection is open or under way, or the device refused the login: a wake
+--- must not send a refused password again, nor cut a lockout's wait short.
 function Connection:wake()
-  if not self.socket and not self.closing then
+  if not self.held and not self.socket and not self.closing then
     self:connect()
   end
 end

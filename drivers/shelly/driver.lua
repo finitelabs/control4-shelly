@@ -292,7 +292,8 @@ local function keepGen(gen)
   applyGen()
 end
 
---- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for.
+--- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for and
+--- whether a flood setting waits for its next wake.
 --- @param text string|nil Online, or the license's state; nil keeps the last.
 local function showDriverStatus(text)
   gDriverStatus = text or gDriverStatus
@@ -304,11 +305,22 @@ local function showDriverStatus(text)
     return
   end
   local shown = gConnectionStatus or Connection.STATUS.CONNECTING
+  local notes = {}
   if gRestartNeeded and (shown == Connection.STATUS.CONNECTED or shown == Connection.STATUS.SLEEPING) then
     local how = driver.battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
-    shown = string.format("%s: restart needed (%s to apply)", shown, how)
+    notes[#notes + 1] = string.format("restart needed (%s to apply)", how)
+  end
+  if shown == Connection.STATUS.SLEEPING and floodSettings:waiting() then
+    notes[#notes + 1] = "flood settings wait for the next wake"
+  end
+  if #notes > 0 then
+    shown = shown .. ": " .. table.concat(notes, "; ")
   end
   UpdateProperty("Driver Status", shown)
+end
+
+floodSettings.onWaiting = function()
+  showDriverStatus()
 end
 
 --- Show how the device answers in Driver Status.
@@ -910,6 +922,7 @@ function OPC.IP_Address(propertyValue)
     keepGen(nil)
     Lights.forgetInputModes()
     floodSettings:forget()
+    thermostats:forget()
     gLost = false
     stopFollowing()
     connectDevice()
@@ -944,6 +957,7 @@ function OPC.Device(propertyValue)
   if device.mac ~= persist:get(MAC_PERSIST_KEY) then
     Lights.forgetInputModes()
     floodSettings:forget()
+    thermostats:forget()
   end
   if device.mac then
     persist:set(MAC_PERSIST_KEY, device.mac)

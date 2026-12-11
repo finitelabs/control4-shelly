@@ -170,6 +170,41 @@ do
   T.eq("a call never sent still fails", refused.failed, true)
 end
 
+T.section("a mode change the Shelly never confirms")
+do
+  local sent = {}
+  local refuse = nil
+  local m = System:new(function(method, params)
+    if method == "Shelly.SetProfile" then
+      sent[#sent + 1] = params.name
+      if refuse then
+        return deferred.new():reject(refuse)
+      end
+      return deferred.new():resolve({})
+    end
+    return deferred.new():resolve({ profiles = { switch = {}, cover = {} } })
+  end, function() end)
+  m:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
+  m:setMode("Cover")
+  T.truthy("is waited on for a while", Timer[System.MODE_TIMER])
+  -- The Shelly took the call and never restarted: later reads show the mode it had, with no reconnect.
+  m:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, false)
+  m:setMode("Cover")
+  T.eq("a second pick meanwhile is not sent", #sent, 1)
+  ShimFireTimers(System.MODE_TIMER)
+  T.eq("then given up", m.changingTo, nil)
+  T.eq("with Device Mode back on the Shelly's mode", shown[System.DEVICE_MODE], "Switches")
+  m:setMode("Cover")
+  T.eq("so a later pick is sent", #sent, 2)
+  m:sync({ ver = "1.6.0", profile = "cover" }, {}, {}, true)
+  T.eq("a change the reconnect confirms", m.changingTo, nil)
+  T.falsy("is waited on no longer", Timer[System.MODE_TIMER])
+  refuse = { code = -103, message = "busy" }
+  m:setMode("Switches")
+  T.eq("nor is one the Shelly refuses", m.changingTo, nil)
+  T.falsy("whose wait ends with it", Timer[System.MODE_TIMER])
+end
+
 T.section("modes")
 system = fresh()
 calls = {}

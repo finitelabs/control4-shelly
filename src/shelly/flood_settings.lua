@@ -8,7 +8,8 @@
 --- Each property shows the device's value and is hidden on a device whose config carries none. A change goes to a
 --- connected device at once, each setting in a call of its own. A battery Shelly is asleep most of the time, so its
 --- change is kept, through a driver restart too, and sent when the Shelly next wakes; until then the property shows
---- the change. The device says when its config changed, and the driver reads it again then.
+--- the change and the driver is told that one waits. The device says when its config changed, and the driver reads
+--- it again then.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -29,6 +30,8 @@ require("lib.utils")
 --- @field device ShellyFloodValues The device's settings, as last read; empty when it has none.
 --- @field wanted ShellyFloodValues The changes the device hasn't taken yet.
 --- @field busy boolean Whether a change is on its way to the device.
+--- @field onWaiting fun()|nil Called when a change starts to wait for the device, and when none waits any more.
+--- @field toldWaiting boolean|nil Whether a change waited when onWaiting was last called.
 local FloodSettings = {}
 FloodSettings.__index = FloodSettings
 
@@ -128,12 +131,25 @@ function FloodSettings:new(call, isConnected)
   }, self)
 end
 
+--- Whether a change waits for the device.
+--- @return boolean
+function FloodSettings:waiting()
+  return next(self.wanted) ~= nil
+end
+
 --- @private
 function FloodSettings:_keep()
   if next(self.device) then
     persist:set(SETTINGS_PERSIST_KEY, { device = self.device, wanted = self.wanted })
   else
     persist:delete(SETTINGS_PERSIST_KEY)
+  end
+  local waiting = self:waiting()
+  if waiting ~= self.toldWaiting then
+    self.toldWaiting = waiting
+    if self.onWaiting then
+      self.onWaiting()
+    end
   end
 end
 
@@ -188,6 +204,7 @@ function FloodSettings:restore()
   local kept = persist:get(SETTINGS_PERSIST_KEY)
   self.device = read(Select(kept, "device"))
   self.wanted = next(self.device) and read(Select(kept, "wanted")) or {}
+  self.toldWaiting = self:waiting()
   self:show()
 end
 
