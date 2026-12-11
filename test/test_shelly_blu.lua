@@ -49,12 +49,18 @@ function C4:SendToProxy(idBinding, command, params)
   proxied[#proxied + 1] = { id = idBinding, command = command, body = DeserializeSafe(params.body) }
 end
 
--- What the Shelly answers, by method; a function gets the params, a table with code is an error.
+-- What the Shelly answers, by method; a function gets the params, a table with code is an error, and HOLD leaves
+-- the call waiting until release() answers it.
 local answers = {}
 local calls = {}
+local HOLD, held = {}, {}
 local function call(method, params, secret)
   calls[#calls + 1] = { method = method, params = params, secret = secret }
   local answer = answers[method]
+  if answer == HOLD then
+    held[#held + 1] = { method = method, d = deferred.new() }
+    return held[#held].d
+  end
   if type(answer) == "function" then
     answer = answer(params)
   end
@@ -62,6 +68,21 @@ local function call(method, params, secret)
     return deferred.new():reject(answer)
   end
   return deferred.new():resolve(answer)
+end
+--- Answer the oldest call of a method left waiting.
+local function release(method, answer)
+  for i, each in ipairs(held) do
+    if each.method == method then
+      table.remove(held, i)
+      if type(answer) == "table" and answer.code then
+        each.d:reject(answer)
+      else
+        each.d:resolve(answer)
+      end
+      return true
+    end
+  end
+  return false
 end
 local function callsOf(method)
   local out = {}
@@ -537,6 +558,7 @@ told = {}
 keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, battery = 94, key = false } })
 T.eq("a plain device isn't", lastState().unreadable, false)
 T.eq("though the Shelly has no key for it either", lastState().keyed, false)
+T.eq("so there is none to fit", lastState().keyCheck, nil)
 told = {}
 keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, errors = { "parse_failed" } } })
 T.eq("another error isn't a missing key", lastState().unreadable, false)
@@ -548,7 +570,9 @@ keys:sync(keyConfig, {
 })
 T.eq("one it can't read with the key it has is unreadable too", lastState().unreadable, true)
 T.eq("with a key on the Shelly", lastState().keyed, true)
+T.eq("which doesn't fit, as after a restart with a wrong key in place", lastState().keyCheck, "wrong")
 keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, battery = 94, key = true } })
+T.eq("one it reads with the key it has: the key fits", lastState().keyCheck, "fits")
 told = {}
 keys:changed("bthomedevice:240", { id = 240, rssi = -53, key = true, errors = { "decrypt_failed" } })
 T.eq("which a report brings as it brings any change", lastState() and lastState().unreadable, true)
@@ -610,12 +634,13 @@ local log = require("lib.logging")
 log:setLogLevel("6 - Ultra")
 log:setLogMode("Print")
 printed = {}
+keys:sync(
+  keyConfig,
+  { ["bthomedevice:240"] = { id = 240, rssi = -50, battery = 93, key = false, last_updated_ts = 900 } }
+)
 calls, told = {}, {}
 answers["BTHomeDevice.SetConfig"] = { restart_required = false }
-answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = false, last_updated_ts = 150 }
-keys:changed("bthomedevice:240", { id = 240, rssi = -50, key = false, last_updated_ts = 150 })
-calls, told = {}, {}
-answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = true, last_updated_ts = 150 }
+answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = true, last_updated_ts = 900 }
 T.truthy("a Shelly that has the device takes it", keys:key({ addr = KEYED:upper(), key = SECRET:upper() }))
 local set = callsOf("BTHomeDevice.SetConfig")[1]
 T.eq("for that device", set and set.params.id, 240)
@@ -629,20 +654,164 @@ for _, line in ipairs(printed) do
 end
 T.truthy("at the fullest log level, where the take is logged", #printed > 0)
 T.falsy("the key is never logged", logged)
-calls = {}
+calls, told = {}, {}
+answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = false, last_updated_ts = 900 }
 T.truthy("no key has it forget the one it had", keys:key({ addr = KEYED }))
 T.eq("sent as null", callsOf("BTHomeDevice.SetConfig")[1].params.config.key, require("shelly.rpc").NULL)
+T.eq("with no key there is none to fit, which is told", lastState() and lastState().keyCheck, nil)
 calls = {}
 T.falsy("a Shelly without the device does nothing", keys:key({ addr = "7c:c6:b6:00:00:41", key = SECRET }))
 T.falsy("nor does one given something that isn't a key", keys:key({ addr = KEYED, key = "0011" }))
 T.eq("so the Shelly is asked nothing", #calls, 0)
-answers["BTHomeDevice.SetConfig"] = { code = -103, message = "Invalid key" }
-calls, told = {}, {}
-keys:key({ addr = KEYED, key = SECRET })
-T.eq("a key the Shelly refuses isn't followed by a read", #callsOf("BTHomeDevice.GetStatus"), 0)
-T.eq("and tells nothing", #told, 0)
 log:setLogMode("Off")
 log:setLogLevel("3 - Info")
+
+-- What a 2PM Gen4 (2.2.1) did with a BLU Button Tough, each time: a key it is given, it tries on the device's last
+-- report a moment later and says how that went, with a new time heard and before any press; after that it says
+-- nothing of reports it can't read. Until then its status is as before the key.
+local OTHER_KEY = "ffeeddccbbaa99887766554433221100"
+local function settle(status)
+  held = {}
+  local device = keys.devices["bthomedevice:240"]
+  if device then
+    device.keyCheck, device.keyHeard = nil, nil
+  end
+  answers["BTHomeDevice.SetConfig"], answers["BTHomeDevice.GetStatus"] = HOLD, HOLD
+  keys:sync(keyConfig, { ["bthomedevice:240"] = status })
+  calls, told = {}, {}
+end
+local function states()
+  return #toldTo(9040, Protocol.STATE)
+end
+local works = { id = 240, rssi = -50, battery = 93, packet_id = 20, key = true, last_updated_ts = 1000 }
+local fails = { id = 240, rssi = -50, key = true, errors = { "decrypt_failed" }, last_updated_ts = 1060 }
+
+T.section("a wrong key in place of one that works")
+settle(works)
+keys:changed(
+  "bthomedevice:240",
+  { id = 240, rssi = -50, battery = 93, packet_id = 21, key = true, last_updated_ts = 1050 }
+)
+T.eq("a report of a device it reads tells nothing by being heard", states(), 0)
+keys:key({ addr = KEYED, key = SECRET })
+T.eq("a key given is waited on", lastState() and lastState().keyCheck, "waiting")
+T.eq("which its Shelly BLU is told at once", states(), 1)
+T.eq("as the Shelly is asked to take it", #callsOf("BTHomeDevice.SetConfig"), 1)
+release("BTHomeDevice.SetConfig", { restart_required = false })
+release(
+  "BTHomeDevice.GetStatus",
+  { id = 240, rssi = -50, battery = 93, packet_id = 21, key = true, last_updated_ts = 1050 }
+)
+T.eq("what the Shelly read before it had the key is no verdict on it", lastState().keyCheck, "waiting")
+T.eq("and tells nothing more", states(), 1)
+keys:changed("bthomedevice:240", fails)
+T.eq("the Shelly's word that it can't read the device with it is", lastState().keyCheck, "wrong")
+T.eq("told as unreadable", lastState().unreadable, true)
+T.eq("with when the Shelly said so", lastState().heard, 1060)
+local toldWrong = states()
+answers["BTHomeDevice.GetStatus"] = fails
+keys:changed("bthomedevice:240", fails)
+T.eq("and stays so, with no more said", lastState().keyCheck, "wrong")
+T.eq("nor told", states(), toldWrong)
+
+T.section("the verdict before the Shelly answers the status read")
+settle(works)
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.SetConfig", { restart_required = false })
+T.eq("the device is being read", #callsOf("BTHomeDevice.GetStatus"), 1)
+keys:changed("bthomedevice:240", fails)
+T.eq("the verdict is taken as it comes", lastState().keyCheck, "wrong")
+release("BTHomeDevice.GetStatus", works)
+T.eq("and a read answered from before it doesn't undo it", lastState().keyCheck, "wrong")
+T.eq("nor show the device as read", lastState().unreadable, true)
+
+T.section("the right key in place of a wrong one")
+settle(fails)
+T.eq("a wrong key in place shows as wrong", keys.devices["bthomedevice:240"].keyCheck, "wrong")
+keys:key({ addr = KEYED, key = OTHER_KEY })
+T.eq("the key given is waited on", lastState().keyCheck, "waiting")
+release("BTHomeDevice.SetConfig", { restart_required = false })
+release("BTHomeDevice.GetStatus", fails)
+T.eq("the error from before the key is no verdict on it", lastState().keyCheck, "waiting")
+answers["BTHomeDevice.GetStatus"] =
+  { id = 240, rssi = -50, battery = 92, packet_id = 22, key = true, last_updated_ts = 1075 }
+-- The error stays in the status held: the Shelly's report lists an empty list, which changes nothing in it.
+keys:changed("bthomedevice:240", { id = 240, key = true, errors = { "decrypt_failed" }, last_updated_ts = 1075 })
+T.eq("the Shelly reading the device with it says it fits", lastState().keyCheck, "fits")
+T.eq("told as readable", lastState().unreadable, false)
+T.eq("with its battery", lastState().battery, 92)
+
+T.section("the verdict while the device is being read")
+settle(fails)
+keys:key({ addr = KEYED, key = OTHER_KEY })
+release("BTHomeDevice.SetConfig", { restart_required = false })
+keys:changed("bthomedevice:240", { id = 240, key = true, errors = { "decrypt_failed" }, last_updated_ts = 1075 })
+T.eq("isn't read for twice at once", #callsOf("BTHomeDevice.GetStatus"), 1)
+release("BTHomeDevice.GetStatus", fails)
+T.eq("what was being read may be from before it", lastState().keyCheck, "waiting")
+T.eq("so the device is read once more", #callsOf("BTHomeDevice.GetStatus"), 2)
+release(
+  "BTHomeDevice.GetStatus",
+  { id = 240, rssi = -50, battery = 92, packet_id = 22, key = true, last_updated_ts = 1075 }
+)
+T.eq("which brings the verdict", lastState().keyCheck, "fits")
+T.eq("and no further read", #callsOf("BTHomeDevice.GetStatus"), 2)
+
+T.section("a key for a device the Shelly has none for")
+settle({ id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 1200 })
+T.eq("no key is none to fit", keys.devices["bthomedevice:240"].keyCheck, nil)
+keys:key({ addr = KEYED, key = SECRET })
+T.eq("the key given is waited on", lastState().keyCheck, "waiting")
+release("BTHomeDevice.SetConfig", { restart_required = false })
+release(
+  "BTHomeDevice.GetStatus",
+  { id = 240, rssi = -53, key = true, errors = { "key_missing_or_bad" }, last_updated_ts = 1200 }
+)
+T.eq("the Shelly has it", lastState().keyed, true)
+T.eq("and is yet to say whether it fits", lastState().keyCheck, "waiting")
+answers["BTHomeDevice.GetStatus"] =
+  { id = 240, rssi = -53, battery = 90, packet_id = 5, key = true, last_updated_ts = 1210 }
+keys:changed("bthomedevice:240", { id = 240, key = true, errors = { "key_missing_or_bad" }, last_updated_ts = 1210 })
+T.eq("it fits once the Shelly reads the device with it", lastState().keyCheck, "fits")
+
+T.section("a key for a device the Shelly hasn't heard lately")
+settle({ id = 240, rssi = -53, key = false })
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.SetConfig", { restart_required = false })
+release("BTHomeDevice.GetStatus", { id = 240, rssi = -53, key = true })
+T.eq("with no report to try it on, the Shelly says nothing, and it is waited on", lastState().keyCheck, "waiting")
+local toldWaiting = states()
+keys:changed("bthomedevice:240", { id = 240, rssi = -53, key = true })
+T.eq("for as long as the device is silent", states(), toldWaiting)
+keys:changed(
+  "bthomedevice:240",
+  { id = 240, rssi = -50, key = true, errors = { "decrypt_failed" }, last_updated_ts = 1300 }
+)
+T.eq("until its next report, which the Shelly can't read: wrong", lastState().keyCheck, "wrong")
+settle({ id = 240, rssi = -53, key = false })
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.SetConfig", { restart_required = false })
+release("BTHomeDevice.GetStatus", { id = 240, rssi = -53, key = true })
+keys:changed(
+  "bthomedevice:240",
+  { id = 240, rssi = -50, battery = 88, packet_id = 1, key = true, last_updated_ts = 1310 }
+)
+T.eq("or which it reads: it fits", lastState().keyCheck, "fits")
+
+T.section("a key the Shelly doesn't take")
+settle(works)
+keys:key({ addr = KEYED, key = SECRET })
+T.eq("is waited on while the Shelly is asked", lastState().keyCheck, "waiting")
+release("BTHomeDevice.SetConfig", { code = -103, message = "Invalid key" })
+T.eq("and no longer once it refuses: the key it has still fits", lastState().keyCheck, "fits")
+T.eq("with no read of the device", #callsOf("BTHomeDevice.GetStatus"), 0)
+settle({ id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 1400 })
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.SetConfig", { code = -1, message = "timeout" })
+T.eq("one with no key has none to fit again", lastState().keyCheck, nil)
+T.eq("and still can't be read", lastState().unreadable, true)
+answers["BTHomeDevice.SetConfig"], answers["BTHomeDevice.GetStatus"] = nil, nil
+held = {}
 
 T.section("what makes a key")
 T.eq("32 hex digits, in lower case", Protocol.keyOf("00112233445566778899AABBCCDDEEFF"), SECRET)

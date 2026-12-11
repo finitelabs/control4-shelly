@@ -282,14 +282,15 @@ local set = s:calls("BTHomeDevice.SetConfig")[sets + 1]
 T.eq("the Shelly is given it for that device", set and set.params.id, 200)
 T.eq("as the device's key", set and set.params.config.key, secret)
 T.eq("in a frame kept out of the dump of what is sent", set and set.dumped, false)
-T.eq("nothing is told before the Shelly answers", #toldTo(COMPANION, Protocol.STATE), 0)
+T.eq("its Shelly BLU is told at once that the key is waited on", #toldTo(COMPANION, Protocol.STATE), 1)
+T.eq("before the Shelly says whether it fits", Select(toldTo(COMPANION, Protocol.STATE), 1, "keyCheck"), "waiting")
 s:answer("BTHomeDevice.SetConfig", { restart_required = false })
 local reads = s:calls("BTHomeDevice.GetStatus")
 T.eq("then the device is read again", reads[#reads] and reads[#reads].params.id, 200)
 T.eq("in a frame that is dumped, as any other", reads[#reads] and reads[#reads].dumped, true)
 DEBUG_WEBSOCKET = dumps
 s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 90, key = true, last_updated_ts = 50 })
-T.eq("and its Shelly BLU told the Shelly has a key", Select(toldTo(COMPANION, Protocol.STATE), 1, "keyed"), true)
+T.eq("and its Shelly BLU told the Shelly has a key", Select(toldTo(COMPANION, Protocol.STATE), 2, "keyed"), true)
 T.falsy("the key is never logged, at the fullest log level", said(secret))
 T.falsy("nor in any other case", said(secret:upper()))
 T.falsy("nor the message that carried it", said(SerializeSafe({ addr = HALL, key = secret, device = COMPANION })))
@@ -388,6 +389,64 @@ s:notify("NotifyStatus", { ["bthomedevice:200"] = { id = 200, battery = 80 } })
 local later = toldTo(COMPANION, Protocol.STATE)[1]
 T.eq("a later report doesn't bring the old error back", later and later.unreadable, false)
 T.eq("and is told as any other", later and later.battery, 80)
+
+T.section("whether a key fits, as the Shelly says it")
+-- As a 2PM Gen4 did with a BLU Button Tough: given a key, it tries it on the device's last report and says how that
+-- went a moment later, before any press; of later reports it can't read it says nothing.
+local function lastTold()
+  local states = toldTo(COMPANION, Protocol.STATE)
+  return states[#states]
+end
+told = {}
+keyed(HALL, secret)
+T.eq("a key in place of one that works is waited on", Select(lastTold(), "keyCheck"), "waiting")
+s:answer("BTHomeDevice.SetConfig", { restart_required = false })
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyStatus","params":{"bthomedevice:200":{"id":200,"battery":null,'
+    .. '"errors":["decrypt_failed"],"packet_id":null,"last_updated_ts":2000,"rssi":-55}}}'
+)
+T.eq(
+  "the Shelly saying it can't read the device with it makes it the wrong key",
+  Select(lastTold(), "keyCheck"),
+  "wrong"
+)
+T.eq("told as unreadable", Select(lastTold(), "unreadable"), true)
+local wrongTold = #toldTo(COMPANION, Protocol.STATE)
+s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 80, key = true, last_updated_ts = 61 })
+T.eq("a status read answered from before that doesn't undo it", Select(lastTold(), "keyCheck"), "wrong")
+T.eq("nor is anything more told", #toldTo(COMPANION, Protocol.STATE), wrongTold)
+
+told = {}
+keyed(HALL, "ffeeddccbbaa99887766554433221100")
+T.eq("the right key in its place is waited on", Select(lastTold(), "keyCheck"), "waiting")
+s:answer("BTHomeDevice.SetConfig", { restart_required = false })
+s:answer("BTHomeDevice.GetStatus", {
+  id = 200,
+  rssi = -55,
+  key = true,
+  errors = { "decrypt_failed" },
+  last_updated_ts = 2000,
+})
+T.eq("the error from before the key is no verdict on it", Select(lastTold(), "keyCheck"), "waiting")
+reads = #s:calls("BTHomeDevice.GetStatus")
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyStatus","params":{"bthomedevice:200":{"id":200,"battery":90,'
+    .. '"errors":[],"packet_id":30,"last_updated_ts":2010}}}'
+)
+T.eq("the Shelly's next word has the device read whole", #s:calls("BTHomeDevice.GetStatus"), reads + 1)
+s:answer("BTHomeDevice.GetStatus", {
+  id = 200,
+  rssi = -55,
+  battery = 90,
+  packet_id = 30,
+  key = true,
+  last_updated_ts = 2010,
+})
+T.eq("which shows the key fits", Select(lastTold(), "keyCheck"), "fits")
+T.eq("and the device read", Select(lastTold(), "unreadable"), false)
+T.eq("with its battery", Select(lastTold(), "battery"), 90)
 
 T.section("Scan in BLU Device")
 OPC.BLU_Device(" --  Scan")

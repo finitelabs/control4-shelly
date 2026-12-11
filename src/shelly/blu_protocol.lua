@@ -25,8 +25,7 @@
 --- Shelly BLU to Shelly drivers, by device id:
 ---   BLU_KEY     { addr, key, device } The key of a device that encrypts its reports, as 32 hex digits, or no key to
 ---               forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key is
----               typed, and to one whose BLU_STATE says its Shelly has no key or can't read the device while the
----               Shelly BLU holds one.
+---               typed, and to one whose BLU_STATE says its Shelly has no key while the Shelly BLU holds one.
 
 --- @class BluState
 --- @field addr string
@@ -40,6 +39,9 @@
 --- @field unreadable boolean|nil Whether the Shelly can't read the device's reports: it has no key for them, or one
 --- that doesn't fit.
 --- @field heard integer|nil When the Shelly last heard the device, as the Shelly counts time, read or not.
+--- @field keyCheck string|nil Whether the key the Shelly has fits the device, as its driver judges it: "waiting"
+--- from when the Shelly is given a key until it says what it made of a report with it, then "fits" or "wrong"; nil
+--- with no key, and from a driver that doesn't judge.
 
 --- @class BluReading
 --- @field obj integer Its BTHome object id.

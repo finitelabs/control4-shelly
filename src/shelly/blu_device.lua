@@ -19,12 +19,12 @@
 --- names no packet; two that name different packets are two presses. Readings take the latest report from any Shelly.
 ---
 --- A device that encrypts its reports is read only by a Shelly that has its key. The key is kept here, for the one
---- device, and given to each Shelly that has the device and says it lacks one or can't read it: once for each key,
---- until that Shelly reads the device, and up to KEY_RESENDS times more to one that still says it has none after
---- hearing the device again. A Shelly says it has the key as soon as it takes it, and what it says of reading the
---- device is from the last report it heard, so the key is judged by the next one: read, it fits; not read, it
---- doesn't. What a Shelly that can't read the device says of its battery and readings is from before, and isn't
---- shown as new.
+--- device, and given to every Shelly that has the device when it is typed, and to one that says it has none: once
+--- for each key, and up to KEY_RESENDS times more to one that still says so after hearing the device again. Whether
+--- the key a Shelly has fits is that Shelly's driver's to say (BLU_STATE's keyCheck), since it sees each thing its
+--- Shelly says in turn; a Shelly with a key that doesn't fit isn't given the key again, as it says nothing more of
+--- the device until it is given another. What a Shelly that can't read the device says of its battery and readings
+--- is from before, and isn't shown as new.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -57,12 +57,10 @@ require("lib.utils")
 --- @field keyed boolean|nil Whether its Shelly has a key for the device; nil when it doesn't say.
 --- @field unreadable boolean|nil Whether its Shelly can't read the device's reports.
 --- @field heard integer|nil When its Shelly last heard the device, as that Shelly counts time.
---- @field sent boolean|nil Whether it was given the key held now and hasn't read the device since.
+--- @field check string|nil Whether the key its Shelly has fits, as its driver judges: "waiting", "fits" or "wrong".
+--- @field sent boolean|nil Whether it was given the key held now and hasn't said it has a key since.
 --- @field givenHeard integer|nil What `heard` was when it was last given the key.
 --- @field resends integer|nil How often it was given the key again after saying it had none.
---- @field took boolean|nil Whether it has said it has a key since it was given this one.
---- @field sentHeard integer|nil What `heard` was when it first said so.
---- @field bad boolean|nil Whether it heard the device again with the key and still couldn't read it.
 
 --- @class ShellyBluDevice
 --- @field addr string|nil Its Bluetooth address, lowercase.
@@ -484,45 +482,47 @@ function BluDevice:_heard(body)
   return host
 end
 
+--- What a Shelly's driver may say of whether its key fits.
+local KEY_CHECKS = { waiting = true, fits = true, wrong = true }
+
 --- Mark a Shelly as given the key held now, or as given none.
 --- @param entry BluHost
 --- @param given boolean
 local function markGiven(entry, given)
   entry.sent = given or nil
   entry.givenHeard = given and entry.heard or nil
-  entry.took, entry.sentHeard, entry.bad = nil, nil, nil
 end
 
---- Hold the device's key, or none. Every Shelly that has the device is taken as given it: the driver sends it to
---- them all.
+--- Hold the device's key, or none. Every Shelly that has the device is taken as given it, and as waited on for
+--- whether it fits until its driver says: the driver sends it to them all.
 --- @param key string|nil 32 hex digits.
 function BluDevice:setKey(key)
   self.key = key
   for _, entry in pairs(self.hosts) do
     markGiven(entry, key ~= nil)
     entry.resends = nil
+    entry.check = key and "waiting" or nil
   end
 end
 
---- What the device's key still wants, when a Shelly can't read the device.
---- @return string|nil need "needed" with no key held, "bad" when a Shelly heard the device again with the key and
---- still can't read it, "waiting" until one has; nil while every Shelly reads it.
+--- What the device's key still wants.
+--- @return string|nil need "needed" when a Shelly can't read the device and no key is held; with one held, "bad"
+--- when a Shelly's key doesn't fit, and "waiting" while a Shelly is yet to say whether its key fits or can't read
+--- the device with none; nil otherwise.
 function BluDevice:keyNeed()
-  local unreadable, bad = false, false
+  local unreadable, wrong, waiting = false, false, false
   for _, entry in pairs(self.hosts) do
     unreadable = unreadable or entry.unreadable == true
-    bad = bad or entry.bad == true
-  end
-  if not unreadable then
-    return nil
+    wrong = wrong or entry.check == "wrong"
+    waiting = waiting or entry.check == "waiting" or (entry.unreadable == true and entry.check == nil)
   end
   if not self.key then
-    return "needed"
+    return unreadable and "needed" or nil
   end
-  return bad and "bad" or "waiting"
+  return wrong and "bad" or waiting and "waiting" or nil
 end
 
---- Take what a Shelly says of the device's key, and give that Shelly the key when it lacks one.
+--- Take what a Shelly says of the device's key, and give that Shelly the key when it has none.
 --- @param host integer
 --- @param body BluState
 function BluDevice:_keyed(host, body)
@@ -533,12 +533,9 @@ function BluDevice:_keyed(host, body)
   end
   entry.unreadable = body.unreadable == true
   entry.heard = tointeger(body.heard)
-  if not entry.unreadable and entry.keyed ~= false then
-    if entry.sent and entry.heard ~= nil and entry.heard == entry.givenHeard then
-      -- It hasn't heard the device since it was given the key: what it read, it read with what it had before.
-      entry.took, entry.sentHeard = true, entry.heard
-      return
-    end
+  entry.check = KEY_CHECKS[body.keyCheck] and body.keyCheck or nil
+  if entry.keyed == true or (entry.keyed == nil and not entry.unreadable) then
+    -- It has a key, right or wrong, or reads the device without one: there is none to give it.
     markGiven(entry, false)
     entry.resends = nil
     return
@@ -547,8 +544,8 @@ function BluDevice:_keyed(host, body)
     return
   end
   local give = not entry.sent
-  if entry.sent and entry.keyed == false then
-    -- It was given the key and says it has none: its Shelly didn't take it, or has the device anew.
+  if entry.sent then
+    -- It was given the key and still has none: its Shelly didn't take it, or has the device anew.
     local heardSince = entry.heard ~= nil and (entry.givenHeard == nil or entry.heard > entry.givenHeard)
     give = heardSince and (entry.resends or 0) < BluDevice.KEY_RESENDS
     if give then
@@ -559,13 +556,6 @@ function BluDevice:_keyed(host, body)
     markGiven(entry, true)
     if self.onKey then
       self.onKey(host, self.key)
-    end
-  elseif entry.unreadable and entry.keyed ~= false then
-    if not entry.took then
-      -- Its Shelly reads the device from the next report on, so this is the one to tell that from.
-      entry.took, entry.sentHeard = true, entry.heard
-    elseif entry.heard ~= nil and entry.heard ~= entry.sentHeard then
-      entry.bad = true
     end
   end
 end
