@@ -869,6 +869,25 @@ T.eq(
   OTHER_KEY
 )
 T.eq("once", #callsOf("BTHomeDevice.SetConfig"), 1)
+T.section("a status read answered from before what the Shelly told since")
+settle(at(2200, 95))
+local taken = 0
+keys.replace = function()
+  taken = taken + 1
+end
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.GetStatus", at(2200, 95))
+release("BTHomeDevice.SetConfig", OK)
+keys:changed(
+  "bthomedevice:240",
+  { id = 240, rssi = -50, battery = 70, packet_id = 96, key = true, last_updated_ts = 2210 }
+)
+T.eq("what the Shelly told is told on", lastState().battery, 70)
+release("BTHomeDevice.GetStatus", at(2200, 95))
+T.eq("the older read isn't", lastState().battery, 70)
+T.eq("nor does it take the place of the status held", taken, 0)
+keys.replace = nil
+
 settle(at(50, 1))
 T.eq(
   "a status read with the rest of the Shelly is taken as it is, whatever time heard was held",
