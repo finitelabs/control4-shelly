@@ -192,6 +192,59 @@ outputs:changed("switch:0", { id = 0, output = true })
 os.time = realTime
 T.eq("a pending command that outlasts the window gives way to the device", lastSent().command, "CLOSED")
 
+T.section("a command the device never confirms")
+local function pendingTimer(key)
+  return Timer["ShellyOutputPending" .. key] ~= nil
+end
+outputs:changed("switch:0", { id = 0, output = true })
+T.falsy("a confirmed command leaves no timer", pendingTimer("switch:0"))
+-- ON to an output that is on: the device answers and reports nothing, as nothing changed.
+sent, calls = {}, {}
+firedBefore = #fired
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+calls[1].d:resolve({ was_on = true })
+T.eq("ON while on shows nothing new", #sent, 0)
+outputs:changed("switch:0", { id = 0, output = false })
+T.eq("a wall switch off right after it shows on the connection", lastSent() and lastSent().command, "OPENED")
+T.eq("and fires Off", fired[#fired], eventOf("switch:0:off").eventId)
+T.eq("once", #fired - firedBefore, 1)
+sent = {}
+RFP[b0.bindingId](b0.bindingId, "GET_STATE", {})
+T.eq("GET_STATE agrees", lastSent().command, "STATE_OPENED")
+
+-- A Gen1 relay may answer a command and stay as it was, and then reports nothing.
+sent, calls = {}, {}
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+calls[1].d:resolve({})
+T.eq("ON shows CLOSED at once", lastSent().command, "CLOSED")
+T.truthy("and waits for the device's report", pendingTimer("switch:0"))
+ShimFireTimers("ShellyOutputPendingswitch:0")
+T.eq("with no report the connection goes back to the device's state", lastSent().command, "OPENED")
+T.eq("the variable never moved", Variables["Output 1 State"], "0")
+T.eq("nothing is pending", outputs.items["switch:0"].pending, nil)
+sent = {}
+outputs:changed("switch:0", { id = 0, output = false, apower = 0 })
+T.eq("and a later report of the same state shows nothing", #sent, 0)
+
+sent, calls = {}, {}
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+calls[1].d:reject({ code = -103, message = "busy" })
+T.eq("a refusal puts it back", lastSent().command, "OPENED")
+T.falsy("and ends the wait", pendingTimer("switch:0"))
+
+sent, calls = {}, {}
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+RFP[b0.bindingId](b0.bindingId, "OFF", {})
+ShimFireTimers("ShellyOutputPendingswitch:0")
+T.eq("the wait of an earlier command ends nothing of a later one", lastSent().command, "OPENED")
+T.eq("with nothing pending after it", outputs.items["switch:0"].pending, nil)
+outputs:changed("switch:0", { id = 0, output = true })
+outputs:changed("switch:0", { id = 0, output = false })
+
+sent, calls = {}, {}
+RFP[b1.bindingId](b1.bindingId, "OFF", {})
+T.truthy("a wait runs for switch:1", pendingTimer("switch:1"))
+
 T.section("offline and unknown")
 local offline = false
 local guarded = Outputs:new(call, function()
@@ -280,5 +333,6 @@ T.eq("the one without is gone", eventOf("switch:1:off"), nil)
 T.eq("its variable is gone", Variables["Output 2 State"], nil)
 T.eq("no longer a command target", outputs:byNumber(2), nil)
 T.eq("switch:0 kept", binding("switch:0").bindingId, b0.bindingId)
+T.falsy("and the removed output's wait is ended", pendingTimer("switch:1"))
 
 T.finish()
