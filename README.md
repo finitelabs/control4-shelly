@@ -511,8 +511,7 @@ output is in use, and below which it is idle, for its
 Adds a driver for each supported Shelly on the network that isn't in the project
 yet; see [Adding Other Shellys](#adding-other-shellys). Each new driver takes
 the name set in the Shelly app. A Shelly with no name there is named for its
-model, as the Shelly reports it, and the end of its MAC address, as
-`Shelly 2PM Gen4 34A944`.
+model and the end of its MAC address, as `Shelly 2PM Gen4 34A944`.
 
 #### Refresh Device
 
