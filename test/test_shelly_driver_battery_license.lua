@@ -182,6 +182,18 @@ do
   )
 end
 
+T.section("Webhook Port changed after the license lapses")
+do
+  local opened, before = #sockets, #fired
+  OPC.Webhook_Port(tostring(hookPort + 50))
+  T.eq("opens no port", next(listening), nil)
+  OPC.Webhook_Port(tostring(hookPort))
+  T.eq("nor does changing it back", next(listening), nil)
+  T.eq("so the device's webhook isn't taken", webhook("c=flood:0&e=alarm"), nil)
+  T.eq("nothing fires", #fired, before)
+  T.eq("and the driver doesn't connect to the device", #sockets, opened)
+end
+
 T.section("the license comes back")
 do
   T.capture(function()
