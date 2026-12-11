@@ -8,6 +8,7 @@ require("drivers-common-public.global.timer")
 
 JSON = require("JSON")
 
+local constants = require("constants")
 local log = require("lib.logging")
 local values = require("lib.values")
 local Light = require("lib.light")
@@ -74,7 +75,7 @@ local function showCalibration(info)
     calibrating = info.calibrating == true,
   }
   for _, name in ipairs(DEVICE_PROPERTIES) do
-    C4:SetPropertyAttribs(name, gCalibration.calibrates and 0 or 1)
+    C4:SetPropertyAttribs(name, gCalibration.calibrates and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
   end
   if gCalibration.calibrates then
     local shown = gCalibration.calibrating and "Calibrating" or (gCalibration.calibrated and "Yes" or "No")

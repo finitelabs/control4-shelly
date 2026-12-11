@@ -10,7 +10,9 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
+--#endif
 local Discovery = require("shelly.discovery")
 local Gen1 = require("shelly.gen1")
 

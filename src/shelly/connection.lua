@@ -21,6 +21,9 @@ require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
 local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
+local diagnostics = require("lib.diagnostics")
+--#endif
 local WebSocket = require("drivers-common-public.module.websocket")
 local RpcClient = require("shelly.rpc")
 local Https = require("shelly.https")
@@ -258,6 +261,11 @@ function Connection:connect()
   local ok, socket = pcall(self.newSocket, url)
   if not ok or not socket then
     log:error("Could not open a WebSocket to %s: %s", url, tostring(ok and "none made" or socket))
+    if not ok then
+      --#ifdef DRIVERCENTRAL
+      diagnostics:captureError(tostring(socket), nil, "Shelly.Connection.Open")
+      --#endif
+    end
     self:_scheduleReconnect()
     return
   end

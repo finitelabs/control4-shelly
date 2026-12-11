@@ -14,7 +14,9 @@ require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
 local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
+--#endif
 local http = require("lib.http")
 local JSON = require("JSON")
 local persist = require("lib.persist")

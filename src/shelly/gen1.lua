@@ -14,6 +14,9 @@
 
 require("lib.utils")
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.url")
+
+local version = require("version")
 
 local Gen1 = {}
 
@@ -240,28 +243,16 @@ function Gen1.version(fw)
   return v and (v:gsub("%-g%x+$", "")) or nil
 end
 
---- Whether a version is at least another, comparing their numbers.
---- @param version string|nil
+--- Whether a version is at least another.
+--- @param have string|nil
 --- @param least string
 --- @return boolean
-function Gen1.atLeast(version, least)
-  if type(version) ~= "string" then
+function Gen1.atLeast(have, least)
+  if type(have) ~= "string" then
     return false
   end
-  local a, b = {}, {}
-  for n in version:gmatch("%d+") do
-    a[#a + 1] = tonumber(n)
-  end
-  for n in least:gmatch("%d+") do
-    b[#b + 1] = tonumber(n)
-  end
-  for i = 1, math.max(#a, #b) do
-    local x, y = a[i] or 0, b[i] or 0
-    if x ~= y then
-      return x > y
-    end
-  end
-  return true
+  local a, b = version(have), version(least)
+  return a ~= nil and b ~= nil and a >= b
 end
 
 --- @param value any
@@ -921,14 +912,6 @@ function Gen1.events(before, after)
   return out
 end
 
---- @param value any
---- @return string
-local function encode(value)
-  return (tostring(value):gsub("[^%w%-%._~]", function(c)
-    return string.format("%%%02X", c:byte())
-  end))
-end
-
 --- A path with its query, the pairs in the order given. Only values are encoded: a Gen1 device matches names on the
 --- raw query, so urls[] must go as it is.
 --- @param path string
@@ -938,7 +921,7 @@ function Gen1.url(path, pairs_)
   local parts = {}
   for _, p in ipairs(pairs_ or {}) do
     if p[2] ~= nil then
-      parts[#parts + 1] = p[1] .. "=" .. encode(p[2])
+      parts[#parts + 1] = p[1] .. "=" .. URLEncode(p[2], true)
     end
   end
   return #parts > 0 and (path .. "?" .. table.concat(parts, "&")) or path

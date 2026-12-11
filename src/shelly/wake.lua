@@ -10,6 +10,8 @@
 -- readings as ${ev.*} tokens the device fills in, and last the driver's key,
 -- which the listener asks of every report.
 
+require("drivers-common-public.global.url")
+
 --- Apps that always run on batteries.
 local BATTERY_APPS = { HTG3 = true, FloodSensorG4 = true }
 
@@ -208,13 +210,8 @@ function Wake.decodeQuery(query)
   local params = {}
   for pair in tostring(query or ""):gmatch("[^&]+") do
     local name, value = pair:match("^([^=]*)=?(.*)$")
-    local function decode(s)
-      return (s:gsub("%+", " "):gsub("%%(%x%x)", function(hex)
-        return string.char(tonumber(hex, 16))
-      end))
-    end
     if name and name ~= "" then
-      params[decode(name)] = decode(value or "")
+      params[URLDecode(name, true)] = URLDecode(value or "", true)
     end
   end
   return params
