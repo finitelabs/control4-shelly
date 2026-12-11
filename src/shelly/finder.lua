@@ -112,7 +112,12 @@ function Finder.nameFor(device)
     return device.name
   end
   local tail = (device.mac or device.id:match("%-(%x+)$") or ""):sub(-6):upper()
-  local model = Models.name(device.app or Gen1.appOfId(device.id)) or ""
+  -- A Gen1 device announces an app name of its own, as dimmer-l51; its host name tells the model.
+  local app = device.app
+  if device.gen == 1 then
+    app = Gen1.appOfId(device.id)
+  end
+  local model = Models.name(app) or ""
   return (trim(string.format("Shelly %s %s", model, tail)):gsub("%s+", " "))
 end
 
