@@ -83,10 +83,14 @@ end
 device.onStatus = function()
   showStatus()
 end
-device.onHost = function(_, rssi)
+--- Show the Shellys that have the device, and the signal the one that last heard it gave.
+--- @param _ string|nil
+--- @param rssi number|nil
+local function showHosts(_, rssi)
   UpdateProperty("Heard By", device:heardBy())
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end
+device.onHost = showHosts
 
 --- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log.
 --- @param host integer
@@ -251,6 +255,8 @@ function OnDriverLateInit()
   gInitialized = true
   PropertyList.show(DEVICE_ACTIONS, { SELECT_OPTION, SPREAD_ACTION }, SELECT_OPTION)
   showAddress()
+  -- No Shelly has reported yet, so what the properties held before the restart is no longer known to be so.
+  showHosts()
   askHosts()
   SetTimer(PRIMARY_TIMER, PRIMARY_CHECK_MS, function()
     checkPrimary()

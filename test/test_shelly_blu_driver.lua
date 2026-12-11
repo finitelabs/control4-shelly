@@ -225,6 +225,8 @@ do
   T.eq("keeps its address", Properties["Bluetooth Address"], ADDR)
   T.eq("and ADDRESS", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
   T.eq("offline until a Shelly reports", shown["Driver Status"], "Offline: no Shelly has the device")
+  T.eq("heard by none until one does", shown["Heard By"], "")
+  T.eq("with no signal", shown["Signal"], "")
   local asks = 0
   for _, d in ipairs(devices) do
     asks = asks + (d.command == Protocol.ASK and 1 or 0)
