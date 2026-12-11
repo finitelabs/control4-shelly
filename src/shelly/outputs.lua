@@ -130,9 +130,10 @@ function Outputs:_send(item, method, params, expected)
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
   local pending = { at = os.time() }
-  -- A command for the state the output has, with none before it unsettled, changes nothing: no report from before
-  -- it shows another state, so one that does is a real change.
-  if item.pending ~= nil or expected ~= item.state then
+  -- A command for the state the output has changes nothing, unless one before it is still changing the output: no
+  -- report from before it shows another state, so one that does is a real change.
+  local changing = item.pending ~= nil and item.pending.expected ~= nil
+  if changing or expected ~= item.state then
     pending.expected = expected
   end
   item.pending = pending
