@@ -302,9 +302,16 @@ do
   local restarted, restartErr = T.capture(function()
     F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
     OnDriverInit()
+    lists = {}
     ShimLateInit()
   end)
   T.truthy("loads again", restarted, restartErr)
+  T.eq(
+    "Flood Alarm Mode's list goes out again at late init",
+    lists[MODE],
+    "Flood: Intense,Flood: Normal,Flood: Economic,Rain"
+  )
+  T.eq("and Device Specific Actions' list", lists["Device Specific Actions"] ~= nil, true)
   T.eq("Flood Alarm Mode still shows", hidden[MODE], 0)
   T.eq("with the mode picked", Properties[MODE], "Flood: Intense")
   T.eq("and Flood Hold Time with the time typed", Properties[HOLD], "30")

@@ -807,6 +807,11 @@ function OnDriverLateInit()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end
+  -- A list sent from OnDriverInit isn't promised to reach Composer, so the two shown there go out again.
+  PropertyList.forget(DEVICE_ACTIONS)
+  PropertyList.forget(FloodSettings.MODE_PROPERTY)
+  showDeviceActions()
+  floodSettings:show()
   --#ifndef DRIVERCENTRAL
   SetTimer("UpdateCheck", 30 * ONE_MINUTE, function()
     if isUpdateLeader() and toboolean(Properties["Automatic Updates"]) then
