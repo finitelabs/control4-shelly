@@ -423,6 +423,43 @@ do
     T.truthy("which is listened on once free", listening[P])
     T.eq("and is the driver's port again", Properties["Webhook Port"], tostring(P))
   end
+
+  T.section("Last Heard, for a device that only calls and sends CoIoT")
+  do
+    -- The controller's clock, which the test moves.
+    local realTime = os.time
+    local now = 1797000000
+    os.time = function(t)
+      if t then
+        return realTime(t)
+      end
+      return now
+    end
+    local function shown()
+      return os.date("%Y-%m-%d %H:%M", now)
+    end
+    restart()
+    local before = Properties["Last Heard"]
+    T.eq("a call from the device is answered", call(P, "14.00"), "200")
+    T.eq("and Last Heard shows when", Properties["Last Heard"], shown())
+    T.neq("which it didn't before", Properties["Last Heard"], before)
+    asleep()
+    local called = shown()
+    now = now + 2 * 3600
+    T.eq("it stays while the device sleeps", Properties["Last Heard"], called)
+    T.truthy("a datagram from the device arrives", datagram(COIOT_PORT))
+    T.eq("and Last Heard moves to it", Properties["Last Heard"], shown())
+    asleep()
+    local sentAt = shown()
+    now = now + 2 * 3600
+    OnServerDataIn(1, '\80\30\0\200\255{"G":[[0,3101,200]]}', "192.0.2.41", "5683", "shelly-coiot")
+    T.eq("another device's datagram is not this one's", Properties["Last Heard"], sentAt)
+    OnServerDataIn(1, "not coap", "192.0.2.40", "5683", "shelly-coiot")
+    T.eq("nor is what isn't CoIoT", Properties["Last Heard"], sentAt)
+    restart()
+    T.eq("a restart keeps it", Properties["Last Heard"], sentAt)
+    os.time = realTime
+  end
 end
 
 T.finish()
