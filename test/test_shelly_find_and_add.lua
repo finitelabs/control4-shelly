@@ -501,7 +501,9 @@ T.eq(
   Finder.nameFor({ id = "shellydw2-0A1B2C", gen = 1 }),
   "Shelly Door/Window 2 0A1B2C"
 )
-T.eq("an app name not listed stays as given", nameOf("shellynewg9-02000000c0de", 9, "NewG9"), "Shelly NewG9 00C0DE")
+T.eq("a model not seen yet", nameOf("shelly1pmg5-02000000c0de", 5, "S1PMG5"), "Shelly 1PM Gen5 00C0DE")
+T.eq("an app name with no known part", nameOf("shellynew-02000000c0de", 2, "NewThing"), "Shelly NewThing 00C0DE")
+T.eq("an empty app name", nameOf("shellyx-02000000c0de", 2, ""), "Shelly 00C0DE")
 T.eq("a Gen1 model the driver doesn't connect to", nameOf("shellyspot-0200000a1b2c", 1), "Shelly 0A1B2C")
 T.eq("without a model", Finder.nameFor({ id = "shellyx-02000000abcd", mac = "02000000abcd", gen = 2 }), "Shelly 00ABCD")
 T.eq("the device's own name wins", nameOf("shelly2pmg4-02000034a944", 4, "S2PMG4", "Porch"), "Porch")
@@ -527,6 +529,91 @@ T.eq("an unknown host name gives none", Gen1.appOfId("shellyspot-0a1b2c"), nil)
 T.truthy("a listed host name is supported", Gen1.supportedId("shellydimmer2-02000000B001"))
 T.falsy("an unknown one is not", Gen1.supportedId("shellyspot-0a1b2c"))
 T.eq("no app name gives no product name", Models.name(nil), nil)
+T.eq("a Gen1 app name keeps its listed name", Models.name("Shelly25"), "2.5")
+T.eq("as does one that ends like a generation", Models.name("ShellyRGBW2"), "RGBW2")
+
+T.section("a later model's name is built from its app name")
+local BUILT = {
+  Plus1 = "Plus 1",
+  Plus1PM = "Plus 1PM",
+  Plus2PM = "Plus 2PM",
+  Plus1Mini = "Plus 1 Mini",
+  Plus1PMMini = "Plus 1PM Mini",
+  PlusPMMini = "Plus PM Mini",
+  PlusI4 = "Plus i4",
+  PlusPlugS = "Plus Plug S",
+  PlugUS = "Plus Plug US",
+  PlusPlugIT = "Plus Plug IT",
+  PlusPlugUK = "Plus Plug UK",
+  PlusWallDimmer = "Plus Wall Dimmer",
+  Plus10V = "Plus 0-10V Dimmer",
+  PlusRGBWPM = "Plus RGBW PM",
+  PlusUni = "Plus Uni",
+  PlusHT = "Plus H&T",
+  PlusSmoke = "Plus Smoke",
+  Pro1 = "Pro 1",
+  Pro1PM = "Pro 1PM",
+  Pro2 = "Pro 2",
+  Pro2PM = "Pro 2PM",
+  Pro3 = "Pro 3",
+  Pro4PM = "Pro 4PM",
+  ProDimmer1PM = "Pro Dimmer 1PM",
+  ProDimmer2PM = "Pro Dimmer 2PM",
+  ProRGBWWPM = "Pro RGBWW PM",
+  ProDualCoverPM = "Pro Dual Cover PM",
+  ProEM = "Pro EM",
+  Pro3EM = "Pro 3EM",
+  BluGw = "BLU Gateway",
+  S1G3 = "1 Gen3",
+  S1PMG3 = "1PM Gen3",
+  S2PMG3 = "2PM Gen3",
+  Mini1G3 = "1 Mini Gen3",
+  Mini1PMG3 = "1PM Mini Gen3",
+  MiniPMG3 = "PM Mini Gen3",
+  I4G3 = "i4 Gen3",
+  PlugSG3 = "Plug S Gen3",
+  DimmerG3 = "Dimmer Gen3",
+  HTG3 = "H&T Gen3",
+  EMG3 = "EM Gen3",
+  ["3EMG3"] = "3EM Gen3",
+  S3EMG3 = "3EM Gen3",
+  BluGwG3 = "BLU Gateway Gen3",
+  S1G4 = "1 Gen4",
+  S1PMG4 = "1PM Gen4",
+  S2PMG4 = "2PM Gen4",
+  Mini1G4 = "1 Mini Gen4",
+  Mini1PMG4 = "1PM Mini Gen4",
+  DimmerG4 = "Dimmer Gen4",
+  DimmerG4US = "Dimmer Gen4 US",
+  FloodSensorG4 = "Flood Gen4",
+  PresenceG4 = "Presence Gen4",
+  PresenceG4ZB = "Presence Gen4",
+  -- Not seen yet.
+  S1PMG5 = "1PM Gen5",
+  Mini1PMG5 = "1PM Mini Gen5",
+  Plus1G5 = "Plus 1 Gen5",
+  S2PMG4UL = "2PM Gen4 UL",
+  PowerStripG4 = "PowerStrip Gen4",
+  ProbeG4 = "Probe Gen4",
+  MiniatureG4 = "Miniature Gen4",
+  Sensor = "Sensor",
+  NewThing = "NewThing",
+  Plus = "Plus",
+  Pro = "Pro",
+  Mini = "Mini",
+  G4 = "G4",
+  [""] = "",
+}
+local wrong = {}
+for app, name in pairs(BUILT) do
+  local got = Models.name(app)
+  if got ~= name then
+    wrong[#wrong + 1] = string.format("%s: %s, not %s", app, tostring(got), name)
+  end
+end
+table.sort(wrong)
+T.eq("every app name gives its product name", wrong, {})
+T.eq("a number gives none", Models.name(4), nil)
 
 T.section("several missing devices are spaced")
 network = {

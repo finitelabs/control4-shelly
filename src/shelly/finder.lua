@@ -104,7 +104,7 @@ function Finder.missing(found, known)
 end
 
 --- The name a new driver gets: the device's own, else its model's product name and the end of its MAC, as Shelly 2PM
---- Gen4 34A944. A model with no product name listed goes by the app name the device gave.
+--- Gen4 34A944. A device found without a model goes by the end of its MAC alone.
 --- @param device ShellyFound
 --- @return string name
 function Finder.nameFor(device)
@@ -112,7 +112,7 @@ function Finder.nameFor(device)
     return device.name
   end
   local tail = (device.mac or device.id:match("%-(%x+)$") or ""):sub(-6):upper()
-  local model = Models.name(device.app or Gen1.appOfId(device.id)) or device.app or ""
+  local model = Models.name(device.app or Gen1.appOfId(device.id)) or ""
   return (trim(string.format("Shelly %s %s", model, tail)):gsub("%s+", " "))
 end
 
