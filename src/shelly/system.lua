@@ -432,8 +432,7 @@ function System:modeLabel()
   return System.labelOf(self.mode)
 end
 
---- The device's mode a Device Mode value names: a label from the list, or the device's own name for it, as a value
---- saved before the list showed labels holds.
+--- The device's mode a Device Mode label names.
 --- @param value string|nil
 --- @return string|nil
 function System:modeOf(value)
@@ -441,11 +440,6 @@ function System:modeOf(value)
     return nil
   end
   local names = self.modeNames or { self.mode }
-  for _, name in ipairs(names) do
-    if name == value then
-      return name
-    end
-  end
   for _, name in ipairs(names) do
     if System.labelOf(name) == value then
       return name
@@ -455,8 +449,8 @@ function System:modeOf(value)
 end
 
 --- Put the device in another mode. It restarts in it, without its webhooks and schedules.
---- @param value string A Device Mode label, or the device's own name for the mode.
---- @return table|nil A promise, or nil when there's nothing to change.
+--- @param value string A Device Mode label.
+--- @return Deferred|nil done Nil when there's nothing to change.
 function System:setMode(value)
   local name = self:modeOf(value)
   if not self.mode or not name or name == self.mode then
