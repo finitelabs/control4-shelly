@@ -15,6 +15,7 @@ local diagnostics = require("lib.diagnostics")
 --#endif
 local Discovery = require("shelly.discovery")
 local Gen1 = require("shelly.gen1")
+local Models = require("shelly.models")
 
 --- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5 * ONE_SECOND
@@ -102,7 +103,8 @@ function Finder.missing(found, known)
   return missing
 end
 
---- The name a new driver gets: the device's own, else its model and the end of its MAC.
+--- The name a new driver gets: the device's own, else its model's product name and the end of its MAC, as Shelly 2PM
+--- Gen4 34A944. A device found without a model goes by the end of its MAC alone.
 --- @param device ShellyFound
 --- @return string name
 function Finder.nameFor(device)
@@ -110,7 +112,8 @@ function Finder.nameFor(device)
     return device.name
   end
   local tail = (device.mac or device.id:match("%-(%x+)$") or ""):sub(-6):upper()
-  return (trim(string.format("Shelly %s %s", device.app or "", tail)):gsub("%s+", " "))
+  local model = Models.name(device.app or Gen1.appOfId(device.id)) or ""
+  return (trim(string.format("Shelly %s %s", model, tail)):gsub("%s+", " "))
 end
 
 --- Adds one device's driver and points it at the device.

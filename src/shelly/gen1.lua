@@ -60,42 +60,43 @@ Gen1.MODELS = {
   ["SHTRV-01"] = "ShellyTRV",
 }
 
---- The host name prefixes of the same models, as mDNS shows them before the device is asked.
+--- The host name prefixes of the same models, as mDNS shows them before the device is asked, each with the type of the
+--- model that carries it. One prefix serves both Vintage types and both Button1 types.
 Gen1.PREFIXES = {
-  shelly1 = true,
-  shelly1pm = true,
-  shellyswitch = true,
-  shellyswitch25 = true,
-  shelly4pro = true,
-  shelly1l = true,
-  shellydimmer = true,
-  shellydimmer2 = true,
-  shellyplug = true,
-  ["shellyplug-e"] = true,
-  ["shellyplug-s"] = true,
-  ["shellyplug-u1"] = true,
-  shellyix3 = true,
-  shellyuni = true,
-  shellyem = true,
-  shellyem3 = true,
-  shellyair = true,
-  shellygas = true,
-  shellyrgbw = true,
-  shellyrgbw2 = true,
-  shellybulb = true,
-  shellycolorbulb = true,
-  shellybulbduo = true,
-  shellyvintage = true,
-  shellyht = true,
-  shellyflood = true,
-  shellysmoke = true,
-  shellysense = true,
-  shellydw = true,
-  shellydw2 = true,
-  shellybutton1 = true,
-  shellymotionsensor = true,
-  shellymotion2 = true,
-  shellytrv = true,
+  shelly1 = "SHSW-1",
+  shelly1pm = "SHSW-PM",
+  shellyswitch = "SHSW-21",
+  shellyswitch25 = "SHSW-25",
+  shelly4pro = "SHSW-44",
+  shelly1l = "SHSW-L",
+  shellydimmer = "SHDM-1",
+  shellydimmer2 = "SHDM-2",
+  shellyplug = "SHPLG-1",
+  ["shellyplug-e"] = "SHPLG2-1",
+  ["shellyplug-s"] = "SHPLG-S",
+  ["shellyplug-u1"] = "SHPLG-U1",
+  shellyix3 = "SHIX3-1",
+  shellyuni = "SHUNI-1",
+  shellyem = "SHEM",
+  shellyem3 = "SHEM-3",
+  shellyair = "SHAIR-1",
+  shellygas = "SHGS-1",
+  shellyrgbw = "SHRGBWW-01",
+  shellyrgbw2 = "SHRGBW2",
+  shellybulb = "SHBLB-1",
+  shellycolorbulb = "SHCB-1",
+  shellybulbduo = "SHBDUO-1",
+  shellyvintage = "SHVIN-1",
+  shellyht = "SHHT-1",
+  shellyflood = "SHWT-1",
+  shellysmoke = "SHSM-01",
+  shellysense = "SHSEN-1",
+  shellydw = "SHDW-1",
+  shellydw2 = "SHDW-2",
+  shellybutton1 = "SHBTN-1",
+  shellymotionsensor = "SHMOS-01",
+  shellymotion2 = "SHMOS-02",
+  shellytrv = "SHTRV-01",
 }
 
 --- Models whose one input is a push button with no setting for it.
@@ -224,12 +225,19 @@ function Gen1.supported(model)
   return Gen1.MODELS[model] ~= nil
 end
 
+--- The app name of a Gen1 device found by mDNS, by its host name.
+--- @param id any The name mDNS gave, as shellyswitch25-02000000B001.
+--- @return string|nil app As Shelly25; nil for a model this driver doesn't connect to.
+function Gen1.appOfId(id)
+  local prefix = tostring(id or ""):lower():match("^(.-)%-%x+$")
+  return prefix ~= nil and Gen1.MODELS[Gen1.PREFIXES[prefix]] or nil
+end
+
 --- Whether a device found by mDNS is a Gen1 model this driver connects to, by its host name.
 --- @param id any The name mDNS gave, as shellyswitch25-02000000B001.
 --- @return boolean
 function Gen1.supportedId(id)
-  local prefix = tostring(id or ""):lower():match("^(.-)%-%x+$")
-  return prefix ~= nil and Gen1.PREFIXES[prefix] == true
+  return Gen1.appOfId(id) ~= nil
 end
 
 --- The version in a Gen1 firmware id, as 1.14.0 from 20230913-112003/v1.14.0-gcb84623.
