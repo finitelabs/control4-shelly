@@ -486,8 +486,47 @@ T.eq("and once added, Device leaves it out", items(), {
 
 T.section("the name when the device has none")
 local Finder = require("shelly.finder")
-T.eq("model and the end of the MAC", Finder.nameFor(GARAGE), "Shelly Pro2 00BEEF")
+local function nameOf(id, gen, app, name)
+  return Finder.nameFor({ id = id, mac = id:match("%-(%x+)$"):lower(), gen = gen, app = app, name = name })
+end
+T.eq("the product name and the end of the MAC", Finder.nameFor(GARAGE), "Shelly Pro 2 00BEEF")
+T.eq("a Gen4 model", nameOf("shelly2pmg4-02000034a944", 4, "S2PMG4"), "Shelly 2PM Gen4 34A944")
+T.eq("a Gen3 model", nameOf("shellyhtg3-02000000c0de", 3, "HTG3"), "Shelly H&T Gen3 00C0DE")
+T.eq("a Gen2 model", nameOf("shellyplus1pm-02000000c0de", 2, "Plus1PM"), "Shelly Plus 1PM 00C0DE")
+T.eq("two of one model differ", nameOf("shelly2pmg4-02000034a945", 4, "S2PMG4"), "Shelly 2PM Gen4 34A945")
+T.eq("a Gen1 model, by its host name", nameOf("shellyswitch25-02000000B001", 1), "Shelly 2.5 00B001")
+T.eq("a Gen1 host name with a dash", nameOf("shellyplug-s-0200000A1B2C", 1), "Shelly Plug S 0A1B2C")
+T.eq(
+  "a Gen1 host name with a short MAC",
+  Finder.nameFor({ id = "shellydw2-0A1B2C", gen = 1 }),
+  "Shelly Door/Window 2 0A1B2C"
+)
+T.eq("an app name not listed stays as given", nameOf("shellynewg9-02000000c0de", 9, "NewG9"), "Shelly NewG9 00C0DE")
+T.eq("a Gen1 model the driver doesn't connect to", nameOf("shellyspot-0200000a1b2c", 1), "Shelly 0A1B2C")
 T.eq("without a model", Finder.nameFor({ id = "shellyx-02000000abcd", mac = "02000000abcd", gen = 2 }), "Shelly 00ABCD")
+T.eq("the device's own name wins", nameOf("shelly2pmg4-02000034a944", 4, "S2PMG4", "Porch"), "Porch")
+
+T.section("every Gen1 model has a product name")
+local Gen1 = require("shelly.gen1")
+local Models = require("shelly.models")
+local unnamed, unmapped = {}, {}
+for model, app in pairs(Gen1.MODELS) do
+  if not Models.name(app) then
+    unnamed[#unnamed + 1] = model
+  end
+end
+for prefix, model in pairs(Gen1.PREFIXES) do
+  if not Gen1.MODELS[model] then
+    unmapped[#unmapped + 1] = prefix
+  end
+end
+T.eq("each type's app name is listed", unnamed, {})
+T.eq("each host name prefix names a type", unmapped, {})
+T.eq("a host name gives its app name", Gen1.appOfId("shellyswitch25-02000000B001"), "Shelly25")
+T.eq("an unknown host name gives none", Gen1.appOfId("shellyspot-0a1b2c"), nil)
+T.truthy("a listed host name is supported", Gen1.supportedId("shellydimmer2-02000000B001"))
+T.falsy("an unknown one is not", Gen1.supportedId("shellyspot-0a1b2c"))
+T.eq("no app name gives no product name", Models.name(nil), nil)
 
 T.section("several missing devices are spaced")
 network = {

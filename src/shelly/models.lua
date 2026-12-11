@@ -1,0 +1,107 @@
+--- The product names of the Shelly models the driver knows, by the app name a device gives: a Gen2 or later device's
+--- own, or the one Gen1.MODELS gives a Gen1 type. Each is the name Shelly sells the model under, without "Shelly".
+
+local Models = {}
+
+local NAMES = {
+  -- Gen1
+  Shelly1 = "1",
+  Shelly1PM = "1PM",
+  Shelly1L = "1L",
+  Shelly2 = "2",
+  Shelly25 = "2.5",
+  Shelly4Pro = "4Pro",
+  ShellyPlug = "Plug",
+  ShellyPlugE = "Plug E",
+  ShellyPlugS = "Plug S",
+  ShellyPlugUS = "Plug US",
+  ShellyI3 = "i3",
+  ShellyUNI = "Uni",
+  ShellyAir = "Air",
+  ShellyDimmer = "Dimmer",
+  ShellyDimmer2 = "Dimmer 2",
+  ShellyRGBW = "RGBW",
+  ShellyRGBW2 = "RGBW2",
+  ShellyBulb = "Bulb",
+  ShellyBulbDuo = "Duo",
+  ShellyColorBulb = "Duo RGBW",
+  ShellyVintage = "Vintage",
+  ShellyEM = "EM",
+  Shelly3EM = "3EM",
+  ShellyHT = "H&T",
+  ShellyFlood = "Flood",
+  ShellyDoorWindow = "Door/Window",
+  ShellyDoorWindow2 = "Door/Window 2",
+  ShellySmoke = "Smoke",
+  ShellyButton1 = "Button1",
+  ShellyMotion = "Motion",
+  ShellyMotion2 = "Motion 2",
+  ShellySense = "Sense",
+  ShellyGas = "Gas",
+  ShellyTRV = "TRV",
+  -- Gen2
+  Plus1 = "Plus 1",
+  Plus1PM = "Plus 1PM",
+  Plus2PM = "Plus 2PM",
+  Plus1Mini = "Plus 1 Mini",
+  Plus1PMMini = "Plus 1PM Mini",
+  PlusPMMini = "Plus PM Mini",
+  PlusI4 = "Plus i4",
+  PlusPlugS = "Plus Plug S",
+  PlugUS = "Plus Plug US",
+  PlusPlugIT = "Plus Plug IT",
+  PlusPlugUK = "Plus Plug UK",
+  PlusWallDimmer = "Plus Wall Dimmer",
+  Plus10V = "Plus 0-10V Dimmer",
+  PlusRGBWPM = "Plus RGBW PM",
+  PlusUni = "Plus Uni",
+  PlusHT = "Plus H&T",
+  PlusSmoke = "Plus Smoke",
+  Pro1 = "Pro 1",
+  Pro1PM = "Pro 1PM",
+  Pro2 = "Pro 2",
+  Pro2PM = "Pro 2PM",
+  Pro3 = "Pro 3",
+  Pro4PM = "Pro 4PM",
+  ProDimmer1PM = "Pro Dimmer 1PM",
+  ProDimmer2PM = "Pro Dimmer 2PM",
+  ProRGBWWPM = "Pro RGBWW PM",
+  ProDualCoverPM = "Pro Dual Cover PM",
+  ProEM = "Pro EM",
+  Pro3EM = "Pro 3EM",
+  -- Gen3
+  S1G3 = "1 Gen3",
+  S1PMG3 = "1PM Gen3",
+  S2PMG3 = "2PM Gen3",
+  Mini1G3 = "1 Mini Gen3",
+  Mini1PMG3 = "1PM Mini Gen3",
+  MiniPMG3 = "PM Mini Gen3",
+  I4G3 = "i4 Gen3",
+  PlugSG3 = "Plug S Gen3",
+  DimmerG3 = "Dimmer Gen3",
+  HTG3 = "H&T Gen3",
+  EMG3 = "EM Gen3",
+  ["3EMG3"] = "3EM Gen3",
+  S3EMG3 = "3EM Gen3",
+  BluGwG3 = "BLU Gateway Gen3",
+  -- Gen4
+  S1G4 = "1 Gen4",
+  S1PMG4 = "1PM Gen4",
+  S2PMG4 = "2PM Gen4",
+  Mini1G4 = "1 Mini Gen4",
+  Mini1PMG4 = "1PM Mini Gen4",
+  DimmerG4 = "Dimmer Gen4",
+  DimmerG4US = "Dimmer Gen4 US",
+  FloodSensorG4 = "Flood Gen4",
+  PresenceG4 = "Presence Gen4",
+  PresenceG4ZB = "Presence Gen4",
+}
+
+--- A model's product name.
+--- @param app any The app name, as S2PMG4 or Shelly25.
+--- @return string|nil name As 2PM Gen4 or 2.5; nil for an app name not listed.
+function Models.name(app)
+  return type(app) == "string" and NAMES[app] or nil
+end
+
+return Models

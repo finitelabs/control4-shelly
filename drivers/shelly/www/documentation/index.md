@@ -628,9 +628,10 @@ output is in use, and below which it is idle, for its
 
 #### Find and Add Shellys
 
-Adds a driver, named after its Shelly, for each supported Shelly on the network
-that isn't in the project yet; see
-[Adding Other Shellys](#adding-other-shellys).
+Adds a driver for each supported Shelly on the network that isn't in the project
+yet; see [Adding Other Shellys](#adding-other-shellys). Each new driver takes
+the name set in the Shelly app, or the Shelly's product name and the end of its
+MAC address when it has none.
 
 #### Refresh Device
 
