@@ -83,7 +83,7 @@ local function showCalibration(info)
 end
 
 --- Show the light's power and energy, on a light that meters. A state without a reading leaves the variable as it
---- was, for the programming that uses it.
+--- was.
 --- @param state ShellyLightState
 local function showMetering(state)
   local readings = {

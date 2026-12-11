@@ -121,7 +121,7 @@ local MEASURED = {
 }
 
 --- Each contact kind: its plain name, its events, what reads as detected, and what its state variable's name ends
---- with, for a kind programming can't test another way.
+--- with, for a kind that has one.
 local CONTACTS = {
   flood = {
     name = "Flood",
@@ -437,7 +437,7 @@ function Sensors:_reportMeasurement(item, status)
   end
   if failing or value == nil then
     -- A sensor that can't read, such as an unplugged add-on, has no reading: a bound consumer would take an old one
-    -- for current. Its variables stay as they were, for the programming that uses them, and go only with the sensor.
+    -- for current. Its variables stay as they were and go only with the sensor.
     if item.value ~= nil then
       log:info("%s has no reading", item.name)
     end

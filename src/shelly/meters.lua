@@ -13,9 +13,8 @@
 --- - voltmeter:N, an analog input's voltage: Analog N Voltage (V), where N counts add-on inputs from 100 as 1.
 ---
 --- A second three-phase meter's variables start Meter 2, and so on. Each variable is set only when its rounded value
---- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value,
---- for the programming that uses it. Every variable of a meter that goes away is removed, including those saved before
---- a restart.
+--- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value.
+--- Every variable of a meter that goes away is removed, including those saved before a restart.
 
 local log = require("lib.logging")
 local values = require("lib.values")

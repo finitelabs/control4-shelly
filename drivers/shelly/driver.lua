@@ -203,7 +203,7 @@ local gRestartNeeded = false
 --- @type { connection: ShellyLink|nil, battery: ShellyBattery|nil }
 local driver = {}
 
---- Calls a method on the device. Every call the driver makes passes here, so none is sent without a license.
+--- Calls a method on the device. A call made without a license is refused here.
 --- @param method string
 --- @param params table|nil
 --- @param secret boolean|nil Whether the params hold a secret, such as a BLU device's key.

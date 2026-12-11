@@ -373,7 +373,6 @@ function BluDevice:_reading(item, value)
     if type(value) ~= "boolean" then
       return
     end
-    -- Motion Detected or Window Open, for programming to test what the events only tell of.
     values:update(item.name .. " " .. spec.state, value, "BOOL")
     if value == item.detected then
       return
