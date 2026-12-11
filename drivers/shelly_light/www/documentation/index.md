@@ -195,7 +195,7 @@ Runs an action on the light, then goes back to `(Select)`.
 
 - `Calibrate`: has the dimmer learn its load. The light turns on and dims
   through its range by itself while it calibrates, which can take about two
-  minutes and can't be stopped once it starts.
+  minutes and can't be stopped from Control4 once it starts.
   [Calibrated](#calibrated-read-only) reads `Yes` once it is done. Programming
   runs the same with the [Calibrate](#commands) command.
 
