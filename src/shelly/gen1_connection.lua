@@ -235,7 +235,6 @@ function Gen1Connection:_failed(err)
     local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.LOGIN_INCORRECT
     log:warn("%s: %s", self.host, text)
     self:_drop()
-    -- With no password no login is sent, so asking again costs nothing; a refused one is held.
     self.held = not IsEmpty(self.passwordText)
     self:_setStatus(text, false)
     return

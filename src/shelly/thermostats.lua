@@ -239,7 +239,6 @@ function Thermostats:command(item, command)
     return
   end
   if item.kind == "trv" and command.op == "target" then
-    -- The newest target replaces one still waiting; the call on its way ends before this one is sent.
     item.wanted = { target = params.target_C, id = id }
     self:_setUnsent(item, nil)
     self:_sendTarget(item)
@@ -276,7 +275,6 @@ function Thermostats:_sendTarget(item)
     item.sending = nil
     local wanted = item.wanted
     if not wanted or wanted.target ~= target then
-      -- A newer target was asked for meanwhile: this one no longer matters.
       self:_sendTarget(item)
       return nil
     end
