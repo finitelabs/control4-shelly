@@ -227,7 +227,8 @@ security is turned on, so read it again after that. The 6-digit code that turns
 security on is not the key.
 
 The driver gives the key to every Shelly that hosts the device, and to any that
-hosts it later. Until a Shelly has the key it can't read the device, so the
+hosts it later and can't read it. A Shelly that is paired with the device reads
+it without the key and is given none. Until a Shelly can read the device, the
 battery and readings keep their last values and no press arrives. A Shelly that
 takes the key says whether it fits at the device's next report, which
 [Driver Status](#driver-status-read-only) shows. Emptying the property makes
