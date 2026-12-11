@@ -3,8 +3,9 @@
 ---
 --- A command shows its new state on the connection at once and sends it; the variable and the events follow only the
 --- device's own status reports, and a refused command, or one the device reports nothing of in time, puts the
---- connection back. A command while the device is not connected is not sent. The connection, variable and events are keyed by component, so they stay put when the
---- device's name for an output changes, and go when the device no longer has the output.
+--- connection back. A command while the device is not connected is not sent. The connection, variable and events are
+--- keyed by component, so they stay put when the device's name for an output changes, and go when the device no longer
+--- has the output.
 
 local deferred = require("deferred")
 local log = require("lib.logging")

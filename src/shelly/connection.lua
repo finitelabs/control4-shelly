@@ -75,7 +75,7 @@ local STATUS = {
 --- @field generation integer Counts sockets, so callbacks from an old one are ignored.
 --- @field delay integer Seconds before the next reconnect.
 --- @field sleepy boolean Whether the device sleeps between reports, so a lost connection means asleep.
---- @field held boolean Whether the device refused the login, so only a new password, a refresh or the lockout's end connects.
+--- @field held boolean Whether a refused login holds it until a new password, a refresh or the lockout's end.
 local Connection = {}
 Connection.__index = Connection
 
