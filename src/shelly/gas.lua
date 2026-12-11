@@ -1,7 +1,7 @@
 --- The Shelly's gas sensor (gas:0) and its valve (valve:0):
 ---
 --- - a Gas CONTACT_SENSOR connection, Opened while the sensor says there is a mild or heavy leak;
---- - Gas Alarm (none, mild, heavy, test or unknown), Gas Concentration (ppm, while the device says it is valid),
+--- - Gas Alarm (none, mild, heavy, test or unknown), Gas Concentration (ppm, kept as it was while the device gives none),
 ---   Gas Sensor (warmup, normal, fault or unknown) and Gas Self Test (not_completed, completed, running or pending)
 ---   variables, and Gas Valve (closed, opened, closing, opening, checking, failure, not_connected or unknown) where the
 ---   device reports a valve;
@@ -100,14 +100,10 @@ function Gas:_report(status)
   if type(status.self_test_state) == "string" then
     values:update("Gas Self Test", status.self_test_state, "STRING")
   end
+  -- A concentration the sensor can't give, as while it warms up, leaves the variable as it was.
   local ppm = tofinite(tonumber(status.ppm))
   if ppm then
     values:update("Gas Concentration", ppm, "NUMBER")
-  else
-    local saved = values:getValue("Gas Concentration")
-    if saved and not saved.deleted then
-      values:delete("Gas Concentration")
-    end
   end
 
   local before, beforeSensor, beforeTest = self.alarm, self.sensor, self.selfTest

@@ -13,8 +13,9 @@
 --- - voltmeter:N, an analog input's voltage: Analog N Voltage (V), where N counts add-on inputs from 100 as 1.
 ---
 --- A second three-phase meter's variables start Meter 2, and so on. Each variable is set only when its rounded value
---- changes. One whose reading the device stops giving, as it does for a reading it can't take, is removed, and so is
---- every variable of a meter that goes away, including those saved before a restart.
+--- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value,
+--- for the programming that uses it. Every variable of a meter that goes away is removed, including those saved before
+--- a restart.
 
 local log = require("lib.logging")
 local values = require("lib.values")
@@ -146,14 +147,6 @@ local function read(variable, status)
   return tonumber(string.format(variable.format or ENERGY_FORMAT, value)) + 0
 end
 
---- @param name string
-local function deleteIfSet(name)
-  local value = values:getValue(name)
-  if value and not value.deleted then
-    values:delete(name)
-  end
-end
-
 --- @return ShellyMeters meters
 function Meters:new()
   local instance = setmetatable({}, self)
@@ -161,7 +154,7 @@ function Meters:new()
   return instance
 end
 
---- Show a metering component's readings and remove those it doesn't give.
+--- Show a metering component's readings. One it doesn't give stays as it was.
 --- @param key string
 --- @param status table
 function Meters:_report(key, status)
@@ -169,25 +162,22 @@ function Meters:_report(key, status)
     local value = read(variable, status)
     if value then
       values:update(variable.name, value, "NUMBER")
-    else
-      deleteIfSet(variable.name)
     end
   end
 end
 
---- Match the meters to the device's components and show each one's readings. A saved variable no meter gives now goes.
+--- Match the meters to the device's components and show each one's readings. A saved variable of a meter the device
+--- no longer has goes.
 --- @param _ table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Meters:sync(_, status)
-  local live, given = {}, {}
+  local live, owned = {}, {}
   for key, componentStatus in pairs(status or {}) do
     local variables = variablesOf(key)
     if variables and type(componentStatus) == "table" then
       live[key] = true
       for _, variable in ipairs(variables) do
-        if read(variable, componentStatus) then
-          given[variable.name] = true
-        end
+        owned[variable.name] = true
       end
     end
   end
@@ -198,7 +188,7 @@ function Meters:sync(_, status)
   end
   self.keys = live
   for name, value in pairs(values:getValues()) do
-    if ours(name) and not given[name] and not Select(value, "deleted") then
+    if ours(name) and not owned[name] and not Select(value, "deleted") then
       values:delete(name)
     end
   end

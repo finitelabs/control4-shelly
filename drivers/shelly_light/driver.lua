@@ -82,7 +82,8 @@ local function showCalibration(info)
   end
 end
 
---- Show the light's power and energy, while it meters.
+--- Show the light's power and energy, on a light that meters. A state without a reading leaves the variable as it
+--- was, for the programming that uses it.
 --- @param state ShellyLightState
 local function showMetering(state)
   local readings = {
@@ -92,11 +93,6 @@ local function showMetering(state)
   for _, reading in ipairs(readings) do
     if reading.value then
       values:update(reading.name, tonumber(string.format(reading.format, reading.value)), "NUMBER")
-    else
-      local saved = values:getValue(reading.name)
-      if saved and not saved.deleted then
-        values:delete(reading.name)
-      end
     end
   end
 end

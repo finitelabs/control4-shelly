@@ -412,17 +412,11 @@ function Sensors:_reportMeasurement(item, status)
   end
   if failing or value == nil then
     -- A sensor that can't read, such as an unplugged add-on, has no reading: a bound consumer would take an old one
-    -- for current
+    -- for current. Its variables stay as they were, for the programming that uses them, and go only with the sensor.
     if item.value ~= nil then
       log:info("%s has no reading", item.name)
     end
     item.value = nil
-    for _, name in ipairs(kind.variables(item.number)) do
-      local saved = values:getValue(name)
-      if saved and not saved.deleted then
-        values:delete(name)
-      end
-    end
     return
   end
   kind.show(item.number, status, value)
@@ -556,12 +550,8 @@ function Sensors:sync(config, status)
       if MEASURED[kind] then
         local item = self:_addMeasurement(key, own or numbered(MEASURED[kind].name, number, false), number)
         liveMeasurements[key] = true
-        local suffix = number == 1 and "" or (" " .. number)
-        if kind == "temperature" then
-          liveVariables["Temperature" .. suffix .. " C"] = true
-          liveVariables["Temperature" .. suffix .. " F"] = true
-        else
-          liveVariables["Humidity" .. suffix] = true
+        for _, variable in ipairs(MEASURED[kind].variables(number)) do
+          liveVariables[variable] = true
         end
         if item then
           self:_reportMeasurement(item, status[key])
@@ -589,15 +579,14 @@ function Sensors:sync(config, status)
           self:_reportContact(item, status[key])
         end
       elseif kind == "illuminance" then
-        if tonumber(Select(status, key, "lux")) then
-          liveVariables["Illuminance" .. (number == 1 and "" or (" " .. number))] = true
-        end
+        -- Kept while the sensor is, though a status may come without a reading.
+        liveVariables["Illuminance" .. (number == 1 and "" or (" " .. number))] = true
+        liveVariables[numbered("Illumination", number, false)] = true
+        liveIllumination[key] = true
         self.readings[key] = number
         reportIlluminance(number, status[key])
         if ILLUMINATION[Select(status, key, "illumination")] then
           local name = own or numbered("Illumination", number, false)
-          liveIllumination[key] = true
-          liveVariables[numbered("Illumination", number, false)] = true
           for _, level in ipairs({ "dark", "twilight", "bright" }) do
             events:getOrAddEvent(
               Sensors.EVENTS_NAMESPACE,
@@ -612,15 +601,17 @@ function Sensors:sync(config, status)
     end
   end
 
-  if status[BATTERY_KEY] ~= nil and tonumber(Select(status, BATTERY_KEY, "battery", "percent")) then
+  if seen[BATTERY_KEY] then
     liveVariables["Battery"] = true
-    events:getOrAddEvent(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT, "Battery Low", "When the battery falls to low")
-    self:_reportBattery(status[BATTERY_KEY])
+    if tonumber(Select(status, BATTERY_KEY, "battery", "percent")) then
+      events:getOrAddEvent(Sensors.EVENTS_NAMESPACE, BATTERY_LOW_EVENT, "Battery Low", "When the battery falls to low")
+      self:_reportBattery(status[BATTERY_KEY])
+    end
   else
     self.battery = nil
     self.batteryLow = nil
   end
-  if tonumber(Select(status, "wifi", "rssi")) then
+  if seen.wifi then
     liveVariables["Signal"] = true
     reportSignal(status.wifi)
   end

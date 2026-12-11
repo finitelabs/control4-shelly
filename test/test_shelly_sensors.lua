@@ -271,6 +271,8 @@ presence:changed("illuminance:0", { id = 0, lux = 600, illumination = "bright" }
 T.eq("illuminance follows", Variables["Illuminance"], "600")
 
 T.section("illuminance without lux")
+-- Another device, with nothing kept from the one before.
+Sensors:new():sync({}, {})
 local dark = Sensors:new()
 dark:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "dark" } })
 T.eq("no variable when the device gives only words", Variables["Illuminance"], nil)
@@ -365,9 +367,9 @@ local probe = { ["temperature:100"] = { id = 100 } }
 unplugged:sync(probe, { ["temperature:100"] = { id = 100, tC = 21.5, tF = 70.7 } })
 local m100 = measurement("temperature:100")
 unplugged:changed("temperature:100", { id = 100, tC = NULL, tF = NULL, errors = { "read" } })
-T.eq("loses its Celsius variable", Variables["Temperature C"], nil)
-T.eq("and its Fahrenheit one", Variables["Temperature F"], nil)
-T.eq("and has no reading", unplugged.measurements["temperature:100"].value, nil)
+T.eq("keeps its Celsius variable, which programming may use", Variables["Temperature C"], "21.5")
+T.eq("and its Fahrenheit one", Variables["Temperature F"], "70.7")
+T.eq("but has no reading", unplugged.measurements["temperature:100"].value, nil)
 sent = {}
 RFP[m100.bindingId](m100.bindingId, "GET_VALUE", {})
 T.eq("so an ask gets no old reading", lastValueTo(m100.bindingId), nil)
@@ -375,9 +377,27 @@ now = now + 5000
 OBC[m100.bindingId](m100.bindingId, "TEMPERATURE_VALUE", 1)
 T.eq("nor does a bind", lastValueTo(m100.bindingId), nil)
 unplugged:sync(probe, { ["temperature:100"] = { id = 100, errors = { "read" } } })
-T.eq("a sync of a sensor that can't read shows nothing either", Variables["Temperature C"], nil)
+T.eq("a sync of a sensor that can't read keeps the variable too", Variables["Temperature C"], "21.5")
+T.eq("with still no reading to give", unplugged.measurements["temperature:100"].value, nil)
 unplugged:changed("temperature:100", { id = 100, tC = 22, tF = 71.6 })
 T.eq("a reading again shows", Variables["Temperature C"], "22")
+do
+  local dim = Sensors:new()
+  local lit = { ["illuminance:0"] = { id = 0 }, ["devicepower:0"] = { id = 0 } }
+  dim:sync(lit, {
+    ["illuminance:0"] = { id = 0, lux = 120, illumination = "bright" },
+    ["devicepower:0"] = { id = 0, battery = { V = 3, percent = 80 } },
+    wifi = { rssi = -55 },
+  })
+  dim:sync(lit, { ["illuminance:0"] = { id = 0 }, ["devicepower:0"] = { id = 0 }, wifi = {} })
+  T.eq("an illuminance sensor with no reading at a sync keeps its variable", Variables["Illuminance"], "120")
+  T.eq("and its light level", Variables["Illumination"], "Bright")
+  T.eq("as a battery with none keeps its own", Variables["Battery"], "80")
+  T.eq("and the signal", Variables["Signal"], "-55")
+  dim:sync({}, {})
+  T.eq("each goes with its component", Variables["Illuminance"], nil)
+  T.eq("the battery too", Variables["Battery"], nil)
+end
 
 T.section("a sensor that goes")
 local gone = Sensors:new()
