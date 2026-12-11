@@ -434,7 +434,7 @@ do
   Properties["Device Mode"] = "Switches"
   Properties["Firmware Channel"] = "Beta"
   gInitialized = false
-  OnDriverLateInit()
+  ShimLateInit()
   connect(
     "1.8.0",
     "cover",
