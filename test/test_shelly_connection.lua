@@ -341,6 +341,71 @@ do
     T.eq("reconnects after the wait", #h.sockets, 2)
   end
 
+  -- A battery Shelly's webhook wakes the connection at each report; the device counts every refused login.
+  do
+    local h = newHarness()
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.10", "wrong")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge())
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    T.eq("a sleeping device's wrong password", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+    h.conn:wake()
+    h.conn:wake()
+    T.eq("a wake sends the refused password no second time", #h.sockets, 1)
+    T.eq("and the status stays", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+    h.conn:refresh()
+    T.eq("Refresh Device tries again", #h.sockets, 2)
+    s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge())
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
+    h.conn:wake()
+    T.eq("and a second refusal holds again", #h.sockets, 2)
+    h.conn:configure("192.0.2.10", "right")
+    T.eq("a new password connects", #h.sockets, 3)
+    h.socket().offline(h.socket())
+    h.conn:wake()
+    T.eq("and a wake connects again after it", #h.sockets, 4)
+  end
+
+  do
+    local h = newHarness()
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.10", "")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge())
+    T.eq("a sleeping device with no password typed", h.status(), Connection.STATUS.PASSWORD_REQUIRED)
+    h.conn:wake()
+    T.eq("is asked again at a wake, as no login is sent", #h.sockets, 2)
+  end
+
+  do
+    local h = newHarness()
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.10", "pw")
+    local s = h.socket()
+    s.established(s)
+    s:fail(429, "Too many failed attempts")
+    h.conn:wake()
+    T.eq("a wake during the lockout opens no socket", #h.sockets, 1)
+    T.truthy("and leaves the wait running", timerPending("Reconnect"))
+    T.eq("with its status", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
+    h.conn:setSleepy(true)
+    T.truthy("as does hearing again that the device sleeps", timerPending("Reconnect"))
+    ShimFireTimers()
+    T.eq("the wait's end connects", #h.sockets, 2)
+    h.socket().offline(h.socket())
+    T.eq("asleep", h.status(), Connection.STATUS.SLEEPING)
+    h.conn:wake()
+    T.eq("and a wake connects after it", #h.sockets, 3)
+  end
+
   T.section("a unit that accepts only encrypted connections")
   do
     local h = newHarness()

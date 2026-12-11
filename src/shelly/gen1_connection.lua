@@ -93,6 +93,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 --- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
 --- @field knownHost string|nil The address the device last answered at, whose /shelly and /settings are kept.
 --- @field sleepy boolean Whether the device sleeps between reports, so one that doesn't answer is asleep.
+--- @field held boolean Whether the device refused the login, so only a new login or a refresh asks it again.
 --- @field pressExpected table<integer, integer> By input, the press count up to which an action URL told the presses, so
 ---   a read that counts them doesn't tell them again.
 --- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
@@ -131,6 +132,7 @@ function Gen1Connection:new(opts)
   instance.coiotHeard = false
   instance.sleepy = false
   instance.waking = false
+  instance.held = false
   instance.pressExpected, instance.pressReadAt = {}, {}
   instance.reports = 0
   instance.reads = 0
@@ -155,6 +157,7 @@ function Gen1Connection:configure(host, password, username)
   self.host = host or ""
   self.passwordText = password or ""
   self.username = not IsEmpty(username) and username or "admin"
+  self.held = false
   self.delay = RECONNECT_FIRST_S
   -- Another address may be another device, which may list its action URLs in the other form.
   self.urlObjects = nil
@@ -229,6 +232,8 @@ function Gen1Connection:_failed(err)
     local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.LOGIN_INCORRECT
     log:warn("%s: %s", self.host, text)
     self:_drop()
+    -- With no password no login is sent, so asking again costs nothing; a refused one is held.
+    self.held = not IsEmpty(self.passwordText)
     self:_setStatus(text, false)
     return
   end
@@ -607,6 +612,7 @@ end
 --- Read the device in full again.
 function Gen1Connection:refresh()
   if not self.connected then
+    self.held = false
     self:connect()
     return
   end
@@ -777,8 +783,12 @@ function Gen1Connection:setUpReports()
   return self:setUpActions(true)
 end
 
---- The device said something changed: read it, or connect when it isn't.
+--- The device said something changed: read it, or connect when it isn't. One that refused the login is left
+--- alone, so the refused login isn't sent again at each of its reports.
 function Gen1Connection:wake()
+  if self.held then
+    return
+  end
   if self.connected then
     self:read()
   elseif self.sleepy and self.knownHost == self.host and self.shelly.type and next(self.settings) then
@@ -834,7 +844,7 @@ function Gen1Connection:coiot(data, address)
   end
   if not self.connected then
     -- A sleeping device that sends to this controller says it woke; read it before it sleeps again.
-    if self.sleepy and not self.waking then
+    if self.sleepy and not self.waking and not self.held then
       self.coiotPayload = payload
       self.waking = true
       self:wake()
