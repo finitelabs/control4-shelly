@@ -20,9 +20,10 @@
 ---
 --- A device that encrypts its reports is read only by a Shelly that has its key. The key is kept here, for the one
 --- device, and given to each Shelly that has the device and says it lacks one or can't read it: once for each key,
---- until that Shelly reads the device. A Shelly that still can't read the device at the next report it hears after
---- taking the key has one that doesn't fit. What a Shelly that can't read the device says of its battery and readings
---- is from before, and isn't shown as new.
+--- until that Shelly reads the device, and up to KEY_RESENDS times more to one that still says it has none after
+--- hearing the device again. A Shelly says it has the key as soon as it takes it, and reads the device only from
+--- the next report on, so one that still can't read a report it hears after that has a key that doesn't fit. What a
+--- Shelly that can't read the device says of its battery and readings is from before, and isn't shown as new.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -56,7 +57,10 @@ require("lib.utils")
 --- @field unreadable boolean|nil Whether its Shelly can't read the device's reports.
 --- @field heard integer|nil When its Shelly last heard the device, as that Shelly counts time.
 --- @field sent boolean|nil Whether it was given the key held now and hasn't read the device since.
---- @field sentHeard integer|nil What `heard` was when it was given the key.
+--- @field givenHeard integer|nil What `heard` was when it was last given the key.
+--- @field resends integer|nil How often it was given the key again after saying it had none.
+--- @field took boolean|nil Whether it has said it has a key since it was given this one.
+--- @field sentHeard integer|nil What `heard` was when it first said so.
 --- @field bad boolean|nil Whether it heard the device again with the key and still couldn't read it.
 
 --- @class ShellyBluDevice
@@ -84,6 +88,9 @@ BluDevice.BATTERY_RECOVERED_PERCENT = 25
 --- How long after a press the same press from another Shelly counts as the same one, and how long a packet id is
 --- remembered.
 BluDevice.PRESS_WINDOW_MS = 1500
+
+--- How often a Shelly that still says it has no key is given the one held again.
+BluDevice.KEY_RESENDS = 3
 local PACKET_MEMORY_MS = 30 * ONE_SECOND
 
 local STATE_KEY = "ShellyBluDevice"
@@ -476,15 +483,23 @@ function BluDevice:_heard(body)
   return host
 end
 
+--- Mark a Shelly as given the key held now, or as given none.
+--- @param entry BluHost
+--- @param given boolean
+local function markGiven(entry, given)
+  entry.sent = given or nil
+  entry.givenHeard = given and entry.heard or nil
+  entry.took, entry.sentHeard, entry.bad = nil, nil, nil
+end
+
 --- Hold the device's key, or none. Every Shelly that has the device is taken as given it: the driver sends it to
 --- them all.
 --- @param key string|nil 32 hex digits.
 function BluDevice:setKey(key)
   self.key = key
   for _, entry in pairs(self.hosts) do
-    entry.sent = key ~= nil or nil
-    entry.sentHeard = entry.heard
-    entry.bad = nil
+    markGiven(entry, key ~= nil)
+    entry.resends = nil
   end
 end
 
@@ -518,20 +533,34 @@ function BluDevice:_keyed(host, body)
   entry.unreadable = body.unreadable == true
   entry.heard = tointeger(body.heard)
   if not entry.unreadable and entry.keyed ~= false then
-    entry.sent, entry.sentHeard, entry.bad = nil, nil, nil
+    markGiven(entry, false)
+    entry.resends = nil
     return
   end
   if not self.key then
     return
   end
-  if not entry.sent then
-    entry.sent, entry.sentHeard, entry.bad = true, entry.heard, nil
+  local give = not entry.sent
+  if entry.sent and entry.keyed == false then
+    -- It was given the key and says it has none: its Shelly didn't take it, or has the device anew.
+    local heardSince = entry.heard ~= nil and (entry.givenHeard == nil or entry.heard > entry.givenHeard)
+    give = heardSince and (entry.resends or 0) < BluDevice.KEY_RESENDS
+    if give then
+      entry.resends = (entry.resends or 0) + 1
+    end
+  end
+  if give then
+    markGiven(entry, true)
     if self.onKey then
       self.onKey(host, self.key)
     end
-  elseif entry.unreadable and entry.keyed ~= false and (entry.heard == nil or entry.heard ~= entry.sentHeard) then
-    -- It has the key and heard the device since, or doesn't say when it heard it.
-    entry.bad = true
+  elseif entry.unreadable and entry.keyed ~= false then
+    if not entry.took then
+      -- Its Shelly reads the device from the next report on, so this is the one to tell that from.
+      entry.took, entry.sentHeard = true, entry.heard
+    elseif entry.heard ~= nil and entry.heard ~= entry.sentHeard then
+      entry.bad = true
+    end
   end
 end
 

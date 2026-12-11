@@ -32,9 +32,9 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- @type integer|nil
 local gDuplicateOf = nil
 
---- The key of a device that encrypts its reports, and what Driver Status says of one typed that isn't a key.
+--- The key of a device that encrypts its reports, and whether the last value typed there wasn't a key.
 local BLU_KEY = "BLU Key"
-local KEY_REFUSED = "BLU Key must be 32 hex characters; it was cleared"
+local gKeyRefused = false
 
 local DEVICE_ACTIONS = "Device Specific Actions"
 local SELECT_OPTION = "(Select)"
@@ -64,12 +64,14 @@ local function showStatus()
       "Another Shelly BLU (%s) is this device; remove this one",
       C4:GetDeviceDisplayName(gDuplicateOf) or tostring(gDuplicateOf)
     )
+  elseif gKeyRefused then
+    status = "BLU Key must be 32 hex characters"
   elseif device:keyNeed() == "needed" then
-    status = "Needs its key: the device encrypts its reports; type its key in BLU Key"
+    status = "Encrypted: enter the device's key in BLU Key"
   elseif device:keyNeed() == "bad" then
-    status = "The key in BLU Key does not fit the device"
+    status = "Wrong key: BLU Key doesn't match the device"
   elseif device:keyNeed() == "waiting" then
-    status = "Waiting for the device's next report to check its key"
+    status = "Key entered: waiting for the device's next report"
   elseif device:online() then
     status = "Online"
   else
@@ -86,11 +88,12 @@ device.onHost = function(_, rssi)
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end
 
---- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log.
+--- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log. A duplicate sends
+--- neither: the key is the other Shelly BLU's to give.
 --- @param host integer
 --- @param key string|nil
 local function sendKey(host, key)
-  if device.addr then
+  if device.addr and not gDuplicateOf then
     Protocol.send(host, Protocol.KEY, { addr = device.addr, key = key, device = tointeger(C4:GetDeviceID()) }, true)
   end
 end
@@ -320,33 +323,30 @@ function OPC.Log_Mode(propertyValue)
   OnPropertyChanged("Log Level")
 end
 
---- The device's key, for one that encrypts its reports. Never logged. One that isn't 32 hex characters is cleared.
---- A change goes to every Shelly driver, so each Shelly that has the device takes the key or forgets it; at a start
---- the key is only taken up, and a Shelly that lacks it is given it when it reports the device.
+--- The device's key, for one that encrypts its reports. Never logged. A value that isn't 32 hex characters changes
+--- nothing: the key held stays, and goes back in the property. A key goes to every Shelly driver each time it is
+--- typed, the same one too, so each Shelly that has the device takes it; an empty value has them forget it. At a
+--- start the key is only taken up, and a Shelly that lacks it is given it when it reports the device.
 OPC.suppressDebug[BLU_KEY] = true
 function OPC.BLU_Key(propertyValue)
   log:trace("OPC.BLU_Key('%s')", not IsEmpty(propertyValue) and "****" or "")
   local key = Protocol.keyOf(propertyValue)
-  local refused = key == nil and type(propertyValue) == "string" and propertyValue:match("%S") ~= nil
-  if refused then
-    log:warn("BLU Key must be 32 hex characters, as the device's key is; cleared it")
-    UpdateProperty(BLU_KEY, "")
-  end
-  if key ~= device.key then
+  gKeyRefused = key == nil and type(propertyValue) == "string" and propertyValue:match("%S") ~= nil
+  if gKeyRefused then
+    log:warn("BLU Key must be 32 hex characters, as the device's key is; kept what it was")
+    UpdateProperty(BLU_KEY, device.key or "")
+  elseif key ~= nil or device.key ~= nil then
     device:setKey(key)
-    if gInitialized then
+    if gInitialized and not gDuplicateOf then
       log:print(
         key and "Giving the device's key to every Shelly that has it" or "Every Shelly forgets the device's key"
       )
       for id in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
         sendKey(tointeger(id), key)
       end
-      showStatus()
     end
   end
-  if refused and gInitialized then
-    UpdateProperty("Driver Status", KEY_REFUSED)
-  end
+  showStatus()
 end
 
 function OPC.Device_Specific_Actions(propertyValue)
@@ -386,6 +386,7 @@ EC[Protocol.GONE] = function(params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:gone(body)
+    showStatus()
   end
 end
 

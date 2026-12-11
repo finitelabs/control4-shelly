@@ -24,8 +24,9 @@
 ---   BLU_SPREAD_RESULT { addr, host, hostName, result } To `device`: how that went, one of BluProtocol.SPREAD_RESULTS.
 --- Shelly BLU to Shelly drivers, by device id:
 ---   BLU_KEY     { addr, key, device } The key of a device that encrypts its reports, as 32 hex digits, or no key to
----               forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key
----               changes, and to one whose BLU_STATE says its Shelly has no key while the Shelly BLU holds one.
+---               forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key is
+---               typed, and to one whose BLU_STATE says its Shelly has no key or can't read the device while the
+---               Shelly BLU holds one.
 
 --- @class BluState
 --- @field addr string
@@ -128,11 +129,10 @@ end
 --- @param device integer
 --- @param command string
 --- @param body table
---- @param unlogged boolean|nil Whether to keep the command out of every log, as for one carrying a key.
-function BluProtocol.send(device, command, body, unlogged)
-  if unlogged then
-    -- Sent without SendToDevice, which traces what it sends.
-    C4:SendToDevice(device, command, { body = SerializeSafe(body) }, false, false)
+--- @param secret boolean|nil Whether the body holds a secret, such as a key, which no log is to show.
+function BluProtocol.send(device, command, body, secret)
+  if secret then
+    SendSecretToDevice(device, command, { body = SerializeSafe(body) })
   else
     SendToDevice(device, command, { body = SerializeSafe(body) })
   end
