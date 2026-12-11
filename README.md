@@ -546,8 +546,8 @@ Closed while the input is on; bind it to anything that takes a contact sensor.
 ### Input N Button (consumer, dynamic)
 
 A `BUTTON_LINK` connection for each input set to Button in the Shelly app. Bind
-it to a keypad button's link, so pressing or holding the input works like
-pressing or holding that keypad button.
+it to a light's or another load's button link, so pressing or holding the input
+works like pressing or holding a keypad button bound there.
 
 > [!TIP]
 > On a Gen2 or later dimmer, if an input's button link controls the dimmer's own

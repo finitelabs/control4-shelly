@@ -249,7 +249,8 @@ Runs an action on the device, then goes back to `(Select)`.
 #### Heard By (read-only)
 
 Lists every Shelly that hosts the device, by its driver's name, with the signal
-each last heard. The strongest signal is first.
+each last heard. The strongest signal is first. Each of them reports the device,
+whichever Shelly this driver is bound to.
 
 #### Signal (read-only)
 
@@ -264,12 +265,13 @@ A `SHELLY_BLU` connection. Bind it to a BLU device's connection on the
 **Shelly** driver. [Bluetooth Address](#bluetooth-address-read-only) then shows
 which device it is.
 
-### Button / Button N (provider, dynamic)
+### Button / Button N (consumer, dynamic)
 
 A `BUTTON_LINK` connection for each button the device reports, numbered from 1
-when it has more than one. A short press sends a tap on the link. A long press
-sends a press and a release together, because a BLU button reports a press only
-after it ends.
+when it has more than one. Bind it to a light's or another load's button link,
+so the BLU button works it as a keypad button would. A short press sends a tap
+on the link. A long press sends a press and a release together, because a BLU
+button reports a press only after it ends.
 
 ### Motion / Window (provider, dynamic)
 
