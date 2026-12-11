@@ -51,7 +51,7 @@
     <documentation file="www/documentation/index.html"/>
     <properties>
       <property>
-        <name>Cloud Settings</name>
+        <name>Cloud</name>
         <type>LABEL</type>
         <default>Cloud Settings</default>
       </property>
@@ -84,7 +84,7 @@
       </property>
       <!-- #endif -->
       <property>
-        <name>Driver Settings</name>
+        <name>Driver</name>
         <type>LABEL</type>
         <default>Driver Settings</default>
       </property>
@@ -132,7 +132,7 @@
           <item>Disabled</item>
           <item>Enabled</item>
         </items>
-        <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
+        <description>Sends memory and error reports to Finite Labs.</description>
       </property>
       <!-- #endif -->
       <property>
@@ -243,7 +243,7 @@
         <minimum>0</minimum>
         <maximum>60</maximum>
         <default>0</default>
-        <description>Seconds water must stay, or stay away, before the flood sensor reports it, in steps of 5.</description>
+        <description>Seconds water must stay or be gone before the sensor reports it.</description>
       </property>
       <property>
         <name>Zigbee</name>
@@ -267,7 +267,7 @@
       <property>
         <name>BLU Device</name>
         <type>DYNAMIC_LIST</type>
-        <description>Pick ' --  Scan' to look for BLU devices, a [  ] device to add it, or an [X] device to remove it.</description>
+        <description>Pick ' --  Scan' to find BLU devices, then a device to add or remove it.</description>
       </property>
       <property>
         <name>Power</name>

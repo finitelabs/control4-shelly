@@ -23,7 +23,7 @@ require("lib.utils")
 --- @field report_holdoff number|nil
 
 --- @class ShellyFloodSettings
---- @field call fun(method: string, params: table|nil): table A promise of the device's answer.
+--- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @field isConnected fun(): boolean Whether the device can be called now.
 --- @field ids integer[] The flood components with an alarm mode, as last synced, in order.
 --- @field configs table<integer, ShellyFloodValues> Each one's settings on the device.
@@ -57,7 +57,7 @@ local NAMES = { alarm_mode = "flood alarm mode", report_holdoff = "flood hold ti
 
 --- Persist key for the device's settings and the changes that wait for it, so both show after a driver restart while
 --- the device sleeps.
-local KEY = "ShellyFloodSettings"
+local SETTINGS_PERSIST_KEY = "ShellyFloodSettings"
 
 --- What Composer shows for a mode; a mode the driver doesn't know shows under the device's own name.
 --- @param mode string
@@ -116,7 +116,7 @@ local function read(values)
   return out
 end
 
---- @param call fun(method: string, params: table|nil): table
+--- @param call fun(method: string, params: table|nil): Deferred
 --- @param isConnected fun(): boolean
 --- @return ShellyFloodSettings
 function FloodSettings:new(call, isConnected)
@@ -140,9 +140,9 @@ end
 --- @private
 function FloodSettings:_keep()
   if next(self.device) then
-    persist:set(KEY, { device = self.device, wanted = self.wanted })
+    persist:set(SETTINGS_PERSIST_KEY, { device = self.device, wanted = self.wanted })
   else
-    persist:delete(KEY)
+    persist:delete(SETTINGS_PERSIST_KEY)
   end
   local waiting = self:waiting()
   if waiting ~= self.toldWaiting then
@@ -201,7 +201,7 @@ end
 
 --- Pick up the settings and the waiting changes the driver knew before a restart.
 function FloodSettings:restore()
-  local kept = persist:get(KEY)
+  local kept = persist:get(SETTINGS_PERSIST_KEY)
   self.device = read(Select(kept, "device"))
   self.wanted = next(self.device) and read(Select(kept, "wanted")) or {}
   self.toldWaiting = self:waiting()

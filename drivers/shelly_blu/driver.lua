@@ -113,6 +113,8 @@ end
 local gCheckedAt = nil
 local RECHECK_MS = 5 * ONE_SECOND
 local PRIMARY_TIMER = "ShellyBluPrimary"
+--- How often the primary check runs with no report to prompt it, so a duplicate left after the other Shelly BLU is
+--- deleted takes over within a minute, even for a device that seldom reports.
 local PRIMARY_CHECK_MS = 60 * ONE_SECOND
 
 --- See whether another Shelly BLU has this device's address with a lower id, which the Shelly drivers report to
@@ -203,6 +205,7 @@ local function spread()
 end
 
 EC[Protocol.SPREAD_RESULT] = function(params)
+  log:trace("EC.%s(%s)", Protocol.SPREAD_RESULT, params)
   local body = Protocol.read(params)
   local host = tointeger(Select(body, "host"))
   if not gSpreading or not host or Select(body, "addr") ~= device.addr then
@@ -368,6 +371,7 @@ end
 ---------------------------------------------------------------------------
 
 EC[Protocol.STATE] = function(params)
+  log:trace("EC.%s(%s)", Protocol.STATE, params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:state(body)
@@ -376,6 +380,7 @@ EC[Protocol.STATE] = function(params)
 end
 
 EC[Protocol.EVENT] = function(params)
+  log:trace("EC.%s(%s)", Protocol.EVENT, params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:event(body)
@@ -383,6 +388,7 @@ EC[Protocol.EVENT] = function(params)
 end
 
 EC[Protocol.GONE] = function(params)
+  log:trace("EC.%s(%s)", Protocol.GONE, params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:gone(body)

@@ -398,13 +398,12 @@ do
   T.eq("goes back to the mode it's in", Properties["Device Mode"], "Cover")
   T.truthy("saying why", said("Could not change the Shelly to Switches mode: Invalid profile"))
 
-  T.section("a Device Mode saved before the list showed labels")
+  T.section("a Device Mode that is no label")
+  sentBefore = #s.sent
   Properties["Device Mode"] = "switch"
   OnPropertyChanged("Device Mode")
-  T.eq("the device's own name for a mode still sets it", lastSent().params, { name = "switch" })
-  fail(-103, "Invalid profile")
-  T.eq("and the list shows its label again", Properties["Device Mode"], "Cover")
-  sentBefore = #s.sent
+  T.eq("the device's own name for a mode sends nothing", #s.sent, sentBefore)
+  T.eq("and the list shows the mode it's in", Properties["Device Mode"], "Cover")
   Properties["Device Mode"] = "Not A Mode"
   OnPropertyChanged("Device Mode")
   T.eq("a value naming no mode sends nothing", #s.sent, sentBefore)
@@ -432,10 +431,10 @@ do
   for i, sock in ipairs(sockets) do
     marks[i] = #sock.sent
   end
-  Properties["Device Mode"] = "switch"
+  Properties["Device Mode"] = "Switches"
   Properties["Firmware Channel"] = "Beta"
   gInitialized = false
-  OnDriverLateInit()
+  ShimLateInit()
   connect(
     "1.8.0",
     "cover",

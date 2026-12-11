@@ -14,7 +14,9 @@ require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
 local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
+--#endif
 local http = require("lib.http")
 local JSON = require("JSON")
 local persist = require("lib.persist")
@@ -34,7 +36,7 @@ local FIRST_PROBE_TIMEOUT_S = 3
 --- For this long after the address is set, in seconds, before going back to PROBE_FIRST_S doubling.
 local FIRST_CONTACT_S = 600
 --- Persist key for the address the driver last reached its device at.
-local REACHED_KEY = "ShellyReachedHost"
+local REACHED_PERSIST_KEY = "ShellyReachedHost"
 
 --- @class ShellyLink
 --- @field gen2 ShellyConnection
@@ -245,7 +247,7 @@ function methods:_watch(conn, text)
     end
     if not self.reached then
       self.reached = true
-      persist:set(REACHED_KEY, self._host)
+      persist:set(REACHED_PERSIST_KEY, self._host)
     end
   elseif text:find("^Offline") and not self:_firstContact() then
     -- During first contact the device is asked fast anyway, and a sleeping one fails every connect between wakes.
@@ -272,7 +274,7 @@ function methods:configure(host, password, tlsPort, gen, username)
   self.failures = 0
   self.firstUntil = nil
   -- The generation is saved when the device first answers, which may be before the driver gets through to it.
-  self.reached = not IsEmpty(self._host) and persist:get(REACHED_KEY) == self._host
+  self.reached = not IsEmpty(self._host) and persist:get(REACHED_PERSIST_KEY) == self._host
   self.lastStatus = nil
   self:_cancelProbe()
   self:_use(gen == 1 and 1 or 2)
@@ -305,11 +307,13 @@ function methods:_cancelProbe()
   CancelTimer(self.opts.timerPrefix .. "Probe")
 end
 
+--- Stop asking the device its generation and stop the connection in use.
 function methods:stop()
   self:_cancelProbe()
   self.active:stop()
 end
 
+--- Connect to the device again now.
 function methods:connect()
   self.active:connect()
 end
@@ -327,7 +331,11 @@ function methods:isConnected()
   return self.active:isConnected()
 end
 
---- @return Deferred
+--- Call a method on the device over the connection in use.
+--- @param method string The method, such as Switch.Set.
+--- @param params? table The method's params.
+--- @param secret? boolean Whether the params hold a secret, which is then kept out of the dump of what is sent.
+--- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while there is no connection.
 function methods:call(method, params, secret)
   if not self.active then
     return deferred.new():reject({ code = -1, message = "not connected" })
@@ -335,6 +343,7 @@ function methods:call(method, params, secret)
   return self.active:call(method, params, secret)
 end
 
+--- Read the device's settings again, as after it reports a change to them.
 function methods:reloadConfig()
   self.active:reloadConfig()
 end
@@ -348,6 +357,7 @@ function methods:loadComponents()
 end
 
 --- Whether the device sleeps, told to both connections: it may be known before its generation is.
+--- @param sleepy boolean
 function methods:setSleepy(sleepy)
   self.gen2:setSleepy(sleepy)
   self.gen1:setSleepy(sleepy)
@@ -360,10 +370,14 @@ function methods:setUpReports()
   return active.setUpReports and active:setUpReports() or nil
 end
 
+--- The device woke: connect, unless a connection is open or under way.
 function methods:wake()
   self.active:wake()
 end
 
+--- Apply a report that arrived another way, as if the device had sent it on its connection.
+--- @param method string NotifyStatus or NotifyEvent.
+--- @param params table The notification's params.
 function methods:apply(method, params)
   self.active:apply(method, params)
 end

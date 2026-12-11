@@ -278,6 +278,12 @@ function Outputs:sync(config, status)
       self:_remove(key)
     end
   end
+  -- An event kept for its programming outlives its output's connection, so look again at any no output has now.
+  for eventKey, _ in pairs(Select(events:getEvents(), Outputs.EVENTS_NAMESPACE) or {}) do
+    if not present[eventKey:match("^(.+):%a+$")] then
+      programming.dropEvent(Outputs.EVENTS_NAMESPACE, eventKey)
+    end
+  end
   for key, item in pairs(self.items) do
     if not present[key] then
       self.items[key] = nil

@@ -392,6 +392,37 @@ do
     T.truthy("which it listens on once that is free", listening[P + 20])
     T.eq("the device's call on its old port is still answered", call(P, "15.00"), "200")
   end
+
+  T.section("no port free at a restart, with the device's port still to take back")
+  do
+    OPC.Webhook_Port(tostring(P))
+    tell()
+    restart()
+    T.eq("the driver's port is the one the device calls", Properties["Webhook Port"], tostring(P))
+    taken[P] = true
+    restart()
+    T.truthy("on the next port meanwhile", listening[P + 1])
+    T.eq("with the device's port kept to take back", persist:get("ShellyWebhookCalledPort"), P)
+    -- The ports it would move to, and the installer's earlier one, which it still listens on for the device.
+    for port = P + 1, P + 6 do
+      taken[port] = true
+    end
+    taken[P + 20] = true
+    restart()
+    T.falsy("nothing can be opened", next(listening))
+    T.eq(
+      "starting changes no port: the device's is still the one to take back",
+      persist:get("ShellyWebhookCalledPort"),
+      P
+    )
+    for port = P, P + 20 do
+      taken[port] = nil
+    end
+    ShimFireTimers("ShellyWebhookPortRetry")
+    tell()
+    T.truthy("which is listened on once free", listening[P])
+    T.eq("and is the driver's port again", Properties["Webhook Port"], tostring(P))
+  end
 end
 
 T.finish()

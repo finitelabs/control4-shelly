@@ -21,6 +21,9 @@ require("drivers-common-public.global.timer")
 
 local deferred = require("deferred")
 local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
+local diagnostics = require("lib.diagnostics")
+--#endif
 local WebSocket = require("drivers-common-public.module.websocket")
 local RpcClient = require("shelly.rpc")
 local Https = require("shelly.https")
@@ -64,6 +67,10 @@ local STATUS = {
 --- @field componentsMac string|nil The MAC of the device the components are from.
 --- @field connected boolean Whether the device answered the last full sync.
 --- @field tlsPort integer|nil The port the device takes encrypted connections on, once it pointed there.
+--- @field secure boolean Whether the current connection is an encrypted one.
+--- @field synced boolean Whether the current connection got through a full sync.
+--- @field wssFailures integer Encrypted connections in a row that ended before a sync.
+--- @field plainTry boolean Whether the next connection is tried plain, after encrypted ones kept failing.
 --- @field opts table The callbacks and settings the connection was created with.
 --- @field timerPrefix string The prefix for this connection's timer names.
 --- @field newSocket fun(url: string): table|nil Opens a WebSocket to a URL.
@@ -103,7 +110,6 @@ local function merge(target, delta)
     end
   end
 end
-Connection.merge = merge
 
 local function same(a, b)
   if type(a) ~= "table" or type(b) ~= "table" then
@@ -261,6 +267,11 @@ function Connection:connect()
   local ok, socket = pcall(self.newSocket, url)
   if not ok or not socket then
     log:error("Could not open a WebSocket to %s: %s", url, tostring(ok and "none made" or socket))
+    if not ok then
+      --#ifdef DRIVERCENTRAL
+      diagnostics:captureError(tostring(socket), nil, "Shelly.Connection.Open")
+      --#endif
+    end
     self:_scheduleReconnect()
     return
   end

@@ -148,10 +148,22 @@ do
 
   T.section("no network binding free")
   do
+    local diagnostics = require("lib.diagnostics")
+    local captured = {}
+    local capture = diagnostics.captureError
+    function diagnostics.captureError(_, message, _, source)
+      captured[#captured + 1] = { message = message, source = source }
+    end
     local h = newHarness({ poolFull = true })
     local ok = pcall(h.conn.configure, h.conn, "192.0.2.10", "")
+    diagnostics.captureError = capture
     T.truthy("doesn't raise", ok)
     T.truthy("tries again later", timerPending("Reconnect"))
+    T.eq("and is reported", captured[1] and captured[1].source, "Shelly.Connection.Open")
+    T.truthy(
+      "with what was raised",
+      tostring(captured[1] and captured[1].message):find("no free network binding", 1, true)
+    )
     h.conn:stop()
   end
 

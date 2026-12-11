@@ -8,6 +8,7 @@ require("drivers-common-public.global.timer")
 
 JSON = require("JSON")
 
+local constants = require("constants")
 local log = require("lib.logging")
 local values = require("lib.values")
 local Light = require("lib.light")
@@ -74,7 +75,7 @@ local function showCalibration(info)
     calibrating = info.calibrating == true,
   }
   for _, name in ipairs(DEVICE_PROPERTIES) do
-    C4:SetPropertyAttribs(name, gCalibration.calibrates and 0 or 1)
+    C4:SetPropertyAttribs(name, gCalibration.calibrates and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
   end
   if gCalibration.calibrates then
     local shown = gCalibration.calibrating and "Calibrating" or (gCalibration.calibrated and "Yes" or "No")
@@ -82,7 +83,8 @@ local function showCalibration(info)
   end
 end
 
---- Show the light's power and energy, while it meters.
+--- Show the light's power and energy, on a light that meters. A state without a reading leaves the variable as it
+--- was.
 --- @param state ShellyLightState
 local function showMetering(state)
   local readings = {
@@ -92,11 +94,6 @@ local function showMetering(state)
   for _, reading in ipairs(readings) do
     if reading.value then
       values:update(reading.name, tonumber(string.format(reading.format, reading.value)), "NUMBER")
-    else
-      local saved = values:getValue(reading.name)
-      if saved and not saved.deleted then
-        values:delete(reading.name)
-      end
     end
   end
 end

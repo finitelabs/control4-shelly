@@ -151,6 +151,22 @@ do
     T.eq("and its info read", info and info.app, "S2PMG4")
     T.eq("with no TLS port", device.tlsPort, nil)
   end
+
+  T.section("a device whose answer isn't JSON")
+  do
+    transfers = {}
+    serve(function()
+      return { code = 200, headers = { ["Content-Type"] = "text/html" }, body = "<html>not the device</html>" }
+    end)
+    local info, failed
+    Discovery.getInfo({ ip = "192.0.2.23", port = 80, gen = 2 }):next(function(result)
+      info = result
+    end, function(err)
+      failed = err
+    end)
+    T.eq("doesn't fail the search", failed, nil)
+    T.eq("and gives no info", info, {})
+  end
 end
 
 -- Tests for src/shelly/discovery.lua and src/shelly/mdns.lua: which mDNS answers are Shellys,

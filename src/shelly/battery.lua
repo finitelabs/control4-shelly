@@ -15,25 +15,25 @@ local Listener = require("shelly.listener")
 local Wake = require("shelly.wake")
 
 --- Persist key for whether the device runs on batteries.
-local BATTERY_KEY = "ShellyBattery"
+local BATTERY_PERSIST_KEY = "ShellyBattery"
 
 --- Persist key for the listener's port.
-local PORT_KEY = "ShellyWebhookPort"
+local PORT_PERSIST_KEY = "ShellyWebhookPort"
 
 --- Persist key for the ports the device's webhooks may still call, until they are moved.
-local OLD_PORTS_KEY = "ShellyWebhookOldPorts"
+local OLD_PORTS_PERSIST_KEY = "ShellyWebhookOldPorts"
 
 --- Persist key for the port to take back: the one the device's webhooks call while the driver listens on another.
-local RECLAIM_KEY = "ShellyWebhookCalledPort"
+local RECLAIM_PERSIST_KEY = "ShellyWebhookCalledPort"
 
 --- Persist key for the port last put in the device's webhooks while they weren't all set yet.
-local GIVEN_KEY = "ShellyWebhookGivenPort"
+local GIVEN_PERSIST_KEY = "ShellyWebhookGivenPort"
 
 --- Persist key for whether this controller says when a server it opened listens.
-local CONFIRMS_KEY = "ShellyServerConfirms"
+local CONFIRMS_PERSIST_KEY = "ShellyServerConfirms"
 
 --- Persist key for the driver's webhook key.
-local KEY_KEY = "ShellyWebhookSecret"
+local SECRET_PERSIST_KEY = "ShellyWebhookSecret"
 
 --- The property that shows and sets the port.
 local PORT_PROPERTY = "Webhook Port"
@@ -48,6 +48,16 @@ local RETRY_TIMER = "ShellyWebhookPortRetry"
 
 --- Driver Status when no port could be opened.
 local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
+
+--- @class ShellyBatteryOpts
+--- @field connection ShellyConnection
+--- @field owner integer The driver's device id.
+--- @field controllerAddress fun(): string The controller's address, which the webhooks call.
+--- @field deviceAddress fun(): string The address the driver has for the device.
+--- @field follow fun(address: string) Called when the device reports from another address.
+--- @field onFailure fun(text: string) Called with what Driver Status shows while no port could be opened.
+--- @field onOther? fun(path: string, params: table, address: string): boolean Takes a call that isn't a webhook's;
+---   true when it did.
 
 --- @class ShellyBattery
 --- @field connection ShellyConnection
@@ -64,11 +74,11 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 ---   kept across restarts, as some of them may call it.
 --- @field listener ShellyListener
 --- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
---- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onFailure: fun(text: string), onOther?: fun(path: string, params: table, address: string): boolean }
+--- @field opts ShellyBatteryOpts What the driver gave it.
 local Battery = {}
 Battery.__index = Battery
 
---- @param opts table { connection: ShellyConnection, owner: integer, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string) }
+--- @param opts ShellyBatteryOpts
 --- @return ShellyBattery battery
 function Battery:new(opts)
   local instance = setmetatable({
@@ -96,10 +106,10 @@ end
 --- The port the driver picked for this driver, unless one was set.
 --- @return integer port
 function Battery:port()
-  local port = tonumber(persist:get(PORT_KEY))
+  local port = tonumber(persist:get(PORT_PERSIST_KEY))
   if not port then
     port = 40000 + (tonumber(self.owner) or 0) % 10000
-    persist:set(PORT_KEY, port)
+    persist:set(PORT_PERSIST_KEY, port)
   end
   return port
 end
@@ -107,7 +117,7 @@ end
 --- The driver's key, which its webhooks carry; made once and kept.
 --- @return string key 32 hex digits.
 function Battery:key()
-  local key = persist:get(KEY_KEY, nil, true)
+  local key = persist:get(SECRET_PERSIST_KEY, nil, true)
   if type(key) == "string" and key:match("^%x+$") then
     return key
   end
@@ -129,13 +139,13 @@ function Battery:key()
     digits[i] = string.format("%x", math.random(0, 15))
   end
   key = table.concat(digits)
-  persist:set(KEY_KEY, key, true)
+  persist:set(SECRET_PERSIST_KEY, key, true)
   return key
 end
 
 --- @return integer[] ports The ports the device's webhooks may still call, besides the driver's.
 function Battery:oldPorts()
-  local ports = persist:get(OLD_PORTS_KEY, {})
+  local ports = persist:get(OLD_PORTS_PERSIST_KEY, {})
   return type(ports) == "table" and ports or {}
 end
 
@@ -143,9 +153,9 @@ end
 --- @param ports integer[]
 function Battery:_setOldPorts(ports)
   if #ports == 0 then
-    persist:delete(OLD_PORTS_KEY)
+    persist:delete(OLD_PORTS_PERSIST_KEY)
   else
-    persist:set(OLD_PORTS_KEY, ports)
+    persist:set(OLD_PORTS_PERSIST_KEY, ports)
   end
 end
 
@@ -158,9 +168,9 @@ function Battery:_setReclaim(port)
   end
   self.reclaim = port
   if port then
-    persist:set(RECLAIM_KEY, port)
+    persist:set(RECLAIM_PERSIST_KEY, port)
   else
-    persist:delete(RECLAIM_KEY)
+    persist:delete(RECLAIM_PERSIST_KEY)
   end
 end
 
@@ -173,9 +183,9 @@ function Battery:_setGiven(port)
   end
   self.given = port
   if port then
-    persist:set(GIVEN_KEY, port)
+    persist:set(GIVEN_PERSIST_KEY, port)
   else
-    persist:delete(GIVEN_KEY)
+    persist:delete(GIVEN_PERSIST_KEY)
   end
 end
 
@@ -207,7 +217,7 @@ end
 function Battery:_listen(first)
   local previous = self.listener.port
   -- The port the device's webhooks call now, which a sleeping device keeps calling until they are moved.
-  local calling = tonumber(persist:get(PORT_KEY))
+  local calling = tonumber(persist:get(PORT_PERSIST_KEY))
   local last = math.min(first + PORT_TRIES - 1, 65535)
   for port = first, last do
     if self.listener:start(port) then
@@ -236,8 +246,8 @@ function Battery:_listen(first)
         self:_keepOld(first)
         self:_retryOld()
       end
-      if port ~= tonumber(persist:get(PORT_KEY)) then
-        persist:set(PORT_KEY, port)
+      if port ~= tonumber(persist:get(PORT_PERSIST_KEY)) then
+        persist:set(PORT_PERSIST_KEY, port)
         self:_request()
       end
       UpdateProperty(PORT_PROPERTY, tostring(port))
@@ -246,7 +256,7 @@ function Battery:_listen(first)
   end
   if previous ~= 0 then
     log:warn("Could not listen on ports %d-%d; the webhooks keep port %d", first, last, previous)
-    persist:set(PORT_KEY, previous)
+    persist:set(PORT_PERSIST_KEY, previous)
     UpdateProperty(PORT_PROPERTY, tostring(previous))
     return false
   end
@@ -319,9 +329,9 @@ end
 
 --- Pick up what the driver knew before a restart.
 function Battery:restore()
-  self.reclaim = tonumber(persist:get(RECLAIM_KEY))
-  self.given = tonumber(persist:get(GIVEN_KEY))
-  self:_apply(persist:get(BATTERY_KEY, false) == true)
+  self.reclaim = tonumber(persist:get(RECLAIM_PERSIST_KEY))
+  self.given = tonumber(persist:get(GIVEN_PERSIST_KEY))
+  self:_apply(persist:get(BATTERY_PERSIST_KEY, false) == true)
 end
 
 --- Look again, once the driver has started, for a port the device may call that isn't open: a timer set while the
@@ -339,7 +349,7 @@ function Battery:synced(conn, connected)
   local battery = Wake.isBattery(conn.info, conn.config, conn.status)
   if battery ~= self.battery then
     log:info(battery and "The Shelly runs on batteries" or "The Shelly no longer sleeps")
-    persist:set(BATTERY_KEY, battery)
+    persist:set(BATTERY_PERSIST_KEY, battery)
     self:_apply(battery)
   end
   if battery and connected then
@@ -490,10 +500,10 @@ function Battery:setPort(value)
     end
     return
   end
-  if port == tonumber(persist:get(PORT_KEY)) and (self.listener.port == port or not self.battery) then
+  if port == tonumber(persist:get(PORT_PERSIST_KEY)) and (self.listener.port == port or not self.battery) then
     return
   end
-  persist:set(PORT_KEY, port)
+  persist:set(PORT_PERSIST_KEY, port)
   -- The installer's port wins over one the driver was waiting to take back.
   self:_setReclaim(nil)
   if self.battery then
@@ -508,8 +518,8 @@ end
 --- @param status string ONLINE, or why not.
 function Battery:serverStatus(port, status)
   if status == "ONLINE" then
-    if self.listener:confirm(port) and persist:get(CONFIRMS_KEY) ~= true then
-      persist:set(CONFIRMS_KEY, true)
+    if self.listener:confirm(port) and persist:get(CONFIRMS_PERSIST_KEY) ~= true then
+      persist:set(CONFIRMS_PERSIST_KEY, true)
     end
     return
   end
@@ -521,7 +531,7 @@ function Battery:serverStatus(port, status)
   self.listener:close(port)
   if current then
     -- The port the device calls: the first of a run of ports that failed one after another, not the ones tried since.
-    local calling = self.reclaim or tonumber(persist:get(PORT_KEY))
+    local calling = self.reclaim or tonumber(persist:get(PORT_PERSIST_KEY))
     local moved = self:_listen(port + 1)
     if port == calling then
       self:_setReclaim(port)
@@ -561,7 +571,7 @@ function Battery:_reclaim(port)
     end
   end
   self:_setOldPorts(old)
-  persist:set(PORT_KEY, port)
+  persist:set(PORT_PERSIST_KEY, port)
   UpdateProperty(PORT_PROPERTY, tostring(port))
   self.failure = nil
   log:info("Port %d is free again; the webhooks keep it", port)
@@ -575,7 +585,7 @@ end
 --- @return table<integer, boolean> closed The ports closed now.
 function Battery:_closeUnsure()
   local closed = {}
-  if persist:get(CONFIRMS_KEY) ~= true then
+  if persist:get(CONFIRMS_PERSIST_KEY) ~= true then
     return closed
   end
   for _, port in ipairs(self.listener:unconfirmed()) do
@@ -594,7 +604,7 @@ end
 --- Whether a port is open that the controller has yet to say listens, and that wasn't opened again already.
 --- @return boolean
 function Battery:_unsure()
-  if persist:get(CONFIRMS_KEY) ~= true then
+  if persist:get(CONFIRMS_PERSIST_KEY) ~= true then
     return false
   end
   for _, port in ipairs(self.listener:unconfirmed()) do

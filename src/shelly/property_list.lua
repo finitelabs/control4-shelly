@@ -24,4 +24,12 @@ function PropertyList.show(name, items, value)
   UpdateProperty(name, value)
 end
 
+--- Forget what was last shown in a DYNAMIC_LIST, so the next `show` sends its list again whatever it holds.
+--- @param name string
+function PropertyList.forget(name)
+  if PropertyLists then
+    PropertyLists[name] = nil
+  end
+end
+
 return PropertyList

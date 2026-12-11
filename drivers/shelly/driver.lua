@@ -203,12 +203,17 @@ local gRestartNeeded = false
 --- @type { connection: ShellyLink|nil, battery: ShellyBattery|nil }
 local driver = {}
 
---- Calls a method on the device.
+--- Calls a method on the device. A call made without a license is refused here.
 --- @param method string
 --- @param params table|nil
 --- @param secret boolean|nil Whether the params hold a secret, such as a BLU device's key.
---- @return table answer A promise of the device's answer.
+--- @return Deferred answer Resolves with the device's answer.
 local function call(method, params, secret)
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    return deferred.new():reject({ message = "no active license" })
+  end
+  --#endif
   return driver.connection:call(method, params, secret)
 end
 
@@ -228,18 +233,11 @@ local sensors = Sensors:new()
 local floodSettings = FloodSettings:new(call, isConnected)
 local blu = Blu:new(call, nil, function(key, status)
   driver.connection:apply("NotifyFullStatus", { [key] = status })
-end)
+end, isConnected)
 local bluList = BluList:new(blu)
 local meters = Meters:new()
 local gas = Gas:new()
-local virtuals = Virtuals:new(function(method, params)
-  --#ifdef DRIVERCENTRAL
-  if not drivercentral:licensed() then
-    return deferred.new():reject({ message = "no active license" })
-  end
-  --#endif
-  return driver.connection:call(method, params)
-end)
+local virtuals = Virtuals:new(call)
 local system = System:new(call, function()
   C4:FireEventByID(EVENT.FIRMWARE_UPDATE_AVAILABLE)
 end)
@@ -503,7 +501,7 @@ end)
 local coiot = Coiot:new()
 
 local callbacks = {
-  onStatus = function(text, connected)
+  onStatus = function(text, _connected)
     if text == Connection.STATUS.SLEEPING and driver.battery.failure then
       text = driver.battery.failure
     end
@@ -819,6 +817,11 @@ function OnDriverLateInit()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end
+  -- A list sent from OnDriverInit isn't promised to reach Composer, so the two shown there go out again.
+  PropertyList.forget(DEVICE_ACTIONS)
+  PropertyList.forget(FloodSettings.MODE_PROPERTY)
+  showDeviceActions()
+  floodSettings:show()
   --#ifndef DRIVERCENTRAL
   SetTimer("UpdateCheck", 30 * ONE_MINUTE, function()
     if isUpdateLeader() and toboolean(Properties["Automatic Updates"]) then
@@ -971,7 +974,16 @@ end
 
 function OPC.Webhook_Port(propertyValue)
   log:trace("OPC.Webhook_Port('%s')", propertyValue)
+  if not gInitialized then
+    return
+  end
   driver.battery:setPort(propertyValue)
+  --#ifdef DRIVERCENTRAL
+  -- The port is kept; it is listened on once the license is back.
+  if not drivercentral:licensed() then
+    driver.battery:stop()
+  end
+  --#endif
 end
 
 function OnServerStatusChanged(nPort, strStatus)
@@ -979,7 +991,7 @@ function OnServerStatusChanged(nPort, strStatus)
   driver.battery:serverStatus(tonumber(nPort), strStatus)
 end
 
-function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
+function OnServerConnectionStatusChanged(nHandle, _nPort, strStatus)
   driver.battery.listener:connection(nHandle, strStatus)
 end
 
@@ -1074,7 +1086,8 @@ local function scanForBlu()
   end
   if system.zigbee then
     log:print(
-      "This Shelly runs Zigbee, which turns off its Bluetooth gateway; turn Zigbee off in the Shelly app to add BLU devices"
+      "This Shelly runs Zigbee, which turns off its Bluetooth gateway; "
+        .. "turn Zigbee off in the Shelly app to add BLU devices"
     )
     return
   end
@@ -1314,8 +1327,7 @@ end
 
 --- Make this controller the Gen1 device's CoIoT peer. The device then stops multicasting CoIoT, so other systems
 --- reading it lose its pushed changes, and it takes the peer at its next restart.
-function EC.Gen1_Use_This_Controller_for_Updates()
-  log:trace("EC.Gen1_Use_This_Controller_for_Updates()")
+local function useControllerForCoiot()
   if persist:get(GEN_PERSIST_KEY) ~= 1 then
     log:print("Not setting a CoIoT peer: only a Gen1 Shelly has one")
     return
@@ -1324,7 +1336,8 @@ function EC.Gen1_Use_This_Controller_for_Updates()
     return
   end
   log:print(
-    "Making this controller the Shelly's CoIoT peer: it stops multicasting, so other systems reading it lose its pushed changes"
+    "Making this controller the Shelly's CoIoT peer: it stops multicasting, "
+      .. "so other systems reading it lose its pushed changes"
   )
   if not driver.connection.gen1:useForCoiot() then
     log:warn("Could not listen for CoIoT, so the Shelly's peer is left as it is")
@@ -1343,7 +1356,7 @@ function OPC.Device_Specific_Actions(propertyValue)
   elseif propertyValue == RESTART_ACTION then
     EC.Restart_Device()
   elseif propertyValue == COIOT_ACTION then
-    EC.Gen1_Use_This_Controller_for_Updates()
+    useControllerForCoiot()
   elseif propertyValue == DETACH_ACTION then
     if canAct("detaching the buttons") then
       lights:detach()
@@ -1433,7 +1446,7 @@ local function gasCall(doing, method)
     log:warn("Not %s: this Shelly has no gas sensor", doing)
     return
   end
-  driver.connection:call(method, { id = 0 }):next(nil, function(err)
+  call(method, { id = 0 }):next(nil, function(err)
     log:warn("Could not finish %s: %s", doing, tostring(Select(err, "message")))
   end)
 end
@@ -1471,7 +1484,7 @@ function EC.Mute_Smoke_Alarm()
   end
   table.sort(ids)
   for _, id in ipairs(ids) do
-    driver.connection:call("Smoke.Mute", { id = id }):next(nil, function(err)
+    call("Smoke.Mute", { id = id }):next(nil, function(err)
       log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
     end)
   end
@@ -1514,7 +1527,6 @@ function OPC.Flood_Hold_Time(propertyValue)
 end
 
 --- The Press Virtual Button command's lists: the device's virtual buttons, and the presses.
-GCPL = GCPL or {}
 function GCPL.Press_Virtual_Button(paramName)
   if paramName == "Button" then
     return virtuals:buttonNames()

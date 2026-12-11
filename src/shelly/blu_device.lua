@@ -5,8 +5,10 @@
 --- - A BUTTON_LINK connection for each button, with Pressed, Double Pressed, Triple Pressed, Long Pressed, Long
 ---   Double Pressed and Long Triple Pressed events, and Rotated Left and Rotated Right once it reports a turn.
 --- - Each reading, by its BTHome object id:
----   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, and Motion Detected and Motion Cleared.
----   - window (45): a CONTACT_SENSOR connection, Opened while open, and Opened and Closed events.
+---   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, Motion Detected and Motion Cleared
+---     events, and a Motion Detected variable, true while it does.
+---   - window (45): a CONTACT_SENSOR connection, Opened while open, Opened and Closed events, and a Window Open
+---     variable, true while it is.
 ---   - temperature (2, 69): a TEMPERATURE_VALUE connection and Temperature C and Temperature F.
 ---   - humidity (3, 46): a HUMIDITY_VALUE connection and Humidity.
 ---   - illuminance (5): Illuminance in lux.
@@ -34,6 +36,7 @@ local values = require("lib.values")
 local Protocol = require("shelly.blu_protocol")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- @class BluDeviceSensor
@@ -92,10 +95,10 @@ BluDevice.PRESS_WINDOW_MS = 1500
 BluDevice.KEY_RESENDS = 3
 local PACKET_MEMORY_MS = 30 * ONE_SECOND
 
-local STATE_KEY = "ShellyBluDevice"
+local STATE_PERSIST_KEY = "ShellyBluDevice"
 
 -- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
-local ASKED_WITH_BIND_MS = 1000
+local ASKED_WITH_BIND_MS = ONE_SECOND
 
 local PRESSES = {
   single_push = { key = "pressed", name = "Pressed", says = "is pressed", link = "DO_CLICK" },
@@ -117,12 +120,14 @@ local KINDS = {
   motion = {
     label = "Motion",
     contact = true,
+    state = "Detected",
     on = { key = "detected", name = "Motion Detected", says = "sees motion" },
     off = { key = "cleared", name = "Motion Cleared", says = "sees no more motion" },
   },
   window = {
     label = "Window",
     contact = true,
+    state = "Open",
     on = { key = "opened", name = "Opened", says = "is opened" },
     off = { key = "closed", name = "Closed", says = "is closed" },
   },
@@ -366,7 +371,11 @@ function BluDevice:_reading(item, value)
     if type(value) == "number" then
       value = value ~= 0
     end
-    if type(value) ~= "boolean" or value == item.detected then
+    if type(value) ~= "boolean" then
+      return
+    end
+    values:update(item.name .. " " .. spec.state, value, "BOOL")
+    if value == item.detected then
       return
     end
     local first = item.detected == nil
@@ -696,7 +705,7 @@ function BluDevice:_save()
   for key, item in pairs(self.sensors) do
     state.sensors[key] = { kind = item.kind, suffix = item.suffix, value = item.value, detected = item.detected }
   end
-  persist:set(STATE_KEY, state)
+  persist:set(STATE_PERSIST_KEY, state)
 end
 
 --- Take the address this device is, from the Shelly driver bound to it. One that is already another device keeps it,
@@ -719,7 +728,7 @@ end
 
 --- Bring back the address, connections and states from before a restart.
 function BluDevice:restore()
-  local state = persist:get(STATE_KEY, {})
+  local state = persist:get(STATE_PERSIST_KEY, {})
   state = type(state) == "table" and state or {}
   self.addr = type(state.addr) == "string" and state.addr or nil
   self.battery = tonumber(state.battery)

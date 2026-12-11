@@ -24,7 +24,7 @@
     <properties>
       <!-- #ifdef DRIVERCENTRAL -->
       <property>
-        <name>Cloud Settings</name>
+        <name>Cloud</name>
         <type>LABEL</type>
         <default>Cloud Settings</default>
       </property>
@@ -45,7 +45,7 @@
       </property>
       <!-- #endif -->
       <property>
-        <name>Driver Settings</name>
+        <name>Driver</name>
         <type>LABEL</type>
         <default>Driver Settings</default>
       </property>
@@ -93,7 +93,7 @@
           <item>Disabled</item>
           <item>Enabled</item>
         </items>
-        <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
+        <description>Sends memory and error reports to Finite Labs.</description>
       </property>
       <!-- #endif -->
       <property>
@@ -112,20 +112,20 @@
         <name>BLU Key</name>
         <type>STRING</type>
         <default/>
-        <description>For a device that encrypts its reports: its key, 32 hex characters. Every Shelly that has the device is given it.</description>
+        <description>The key of a device that encrypts its reports, 32 hex characters.</description>
         <password>true</password>
       </property>
       <property>
         <name>Device Specific Actions</name>
         <type>DYNAMIC_LIST</type>
-        <description>'Add to Shellys in Range' has every Shelly look for the device for 30 seconds and add it when it hears it, so each one reports it. Press a button on the device, or open and close it, while they look.</description>
+        <description>Pick 'Add to Shellys in Range' so every Shelly near the device reports it.</description>
       </property>
       <property>
         <name>Heard By</name>
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>Every Shelly that has the device, strongest signal first. Each one reports it, whichever Shelly it is bound to.</description>
+        <description>The Shellys that have the device, strongest signal first.</description>
       </property>
       <property>
         <name>Signal</name>

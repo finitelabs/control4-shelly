@@ -10,12 +10,16 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+--#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
+--#endif
 local Discovery = require("shelly.discovery")
 local Gen1 = require("shelly.gen1")
 
 --- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5 * ONE_SECOND
+--- How long Director gets to answer an add before the next one goes ahead: it answers within seconds, and an add it
+--- never answers mustn't hold up the rest.
 local ADD_TIMEOUT_MS = 30 * ONE_SECOND
 
 --- @class ShellyKnown

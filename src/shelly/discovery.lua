@@ -10,6 +10,7 @@
 --- gets that one's answer.
 
 local deferred = require("deferred")
+local JSON = require("JSON")
 
 local log = require("lib.logging")
 --#ifdef DRIVERCENTRAL
@@ -113,7 +114,8 @@ function Discovery.getInfo(device)
     end
     local body = response.body
     if type(body) == "string" then
-      body = JSON:decode(body)
+      local ok, decoded = pcall(JSON.decode, JSON, body)
+      body = ok and decoded or nil
     end
     return type(body) == "table" and body or {}
   end)
