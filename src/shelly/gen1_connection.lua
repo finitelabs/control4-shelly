@@ -226,7 +226,7 @@ function Gen1Connection:_failed(err)
     return
   end
   if Select(err, "code") == 401 then
-    local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.PASSWORD_INCORRECT
+    local text = IsEmpty(self.passwordText) and STATUS.PASSWORD_REQUIRED or STATUS.LOGIN_INCORRECT
     log:warn("%s: %s", self.host, text)
     self:_drop()
     self:_setStatus(text, false)
