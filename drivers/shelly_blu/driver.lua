@@ -88,12 +88,11 @@ device.onHost = function(_, rssi)
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end
 
---- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log. A duplicate sends
---- neither: the key is the other Shelly BLU's to give.
+--- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log.
 --- @param host integer
 --- @param key string|nil
 local function sendKey(host, key)
-  if device.addr and not gDuplicateOf then
+  if device.addr then
     Protocol.send(host, Protocol.KEY, { addr = device.addr, key = key, device = tointeger(C4:GetDeviceID()) }, true)
   end
 end
@@ -337,6 +336,7 @@ function OPC.BLU_Key(propertyValue)
     UpdateProperty(BLU_KEY, device.key or "")
   elseif key ~= nil or device.key ~= nil then
     device:setKey(key)
+    -- A duplicate tells no Shelly: the key is the other Shelly BLU's to give.
     if gInitialized and not gDuplicateOf then
       log:print(
         key and "Giving the device's key to every Shelly that has it" or "Every Shelly forgets the device's key"
