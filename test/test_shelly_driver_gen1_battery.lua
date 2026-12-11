@@ -134,7 +134,7 @@ do
   local bindings = require("lib.bindings")
   local persist = require("lib.persist")
   local KEY = "0123456789abcdef0123456789abcdef"
-  persist:set("ShellyWebhookKey", KEY)
+  persist:set("ShellyWebhookSecret", KEY, true)
 
   local SHELLY = { type = "SHHT-1", mac = "02000000B010", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
   local SETTINGS = {
@@ -440,7 +440,7 @@ do
   local bindings = require("lib.bindings")
   local persist = require("lib.persist")
   local KEY = "0123456789abcdef0123456789abcdef"
-  persist:set("ShellyWebhookKey", KEY)
+  persist:set("ShellyWebhookSecret", KEY, true)
 
   local SHELLY = { type = "SHSM-01", mac = "02000000B032", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
   local SETTINGS = {

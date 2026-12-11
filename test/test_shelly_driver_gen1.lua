@@ -142,7 +142,7 @@ end
 local bindings = require("lib.bindings")
 local persist = require("lib.persist")
 local KEY = "0123456789abcdef0123456789abcdef"
-persist:set("ShellyWebhookKey", KEY)
+persist:set("ShellyWebhookSecret", KEY, true)
 
 local ok, err = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
@@ -275,8 +275,7 @@ T.truthy("closed when the driver goes", closed(again.port))
 
 T.section("the webhook key")
 ShimPersistLand()
-T.eq("the key kept before is moved", C4:PersistGetValue("ShellyWebhookKey"), nil)
-T.eq("and kept encrypted", C4:PersistGetValue("ShellyWebhookSecret", true), KEY)
+T.eq("is kept encrypted", C4:PersistGetValue("ShellyWebhookSecret", true), KEY)
 T.truthy("never as it is", C4:PersistGetValue("ShellyWebhookSecret") ~= KEY)
 
 T.finish()

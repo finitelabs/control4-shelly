@@ -147,7 +147,7 @@ local companions = require("lib.companions")
 function companions:setup()
   return deferred.new():resolve({ kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} })
 end
-persist:set("ShellyWebhookKey", "0123456789abcdef0123456789abcdef")
+persist:set("ShellyWebhookSecret", "0123456789abcdef0123456789abcdef", true)
 
 local ok, err = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
