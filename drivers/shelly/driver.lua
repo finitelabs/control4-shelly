@@ -206,9 +206,10 @@ local driver = {}
 --- Calls a method on the device.
 --- @param method string
 --- @param params table|nil
+--- @param secret boolean|nil Whether the params hold a secret, such as a BLU device's key.
 --- @return table answer A promise of the device's answer.
-local function call(method, params)
-  return driver.connection:call(method, params)
+local function call(method, params, secret)
+  return driver.connection:call(method, params, secret)
 end
 
 --- @return boolean connected Whether the device can be called now.
@@ -1222,6 +1223,11 @@ EC.suppressDebug[BluProtocol.KEY] = true
 EC[BluProtocol.KEY] = function(params)
   local body = BluProtocol.read(params)
   log:trace("EC.%s(%s)", BluProtocol.KEY, tostring(Select(body, "addr")))
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    return
+  end
+  --#endif
   blu:key(body)
 end
 

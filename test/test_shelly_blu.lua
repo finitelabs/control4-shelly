@@ -52,8 +52,8 @@ end
 -- What the Shelly answers, by method; a function gets the params, a table with code is an error.
 local answers = {}
 local calls = {}
-local function call(method, params)
-  calls[#calls + 1] = { method = method, params = params }
+local function call(method, params, secret)
+  calls[#calls + 1] = { method = method, params = params, secret = secret }
   local answer = answers[method]
   if type(answer) == "function" then
     answer = answer(params)
@@ -569,7 +569,34 @@ keys:changed("bthomedevice:240", { id = 240, rssi = -50, key = true, last_update
 T.eq("one it reads isn't read whole again", #callsOf("BTHomeDevice.GetStatus"), 0)
 T.eq("nor told for being heard", #told, 0)
 
+T.section("the whole read of a device the Shelly can't read")
+answers["BTHomeDevice.GetStatus"] = unread
+keys:changed("bthomedevice:240", unread)
+calls, told = {}, {}
+-- As the driver does: the status read whole comes back as a change to the device.
+keys.replace = function(key, status)
+  keys:changed(key, status)
+end
+answers["BTHomeDevice.GetStatus"] =
+  { id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 160 }
+keys:changed("bthomedevice:240", { id = 240, last_updated_ts = 160 })
+T.eq("taking its place isn't a report to read it whole for again", #callsOf("BTHomeDevice.GetStatus"), 1)
+T.eq("and is told once", #toldTo(9040, Protocol.STATE), 1)
+keys.replace = nil
+calls, told = {}, {}
+answers["BTHomeDevice.GetStatus"] = { code = -1, message = "timeout" }
+keys:changed("bthomedevice:240", { id = 240, last_updated_ts = 170 })
+T.eq("a read the Shelly doesn't answer tells nothing", #told, 0)
+answers["BTHomeDevice.GetStatus"] =
+  { id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 180 }
+keys:changed("bthomedevice:240", { id = 240, last_updated_ts = 180 })
+T.eq("and the next report is read again", #callsOf("BTHomeDevice.GetStatus"), 2)
+T.eq("and told", lastState() and lastState().heard, 180)
+
 T.section("a Shelly BLU gives its device's key")
+local log = require("lib.logging")
+log:setLogLevel("6 - Ultra")
+log:setLogMode("Print")
 printed = {}
 calls, told = {}, {}
 answers["BTHomeDevice.SetConfig"] = { restart_required = false }
@@ -581,12 +608,14 @@ T.truthy("a Shelly that has the device takes it", keys:key({ addr = KEYED:upper(
 local set = callsOf("BTHomeDevice.SetConfig")[1]
 T.eq("for that device", set and set.params.id, 240)
 T.eq("as lowercase hex", set and set.params.config.key, SECRET)
+T.eq("marked as a secret, for what sends it to keep out of its dump", set and set.secret, true)
 T.eq("then reads the device again", #callsOf("BTHomeDevice.GetStatus"), 1)
 T.eq("and tells its Shelly BLU it has a key", lastState() and lastState().keyed, true)
 local logged = false
 for _, line in ipairs(printed) do
   logged = logged or line:lower():find(SECRET, 1, true) ~= nil
 end
+T.truthy("at the fullest log level, where the take is logged", #printed > 0)
 T.falsy("the key is never logged", logged)
 calls = {}
 T.truthy("no key has it forget the one it had", keys:key({ addr = KEYED }))
@@ -600,6 +629,8 @@ calls, told = {}, {}
 keys:key({ addr = KEYED, key = SECRET })
 T.eq("a key the Shelly refuses isn't followed by a read", #callsOf("BTHomeDevice.GetStatus"), 0)
 T.eq("and tells nothing", #told, 0)
+log:setLogMode("Off")
+log:setLogLevel("3 - Info")
 
 T.section("what makes a key")
 T.eq("32 hex digits, in lower case", Protocol.keyOf("00112233445566778899AABBCCDDEEFF"), SECRET)

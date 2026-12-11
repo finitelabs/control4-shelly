@@ -328,11 +328,11 @@ function methods:isConnected()
 end
 
 --- @return Deferred
-function methods:call(method, params)
+function methods:call(method, params, secret)
   if not self.active then
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
-  return self.active:call(method, params)
+  return self.active:call(method, params, secret)
 end
 
 function methods:reloadConfig()

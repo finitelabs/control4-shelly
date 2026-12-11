@@ -37,6 +37,8 @@ function FakeSocket:Start() end
 function FakeSocket:Send(text)
   self.sent[#self.sent + 1] = JSON:decode(text)
   self.sent[#self.sent].text = text
+  -- Whether the real module would print this frame: it prints each one it sends while this is on.
+  self.sent[#self.sent].dumped = DEBUG_WEBSOCKET == true
 end
 function FakeSocket:delete(onComplete)
   self.deleted = true
@@ -271,16 +273,21 @@ end
 printed = {}
 told = {}
 local sets = #s:calls("BTHomeDevice.SetConfig")
-DEBUGPRINT = true
+-- As at Ultra with Print, where each handler's arguments and each frame sent are printed.
+local dumps = DEBUG_WEBSOCKET
+DEBUGPRINT, DEBUG_WEBSOCKET = true, true
 keyed(HALL, secret)
 DEBUGPRINT = false
 local set = s:calls("BTHomeDevice.SetConfig")[sets + 1]
 T.eq("the Shelly is given it for that device", set and set.params.id, 200)
 T.eq("as the device's key", set and set.params.config.key, secret)
+T.eq("in a frame kept out of the dump of what is sent", set and set.dumped, false)
 T.eq("nothing is told before the Shelly answers", #toldTo(COMPANION, Protocol.STATE), 0)
 s:answer("BTHomeDevice.SetConfig", { restart_required = false })
 local reads = s:calls("BTHomeDevice.GetStatus")
 T.eq("then the device is read again", reads[#reads] and reads[#reads].params.id, 200)
+T.eq("in a frame that is dumped, as any other", reads[#reads] and reads[#reads].dumped, true)
+DEBUG_WEBSOCKET = dumps
 s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 90, key = true, last_updated_ts = 50 })
 T.eq("and its Shelly BLU told the Shelly has a key", Select(toldTo(COMPANION, Protocol.STATE), 1, "keyed"), true)
 T.falsy("the key is never logged, at the fullest log level", said(secret))

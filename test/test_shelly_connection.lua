@@ -676,6 +676,32 @@ do
     T.eq("and syncs", #h.syncs, syncs + 5)
   end
   do
+    T.section("a BLU device's key in what a Shelly lists is not kept")
+    local h = newHarness({ components = true })
+    h.conn:configure("192.0.2.20", "")
+    sync(h)
+    local s = h.socket()
+    -- No Shelly seen sends the key back; one that did would have it dropped here.
+    s:reply({
+      components = {
+        {
+          key = "bthomedevice:200",
+          config = { id = 200, addr = "7c:c6:b6:00:00:40", name = "Tough", key = "00112233445566778899aabbccddeeff" },
+          status = { id = 200, rssi = -50, key = true },
+        },
+        { key = "text:200", config = { id = 200, name = "Note", key = "kept" } },
+      },
+      offset = 0,
+      total = 2,
+    })
+    T.eq("the device's config joins the rest", Select(h.conn.config, "bthomedevice:200", "name"), "Tough")
+    T.eq("without its key", Select(h.conn.config, "bthomedevice:200", "key"), nil)
+    T.eq("nor is it in the components handed on, which are kept", Select(h.components, 1, "config", "key"), nil)
+    T.eq("that the Shelly has one still shows", Select(h.conn.status, "bthomedevice:200", "key"), true)
+    T.eq("another component's own key field is left alone", Select(h.conn.config, "text:200", "key"), "kept")
+    h.conn:stop()
+  end
+  do
     T.section("dynamic components kept over a restart")
     local zone = { key = "presencezone:200", config = { id = 200, name = "Room" } }
     local h = newHarness({ components = true })
@@ -776,6 +802,122 @@ do
     T.truthy("and logged", printed:find("accepts only encrypted connections; connecting on port 443", 1, true), printed)
     ShimFireTimers()
     T.eq("the connection opens again over wss", conn.socket and conn.socket.url, "wss://192.0.2.10/rpc")
+    conn:stop()
+    ShimFireTimers()
+  end
+end
+
+-- Tests through the real WebSocket module's Send: at Ultra with Print it prints every frame it sends, and a call marked
+-- as carrying a secret, such as a BLU device's key, is kept out of that.
+do
+  T.section("a call that carries a secret, through the WebSocket module's own send")
+  do
+    local printed = {}
+    local realPrint = print
+    print = function(...)
+      local parts = {}
+      for i = 1, select("#", ...) do
+        parts[i] = tostring((select(i, ...)))
+      end
+      printed[#printed + 1] = table.concat(parts, " ")
+    end
+    local function said(text)
+      for _, line in ipairs(printed) do
+        if line:find(text, 1, true) then
+          return true
+        end
+      end
+      return false
+    end
+    -- The module keeps the print it finds when it loads.
+    T.unload("^drivers%-common%-public%.module%.websocket$", "^shelly%.connection$")
+    local Real = require("drivers-common-public.module.websocket")
+    local Connection = require("shelly.connection")
+    local JSON = require("JSON")
+    local log = require("lib.logging")
+    -- Made up: no device has this key.
+    local SECRET = "00112233445566778899aabbccddeeff"
+    local frames = {}
+    local socket = { connected = true, Mask = Real.Mask }
+    function socket:sendToNetwork()
+      if self.down then
+        error("the network is down")
+      end
+    end
+    function socket:Send(text)
+      frames[#frames + 1] = JSON:decode(text)
+      return Real.Send(self, text)
+    end
+    function socket:SetEstablishedFunction(f)
+      self.established = f
+    end
+    function socket:SetProcessMessageFunction(f)
+      self.message = f
+    end
+    function socket:SetOfflineFunction() end
+    function socket:SetClosedByRemoteFunction() end
+    function socket:Start() end
+    function socket:delete(done)
+      if done then
+        done()
+      end
+    end
+    local function reply(result, err)
+      socket.message(socket, JSON:encode({ id = frames[#frames].id, src = "dev", result = result, error = err }))
+    end
+    local conn = Connection:new({
+      src = "c4-test",
+      timerPrefix = "Secret",
+      onStatus = function() end,
+      newSocket = function()
+        return socket
+      end,
+    })
+    conn:configure("192.0.2.10", "device-password")
+    socket.established(socket)
+    reply({ id = "shelly2pmg4-02000000c0de", mac = "02000000C0DE", model = "S4SW-002P16EU", gen = 4, app = "S2PMG4" })
+    reply({ sys = { device = { name = "Hall" } } })
+    reply({ ["switch:0"] = { id = 0, output = false } })
+    T.truthy("connected", conn:isConnected())
+
+    log:setLogLevel("6 - Ultra")
+    log:setLogMode("Print")
+    T.eq("at Ultra with Print the module prints what it sends", DEBUG_WEBSOCKET, true)
+    printed = {}
+    conn:call("Switch.Set", { id = 0, on = true })
+    T.truthy("a call's frame is printed whole", said('"method":"Switch.Set"'))
+
+    printed = {}
+    conn:call("BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } }, true)
+    T.eq("a call marked secret is sent all the same", Select(frames[#frames], "params", "config", "key"), SECRET)
+    T.truthy("and named in the log", said("BTHomeDevice.SetConfig"))
+    T.falsy("but its frame is not printed", said(SECRET))
+    T.eq("and the next frame is printed again", DEBUG_WEBSOCKET, true)
+
+    local before = #frames
+    reply(nil, {
+      code = 401,
+      message = JSON:encode({ auth_type = "digest", nonce = "Tk9OQ0U=", realm = "shelly2pmg4", algorithm = "SHA-256" }),
+    })
+    T.eq("a device that asks for the password is sent it again", #frames, before + 1)
+    T.truthy("with the answer to its challenge", Select(frames[#frames], "auth") ~= nil)
+    T.eq("and the secret", Select(frames[#frames], "params", "config", "key"), SECRET)
+    T.falsy("which is still not printed", said(SECRET))
+
+    socket.down = true
+    local ok = pcall(conn.call, conn, "BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } }, true)
+    T.falsy("a send that fails still fails", ok)
+    T.eq("and leaves the printing as it was", DEBUG_WEBSOCKET, true)
+    T.falsy("with nothing printed of it", said(SECRET))
+    socket.down = false
+
+    printed = {}
+    conn:call("BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } })
+    T.truthy("the same call without the mark is printed, as any other", said(SECRET))
+
+    log:setLogMode("Off")
+    log:setLogLevel("3 - Info")
+    print = realPrint
     conn:stop()
     ShimFireTimers()
   end

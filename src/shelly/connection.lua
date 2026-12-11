@@ -151,9 +151,21 @@ function Connection:new(opts)
   instance.sleepy = false
   instance.rpc = RpcClient:new({
     src = opts.src,
-    send = function(text)
-      if instance.socket then
+    send = function(text, secret)
+      if not instance.socket then
+        return
+      end
+      if not secret then
         instance.socket:Send(text)
+        return
+      end
+      -- The websocket module prints each frame it sends while this is on, as it is at Ultra with Print.
+      local dumps = DEBUG_WEBSOCKET
+      DEBUG_WEBSOCKET = false
+      local ok, err = pcall(instance.socket.Send, instance.socket, text)
+      DEBUG_WEBSOCKET = dumps
+      if not ok then
+        error(err, 0)
       end
     end,
     password = function()
@@ -482,12 +494,13 @@ end
 --- Call a method on the device over the open connection.
 --- @param method string The method, such as Switch.Set.
 --- @param params? table The method's params.
+--- @param secret? boolean Whether the params hold a secret, which is then kept out of the dump of what is sent.
 --- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while the device isn't connected.
-function Connection:call(method, params)
+function Connection:call(method, params, secret)
   if not self:isConnected() then
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
-  return self.rpc:call(method, params)
+  return self.rpc:call(method, params, secret)
 end
 
 --- Read the device's settings again, as after it reports a change to them.
@@ -537,6 +550,10 @@ function Connection:loadComponents()
       list = type(list) == "table" and list or {}
       for _, component in ipairs(list) do
         if type(component) == "table" and type(component.key) == "string" then
+          if component.key:match("^bthomedevice:") and type(component.config) == "table" then
+            -- A BLU device's key is its Shelly BLU's to hold; none is kept here, should a Shelly ever send it.
+            component.config.key = nil
+          end
           found[#found + 1] = component
         end
       end
