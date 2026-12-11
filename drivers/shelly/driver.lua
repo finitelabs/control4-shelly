@@ -907,6 +907,7 @@ function OPC.IP_Address(propertyValue)
     keepGen(nil)
     Lights.forgetInputModes()
     floodSettings:forget()
+    thermostats:forget()
     gLost = false
     stopFollowing()
     connectDevice()
@@ -941,6 +942,7 @@ function OPC.Device(propertyValue)
   if device.mac ~= persist:get(MAC_PERSIST_KEY) then
     Lights.forgetInputModes()
     floodSettings:forget()
+    thermostats:forget()
   end
   if device.mac then
     persist:set(MAC_PERSIST_KEY, device.mac)

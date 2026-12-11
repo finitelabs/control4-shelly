@@ -193,4 +193,20 @@ ShimFireTimers()
 answer("/status$", status(23))
 T.truthy("the poll's read sends it again", waiting("target_t=18"))
 
+T.section("a waiting target isn't sent to another Shelly the driver is pointed at")
+answer("target_t=18", nil, 504)
+T.eq("still waiting", tonumber(told(valve).waiting), 18)
+requests = {}
+Properties["IP Address"] = "192.0.2.23"
+OnPropertyChanged("IP Address")
+local OTHER = { type = "SHTRV-01", mac = "02000000B003", auth = false, fw = SHELLY.fw }
+while waiting("/shelly$") do
+  answer("/shelly$", OTHER)
+end
+answer("/settings$", SETTINGS)
+answer("/status$", status(21))
+T.eq("connected to the other valve", Properties["Driver Status"], "Connected")
+T.falsy("which is sent nothing of the first one's target", waiting("target_t=18"))
+T.eq("and its thermostat is told nothing waits", told(valve).waiting, nil)
+
 T.finish()
