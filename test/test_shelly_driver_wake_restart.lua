@@ -150,7 +150,7 @@ do
 
   local persist = require("lib.persist")
   local KEY = "0123456789abcdef0123456789abcdef"
-  persist:set("ShellyWebhookKey", KEY)
+  persist:set("ShellyWebhookSecret", KEY, true)
 
   local COIOT_PORT = 45000 + C4:GetDeviceID() % 1000
   local SHELLY = { type = "SHHT-1", mac = "02000000B010", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
@@ -393,3 +393,5 @@ do
     T.eq("the device's call on its old port is still answered", call(P, "15.00"), "200")
   end
 end
+
+T.finish()

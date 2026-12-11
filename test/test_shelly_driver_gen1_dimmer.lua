@@ -155,7 +155,7 @@ local persist = require("lib.persist")
 persist:set("ShellyGen", 1)
 persist:set("ShellyReachedHost", "192.0.2.25")
 persist:set("ShellyMac", "02000000b025")
-persist:set("ShellyWebhookKey", "0123456789abcdef0123456789abcdef")
+persist:set("ShellyWebhookSecret", "0123456789abcdef0123456789abcdef", true)
 
 local ok, err = T.capture(function()
   F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")

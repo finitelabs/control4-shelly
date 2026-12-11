@@ -79,7 +79,7 @@ end
 --- Sends one question from the mDNS port; a test puts its own in place.
 --- @param question string
 function Discovery.sendGroup(question)
-  C4:SendToNetwork(GROUP_BINDING, Mdns.PORT, question)
+  SendToNetwork(GROUP_BINDING, Mdns.PORT, question)
 end
 
 --- Stops asking from the mDNS port; a test puts its own in place.
