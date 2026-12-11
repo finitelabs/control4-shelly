@@ -34,6 +34,7 @@ local values = require("lib.values")
 local Protocol = require("shelly.blu_protocol")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- @class BluDeviceSensor
@@ -92,10 +93,10 @@ BluDevice.PRESS_WINDOW_MS = 1500
 BluDevice.KEY_RESENDS = 3
 local PACKET_MEMORY_MS = 30 * ONE_SECOND
 
-local STATE_KEY = "ShellyBluDevice"
+local STATE_PERSIST_KEY = "ShellyBluDevice"
 
 -- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
-local ASKED_WITH_BIND_MS = 1000
+local ASKED_WITH_BIND_MS = ONE_SECOND
 
 local PRESSES = {
   single_push = { key = "pressed", name = "Pressed", says = "is pressed", link = "DO_CLICK" },
@@ -696,7 +697,7 @@ function BluDevice:_save()
   for key, item in pairs(self.sensors) do
     state.sensors[key] = { kind = item.kind, suffix = item.suffix, value = item.value, detected = item.detected }
   end
-  persist:set(STATE_KEY, state)
+  persist:set(STATE_PERSIST_KEY, state)
 end
 
 --- Take the address this device is, from the Shelly driver bound to it. One that is already another device keeps it,
@@ -719,7 +720,7 @@ end
 
 --- Bring back the address, connections and states from before a restart.
 function BluDevice:restore()
-  local state = persist:get(STATE_KEY, {})
+  local state = persist:get(STATE_PERSIST_KEY, {})
   state = type(state) == "table" and state or {}
   self.addr = type(state.addr) == "string" and state.addr or nil
   self.battery = tonumber(state.battery)

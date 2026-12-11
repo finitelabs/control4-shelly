@@ -22,8 +22,13 @@ function Digest.newCnonce()
   return string.format("%04x%04x", math.random(0, 0xffff), math.random(0, 0xffff))
 end
 
+--- @class ShellyDigestChallenge The device's 401 challenge.
+--- @field realm string
+--- @field nonce string
+--- @field algorithm string|nil
+
 --- The auth object a request carries to answer a challenge.
---- @param challenge table The device's 401 challenge { realm, nonce, algorithm? }.
+--- @param challenge ShellyDigestChallenge
 --- @param password string The device password.
 --- @param nc integer The nonce count, starting at 1 for each new nonce.
 --- @param cnonce string The client nonce.

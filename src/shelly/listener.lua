@@ -4,6 +4,7 @@
 -- on more than one port, so webhooks the device still points at an old port
 -- reach the driver until they are moved.
 
+local JSON = require("JSON")
 local log = require("lib.logging")
 
 --- The most a request may hold before the listener refuses it.

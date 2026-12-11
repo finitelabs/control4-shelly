@@ -223,7 +223,7 @@ local function rig(name, keys)
     F.dofileBuild(DRIVER, "oss")
     h.light = Light.made[#Light.made]
     OnDriverInit()
-    OnDriverLateInit()
+    ShimLateInit()
 
     lights = Lights:new(function(method, params)
       return d.call(method, params)

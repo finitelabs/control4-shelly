@@ -10,6 +10,8 @@
 -- readings as ${ev.*} tokens the device fills in, and last the driver's key,
 -- which the listener asks of every report.
 
+require("drivers-common-public.global.url")
+
 --- Apps that always run on batteries.
 local BATTERY_APPS = { HTG3 = true, FloodSensorG4 = true }
 
@@ -85,12 +87,24 @@ function Wake.carries(url, key)
   return query ~= nil and ("&" .. query .. "&"):find("&k=" .. key .. "&", 1, true) ~= nil
 end
 
+--- @class ShellyWakeHook A webhook the driver wants on a device.
+--- @field name string The webhook's name, which starts with the driver's prefix.
+--- @field cid integer The component's id.
+--- @field event string The device's event, as temperature.change.
+--- @field url string The URL the device calls.
+
+--- @class ShellyWakePlan What to change so a device has the wanted webhooks.
+--- @field create ShellyWakeHook[] Webhooks to add.
+--- @field update table[] Webhooks to change, each { id: integer, want: ShellyWakeHook }.
+--- @field delete integer[] Ids of webhooks to remove.
+--- @field skipped ShellyWakeHook[] Webhooks left out: the URL is too long, or the device keeps no more.
+
 --- The webhooks a device should have, one per component and event it reports.
 --- @param status table Shelly.GetStatus's result.
 --- @param owner string|number The driver's device id.
 --- @param base string The listener's URL, as http://192.0.2.1:41234.
 --- @param driverKey string The driver's key, which every report must carry.
---- @return table[] wanted { name, cid, event, url } in a fixed order.
+--- @return ShellyWakeHook[] wanted In a fixed order.
 function Wake.wanted(status, owner, base, driverKey)
   local keys = {}
   for key in pairs(type(status) == "table" and status or {}) do
@@ -145,11 +159,11 @@ end
 
 --- What to change so a device has the wanted webhooks, touching only the driver's own.
 --- @param hooks table[] Webhook.List's hooks.
---- @param wanted table[] Wake.wanted's result.
+--- @param wanted ShellyWakeHook[] Wake.wanted's result.
 --- @param owner string|number The driver's device id.
 --- @param key string The driver's key.
 --- @param limit? integer Webhooks the device keeps, BATTERY_HOOK_LIMIT when not given.
---- @return table plan { create = table[], update = table[], delete = integer[], skipped = table[] }
+--- @return ShellyWakePlan plan
 function Wake.plan(hooks, wanted, owner, key, limit)
   limit = limit or BATTERY_HOOK_LIMIT
   local prefix = Wake.prefix(owner)
@@ -208,13 +222,8 @@ function Wake.decodeQuery(query)
   local params = {}
   for pair in tostring(query or ""):gmatch("[^&]+") do
     local name, value = pair:match("^([^=]*)=?(.*)$")
-    local function decode(s)
-      return (s:gsub("%+", " "):gsub("%%(%x%x)", function(hex)
-        return string.char(tonumber(hex, 16))
-      end))
-    end
     if name and name ~= "" then
-      params[decode(name)] = decode(value or "")
+      params[URLDecode(name, true)] = URLDecode(value or "", true)
     end
   end
   return params

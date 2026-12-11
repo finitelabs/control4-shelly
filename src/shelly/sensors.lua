@@ -34,6 +34,7 @@ local programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- @class ShellyMeasurement
@@ -75,11 +76,11 @@ Sensors.BATTERY_RECOVERED_PERCENT = 25
 local BATTERY_KEY = "devicepower:0"
 
 --- Persist key for each sensor's number and last state.
-local STATE_KEY = "ShellySensors"
+local STATE_PERSIST_KEY = "ShellySensors"
 local BATTERY_LOW_EVENT = "battery:low"
 
 -- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
-local ASKED_WITH_BIND_MS = 1000
+local ASKED_WITH_BIND_MS = ONE_SECOND
 
 --- Each measured kind: its connection's class and name, its scale, and how its reading is shown.
 local MEASURED = {
@@ -352,14 +353,14 @@ function Sensors:_save()
   for key, level in pairs(self.illumination) do
     state.illumination[key] = level
   end
-  persist:set(STATE_KEY, state)
+  persist:set(STATE_PERSIST_KEY, state)
 end
 
 --- Keep the sensors' connections from before, with the numbers and states they had, until the device is reached. One
 --- with no number kept isn't numbered until a sync, since its number depends on the device's other components, so
 --- nothing is shown for it before then.
 function Sensors:restore()
-  local state = persist:get(STATE_KEY, {})
+  local state = persist:get(STATE_PERSIST_KEY, {})
   state = type(state) == "table" and state or {}
   local function saved(group, key)
     local entry = Select(state, group, key)

@@ -5,6 +5,7 @@
 
 require("drivers-common-public.global.handlers")
 
+local constants = require("constants")
 local Blu = require("shelly.blu")
 local PropertyList = require("shelly.property_list")
 
@@ -35,7 +36,7 @@ end
 --- Show BLU Device, and its group, only on a Shelly that can host BLU devices.
 --- @param shown boolean
 function BluList:showProperties(shown)
-  C4:SetPropertyAttribs("BLU", shown and 0 or 1)
+  C4:SetPropertyAttribs("BLU", shown and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
   SetPropertyVisible(BluList.DEVICE, shown)
 end
 

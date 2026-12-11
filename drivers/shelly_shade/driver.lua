@@ -44,8 +44,10 @@ local gCalibrationStopped = nil
 
 --- What the device's reasons for stopping a calibration mean; any other shows as it is.
 local CALIBRATION_STOPPED = {
-  implausible_power_consumption_in_close_dir = "the motor's power draw looked wrong while closing; check the motor and its wiring",
-  implausible_power_consumption_in_open_dir = "the motor's power draw looked wrong while opening; check the motor and its wiring",
+  implausible_power_consumption_in_close_dir = "the motor's power draw looked wrong while closing; "
+    .. "check the motor and its wiring",
+  implausible_power_consumption_in_open_dir = "the motor's power draw looked wrong while opening; "
+    .. "check the motor and its wiring",
 }
 
 --- The Calibrated property's text for a cover's info, logging a calibration that stopped once.
