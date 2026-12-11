@@ -497,6 +497,13 @@ T.eq("two of one model differ", nameOf("shelly2pmg4-02000034a945", 4, "S2PMG4"),
 T.eq("a Gen1 model, by its host name", nameOf("shellyswitch25-02000000B001", 1), "Shelly 2.5 00B001")
 T.eq("a Gen1 host name with a dash", nameOf("shellyplug-s-0200000A1B2C", 1), "Shelly Plug S 0A1B2C")
 T.eq(
+  "a Gen1 model goes by its host name, not the app name it announces",
+  nameOf("shellydimmer2-020000729D88", 1, "dimmer-l51"),
+  "Shelly Dimmer 2 729D88"
+)
+T.eq("as an RGBW2 does", nameOf("shellyrgbw2-020000635385", 1, "rgbw2"), "Shelly RGBW2 635385")
+T.eq("and a 2.5", nameOf("shellyswitch25-020000E51048", 1, "switch25"), "Shelly 2.5 E51048")
+T.eq(
   "a Gen1 host name with a short MAC",
   Finder.nameFor({ id = "shellydw2-0A1B2C", gen = 1 }),
   "Shelly Door/Window 2 0A1B2C"
