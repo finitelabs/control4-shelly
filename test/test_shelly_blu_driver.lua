@@ -602,6 +602,27 @@ T.eq("one that lacks it is given it when it reports the device", sentTo, tostrin
 T.eq("the key typed before the restart", Select(sent, 1, "body", "key"), OTHER)
 T.eq("and is waited on", shown["Driver Status"], WAITING)
 
+T.section("BLU Key and a Shelly that reads the device without one")
+ShimRestartDirector()
+devices, proxied, shown = {}, {}, {}
+start()
+-- A Shelly paired with the device says it has no key and reads every report.
+state(HOST_A, { keyed = false, unreadable = false, heard = 300 })
+T.eq("a Shelly that has heard and read the device is given no key", #keysSent(), 0)
+T.eq("and the device is online", shown["Driver Status"], "Online")
+state(HOST_A, { keyed = false, unreadable = false, heard = 301 })
+state(HOST_A, { keyed = false, unreadable = false, heard = 302 })
+T.eq("nor at its later reports", #keysSent(), 0)
+state(HOST_B, { keyed = false, unreadable = false })
+sent, sentTo = keysSent()
+T.eq("one that hasn't heard the device yet is given it ahead of the first report", sentTo, tostring(HOST_B))
+devices = {}
+state(HOST_A, { keyed = false, unreadable = true, heard = 303 })
+sent, sentTo = keysSent()
+T.eq("and one that reads it no longer is given it then", sentTo, tostring(HOST_A))
+state(HOST_A, { keyed = true, unreadable = false, heard = 304, keyCheck = "fits" })
+state(HOST_B, { keyed = false, unreadable = true, heard = 305 })
+
 devices = {}
 typeKey("")
 sent, sentTo = keysSent()
