@@ -166,6 +166,7 @@ local function newHarness(actionUrl)
     onSync = function(conn)
       -- As the driver's battery module does once it sees the device sleeps.
       conn:setSleepy(Wake.isBattery(conn.info, conn.config, conn.status))
+      h.synced = conn.status
     end,
     onChange = function(key, value)
       h.changes[key] = value
@@ -310,6 +311,29 @@ do
   h.answer("/status$", after)
   T.eq("the read after it is", h.changes["motion:0"].motion, true)
   T.eq("and none is left waiting", #h.waiting(), 0)
+  h.conn:stop()
+end
+
+T.section("settings read again after an action's call don't undo what the call reports")
+do
+  local h = newHarness()
+  h.conn:configure("192.0.2.45", "")
+  h.answer("/shelly$", { type = "SHMOS-01", mac = "02000000B014", fw = "20230913-112003/v1.14.0-gcb84623" })
+  h.answer("/settings$", MOTION.settings)
+  h.answer("/status$", MOTION.status)
+  h.conn:report({ k = "abc", a = "motion_on" })
+  T.eq("the call shows motion", h.conn.status["motion:0"].motion, true)
+  -- Refresh Device, a restart seen or a mode mismatch reads the settings again before the next status.
+  h.conn:reloadConfig()
+  h.answer("/settings$", MOTION.settings)
+  T.eq("the status told with the settings still shows it", h.synced and h.synced["motion:0"].motion, true)
+  T.eq("as does the connection's", h.conn.status["motion:0"].motion, true)
+  h.conn:read()
+  h.answer("/status$", MOTION.status)
+  T.eq("until a read sent after the call says otherwise", h.conn.status["motion:0"].motion, false)
+  h.conn:reloadConfig()
+  h.answer("/settings$", MOTION.settings)
+  T.eq("after which the settings bring nothing of the call back", h.conn.status["motion:0"].motion, false)
   h.conn:stop()
 end
 

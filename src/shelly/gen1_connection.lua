@@ -99,6 +99,8 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 --- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
 ---   URL call for that same press, arriving after the read, doesn't tell it again.
 --- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
+--- @field patched table<string, table> By component, what action calls reported since the last reading taken, which
+---   that reading doesn't show: a status built again from it carries them over.
 --- @field reads integer Readings of /status sent, so one answered after a later one isn't taken.
 
 --- Create a connection.
@@ -135,6 +137,7 @@ function Gen1Connection:new(opts)
   instance.held = false
   instance.pressExpected, instance.pressReadAt = {}, {}
   instance.reports = 0
+  instance.patched = {}
   instance.reads = 0
   return instance
 end
@@ -305,6 +308,7 @@ function Gen1Connection:_connected(shelly, settings, raw)
   local other = Gen1.otherMode(shelly, settings, raw)
   self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
   self.raw = raw
+  self.patched = {}
   self.knownHost = self.host
   self.awaitingMode = nil
   self.waking = false
@@ -410,6 +414,23 @@ local function same(a, b)
   return true
 end
 
+--- A component's status with what an action call reported put over it. A call says nothing of an error the
+--- component had, so none is kept.
+--- @param entry table|nil The component's status, when it has one.
+--- @param patch table The fields the call reported.
+--- @return table
+local function patched(entry, patch)
+  local out = {}
+  for k, v in pairs(entry or { id = 0 }) do
+    out[k] = v
+  end
+  for k, v in pairs(patch) do
+    out[k] = v
+  end
+  out.errors = nil
+  return out
+end
+
 --- @private
 --- Take a new reading of /status: each part that changed is told, then each button press.
 function Gen1Connection:_take(raw)
@@ -418,6 +439,7 @@ function Gen1Connection:_take(raw)
     and tonumber(Select(self.raw, "uptime"))
     and tonumber(raw.uptime) < tonumber(self.raw.uptime)
   self.raw = raw
+  self.patched = {}
   local other = Gen1.otherMode(self.shelly, self.settings, raw)
   local now
   if other then
@@ -546,6 +568,10 @@ function Gen1Connection:_takeSettings(settings, full)
   else
     self.awaitingMode = nil
     self.status = Gen1.status(self.raw, settings, self.shelly)
+  end
+  -- The reading is from before any action call since it, so what those reported is put back over it.
+  for key, patch in pairs(self.patched) do
+    self.status[key] = patched(self.status[key], patch)
   end
   self:_showPeer()
   if self.opts.onSync then
@@ -744,15 +770,13 @@ function Gen1Connection:report(params)
   end
   table.sort(keys)
   for _, key in ipairs(keys) do
-    local entry = {}
-    for k, v in pairs(self.status[key] or { id = 0 }) do
-      entry[k] = v
-    end
-    for k, v in pairs(patches[key]) do
-      entry[k] = v
-    end
-    entry.errors = nil
+    local entry = patched(self.status[key], patches[key])
     self.status[key] = entry
+    local kept = self.patched[key] or {}
+    for k, v in pairs(patches[key]) do
+      kept[k] = v
+    end
+    self.patched[key] = kept
     if self.opts.onChange then
       self.opts.onChange(key, entry)
     end
