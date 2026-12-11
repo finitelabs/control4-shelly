@@ -269,6 +269,8 @@ do
     ShimFireTimers("ShellyWebhookPortRetry")
     T.truthy("it listens there once the port is free", listening[P])
     T.eq("and it is the driver's port again", Properties["Webhook Port"], tostring(P))
+    T.falsy("the port used meanwhile, which the device never called, is closed", listening[P + 1])
+    T.eq("and isn't kept for the next restart to find held", #persist:get("ShellyWebhookOldPorts", {}), 0)
     T.eq("the device's next call is answered", call(P, "18.00"), "200")
     T.eq("and read", Variables["Temperature C"], "18")
     asleep()
@@ -363,5 +365,31 @@ do
     ShimFireTimers("ShellyWebhookPortRetry")
     T.eq("a port that stays silent is opened again once, not over and over", destroyed[P], reopened)
     silent[P] = nil
+  end
+  T.section("no port free at a restart: an older port the device still calls doesn't become the driver's own")
+  do
+    restart()
+    OPC.Webhook_Port(tostring(P + 20))
+    tell()
+    T.truthy("the installer's port opens", listening[P + 20])
+    T.truthy("and the one the sleeping device still calls stays open", listening[P])
+    for port = P + 20, P + 24 do
+      taken[port] = true
+    end
+    taken[P] = true
+    restart()
+    T.falsy("nothing can be opened", next(listening))
+    taken[P] = nil
+    ShimFireTimers("ShellyWebhookPortRetry")
+    tell()
+    T.truthy("the port the device calls is listened on once free", listening[P])
+    T.eq("the driver's own port stays the installer's", Properties["Webhook Port"], tostring(P + 20))
+    for port = P + 20, P + 24 do
+      taken[port] = nil
+    end
+    ShimFireTimers("ShellyWebhookPortRetry")
+    tell()
+    T.truthy("which it listens on once that is free", listening[P + 20])
+    T.eq("the device's call on its old port is still answered", call(P, "15.00"), "200")
   end
 end
