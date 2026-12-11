@@ -11,16 +11,39 @@ require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
 require("lib.utils")
 
+--- @class ShellySystem
+--- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
+--- @field onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
+--- @field modes ShellyModes How the device lists and changes its modes.
+--- @field channel string "stable" or "beta": the channel Update Firmware takes.
+--- @field version string|nil The device's version; nil until read.
+--- @field available table|nil What the device offers, { stable = { version }, beta = { version } }; nil until read.
+--- @field announced string|nil The offer last seen; nil until the first read, which is taken in silence.
+--- @field seeded boolean Whether that first read has happened.
+--- @field starting boolean Whether an Update Firmware is between its check and the update request.
+--- @field updatingTo string|nil The version an update the driver started is going to.
+--- @field deviceUpdating boolean|nil Whether the device has shown it is updating since the update began.
+--- @field gen1AskedAt integer|nil When a Gen1 device took the update request, as os.time().
+--- @field uptime number|nil The device's uptime when last read.
+--- @field restarted boolean Whether the device restarted since the update began; a reconnect alone isn't one.
+--- @field progress string|nil What an update is doing or did, shown in place of the offer.
+--- @field failed boolean Whether that is a failure, kept until the next try.
+--- @field onShown fun()|nil Called each time Firmware Update is shown, so what follows the offer can follow it.
+--- @field mode string|nil The mode the device is in, as it names it; nil for a device with one mode.
+--- @field modeNames string[]|nil The modes the device lists; nil until read.
+--- @field changingTo string|nil The mode a change the driver asked for is going to.
+--- @field zigbee boolean Whether the device runs Zigbee.
 local System = {}
 System.__index = System
 
 System.FIRMWARE_UPDATE = "Firmware Update"
-System.FIRMWARE_CHANNEL = "Firmware Channel"
 System.DEVICE_MODE = "Device Mode"
 System.ZIGBEE = "Zigbee"
 
 System.UP_TO_DATE = "Up to date"
 System.UPDATE_TIMER = "ShellyFirmwareUpdate"
+--- How long an update may take, download and restart included, before the driver stops waiting and says it couldn't
+--- confirm it.
 System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
 --- Seconds a Gen1 device has to show it is updating after it took the request; a reading after that which isn't
 --- updating, with no restart, is an update that didn't run.
@@ -29,8 +52,8 @@ System.GEN1_START_S = 20
 --- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
 --- @class ShellyModes
 --- @field current fun(info: table): string|nil The mode the device is in, or nil for one with a single mode.
---- @field list fun(call: function): table A promise of the mode names.
---- @field set fun(call: function, name: string): table A promise, resolved once the device takes the mode.
+--- @field list fun(call: function): Deferred Resolves with the mode names.
+--- @field set fun(call: function, name: string): Deferred Resolves once the device takes the mode.
 
 --- @type ShellyModes
 System.PROFILES = {
@@ -97,39 +120,32 @@ local function lost(err)
   return Select(err, "code") == -1 and Select(err, "message") == "disconnected"
 end
 
---- @param call fun(method: string, params: table|nil): table A promise of the device's answer.
+--- @param call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
 --- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
---- @return table
+--- @return ShellySystem
 function System:new(call, onUpdateAvailable, modes)
   return setmetatable({
     call = call,
     onUpdateAvailable = onUpdateAvailable,
     modes = modes or System.PROFILES,
-    -- "stable" or "beta": the channel Update Firmware takes.
     channel = "stable",
-    -- The device's version, and what it offers: { stable = { version }, beta = { version } }, nil until read.
     version = nil,
     available = nil,
-    -- The offer last seen; nil until the first read, which is taken in silence.
     announced = nil,
     seeded = false,
-    -- An Update Firmware between its check and Shelly.Update, and the version an update it started is going to.
     starting = false,
     updatingTo = nil,
-    -- The device's uptime when last read, and whether it restarted since the update began; a reconnect alone isn't one.
     uptime = nil,
     restarted = false,
-    -- What an update is doing or did, shown in place of the offer, and whether that is a failure, kept until the next try.
     progress = nil,
     failed = false,
-    -- Called each time Firmware Update is shown, so what follows the offer can follow it.
     onShown = nil,
     mode = nil,
     modeNames = nil,
     changingTo = nil,
     zigbee = false,
-  }, System)
+  }, self)
 end
 
 --- The firmware Update Firmware would install: the channel's newest, or stable on beta when no beta is newer.
@@ -336,7 +352,7 @@ function System:event(event)
 end
 
 --- Install the newest firmware on the channel Firmware Channel picks. The device restarts once it has it.
---- @return table|nil A promise, or nil while an update runs.
+--- @return Deferred|nil done Nil while an update runs.
 function System:update()
   if self.updatingTo then
     log:print("The Shelly is already updating to %s", self.updatingTo)
@@ -384,7 +400,7 @@ function System:update()
   end)
 end
 
---- @return table A promise.
+--- @return Deferred done
 function System:restart()
   return self.call("Shelly.Reboot"):next(function()
     log:print("The Shelly is restarting")

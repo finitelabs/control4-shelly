@@ -27,7 +27,7 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 
 --- How long a new target shows before a report that disagrees is taken. A BLU TRV takes a call through its
 --- gateway, which can take up to a minute, and reports the change after.
-local TARGET_WAIT_MS = 90 * 1000
+local TARGET_WAIT_MS = 90 * ONE_SECOND
 
 --- The id a boost command carries. The thermostat's command ids start at 1, so a refused boost is never taken for
 --- one of them.
@@ -110,9 +110,6 @@ end
 local Adapter = {}
 Adapter.__index = Adapter
 
---- @type Thermostat
-local thermostat
-
 --- Put one command on the Shelly connection. The valve takes a target only: its one mode is always Heat.
 --- @param cmd ThermostatCommand
 function Adapter:send(cmd)
@@ -128,7 +125,8 @@ function Adapter:refresh()
   SendToProxy(SHELLY_BINDING, Protocol.REFRESH, {}, "NOTIFY")
 end
 
-thermostat = Thermostat.new(setmetatable({}, Adapter), {
+--- @type Thermostat
+local thermostat = Thermostat.new(setmetatable({}, Adapter), {
   api = 2,
   outputs = { temperature = 5010 },
 })

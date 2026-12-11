@@ -37,7 +37,7 @@ require("lib.utils")
 --- @field name string Its events' and the command's name for it.
 
 --- @class ShellyVirtuals
---- @field call fun(method: string, params: table): table Calls a method on the device; returns a promise.
+--- @field call fun(method: string, params: table): Deferred Calls a method on the device.
 --- @field items table<string, ShellyVirtual> The valued components, by component key.
 --- @field buttons table<string, ShellyVirtualButton> The buttons, by component key.
 local Virtuals = {}
@@ -153,7 +153,7 @@ local function same(a, b)
   return a == b
 end
 
---- @param call fun(method: string, params: table): table Calls a method on the device; returns a promise.
+--- @param call fun(method: string, params: table): Deferred Calls a method on the device.
 --- @return ShellyVirtuals virtuals
 function Virtuals:new(call)
   local instance = setmetatable({}, self)
@@ -455,7 +455,7 @@ end
 --- Press a virtual button on the device.
 --- @param name string The button's name, as the command lists it.
 --- @param press string|nil Single, Double, Triple or Long; Single when not given.
---- @return table|nil promise The call, or nil when there is no such button or press.
+--- @return Deferred|nil done The call, or nil when there is no such button or press.
 function Virtuals:press(name, press)
   local button
   for _, b in pairs(self.buttons) do

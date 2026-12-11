@@ -20,6 +20,11 @@ local Thermostats = require("shelly.thermostats")
 require("drivers-common-public.global.lib")
 require("lib.utils")
 
+--- @class ShellyBluKeyWait The report a wait for a key's verdict starts from.
+--- @field heard integer|nil When the Shelly had last heard the device, as the Shelly counts time.
+--- @field packet integer|nil That report's packet id.
+--- @field unreadable boolean Whether the Shelly couldn't read it.
+
 --- @class BluHosted
 --- @field key string Its component key, bthomedevice:N.
 --- @field id integer N.
@@ -38,8 +43,8 @@ require("lib.utils")
 --- @field heard integer|nil When the Shelly last heard it, as the Shelly counts time.
 --- @field keyCheck string|nil Whether the key the Shelly has fits: "waiting" from when it is given one until it says
 --- what it made of a report with it, "fits", "wrong"; nil with no key.
---- @field keyBase table|nil { heard, packet, unreadable } as the Shelly had them just before it was given the key it
---- is waited on for; nil until the Shelly has said.
+--- @field keyBase ShellyBluKeyWait|nil The report the Shelly had just before it was given the key it is waited on for;
+--- nil until the Shelly has said.
 --- @field keyAsk integer|nil Counts the keys given, so an answer to an earlier one is told from the latest.
 --- @field reading boolean|nil Whether its status is being read whole.
 --- @field readAgain boolean|nil Whether a report came while it was, so it is read once more.
@@ -84,9 +89,9 @@ local SCAN_GRACE_MS = 5 * ONE_SECOND
 local SCAN_TIMER = "ShellyBluScan"
 
 --- The addresses of the devices this driver added to the Shelly, the only ones it makes sensors for.
-local ADDED_KEY = "ShellyBluAdded"
+local ADDED_PERSIST_KEY = "ShellyBluAdded"
 --- Where the waits on keys given are kept, by device address, so a restart of the driver doesn't end them.
-local WAITS_KEY = "ShellyBluKeyWaits"
+local WAITS_PERSIST_KEY = "ShellyBluKeyWaits"
 
 --- How long before a press its status's packet id may come and still be the press's own. A Shelly can send the status
 --- after the event too; that press goes without one, and the Shelly BLU tells it from another Shelly's by time.
@@ -162,7 +167,7 @@ end
 
 --- Whether a status is of a report after the one a key's wait started from: heard later, or heard in the same
 --- second with another packet or read differently.
---- @param base table { heard, packet, unreadable }
+--- @param base ShellyBluKeyWait
 --- @param heard integer|nil
 --- @param packet integer|nil
 --- @param unreadable boolean
@@ -224,9 +229,9 @@ function Blu:new(call, host, replace)
   instance.links = nil
   instance.refusals = {}
   instance.adding = {}
-  local added = persist:get(ADDED_KEY)
+  local added = persist:get(ADDED_PERSIST_KEY)
   instance.added = type(added) == "table" and added or {}
-  local waits = persist:get(WAITS_KEY)
+  local waits = persist:get(WAITS_PERSIST_KEY)
   instance.waits = type(waits) == "table" and waits or {}
   instance.busyUntil = nil
   return instance
@@ -394,7 +399,7 @@ function Blu:_keepWait(device)
   local base = device.keyCheck == "waiting" and device.keyBase or nil
   if self.waits[device.addr] ~= base then
     self.waits[device.addr] = base
-    persist:set(WAITS_KEY, self.waits)
+    persist:set(WAITS_PERSIST_KEY, self.waits)
   end
 end
 
@@ -671,7 +676,7 @@ function Blu:sync(config, status)
     end
   end
   if waiting then
-    persist:set(WAITS_KEY, self.waits)
+    persist:set(WAITS_PERSIST_KEY, self.waits)
   end
   for addr in pairs(bindings:getDynamicBindings(Blu.NAMESPACE)) do
     if not byAddr[addr] then
@@ -922,7 +927,8 @@ function Blu:_bluetoothOn()
       return deferred.new():reject({
         bluetooth = true,
         restart = true,
-        message = "its Bluetooth is now on but works only once the Shelly restarts; pick 'Restart Device', then try again",
+        message = "its Bluetooth is now on but works only once the Shelly restarts; "
+          .. "pick 'Restart Device', then try again",
       })
     end
     return nil
@@ -1009,7 +1015,7 @@ function Blu:remove(device)
   return self.call("BTHome.DeleteDevice", { id = device.id }):next(function()
     if self.added[device.addr] then
       self.added[device.addr] = nil
-      persist:set(ADDED_KEY, self.added)
+      persist:set(ADDED_PERSIST_KEY, self.added)
     end
     return nil
   end, function(err)
@@ -1074,7 +1080,7 @@ function Blu:add(found)
   local cfg = { addr = found.addr, name = found.name }
   return self:_withBluetooth("BTHome.AddDevice", { config = cfg }):next(function(result)
     self.added[found.addr] = true
-    persist:set(ADDED_KEY, self.added)
+    persist:set(ADDED_PERSIST_KEY, self.added)
     for i, have in ipairs(self.found) do
       if have.addr == found.addr then
         table.remove(self.found, i)

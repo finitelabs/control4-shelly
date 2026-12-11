@@ -132,6 +132,7 @@ function Adapter:send(cmd)
   end
 end
 
+--- Ask the Shelly driver for the light's state.
 function Adapter:refresh()
   SendToProxy(self.binding, Protocol.REFRESH, {}, "NOTIFY")
 end

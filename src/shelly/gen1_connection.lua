@@ -35,7 +35,7 @@ local Wake = require("shelly.wake")
 local STATUS = Connection.STATUS
 
 --- Persist key for the CoIoT peer a sleeping device is to take at its next wake: { peer, mac }, so only that device takes it.
-local PENDING_PEER_KEY = "ShellyGen1PendingPeer"
+local PENDING_PEER_PERSIST_KEY = "ShellyGen1PendingPeer"
 
 --- @param mac any
 --- @return string
@@ -50,6 +50,38 @@ local RECONNECT_CAP_S = 300
 --- How long a request may take, in seconds.
 local REQUEST_TIMEOUT_S = 10
 
+--- @class ShellyGen1Connection
+--- @field host string
+--- @field username string The device's login name.
+--- @field passwordText string The device password, or "" for none.
+--- @field info table|nil
+--- @field config table
+--- @field status table<string, table>
+--- @field connected boolean
+--- @field tlsPort nil Gen1 has no encrypted connection.
+--- @field opts table
+--- @field timerPrefix string The prefix for this connection's timer names.
+--- @field get fun(url: string, headers: table): Deferred Reads a URL on the device.
+--- @field raw table|nil /status as last read.
+--- @field settings table /settings as last read.
+--- @field shelly table /shelly as last read.
+--- @field generation integer Counts connects, so answers to an earlier one are ignored.
+--- @field delay integer Seconds before the next reconnect.
+--- @field reading boolean Whether a read of /status is under way.
+--- @field readAgain boolean Whether a read was asked for while one ran, so it is read once more.
+--- @field readFailures integer Reads of /status that failed in a row.
+--- @field coiotPayload string|nil The CoIoT payload last taken, so the same one again isn't read twice.
+--- @field coiotHeard boolean Whether a CoIoT datagram has come since the device connected.
+--- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
+--- @field knownHost string|nil The address the device last answered at, whose /shelly and /settings are kept.
+--- @field sleepy boolean Whether the device sleeps between reports, so one that doesn't answer is asleep.
+--- @field waking boolean Whether a sleeping device that said it woke is being read.
+--- @field pressExpected table<integer, integer> By input, the press count up to which an action URL told the presses, so
+---   a read that counts them doesn't tell them again.
+--- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
+---   URL call for that same press, arriving after the read, doesn't tell it again.
+--- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
+--- @field reads integer Readings of /status sent, so one answered after a later one isn't taken.
 local Gen1Connection = {}
 Gen1Connection.__index = Gen1Connection
 
@@ -78,27 +110,6 @@ Gen1Connection.ACTION_PATH = "/gen1"
 --- How long after a read told a press its action URL call may still come for it: about as long as a sleeping button
 --- stays awake.
 Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
-
---- @class ShellyGen1Connection
---- @field host string
---- @field info table|nil
---- @field config table
---- @field status table<string, table>
---- @field connected boolean
---- @field tlsPort nil Gen1 has no encrypted connection.
---- @field opts table
---- @field raw table|nil /status as last read.
---- @field settings table /settings as last read.
---- @field shelly table /shelly as last read.
---- @field onRefused fun()|nil Called when /shelly gives no Gen1 answer, so the device's generation is asked again.
---- @field knownHost string|nil The address the device last answered at, whose /shelly and /settings are kept.
---- @field sleepy boolean Whether the device sleeps between reports, so one that doesn't answer is asleep.
---- @field pressExpected table<integer, integer> By input, the press count up to which an action URL told the presses, so
----   a read that counts them doesn't tell them again.
---- @field pressReadAt table<integer, number> By input, when a read last told a press, by C4:GetTime(), so the action
----   URL call for that same press, arriving after the read, doesn't tell it again.
---- @field reports integer Action calls that reported state, so a read sent before one isn't taken.
---- @field reads integer Readings of /status sent, so one answered after a later one isn't taken.
 
 --- Create a connection.
 --- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil, knownMac?: fun(): string|nil }
@@ -923,7 +934,7 @@ function Gen1Connection:useForCoiot()
   if peer and self.sleepy then
     -- A sleeping device is set while it is awake, and restarted then to take it.
     local mac = self.shelly.mac or (self.opts.knownMac and self.opts.knownMac())
-    persist:set(PENDING_PEER_KEY, { peer = peer, mac = macKey(mac) })
+    persist:set(PENDING_PEER_PERSIST_KEY, { peer = peer, mac = macKey(mac) })
     if self.connected then
       self:_wokeForCoiot()
     else
@@ -950,7 +961,7 @@ end
 --- A sleeping device woke: set the CoIoT peer the installer asked for and restart it so it takes it, and listen for a
 --- peer at this controller set before.
 function Gen1Connection:_wokeForCoiot()
-  local pending = persist:get(PENDING_PEER_KEY)
+  local pending = persist:get(PENDING_PEER_PERSIST_KEY)
   if type(pending) ~= "table" or pending.mac == "" or pending.mac ~= macKey(self.shelly.mac) then
     -- Asked for another device than the one that answers at this address now.
     pending = nil
@@ -971,7 +982,7 @@ function Gen1Connection:_wokeForCoiot()
     if not settings or generation ~= self.generation then
       return
     end
-    persist:delete(PENDING_PEER_KEY)
+    persist:delete(PENDING_PEER_PERSIST_KEY)
     log:print("This Shelly's CoIoT peer is now %s; restarting it to take it", peer)
     self:_showPeer(peer)
     self:_get("/reboot"):next(nil, function(err)
@@ -1054,9 +1065,15 @@ local function actionUrls(urls, url, key, fill)
   return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil
 end
 
+--- @class ShellyGen1ActionSet One action's URLs to set on the device.
+--- @field name string The action's name.
+--- @field index integer The action's index, as a channel's.
+--- @field urls table[] The URLs the action gets.
+--- @field own string The driver's URL among them.
+
 --- Whether a set's answer lists the driver's URL in the action. An answer without the actions is taken at its word.
 --- @param answer any The set's answer.
---- @param a table The action set: { name, index, own }.
+--- @param a ShellyGen1ActionSet
 --- @return boolean
 local function landed(answer, a)
   local actions = Select(answer, "actions")

@@ -207,7 +207,7 @@ local driver = {}
 --- @param method string
 --- @param params table|nil
 --- @param secret boolean|nil Whether the params hold a secret, such as a BLU device's key.
---- @return table answer A promise of the device's answer.
+--- @return Deferred answer Resolves with the device's answer.
 local function call(method, params, secret)
   return driver.connection:call(method, params, secret)
 end
@@ -491,7 +491,7 @@ end)
 local coiot = Coiot:new()
 
 local callbacks = {
-  onStatus = function(text, connected)
+  onStatus = function(text, _connected)
     if text == Connection.STATUS.SLEEPING and driver.battery.failure then
       text = driver.battery.failure
     end
@@ -965,7 +965,7 @@ function OnServerStatusChanged(nPort, strStatus)
   driver.battery:serverStatus(tonumber(nPort), strStatus)
 end
 
-function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
+function OnServerConnectionStatusChanged(nHandle, _nPort, strStatus)
   driver.battery.listener:connection(nHandle, strStatus)
 end
 
@@ -1060,7 +1060,8 @@ local function scanForBlu()
   end
   if system.zigbee then
     log:print(
-      "This Shelly runs Zigbee, which turns off its Bluetooth gateway; turn Zigbee off in the Shelly app to add BLU devices"
+      "This Shelly runs Zigbee, which turns off its Bluetooth gateway; "
+        .. "turn Zigbee off in the Shelly app to add BLU devices"
     )
     return
   end
@@ -1300,8 +1301,7 @@ end
 
 --- Make this controller the Gen1 device's CoIoT peer. The device then stops multicasting CoIoT, so other systems
 --- reading it lose its pushed changes, and it takes the peer at its next restart.
-function EC.Gen1_Use_This_Controller_for_Updates()
-  log:trace("EC.Gen1_Use_This_Controller_for_Updates()")
+local function useControllerForCoiot()
   if persist:get(GEN_PERSIST_KEY) ~= 1 then
     log:print("Not setting a CoIoT peer: only a Gen1 Shelly has one")
     return
@@ -1310,7 +1310,8 @@ function EC.Gen1_Use_This_Controller_for_Updates()
     return
   end
   log:print(
-    "Making this controller the Shelly's CoIoT peer: it stops multicasting, so other systems reading it lose its pushed changes"
+    "Making this controller the Shelly's CoIoT peer: it stops multicasting, "
+      .. "so other systems reading it lose its pushed changes"
   )
   if not driver.connection.gen1:useForCoiot() then
     log:warn("Could not listen for CoIoT, so the Shelly's peer is left as it is")
@@ -1329,7 +1330,7 @@ function OPC.Device_Specific_Actions(propertyValue)
   elseif propertyValue == RESTART_ACTION then
     EC.Restart_Device()
   elseif propertyValue == COIOT_ACTION then
-    EC.Gen1_Use_This_Controller_for_Updates()
+    useControllerForCoiot()
   elseif propertyValue == DETACH_ACTION then
     if canAct("detaching the buttons") then
       lights:detach()
@@ -1500,7 +1501,6 @@ function OPC.Flood_Hold_Time(propertyValue)
 end
 
 --- The Press Virtual Button command's lists: the device's virtual buttons, and the presses.
-GCPL = GCPL or {}
 function GCPL.Press_Virtual_Button(paramName)
   if paramName == "Button" then
     return virtuals:buttonNames()

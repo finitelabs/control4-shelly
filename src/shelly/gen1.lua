@@ -285,9 +285,16 @@ local function rollerMode(settings)
   return settings.mode == "roller"
 end
 
+--- @class ShellyFirmwareOffer
+--- @field version string
+
+--- @class ShellyFirmwareOffers The firmware a device offers, each only when offered.
+--- @field stable ShellyFirmwareOffer|nil
+--- @field beta ShellyFirmwareOffer|nil
+
 --- What a Gen1 device's firmware offers, as Gen2's available_updates.
 --- @param update table|nil The update part of /status or /ota.
---- @return table available { stable = { version }, beta = { version } }, each only when offered.
+--- @return ShellyFirmwareOffers available
 function Gen1.updates(update)
   local out = {}
   if type(update) ~= "table" then
