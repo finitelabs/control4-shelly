@@ -23,7 +23,7 @@
     <properties>
       <!-- #ifdef DRIVERCENTRAL -->
       <property>
-        <name>Cloud Settings</name>
+        <name>Cloud</name>
         <type>LABEL</type>
         <default>Cloud Settings</default>
       </property>
@@ -44,7 +44,7 @@
       </property>
       <!-- #endif -->
       <property>
-        <name>Driver Settings</name>
+        <name>Driver</name>
         <type>LABEL</type>
         <default>Driver Settings</default>
       </property>
@@ -92,7 +92,7 @@
           <item>Disabled</item>
           <item>Enabled</item>
         </items>
-        <description>Sends memory and error reports to Finite Labs so we can fix driver problems.</description>
+        <description>Sends memory and error reports to Finite Labs.</description>
       </property>
       <!-- #endif -->
       <property>
