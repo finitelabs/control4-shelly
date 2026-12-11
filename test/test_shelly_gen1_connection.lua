@@ -487,12 +487,14 @@ do
   h.conn:coiot(coap(0xFF02, '{"G":[[0,1101,0]]}'), "192.0.2.21")
   T.eq("a new one reads", #h.requests, before + 2)
   h.answer(status(false))
+  T.eq("and is the device's", h.conn:coiot(coap(0xFF04, '{"G":[[0,1101,0]]}', 3), "192.0.2.21"), true)
+  T.eq("as is one that reads nothing", #h.requests, before + 2)
   h.conn:coiot("\80\30\255", "192.0.2.21")
-  h.conn:coiot("not coap", "192.0.2.21")
-  T.eq("what isn't CoAP reads nothing", #h.requests, before + 2)
+  T.eq("what isn't CoAP is not the device's", h.conn:coiot("not coap", "192.0.2.21"), false)
+  T.eq("and reads nothing", #h.requests, before + 2)
   before = before + 1
-  h.conn:coiot(coap(0xFF03, '{"G":[[0,1101,1]]}'), "192.0.2.99")
-  T.eq("another device's is not this one's", #h.requests, before + 1)
+  T.eq("another device's is not this one's", h.conn:coiot(coap(0xFF03, '{"G":[[0,1101,1]]}'), "192.0.2.99"), false)
+  T.eq("and reads nothing", #h.requests, before + 1)
 end
 
 T.section("CoIoT on a sleeping device: set at its next wake, restarted to take it, and its datagrams wake the driver")

@@ -868,13 +868,14 @@ end
 --- is the device's periodic report, and changes nothing.
 --- @param data string
 --- @param address string
+--- @return boolean heard Whether it is a report of this device's.
 function Gen1Connection:coiot(data, address)
   if address ~= self:_address() then
-    return
+    return false
   end
   local payload = Gen1.coapPayload(data)
   if not payload then
-    return
+    return false
   end
   if not self.connected then
     -- A sleeping device that sends to this controller says it woke; read it before it sleeps again.
@@ -883,7 +884,7 @@ function Gen1Connection:coiot(data, address)
       self.waking = true
       self:wake()
     end
-    return
+    return true
   end
   if self.opts.onHeard then
     self.opts.onHeard()
@@ -897,6 +898,7 @@ function Gen1Connection:coiot(data, address)
     self.coiotPayload = payload
     self:read()
   end
+  return true
 end
 
 --- What the device's CoIoT peer is, for the installer: multicast when it has none, as the device then multicasts.

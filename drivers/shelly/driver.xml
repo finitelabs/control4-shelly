@@ -171,6 +171,12 @@
         <description>The controller port a battery Shelly calls; change it only on a clash.</description>
       </property>
       <property>
+        <name>Last Heard</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
         <name>Encrypted Connection</name>
         <type>STRING</type>
         <default/>
