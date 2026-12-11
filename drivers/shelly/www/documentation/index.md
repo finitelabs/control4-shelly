@@ -789,7 +789,9 @@ anything that takes a contact sensor.
 ## Variables
 
 A Shelly has the variables below for the readings it gives. A variable changes
-only when its rounded value does.
+only when its rounded value does. While a sensor or meter has no reading, its
+variable keeps the last one; a variable is removed only when the Shelly no
+longer has that sensor or meter.
 
 ### Outputs and Inputs
 
@@ -820,6 +822,10 @@ only when its rounded value does.
 | `Illuminance`                     | NUMBER | The light level in lux.                                                                                  |
 | `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                                         |
 | `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                                 |
+| `Flood Detected`                  | BOOL   | Whether a flood sensor detects water now. A second sensor's is `Flood 2 Detected`.                       |
+| `Smoke Detected`                  | BOOL   | Whether a smoke sensor detects smoke now. A second sensor's is `Smoke 2 Detected`.                       |
+| `Motion Detected`                 | BOOL   | Whether a motion sensor detects motion now. A second sensor's is `Motion 2 Detected`.                    |
+| `Door/Window Open`                | BOOL   | Whether a door or window sensor is open. A second sensor's is `Door/Window 2 Open`.                      |
 | `Smoke Muted`                     | BOOL   | Whether a smoke sensor's alarm is muted, on one that can be muted. A second sensor's is `Smoke 2 Muted`. |
 | `Battery`                         | NUMBER | The battery's charge in percent.                                                                         |
 | `Signal`                          | NUMBER | The Wi-Fi signal in dBm.                                                                                 |
@@ -854,7 +860,7 @@ only when its rounded value does.
 | Variable                       | Type   | Description                                                                       |
 | ------------------------------ | ------ | --------------------------------------------------------------------------------- |
 | `Gas Alarm`                    | STRING | A gas sensor's alarm: none, mild, heavy, test or unknown.                         |
-| `Gas Concentration`            | NUMBER | The gas concentration in ppm, while the device says it is valid.                  |
+| `Gas Concentration`            | NUMBER | The gas concentration in ppm.                                                     |
 | `Gas Sensor` / `Gas Self Test` | STRING | The gas sensor's state (warmup, normal or fault) and the result of its self-test. |
 | `Gas Valve`                    | STRING | The gas valve's state, such as opened, closed or not_connected.                   |
 

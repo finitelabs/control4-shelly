@@ -370,4 +370,22 @@ do
   T.eq("a button that never told them has none", eventOf("input:1:short_long"), nil)
 end
 
+T.section("a button event kept for its programming")
+do
+  local kept = Inputs:new()
+  kept:sync({ ["input:6"] = { id = 6, type = "button", combos = true } }, {})
+  local pressed, combo = eventOf("input:6:pressed").eventId, eventOf("input:6:short_long").eventId
+  programmed[pressed], programmed[combo] = true, true
+  kept:sync({ ["input:6"] = { id = 6, type = "switch" } }, {})
+  T.eq("stays when the input is no longer a button", Select(eventOf("input:6:pressed"), "eventId"), pressed)
+  T.eq("as its short then long press does", Select(eventOf("input:6:short_long"), "eventId"), combo)
+  programmed[pressed], programmed[combo] = nil, nil
+  kept:sync({ ["input:6"] = { id = 6, type = "switch" } }, {})
+  T.eq("and goes at the next sync once its programming is gone", eventOf("input:6:pressed"), nil)
+  T.eq("its short then long press too", eventOf("input:6:short_long"), nil)
+  kept:sync({ ["input:7"] = { id = 7, type = "button" } }, {})
+  kept:sync({ ["input:7"] = { id = 7, type = "button" } }, {})
+  T.truthy("while a button still there keeps its own", eventOf("input:7:pressed"))
+end
+
 T.finish()

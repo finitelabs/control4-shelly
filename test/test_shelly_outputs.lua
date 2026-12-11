@@ -280,5 +280,9 @@ T.eq("the one without is gone", eventOf("switch:1:off"), nil)
 T.eq("its variable is gone", Variables["Output 2 State"], nil)
 T.eq("no longer a command target", outputs:byNumber(2), nil)
 T.eq("switch:0 kept", binding("switch:0").bindingId, b0.bindingId)
+programmed[onId] = nil
+outputs:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { output = false } })
+T.eq("a kept event goes at the next sync once its programming is gone", eventOf("switch:1:on"), nil)
+T.truthy("while an output still there keeps its own", eventOf("switch:0:on"))
 
 T.finish()

@@ -160,10 +160,16 @@ T.eq("named Flood", shim[f.bindingId].name, "Flood")
 T.eq("water shows as STATE_OPENED first", commandsTo(f.bindingId), "STATE_OPENED/NOTIFY")
 T.eq("the first sync fires nothing", #fired, 0)
 T.eq("Flood Detected named", Select(eventOf("flood:0:detected"), "name"), "Flood Detected")
+T.eq(
+  "and a Flood Detected variable says so from the first sync, for programming to test",
+  Variables["Flood Detected"],
+  "1"
+)
 sent = {}
 flood:changed("flood:0", { id = 0, alarm = false, mute = false })
 T.eq("dry is CLOSED", commandsTo(f.bindingId), "CLOSED/NOTIFY")
 T.truthy("and fires Flood Cleared", firedOnly("flood:0:cleared"))
+T.eq("with the variable false", Variables["Flood Detected"], "0")
 fired = {}
 flood:changed("flood:0", { id = 0, alarm = false, mute = true })
 T.eq("the same state fires nothing", #fired, 0)
@@ -194,9 +200,11 @@ do
   T.eq("Smoke Cleared named", Select(eventOf("smoke:0:cleared"), "name"), "Smoke Cleared")
   T.eq("the first sync fires nothing", #fired, 0)
   sent = {}
+  T.eq("Smoke Detected false in clear air", Variables["Smoke Detected"], "0")
   smoke:changed("smoke:0", { id = 0, alarm = true, mute = false })
   T.eq("smoke is OPENED", commandsTo(sm.bindingId), "OPENED/NOTIFY")
   T.truthy("and fires Smoke Detected", firedOnly("smoke:0:detected"))
+  T.eq("with the Smoke Detected variable true", Variables["Smoke Detected"], "1")
   fired = {}
   smoke:changed("smoke:0", { id = 0, alarm = true, mute = true })
   T.eq("a mute fires nothing", #fired, 0)
@@ -208,6 +216,13 @@ do
   smoke:sync({}, {})
   T.eq("a smoke sensor gone loses its contact", contact("smoke:0"), nil)
   T.eq("and its mute variable", Variables["Smoke Muted"], nil)
+  T.eq("and its state variable", Variables["Smoke Detected"], nil)
+  smoke:sync(
+    { ["smoke:0"] = { id = 0 }, ["smoke:1"] = { id = 1 } },
+    { ["smoke:0"] = { id = 0, alarm = false }, ["smoke:1"] = { id = 1, alarm = true } }
+  )
+  T.eq("a second smoke sensor's is numbered", Variables["Smoke 2 Detected"], "1")
+  smoke:sync({}, {})
 end
 
 T.section("a door or window contact and a motion sensor")
@@ -225,13 +240,16 @@ sent = {}
 dw:changed("window:0", { id = 0, open = true })
 T.eq("open is OPENED", commandsTo(door.bindingId), "OPENED/NOTIFY")
 T.truthy("and fires Door/Window Opened", firedOnly("window:0:opened"))
+T.eq("with a Door/Window Open variable true", Variables["Door/Window Open"], "1")
 local motion = Sensors:new()
 fired = {}
 motion:sync({ ["motion:0"] = { id = 0 } }, { ["motion:0"] = { id = 0, motion = false } })
 local moving = contact("motion:0")
 T.truthy("a contact for a motion sensor", moving)
+T.eq("Motion Detected false while still", Variables["Motion Detected"], "0")
 motion:changed("motion:0", { id = 0, motion = true })
 T.truthy("motion fires Motion Detected", firedOnly("motion:0:detected"))
+T.eq("with the Motion Detected variable true", Variables["Motion Detected"], "1")
 T.eq("named so", Select(eventOf("motion:0:detected"), "name"), "Motion Detected")
 
 T.section("presence zones")
@@ -271,6 +289,8 @@ presence:changed("illuminance:0", { id = 0, lux = 600, illumination = "bright" }
 T.eq("illuminance follows", Variables["Illuminance"], "600")
 
 T.section("illuminance without lux")
+-- Another device, with nothing kept from the one before.
+Sensors:new():sync({}, {})
 local dark = Sensors:new()
 dark:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "dark" } })
 T.eq("no variable when the device gives only words", Variables["Illuminance"], nil)
@@ -365,9 +385,9 @@ local probe = { ["temperature:100"] = { id = 100 } }
 unplugged:sync(probe, { ["temperature:100"] = { id = 100, tC = 21.5, tF = 70.7 } })
 local m100 = measurement("temperature:100")
 unplugged:changed("temperature:100", { id = 100, tC = NULL, tF = NULL, errors = { "read" } })
-T.eq("loses its Celsius variable", Variables["Temperature C"], nil)
-T.eq("and its Fahrenheit one", Variables["Temperature F"], nil)
-T.eq("and has no reading", unplugged.measurements["temperature:100"].value, nil)
+T.eq("keeps its Celsius variable, which programming may use", Variables["Temperature C"], "21.5")
+T.eq("and its Fahrenheit one", Variables["Temperature F"], "70.7")
+T.eq("but has no reading", unplugged.measurements["temperature:100"].value, nil)
 sent = {}
 RFP[m100.bindingId](m100.bindingId, "GET_VALUE", {})
 T.eq("so an ask gets no old reading", lastValueTo(m100.bindingId), nil)
@@ -375,9 +395,27 @@ now = now + 5000
 OBC[m100.bindingId](m100.bindingId, "TEMPERATURE_VALUE", 1)
 T.eq("nor does a bind", lastValueTo(m100.bindingId), nil)
 unplugged:sync(probe, { ["temperature:100"] = { id = 100, errors = { "read" } } })
-T.eq("a sync of a sensor that can't read shows nothing either", Variables["Temperature C"], nil)
+T.eq("a sync of a sensor that can't read keeps the variable too", Variables["Temperature C"], "21.5")
+T.eq("with still no reading to give", unplugged.measurements["temperature:100"].value, nil)
 unplugged:changed("temperature:100", { id = 100, tC = 22, tF = 71.6 })
 T.eq("a reading again shows", Variables["Temperature C"], "22")
+do
+  local dim = Sensors:new()
+  local lit = { ["illuminance:0"] = { id = 0 }, ["devicepower:0"] = { id = 0 } }
+  dim:sync(lit, {
+    ["illuminance:0"] = { id = 0, lux = 120, illumination = "bright" },
+    ["devicepower:0"] = { id = 0, battery = { V = 3, percent = 80 } },
+    wifi = { rssi = -55 },
+  })
+  dim:sync(lit, { ["illuminance:0"] = { id = 0 }, ["devicepower:0"] = { id = 0 }, wifi = {} })
+  T.eq("an illuminance sensor with no reading at a sync keeps its variable", Variables["Illuminance"], "120")
+  T.eq("and its light level", Variables["Illumination"], "Bright")
+  T.eq("as a battery with none keeps its own", Variables["Battery"], "80")
+  T.eq("and the signal", Variables["Signal"], "-55")
+  dim:sync({}, {})
+  T.eq("each goes with its component", Variables["Illuminance"], nil)
+  T.eq("the battery too", Variables["Battery"], nil)
+end
 
 T.section("a sensor that goes")
 local gone = Sensors:new()

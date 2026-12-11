@@ -372,9 +372,14 @@ function Inputs:sync(config, status)
     end
   end
   for eventKey, _ in pairs(Select(events:getEvents(), Inputs.EVENTS_NAMESPACE) or {}) do
-    local component, suffix = eventKey:match("^(input:%d+):(%a+)$")
+    local component, suffix = eventKey:match("^(input:%d+):([%a_]+)$")
     local item = component and self.readings[component]
-    if (suffix == "count" or suffix == "changed") and not (item and READINGS[item.type].event.key == suffix) then
+    if suffix == "count" or suffix == "changed" then
+      if not (item and READINGS[item.type].event.key == suffix) then
+        programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
+      end
+    elseif component and not buttons[component] then
+      -- A press event kept for its programming outlives its button link, so look again once it isn't a button.
       programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
     end
   end

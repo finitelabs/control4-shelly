@@ -2,6 +2,9 @@
 -- with no proxy of its own must say <combo>true</combo>: without it Director answers the add
 -- with an error and Composer shows the item with no properties.
 --
+-- And the Shelly driver's command lists against the driver's own: a command's choices are typed into driver.xml, so
+-- programming shows them without the driver running, and must be the ones the driver takes.
+--
 -- Run from the driver root:
 --   make test
 -- or:
@@ -40,6 +43,36 @@ for _, name in ipairs(DRIVERS) do
   else
     T.eq(name .. " has no proxy and is a combo driver", combo, "true")
   end
+end
+
+--- The items of a command's LIST param, as driver.xml types them.
+--- @param xml string
+--- @param command string
+--- @param param string
+--- @return string[]
+local function choices(xml, command, param)
+  local items = {}
+  local body = xml:match("<command>%s*<name>" .. command .. "</name>(.-)</command>") or ""
+  local list = body:match("<param>%s*<name>" .. param .. "</name>(.-)</param>") or ""
+  for item in list:gmatch("<item>(.-)</item>") do
+    items[#items + 1] = item
+  end
+  return items
+end
+
+T.section("a command's choices are the ones the driver takes")
+do
+  local xml = read(ROOT .. "/drivers/shelly/driver.xml")
+  local modes = {}
+  for i, known in ipairs(require("shelly.flood_settings").MODES) do
+    modes[i] = known.label
+  end
+  T.eq("Set Flood Alarm Mode lists every flood alarm mode", choices(xml, "Set Flood Alarm Mode", "Mode"), modes)
+  local presses = {}
+  for i, press in ipairs(require("shelly.virtuals").PRESSES) do
+    presses[i] = press.name
+  end
+  T.eq("Press Virtual Button lists every press", choices(xml, "Press Virtual Button", "Press"), presses)
 end
 
 T.finish()

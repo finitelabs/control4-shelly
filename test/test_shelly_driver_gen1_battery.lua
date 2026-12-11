@@ -280,7 +280,7 @@ do
     })
     T.eq("read while awake", Properties["Driver Status"], "Connected")
     T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
-    T.eq("which tells no reading", Variables["Temperature C"], nil)
+    T.eq("and its variable, as it last read", Variables["Temperature C"], "18")
     T.eq("the humidity still read", Variables["Humidity"], "58")
   end
 

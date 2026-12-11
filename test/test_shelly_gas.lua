@@ -124,7 +124,7 @@ T.eq("a fault fires Gas Sensor Fault", firedNames(), "fault")
 gas:changed("gas:0", reading("none", { sensor_state = "fault" }))
 T.eq("once", firedNames(), "")
 gas:changed("gas:0", { id = 0, alarm_state = "none", sensor_state = "normal" })
-T.eq("a concentration the device can't give goes", shown("Gas Concentration"), nil)
+T.truthy("a concentration the device can't give for now keeps its variable", shown("Gas Concentration"))
 
 T.section("the valve")
 gas:changed("valve:0", { id = 0, state = "closing" })

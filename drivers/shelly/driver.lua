@@ -203,12 +203,17 @@ local gRestartNeeded = false
 --- @type { connection: ShellyLink|nil, battery: ShellyBattery|nil }
 local driver = {}
 
---- Calls a method on the device.
+--- Calls a method on the device. A call made without a license is refused here.
 --- @param method string
 --- @param params table|nil
 --- @param secret boolean|nil Whether the params hold a secret, such as a BLU device's key.
 --- @return Deferred answer Resolves with the device's answer.
 local function call(method, params, secret)
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    return deferred.new():reject({ message = "no active license" })
+  end
+  --#endif
   return driver.connection:call(method, params, secret)
 end
 
@@ -228,18 +233,11 @@ local sensors = Sensors:new()
 local floodSettings = FloodSettings:new(call, isConnected)
 local blu = Blu:new(call, nil, function(key, status)
   driver.connection:apply("NotifyFullStatus", { [key] = status })
-end)
+end, isConnected)
 local bluList = BluList:new(blu)
 local meters = Meters:new()
 local gas = Gas:new()
-local virtuals = Virtuals:new(function(method, params)
-  --#ifdef DRIVERCENTRAL
-  if not drivercentral:licensed() then
-    return deferred.new():reject({ message = "no active license" })
-  end
-  --#endif
-  return driver.connection:call(method, params)
-end)
+local virtuals = Virtuals:new(call)
 local system = System:new(call, function()
   C4:FireEventByID(EVENT.FIRMWARE_UPDATE_AVAILABLE)
 end)
@@ -962,7 +960,16 @@ end
 
 function OPC.Webhook_Port(propertyValue)
   log:trace("OPC.Webhook_Port('%s')", propertyValue)
+  if not gInitialized then
+    return
+  end
   driver.battery:setPort(propertyValue)
+  --#ifdef DRIVERCENTRAL
+  -- The port is kept; it is listened on once the license is back.
+  if not drivercentral:licensed() then
+    driver.battery:stop()
+  end
+  --#endif
 end
 
 function OnServerStatusChanged(nPort, strStatus)
@@ -1425,7 +1432,7 @@ local function gasCall(doing, method)
     log:warn("Not %s: this Shelly has no gas sensor", doing)
     return
   end
-  driver.connection:call(method, { id = 0 }):next(nil, function(err)
+  call(method, { id = 0 }):next(nil, function(err)
     log:warn("Could not finish %s: %s", doing, tostring(Select(err, "message")))
   end)
 end
@@ -1463,7 +1470,7 @@ function EC.Mute_Smoke_Alarm()
   end
   table.sort(ids)
   for _, id in ipairs(ids) do
-    driver.connection:call("Smoke.Mute", { id = id }):next(nil, function(err)
+    call("Smoke.Mute", { id = id }):next(nil, function(err)
       log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
     end)
   end

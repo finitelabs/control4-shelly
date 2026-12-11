@@ -1,5 +1,5 @@
 -- Tests for src/shelly/meters.lua: a three-phase meter's and single-circuit meters' variables, kept by component key,
--- rounded, removed when the device stops giving a reading or a meter, and none for a component that isn't a meter.
+-- rounded, kept while the meter is there and removed with it, and none for a component that isn't a meter.
 --
 -- Run from the driver root:
 --   make test
@@ -101,9 +101,13 @@ T.eq("a meter not synced sets nothing", shown("Meter 2 Total Power"), nil)
 T.section("a reading the device stops giving")
 local noNeutral = em()
 noNeutral.n_current = nil
+local neutral = shown("Meter Neutral Current")
 meters:changed("em:0", noNeutral)
-T.eq("is removed", shown("Meter Neutral Current"), nil)
-T.eq("while the others stay", shown("Meter Total Power"), "750.1")
+T.truthy("had a variable", neutral)
+T.eq("keeps it, which programming may use", shown("Meter Neutral Current"), neutral)
+meters:sync({}, { ["em:0"] = noNeutral, ["emdata:0"] = emdata() })
+T.eq("at a sync too", shown("Meter Neutral Current"), neutral)
+T.eq("as the others stay", shown("Meter Total Power"), "750.1")
 
 T.section("a profile change to single circuits")
 meters:sync({}, {
@@ -150,8 +154,9 @@ do
   gen1:sync({}, { ["em1:0"] = channel })
   T.eq("reactive power", shown("Channel 1 Reactive Power"), "-85.2")
   T.eq("power", shown("Channel 1 Power"), "1520.4")
-  gen1:sync({}, { ["em1:0"] = em1(0, 5.0) })
-  T.eq("one that doesn't has none", shown("Channel 1 Reactive Power"), nil)
+  Meters:new():sync({}, { ["em1:1"] = em1(1, 5.0) })
+  T.eq("which goes with its channel", shown("Channel 1 Reactive Power"), nil)
+  T.eq("and one that doesn't report it has none", shown("Channel 2 Reactive Power"), nil)
 end
 
 T.section("an analog input's voltage")
@@ -162,7 +167,7 @@ do
   analog:changed("voltmeter:100", { id = 100, voltage = 3.3 })
   T.eq("a new reading", shown("Analog 1 Voltage"), "3.3")
   analog:changed("voltmeter:100", { id = 100 })
-  T.eq("one with no reading goes", shown("Analog 1 Voltage"), nil)
+  T.eq("one with no reading keeps its variable", shown("Analog 1 Voltage"), "3.3")
   analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 1 }, ["voltmeter:101"] = { id = 101, voltage = 2 } })
   T.eq("the second is 2", shown("Analog 2 Voltage"), "2")
   Meters:new():sync({}, {})
