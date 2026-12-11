@@ -133,6 +133,8 @@ class Device:
         self.webhook_log = []
         # The calls BluTrv.Call passed to a TRV, in order.
         self.trv_calls = []
+        # Each BLU device's key, by component key. A Shelly takes a key and never gives it back.
+        self.bthome_keys = {}
         self.travel_s = float(profile.get("cover_travel_s", 0))
         self.runs = {}
         self.components = {}
@@ -286,6 +288,9 @@ class Device:
             raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config'!")
         if key.startswith("flood:"):
             check_flood_config(cfg)
+        if key.startswith("bthomedevice:") and "key" in cfg:
+            cfg = dict(cfg)
+            self.bthome_keys[key] = cfg.pop("key")
         self.components[key]["config"] = components.deep_merge(self.components[key]["config"], cfg)
         if key.startswith("bthomedevice:"):
             self._bthome_keyed(key)
@@ -841,31 +846,25 @@ class Device:
         nearby = self._nearby(cfg.get("addr") or "") or {}
         if not nearby.get("encrypted"):
             return True
-        have, want = cfg.get("key"), nearby.get("key")
+        have, want = self.bthome_keys.get(key), nearby.get("key")
         return isinstance(have, str) and isinstance(want, str) and have.lower() == want.lower()
 
     def _bthome_keyed(self, key):
-        """Make a device's status say whether the Shelly has a key for it and whether it can read it.
+        """Make a device's status say whether the Shelly has a key for it, and whether it can't read it.
 
-        Seen on a 2PM Gen4, for a BLU Button Tough that encrypts its reports, added with no key:
+        Seen on a 2PM Gen4 (2.2.1), for a BLU Button Tough that encrypts its reports. Added with no key:
         BTHome.AddDevice accepts it; its status has rssi and "key": false, lists "errors":
         ["key_missing_or_bad"], and has no battery and no packet_id; BTHomeDevice.GetKnownObjects lists no
-        objects. A device that doesn't encrypt has "key": false and no errors.
+        objects. Given its key with BTHomeDevice.SetConfig: the Shelly says config_changed and "key": true at
+        once, and the error goes with the device's next report (blu_report), which brings the battery and packet
+        id. The key is in no config afterwards: BTHomeDevice.GetConfig and Shelly.GetComponents have addr, id,
+        meta and name. A device that doesn't encrypt has "key": false and no errors.
 
-        Not seen on a device, and assumed here: that "key" turns true once BTHomeDevice.SetConfig sets one; that
-        the right key clears the error and brings the battery, packet id and known objects at once, rather than
-        at the device's next report; that a wrong key leaves the same error as none; and that a change to
-        "errors" is sent in NotifyStatus like any other.
+        Not seen on a device, and assumed here: that a wrong key leaves the same error as none, and that taking
+        the key away brings the error back at once.
         """
-        cfg = self.components[key]["config"]
-        status = self.components[key]["status"]
-        patch = {"key": bool(cfg.get("key"))}
-        if self._bthome_readable(key):
-            patch["errors"] = None
-            if "packet_id" not in status:
-                nearby = self._nearby(cfg.get("addr") or "") or {}
-                patch.update({"battery": nearby.get("battery", 100), "packet_id": 0})
-        else:
+        patch = {"key": bool(self.bthome_keys.get(key))}
+        if not self._bthome_readable(key):
             patch.update({"errors": [KEY_ERROR], "battery": None, "packet_id": None})
         self.set_status(key, patch)
 
@@ -904,10 +903,11 @@ class Device:
         self.components[key] = components.make(
             key,
             {
-                "config": {"addr": addr, "name": cfg.get("name"), "key": cfg.get("key")},
+                "config": {"addr": addr, "name": cfg.get("name")},
                 "status": {"rssi": (self._nearby(addr) or {}).get("rssi", -60), "packet_id": 0},
             },
         )
+        self.bthome_keys[key] = cfg.get("key")
         self._bthome_keyed(key)
         self.config_changed(key)
         return {"added": key}
@@ -917,6 +917,7 @@ class Device:
         key = self.need(params, "bthomedevice")
         addr = self.components[key]["config"]["addr"].lower()
         del self.components[key]
+        self.bthome_keys.pop(key, None)
         for k in [k for k in self.components if k.startswith("bthomesensor:")]:
             if (self.components[k]["config"].get("addr") or "").lower() == addr:
                 del self.components[k]
@@ -926,14 +927,19 @@ class Device:
     def blu_report(self, key, event=None, idx=0, **status):
         """A BLU device's next packet: its status names the packet first, then any press or turn it carries,
         which names none, as Shelly's pages show them. One the Shelly can't read changes only when it was heard
-        and its signal, with no packet id, reading or press: assumed, not seen on a device."""
+        and its signal, with no packet id, reading or press, as seen on a device; the first one it reads after
+        it was given the key takes the error away and brings the battery."""
         if not self._bthome_readable(key):
             heard = {"last_updated_ts": int(self.wall())}
             if "rssi" in status:
                 heard["rssi"] = status["rssi"]
             self.set_status(key, heard)
             return None
-        packet = (self.components[key]["status"].get("packet_id", 0) + 1) % 256
+        had = self.components[key]["status"]
+        if had.get("errors"):
+            nearby = self._nearby(self.components[key]["config"].get("addr") or "") or {}
+            status = {"errors": None, "battery": nearby.get("battery", 100), **status}
+        packet = ((had.get("packet_id") or 0) + 1) % 256
         self.set_status(key, {"packet_id": packet, **status})
         if event:
             self.emit_event(key, event, {"idx": idx, "channel": 0})

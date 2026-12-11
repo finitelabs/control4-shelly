@@ -46,7 +46,8 @@ async def test_add_device_creates_a_component_and_says_config_changed(mock, rpc)
     (changed,) = await events_of(r, 1)
     assert changed["component"] == "sys" and changed["event"] == "config_changed"
     cfg = (await r.call("Shelly.GetConfig"))["result"]["bthomedevice:202"]
-    assert cfg["addr"] == ENCRYPTED and cfg["name"] == "Cellar" and cfg["key"] == ITS_KEY
+    assert cfg["addr"] == ENCRYPTED and cfg["name"] == "Cellar"
+    assert "key" not in cfg
     status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
     assert status["rssi"] == -74
     assert status["key"] is True and "errors" not in status
@@ -90,11 +91,34 @@ async def test_the_right_key_makes_its_readings_appear(mock, rpc):
     reply = await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY.upper()}})
     assert reply["result"] == {"restart_required": False}
     (told,) = await status_notes(r, "bthomedevice:202")
-    assert told == {"key": True, "errors": None, "battery": 81, "packet_id": 0}
+    assert told == {"key": True}
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and status["errors"] == [KEY_ERROR]
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202", "status": {"rssi": -50}})
+    (told,) = await status_notes(r, "bthomedevice:202")
+    assert told == {"packet_id": 1, "errors": None, "battery": 81, "rssi": -50}
     status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
     assert "errors" not in status and status["battery"] == 81
     known = (await r.call("BTHomeDevice.GetKnownObjects", {"id": 202}))["result"]
     assert known["objects"] == [{"obj_id": 69, "idx": 0, "component": None}]
+
+
+async def test_a_key_the_shelly_took_is_in_no_config(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED}})
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY}})
+    cfg = (await r.call("BTHomeDevice.GetConfig", {"id": 202}))["result"]
+    assert sorted(cfg) == ["addr", "id", "meta", "name"]
+    listed = (
+        await r.call(
+            "Shelly.GetComponents",
+            {"keys": ["bthomedevice:202"], "include": ["config", "status"]},
+        )
+    )["result"]["components"]
+    (device,) = listed
+    assert "key" not in device["config"] and device["status"]["key"] is True
+    assert ITS_KEY not in str(await r.call("Shelly.GetConfig"))
 
 
 async def test_a_wrong_key_leaves_it_unreadable_and_no_key_takes_it_away(mock, rpc):

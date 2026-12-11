@@ -245,7 +245,7 @@ def _presencezone(i):
 
 
 def _bthomedevice(i):
-    config = {"id": i, "addr": None, "name": None, "key": None, "meta": None}
+    config = {"id": i, "addr": None, "name": None, "meta": None}
     status = {
         "id": i,
         "rssi": -60,
