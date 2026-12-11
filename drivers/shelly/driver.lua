@@ -700,6 +700,11 @@ local function start()
     return
   end
   --#endif
+  driver.battery:watch()
+  if driver.battery.battery and persist:get(GEN_PERSIST_KEY) == 1 then
+    -- A sleeping Gen1 device set to send CoIoT here does so at each wake, which tells the driver it woke.
+    coiot:peer()
+  end
   connectDevice()
   if ipAddress() == "" then
     search()

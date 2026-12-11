@@ -12,6 +12,7 @@ local MAX_REQUEST_BYTES = 4096
 --- @class ShellyListener
 --- @field port integer The port the webhooks should call, 0 when there is none.
 --- @field ports table<integer, boolean> Every port it listens on.
+--- @field online table<integer, boolean> The ports the controller said listen.
 --- @field buffers table<integer, string> Bytes so far per client.
 --- @field opts table { allowed: fun(params: table<string, string>): boolean, onRequest: fun(path: string, params: table<string, string>, address: string): boolean, decodeQuery: fun(query: string): table }
 local Listener = {}
@@ -20,7 +21,7 @@ Listener.__index = Listener
 --- @param opts table { allowed, onRequest, decodeQuery }
 --- @return ShellyListener listener
 function Listener:new(opts)
-  return setmetatable({ opts = opts, port = 0, ports = {}, buffers = {} }, self)
+  return setmetatable({ opts = opts, port = 0, ports = {}, online = {}, buffers = {} }, self)
 end
 
 --- Listen on a port as well as any already open.
@@ -58,6 +59,7 @@ function Listener:close(port)
     return
   end
   self.ports[port] = nil
+  self.online[port] = nil
   if self.port == port then
     self.port = 0
   end
@@ -65,6 +67,29 @@ function Listener:close(port)
     C4:DestroyServer(port)
   end)
   log:info("Stopped listening on port %d", port)
+end
+
+--- The controller said a port listens.
+--- @param port integer
+--- @return boolean ours Whether the listener has the port open.
+function Listener:confirm(port)
+  if not self.ports[port] then
+    return false
+  end
+  self.online[port] = true
+  return true
+end
+
+--- @return integer[] ports The open ports the controller has yet to say listen, in order.
+function Listener:unconfirmed()
+  local ports = {}
+  for port in pairs(self.ports) do
+    if not self.online[port] then
+      ports[#ports + 1] = port
+    end
+  end
+  table.sort(ports)
+  return ports
 end
 
 --- Stop listening on every port.

@@ -23,6 +23,15 @@ local PORT_KEY = "ShellyWebhookPort"
 --- Persist key for the ports the device's webhooks may still call, until they are moved.
 local OLD_PORTS_KEY = "ShellyWebhookOldPorts"
 
+--- Persist key for the port to take back: the one the device's webhooks call while the driver listens on another.
+local RECLAIM_KEY = "ShellyWebhookCalledPort"
+
+--- Persist key for the port last put in the device's webhooks while they weren't all set yet.
+local GIVEN_KEY = "ShellyWebhookGivenPort"
+
+--- Persist key for whether this controller says when a server it opened listens.
+local CONFIRMS_KEY = "ShellyServerConfirms"
+
 --- Persist key for the driver's webhook key.
 local KEY_KEY = "ShellyWebhookSecret"
 -- Where the key was kept unencrypted, read once and moved.
@@ -50,7 +59,11 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
 --- @field failure string|nil What Driver Status shows while no port could be opened.
---- @field reclaim integer|nil The port the device calls, taken back once free after the driver started without it.
+--- @field reclaim integer|nil The port the device calls, taken back once free after the driver started without it; kept
+---   across restarts, as the device may sleep through several.
+--- @field reopened table<integer, boolean> Ports opened again because the controller never said they listen.
+--- @field given integer|nil The port last put in the device's webhooks, or tried to be, since they were last all set;
+---   kept across restarts, as some of them may call it.
 --- @field listener ShellyListener
 --- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
 --- @field opts table { connection, owner, controllerAddress: fun(): string, deviceAddress: fun(): string, follow: fun(address: string), onFailure: fun(text: string), onOther?: fun(path: string, params: table, address: string): boolean }
@@ -68,6 +81,7 @@ function Battery:new(opts)
     pending = false,
     requests = 0,
     busy = false,
+    reopened = {},
   }, self)
   instance.listener = Listener:new({
     decodeQuery = Wake.decodeQuery,
@@ -145,6 +159,36 @@ function Battery:_setOldPorts(ports)
 end
 
 --- @private
+--- Hold the port to take back, or none, across restarts.
+--- @param port integer|nil
+function Battery:_setReclaim(port)
+  if port == self.reclaim then
+    return
+  end
+  self.reclaim = port
+  if port then
+    persist:set(RECLAIM_KEY, port)
+  else
+    persist:delete(RECLAIM_KEY)
+  end
+end
+
+--- @private
+--- Hold the port being put in the device's webhooks, or none, across restarts.
+--- @param port integer|nil
+function Battery:_setGiven(port)
+  if port == self.given then
+    return
+  end
+  self.given = port
+  if port then
+    persist:set(GIVEN_KEY, port)
+  else
+    persist:delete(GIVEN_KEY)
+  end
+end
+
+--- @private
 --- Keep a port among those the device's webhooks may still call, once.
 --- @param port integer
 function Battery:_keepOld(port)
@@ -190,9 +234,10 @@ function Battery:_listen(first)
       if previous ~= 0 and previous ~= port then
         old[#old + 1] = previous
         self:_request()
-      elseif previous == 0 and calling == first and port ~= first then
-        -- Taken back once free, so the device's reports needn't move.
-        self.reclaim = first
+      elseif previous == 0 and calling == first and port ~= first and not self.reclaim then
+        -- Taken back once free, so the device's reports needn't move. One already waited for is the port the device
+        -- calls; this one is only where the driver listened meanwhile.
+        self:_setReclaim(first)
         keepFirst = true
       end
       self:_setOldPorts(old)
@@ -233,18 +278,32 @@ function Battery:_apply(battery)
   SetPropertyVisible(PORT_PROPERTY, battery)
   if battery then
     UpdateProperty(PORT_PROPERTY, tostring(self:port()))
+    if self.reclaim and self.listener.port == 0 then
+      -- A restart before the port the device calls was taken back: it comes first again. Webhooks already moved to
+      -- the port used meanwhile still call that one.
+      self:_keepOld(self.reclaim)
+      if self.given and self.given ~= self.reclaim then
+        self:_keepOld(self.given)
+      end
+      self:_reclaim(self.reclaim)
+    end
     if self.listener.port ~= self:port() then
       self:_listen(self:port())
     end
     for _, port in ipairs(self:oldPorts()) do
-      self.listener:open(port)
+      if port ~= self.reclaim then
+        self.listener:open(port)
+      end
     end
+    self:_retryOld()
   else
     self.failure = nil
     if not self.serving then
       self.listener:stop()
     end
     self:_setOldPorts({})
+    self:_setReclaim(nil)
+    self:_setGiven(nil)
   end
 end
 
@@ -269,7 +328,17 @@ end
 
 --- Pick up what the driver knew before a restart.
 function Battery:restore()
+  self.reclaim = tonumber(persist:get(RECLAIM_KEY))
+  self.given = tonumber(persist:get(GIVEN_KEY))
   self:_apply(persist:get(BATTERY_KEY, false) == true)
+end
+
+--- Look again, once the driver has started, for a port the device may call that isn't open: a timer set while the
+--- driver loads may never run.
+function Battery:watch()
+  if self.battery then
+    self:_retryOld()
+  end
 end
 
 --- The device synced: tell whether it sleeps, and set its webhooks while it is awake.
@@ -302,6 +371,7 @@ function Battery:setUp()
     return
   end
   self.busy = true
+  self:_setGiven(self.listener.port)
   local asked = self.requests
   local conn = self.connection
   local function done(ok)
@@ -311,7 +381,8 @@ function Battery:setUp()
     end
     if self.requests == asked then
       self.pending = false
-      self.reclaim = nil
+      self:_setGiven(nil)
+      self:_setReclaim(nil)
       for _, port in ipairs(self:oldPorts()) do
         if port ~= self.listener.port then
           self.listener:close(port)
@@ -433,7 +504,7 @@ function Battery:setPort(value)
   end
   persist:set(PORT_KEY, port)
   -- The installer's port wins over one the driver was waiting to take back.
-  self.reclaim = nil
+  self:_setReclaim(nil)
   if self.battery then
     self:_listen(port)
     self:_request()
@@ -445,7 +516,13 @@ end
 --- @param port integer
 --- @param status string ONLINE, or why not.
 function Battery:serverStatus(port, status)
-  if status == "ONLINE" or not self.battery or not self.listener.ports[port] then
+  if status == "ONLINE" then
+    if self.listener:confirm(port) and persist:get(CONFIRMS_KEY) ~= true then
+      persist:set(CONFIRMS_KEY, true)
+    end
+    return
+  end
+  if not self.battery or not self.listener.ports[port] then
     return
   end
   log:warn("Stopped listening on port %d for the Shelly's webhooks: %s", port, tostring(status))
@@ -456,7 +533,7 @@ function Battery:serverStatus(port, status)
     local calling = self.reclaim or tonumber(persist:get(PORT_KEY))
     local moved = self:_listen(port + 1)
     if port == calling then
-      self.reclaim = port
+      self:_setReclaim(port)
       -- Until its webhooks move, the device calls this port, so it is tried again.
       self:_keepOld(port)
     end
@@ -468,8 +545,9 @@ function Battery:serverStatus(port, status)
 end
 
 --- @private
---- Make the port the device calls the driver's again, once it is free, keeping the one used meanwhile open until the
---- device's reports are set again.
+--- Make the port the device calls the driver's again, once it is free. The one used meanwhile closes, unless the
+--- device's webhooks were being moved to it: then it stays open until they are all set again. A port kept though the
+--- device never called it would be held at the next restart, and push the driver further from its own.
 --- @param port integer
 --- @return boolean ok
 function Battery:_reclaim(port)
@@ -477,7 +555,7 @@ function Battery:_reclaim(port)
   if not self.listener:start(port) then
     return false
   end
-  self.reclaim = nil
+  self:_setReclaim(nil)
   local old = {}
   for _, p in ipairs(self:oldPorts()) do
     if p ~= port and p ~= meanwhile then
@@ -485,7 +563,11 @@ function Battery:_reclaim(port)
     end
   end
   if meanwhile ~= 0 and meanwhile ~= port then
-    old[#old + 1] = meanwhile
+    if self.given == meanwhile then
+      old[#old + 1] = meanwhile
+    else
+      self.listener:close(meanwhile)
+    end
   end
   self:_setOldPorts(old)
   persist:set(PORT_KEY, port)
@@ -497,27 +579,70 @@ function Battery:_reclaim(port)
 end
 
 --- @private
---- Listen again, a while from now, on each port the device's webhooks may still call that isn't open.
+--- Close each port the controller never said listens, once, to be opened again at the next try: the driver took it as
+--- open, and nothing else tells that it isn't. Only on a controller known to say so.
+--- @return table<integer, boolean> closed The ports closed now.
+function Battery:_closeUnsure()
+  local closed = {}
+  if persist:get(CONFIRMS_KEY) ~= true then
+    return closed
+  end
+  for _, port in ipairs(self.listener:unconfirmed()) do
+    if not self.reopened[port] then
+      self.reopened[port] = true
+      log:warn("The controller never said port %d listens; opening it again", port)
+      self:_keepOld(port)
+      self.listener:close(port)
+      closed[port] = true
+    end
+  end
+  return closed
+end
+
+--- @private
+--- Whether a port is open that the controller has yet to say listens, and that wasn't opened again already.
+--- @return boolean
+function Battery:_unsure()
+  if persist:get(CONFIRMS_KEY) ~= true then
+    return false
+  end
+  for _, port in ipairs(self.listener:unconfirmed()) do
+    if not self.reopened[port] then
+      return true
+    end
+  end
+  return false
+end
+
+--- @private
+--- Listen again, a while from now, on each port the device's webhooks may still call that isn't open, and look
+--- again at each the controller has yet to say listens.
 function Battery:_retryOld()
   SetTimer(RETRY_TIMER, RETRY_S * ONE_SECOND, function()
     if not self.battery then
       return
     end
-    local closed = false
+    local justClosed = self:_closeUnsure()
+    local again = next(justClosed) ~= nil
+    -- The driver's own port first: with none open, it is the one to become the driver's again.
+    local ports, own = {}, self:port()
     for _, port in ipairs(self:oldPorts()) do
-      if not self.listener.ports[port] then
+      table.insert(ports, port == own and 1 or #ports + 1, port)
+    end
+    for _, port in ipairs(ports) do
+      if not self.listener.ports[port] and not justClosed[port] then
         local open
         if port == self.reclaim then
           open = self:_reclaim(port)
-        elseif self.listener.port == 0 then
+        elseif self.listener.port == 0 and port == own then
           open = self:_listen(port) and self.listener.port == port
         else
           open = self.listener:open(port)
         end
-        closed = closed or not open
+        again = again or not open
       end
     end
-    if closed then
+    if again or self:_unsure() then
       self:_retryOld()
     end
   end)
@@ -526,7 +651,6 @@ end
 --- Stop listening.
 function Battery:stop()
   CancelTimer(RETRY_TIMER)
-  self.reclaim = nil
   self.listener:stop()
 end
 
