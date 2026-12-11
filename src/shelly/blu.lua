@@ -58,6 +58,7 @@ require("lib.utils")
 --- @field host integer This driver's device id.
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
+--- @field waits table<string, table> By device address, what each wait on a key given started from; kept.
 --- @field scanning boolean Whether a scan runs.
 --- @field scanId integer|nil Which scan was asked for last.
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
@@ -84,6 +85,8 @@ local SCAN_TIMER = "ShellyBluScan"
 
 --- The addresses of the devices this driver added to the Shelly, the only ones it makes sensors for.
 local ADDED_KEY = "ShellyBluAdded"
+--- Where the waits on keys given are kept, by device address, so a restart of the driver doesn't end them.
+local WAITS_KEY = "ShellyBluKeyWaits"
 
 --- How long before a press its status's packet id may come and still be the press's own. A Shelly can send the status
 --- after the event too; that press goes without one, and the Shelly BLU tells it from another Shelly's by time.
@@ -223,6 +226,8 @@ function Blu:new(call, host, replace)
   instance.adding = {}
   local added = persist:get(ADDED_KEY)
   instance.added = type(added) == "table" and added or {}
+  local waits = persist:get(WAITS_KEY)
+  instance.waits = type(waits) == "table" and waits or {}
   instance.busyUntil = nil
   return instance
 end
@@ -381,6 +386,29 @@ function Blu:refused(body)
   return true
 end
 
+--- Keep what a device's wait on a key started from while the wait is open, and drop it once it isn't. Without it a
+--- driver restarted before the device's next report would take the error from before a key that fits for the
+--- key's.
+--- @param device BluHosted
+function Blu:_keepWait(device)
+  local base = device.keyCheck == "waiting" and device.keyBase or nil
+  if self.waits[device.addr] ~= base then
+    self.waits[device.addr] = base
+    persist:set(WAITS_KEY, self.waits)
+  end
+end
+
+--- Take what a device's status says of its key (takeKeyState), and keep or drop its wait to match.
+--- @param device BluHosted
+--- @param status table|nil
+--- @param whole boolean|nil
+--- @return boolean changed
+function Blu:_keyState(device, status, whole)
+  local changed = takeKeyState(device, status, whole)
+  self:_keepWait(device)
+  return changed
+end
+
 --- Read a device's status whole, and tell its Shelly BLU when what it says of the device's key changed. A report
 --- from the Shelly lists only what changed, and an error that went isn't listed, so a device the Shelly couldn't read
 --- is read this way.
@@ -413,7 +441,7 @@ function Blu:_readStatus(device)
     end
     local couldnt = device.unreadable
     local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
-    local changed = takeKeyState(device, status)
+    local changed = self:_keyState(device, status)
     if changed or (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) then
       device.rssi = rssi or device.rssi
       device.battery = battery or device.battery
@@ -463,6 +491,7 @@ function Blu:_setKey(device, key, ask)
         device.keyCheck = check
         self:_tell(device)
       end
+      self:_keepWait(device)
     end
     return nil
   end)
@@ -486,6 +515,7 @@ function Blu:key(body)
       local was = device.keyCheck
       device.keyAsk = (device.keyAsk or 0) + 1
       device.keyCheck, device.keyBase = key and "waiting" or nil, nil
+      self:_keepWait(device)
       if device.keyCheck ~= was then
         self:_tell(device)
       end
@@ -497,6 +527,7 @@ function Blu:key(body)
       local function give(base)
         if self.devices[device.key] == device and device.keyAsk == ask then
           device.keyBase = base
+          self:_keepWait(device)
           self:_setKey(device, key, ask)
         end
         return nil
@@ -633,6 +664,15 @@ function Blu:sync(config, status)
       self:_send(device, Protocol.GONE, {})
     end
   end
+  local waiting = false
+  for addr in pairs(self.waits) do
+    if not byAddr[addr] then
+      self.waits[addr], waiting = nil, true
+    end
+  end
+  if waiting then
+    persist:set(WAITS_KEY, self.waits)
+  end
   for addr in pairs(bindings:getDynamicBindings(Blu.NAMESPACE)) do
     if not byAddr[addr] then
       bindings:deleteBinding(Blu.NAMESPACE, addr)
@@ -646,7 +686,11 @@ function Blu:sync(config, status)
     -- A packet read at a sync isn't a press's: none is sent until the next.
     device.packet = tointeger(Select(s, "packet_id"))
     device.packetAt = nil
-    takeKeyState(device, s, true)
+    if device.keyCheck == nil and self.waits[device.addr] and Select(s, "key") ~= false then
+      -- A wait a restart of the driver cut short: what the Shelly says now is judged as it would have been.
+      device.keyCheck, device.keyBase = "waiting", self.waits[device.addr]
+    end
+    self:_keyState(device, s, true)
     self:_connect(device)
     self:_adopt(device)
     self:_tell(device)
@@ -691,7 +735,7 @@ function Blu:changed(key, status)
       return
     end
     local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
-    local told = takeKeyState(device, status)
+    local told = self:_keyState(device, status)
     if (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) or told then
       device.rssi = rssi or device.rssi
       device.battery = battery or device.battery

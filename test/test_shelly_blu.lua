@@ -682,6 +682,7 @@ local function settle(status)
   local device = keys.devices["bthomedevice:240"]
   if device then
     device.keyCheck, device.keyBase = nil, nil
+    keys:_keepWait(device)
   end
   answers["BTHomeDevice.SetConfig"], answers["BTHomeDevice.GetStatus"] = HOLD, HOLD
   keys:sync(keyConfig, { ["bthomedevice:240"] = status })
@@ -887,6 +888,78 @@ release("BTHomeDevice.GetStatus", at(2200, 95))
 T.eq("the older read isn't", lastState().battery, 70)
 T.eq("nor does it take the place of the status held", taken, 0)
 keys.replace = nil
+
+T.section("a key's wait over a restart of the driver")
+-- The Shelly has the key, and still shows the error from the report before it.
+local keylessAt100 = { id = 240, rssi = -53, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 100 }
+local staleAt100 = { id = 240, rssi = -53, key = true, errors = { "key_missing_or_bad" }, last_updated_ts = 100 }
+local function giveOverStale()
+  settle(keylessAt100)
+  keys:key({ addr = KEYED, key = SECRET })
+  release("BTHomeDevice.GetStatus", keylessAt100)
+  release("BTHomeDevice.SetConfig", OK)
+  release("BTHomeDevice.GetStatus", staleAt100)
+end
+--- A driver started anew, which reads the Shelly as it is.
+local function restarted(status)
+  local again = Blu:new(call, 555)
+  told = {}
+  again:sync(keyConfig, { ["bthomedevice:240"] = status })
+  return again
+end
+giveOverStale()
+T.eq("a key given over an old error is waited on", lastState().keyCheck, "waiting")
+local again = restarted(staleAt100)
+T.eq("and still is by a driver restarted before the device's next report", lastState().keyCheck, "waiting")
+T.eq("with the error from before the key not taken for the key's", lastState().unreadable, true)
+answers["BTHomeDevice.GetStatus"] = at(110, 5)
+again:changed("bthomedevice:240", { id = 240, key = true, errors = { "key_missing_or_bad" }, last_updated_ts = 110 })
+T.eq("the next report, which the Shelly reads, settles it: the key fits", lastState().keyCheck, "fits")
+restarted(staleAt100)
+T.eq("a wait that settled isn't taken up at a later restart, which follows the Shelly", lastState().keyCheck, "wrong")
+
+giveOverStale()
+again = restarted(staleAt100)
+answers["BTHomeDevice.GetStatus"] = failsAt(110)
+again:changed("bthomedevice:240", { id = 240, key = true, errors = { "decrypt_failed" }, last_updated_ts = 110 })
+T.eq("a next report the Shelly can't read settles it too: wrong", lastState().keyCheck, "wrong")
+
+giveOverStale()
+restarted(failsAt(110))
+T.eq("as does a report that came while the driver was down", lastState().keyCheck, "wrong")
+giveOverStale()
+restarted(at(110, 5))
+T.eq("read or not", lastState().keyCheck, "fits")
+
+giveOverStale()
+keys:key({ addr = KEYED })
+restarted(staleAt100)
+T.eq("a key forgotten ends its wait at once, for a restarted driver too", lastState().keyCheck, "wrong")
+
+settle(keylessAt100)
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.GetStatus", keylessAt100)
+restarted(staleAt100)
+T.eq("a wait is kept from when the Shelly is given the key", lastState().keyCheck, "waiting")
+release("BTHomeDevice.SetConfig", { code = -103, message = "Invalid key" })
+restarted(staleAt100)
+T.eq("and not once the Shelly refuses the key", lastState().keyCheck, "wrong")
+
+giveOverStale()
+keys:sync({}, {})
+restarted(staleAt100)
+T.eq("nor once the device is gone from the Shelly", lastState().keyCheck, "wrong")
+keys:sync(keyConfig, { ["bthomedevice:240"] = staleAt100 })
+
+giveOverStale()
+restarted(keylessAt100)
+T.eq("a Shelly that has no key after all has none to wait on", lastState().keyCheck, nil)
+restarted(staleAt100)
+T.eq("which ends the wait", lastState().keyCheck, "wrong")
+
+settle(failsAt(120))
+restarted(failsAt(120))
+T.eq("a wrong key in place, with no wait, is wrong after a restart", lastState().keyCheck, "wrong")
 
 settle(at(50, 1))
 T.eq(
