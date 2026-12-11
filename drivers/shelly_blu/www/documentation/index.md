@@ -142,8 +142,8 @@ Displays the current status of the driver.
 | `Online`                                                              | A Shelly that hosts the device can be reached.                                                                                  |
 | `Offline: no Shelly has the device`                                   | No Shelly that hosts the device can be reached, or no Shelly hosts it any more.                                                 |
 | `Encrypted: enter the device's key in BLU Key`                        | A Shelly hosts the device but can't read its reports. Type the device's key in [BLU Key](#blu-key).                             |
-| `Key entered: waiting for the device's next report`                   | The Shellys have the key, and the device hasn't reported since. Press a button on it, or open and close it.                     |
-| `Wrong key: BLU Key doesn't match the device`                         | A Shelly heard the device again and still can't read it. Read the key from the device again and type it in [BLU Key](#blu-key). |
+| `Key entered: waiting for the device's next report`                   | A Shelly has the key, and says whether it fits at the device's next report. Press a button on the device, or open and close it. |
+| `Wrong key: BLU Key doesn't match the device`                         | A Shelly can't read the device's reports with the key. Read the key from the device again and type it in [BLU Key](#blu-key).   |
 | `BLU Key must be 32 hex characters`                                   | What was typed in [BLU Key](#blu-key) isn't a key. The key held before is kept.                                                 |
 | `Looking for the device on every Shelly`                              | `Add to Shellys in Range` is running; see [Device Specific Actions](#device-specific-actions).                                  |
 | `Another Shelly BLU (name) is this device; remove this one`           | The named Shelly BLU already has this device, so this one acts on nothing. Delete this one.                                     |
@@ -228,9 +228,10 @@ security on is not the key.
 
 The driver gives the key to every Shelly that hosts the device, and to any that
 hosts it later. Until a Shelly has the key it can't read the device, so the
-battery and readings keep their last values and no press arrives. A Shelly reads
-the device from the device's next report after it takes the key. Emptying the
-property makes every Shelly forget the key.
+battery and readings keep their last values and no press arrives. A Shelly that
+takes the key says whether it fits at the device's next report, which
+[Driver Status](#driver-status-read-only) shows. Emptying the property makes
+every Shelly forget the key.
 
 Composer hides the key, and the driver never logs it. A value that isn't 32 hex
 characters changes nothing: the key held before stays, and

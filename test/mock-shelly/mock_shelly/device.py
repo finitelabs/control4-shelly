@@ -862,17 +862,22 @@ class Device:
         Seen on a 2PM Gen4 (2.2.1), for a BLU Button Tough that encrypts its reports. Added with no key:
         BTHome.AddDevice accepts it; once heard, its status has rssi and "key": false, lists "errors":
         ["key_missing_or_bad"], and has no battery and no packet_id; BTHomeDevice.GetKnownObjects lists no
-        objects. Given its key with BTHomeDevice.SetConfig: the Shelly says config_changed and "key": true at
-        once, and the error goes with the device's next report (blu_report), which brings the battery and packet
-        id. Given a key that doesn't fit: "key": true, and the next report brings "errors": ["decrypt_failed"],
-        with no battery and no packet_id, and moves last_updated_ts. The key is in no config afterwards:
-        BTHomeDevice.GetConfig and Shelly.GetComponents have addr, id, meta and name. A device that doesn't
-        encrypt has "key": false and no errors.
+        objects. Given a key with BTHomeDevice.SetConfig: config_changed and "key": true at once, and nothing
+        else in its status changes until the device's next report (blu_report); with a made-up key on a silent
+        device, nothing changed for 6 s. The key is in no config: BTHomeDevice.GetConfig and
+        Shelly.GetComponents have addr, id, meta and name. A device that doesn't encrypt has "key": false and no
+        errors. A real Shelly's NotifyStatus for a device also comes seconds after its status has the change;
+        here it comes at once.
 
         Not seen on a device, and assumed here: that a key taken away shows as "key": false at once and as
-        key_missing_or_bad at the next report. A device added here shows its error at once, not once heard.
+        key_missing_or_bad at the next report.
         """
         self.set_status(key, {"key": bool(self.bthome_keys.get(key))})
+
+    def _bthome_heard_now(self, key):
+        """A time heard later than the one the device's status has."""
+        had = self.components[key]["status"].get("last_updated_ts") or 0
+        return max(int(self.wall()), had + 1)
 
     def bthome_discover(self, params, source):
         """Reports each nearby device not yet added, then discovery_done, at once."""
@@ -915,8 +920,6 @@ class Device:
         )
         self.bthome_keys[key] = cfg.get("key")
         self._bthome_keyed(key)
-        if not self._bthome_readable(key):
-            self.set_status(key, self._bthome_unread(key))
         self.config_changed(key)
         return {"added": key}
 
@@ -934,24 +937,27 @@ class Device:
 
     def blu_report(self, key, event=None, idx=0, **status):
         """A BLU device's next packet: its status names the packet first, then any press or turn it carries,
-        which names none, as Shelly's pages show them. One the Shelly can't read changes only when it was heard
-        and its signal, with no packet id, reading or press, as seen on a device; the first one it reads after
-        it was given the key takes the error away and brings the battery."""
-        if not self._bthome_readable(key):
-            heard = {"last_updated_ts": int(self.wall())}
-            if "rssi" in status:
-                heard["rssi"] = status["rssi"]
-            unread = self._bthome_unread(key)
-            if self.components[key]["status"].get("errors") != unread["errors"]:
-                heard.update(unread)
-            self.set_status(key, heard)
-            return None
+        which names none, as Shelly's pages show them. The first one the Shelly can't read brings the error
+        ("decrypt_failed" with a key that doesn't fit), with no packet id, reading or press, and when it was
+        heard; later ones bring nothing at all, not even a new time heard. The first one it reads after that
+        takes the error away and brings the battery and packet id. All as seen on a device."""
         had = self.components[key]["status"]
+        if not self._bthome_readable(key):
+            unread = self._bthome_unread(key)
+            if had.get("errors") == unread["errors"]:
+                return None
+            unread["last_updated_ts"] = self._bthome_heard_now(key)
+            if "rssi" in status:
+                unread["rssi"] = status["rssi"]
+            self.set_status(key, unread)
+            return None
         if had.get("errors"):
             nearby = self._nearby(self.components[key]["config"].get("addr") or "") or {}
             status = {"errors": None, "battery": nearby.get("battery", 100), **status}
         packet = ((had.get("packet_id") or 0) + 1) % 256
-        self.set_status(key, {"packet_id": packet, **status})
+        self.set_status(
+            key, {"packet_id": packet, "last_updated_ts": self._bthome_heard_now(key), **status}
+        )
         if event:
             self.emit_event(key, event, {"idx": idx, "channel": 0})
         return packet
