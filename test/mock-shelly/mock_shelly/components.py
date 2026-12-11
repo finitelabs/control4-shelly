@@ -245,8 +245,15 @@ def _presencezone(i):
 
 
 def _bthomedevice(i):
-    config = {"id": i, "addr": None, "name": None, "key": None, "meta": None}
-    status = {"id": i, "rssi": -60, "battery": 100, "packet_id": 0, "last_updated_ts": 0}
+    config = {"id": i, "addr": None, "name": None, "meta": None}
+    status = {
+        "id": i,
+        "rssi": -60,
+        "battery": 100,
+        "packet_id": 0,
+        "last_updated_ts": 0,
+        "key": False,
+    }
     return config, status
 
 

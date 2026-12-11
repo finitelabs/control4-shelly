@@ -109,6 +109,13 @@
         <description>The BLU device's address, given by the Shelly driver this one is bound to.</description>
       </property>
       <property>
+        <name>BLU Key</name>
+        <type>STRING</type>
+        <default/>
+        <description>For a device that encrypts its reports: its key, 32 hex characters. Every Shelly that has the device is given it.</description>
+        <password>true</password>
+      </property>
+      <property>
         <name>Device Specific Actions</name>
         <type>DYNAMIC_LIST</type>
         <description>'Add to Shellys in Range' has every Shelly look for the device for 30 seconds and add it when it hears it, so each one reports it. Press a button on the device, or open and close it, while they look.</description>

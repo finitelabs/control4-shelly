@@ -1,7 +1,11 @@
-"""BLU devices through a Shelly host: discovery, adding and deleting, known objects, and a
-Shelly that can't host them."""
+"""BLU devices through a Shelly host: discovery, adding and deleting, known objects, a device
+that encrypts its reports with and without its key, and a Shelly that can't host them."""
 
-from mock_shelly.device import INVALID_ARGUMENT, NO_HANDLER
+from mock_shelly.device import INVALID_ARGUMENT, KEY_ERROR, NO_HANDLER, WRONG_KEY_ERROR
+
+# The i4-gen3 profile's device that encrypts its reports, and its made-up key.
+ENCRYPTED = "02:00:00:00:b0:04"
+ITS_KEY = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 
 
 async def events_of(r, count):
@@ -36,17 +40,140 @@ async def test_add_device_creates_a_component_and_says_config_changed(mock, rpc)
     r = await rpc(client)
     reply = await r.call(
         "BTHome.AddDevice",
-        {"config": {"addr": "02:00:00:00:B0:04", "name": "Cellar", "key": "00" * 16}},
+        {"config": {"addr": "02:00:00:00:B0:04", "name": "Cellar", "key": ITS_KEY}},
     )
     assert reply["result"] == {"added": "bthomedevice:202"}
     (changed,) = await events_of(r, 1)
     assert changed["component"] == "sys" and changed["event"] == "config_changed"
     cfg = (await r.call("Shelly.GetConfig"))["result"]["bthomedevice:202"]
-    assert (
-        cfg["addr"] == "02:00:00:00:b0:04" and cfg["name"] == "Cellar" and cfg["key"] == "00" * 16
-    )
+    assert cfg["addr"] == ENCRYPTED and cfg["name"] == "Cellar"
+    assert "key" not in cfg
     status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
     assert status["rssi"] == -74
+    assert status["key"] is True and "errors" not in status
+
+
+async def test_a_device_that_does_not_encrypt_has_no_key_and_no_error(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 200}))["result"]
+    assert status["key"] is False and "errors" not in status
+    assert status["battery"] == 100
+
+
+async def test_an_encrypted_device_is_added_without_its_key_and_cannot_be_read(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    reply = await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED, "name": "Cellar"}})
+    assert reply["result"] == {"added": "bthomedevice:202"}
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["rssi"] == -74
+    assert status["key"] is False and status["errors"] == [KEY_ERROR]
+    assert "battery" not in status and "packet_id" not in status
+    known = (await r.call("BTHomeDevice.GetKnownObjects", {"id": 202}))["result"]
+    assert known == {"id": 202, "objects": []}
+
+
+async def status_notes(r, key, count=1):
+    out = []
+    while len(out) < count:
+        note = await r.note()
+        if note["method"] == "NotifyStatus" and key in note["params"]:
+            out.append(note["params"][key])
+    return out
+
+
+async def test_the_right_key_makes_its_readings_appear(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED}})
+    await status_notes(r, "bthomedevice:202")
+    reply = await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY.upper()}})
+    assert reply["result"] == {"restart_required": False}
+    (told,) = await status_notes(r, "bthomedevice:202")
+    assert told == {"key": True}
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and status["errors"] == [KEY_ERROR]
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202", "status": {"rssi": -50}})
+    (told,) = await status_notes(r, "bthomedevice:202")
+    assert told == {"packet_id": 1, "errors": None, "battery": 81, "rssi": -50}
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert "errors" not in status and status["battery"] == 81
+    known = (await r.call("BTHomeDevice.GetKnownObjects", {"id": 202}))["result"]
+    assert known["objects"] == [{"obj_id": 69, "idx": 0, "component": None}]
+
+
+async def test_a_key_the_shelly_took_is_in_no_config(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED}})
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY}})
+    cfg = (await r.call("BTHomeDevice.GetConfig", {"id": 202}))["result"]
+    assert sorted(cfg) == ["addr", "id", "meta", "name"]
+    listed = (
+        await r.call(
+            "Shelly.GetComponents",
+            {"keys": ["bthomedevice:202"], "include": ["config", "status"]},
+        )
+    )["result"]["components"]
+    (device,) = listed
+    assert "key" not in device["config"] and device["status"]["key"] is True
+    assert ITS_KEY not in str(await r.call("Shelly.GetConfig"))
+
+
+async def test_a_wrong_key_fails_to_decrypt_at_the_next_report_and_no_key_is_missing(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED, "key": ITS_KEY}})
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": "00" * 16}})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and "errors" not in status
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202", "event": "single_push"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and status["errors"] == [WRONG_KEY_ERROR]
+    assert "battery" not in status and "packet_id" not in status
+    assert status["last_updated_ts"] > 0
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": None}})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is False and status["errors"] == [WRONG_KEY_ERROR]
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["errors"] == [KEY_ERROR]
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"name": "Cellar"}})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["errors"] == [KEY_ERROR]
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY}})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and status["errors"] == [KEY_ERROR]
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert "errors" not in status and status["packet_id"] == 1
+
+
+async def test_a_packet_the_shelly_cannot_read_names_no_packet_and_no_press(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    r = await rpc(client)
+    await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED}})
+    await events_of(r, 1)
+    await client.post(
+        "/_mock/blu",
+        json={"key": "bthomedevice:202", "event": "single_push", "status": {"rssi": -50}},
+    )
+    await client.post("/_mock/event", json={"key": "sys", "event": "marker"})
+    after = await events_of(r, 1)
+    assert [e["event"] for e in after] == ["marker"]
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["rssi"] == -50 and status["last_updated_ts"] > 0
+    assert "packet_id" not in status and "battery" not in status
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY}})
+    await client.post(
+        "/_mock/blu", json={"key": "bthomedevice:202", "event": "single_push", "idx": 0}
+    )
+    events = []
+    while not any(e["event"] == "single_push" for e in events):
+        events.extend(await events_of(r, 1))
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["packet_id"] == 1
 
 
 async def test_add_device_refuses_one_it_has(mock, rpc):

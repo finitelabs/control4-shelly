@@ -1,6 +1,7 @@
 --- Shelly BLU: one BLU (Bluetooth) device, such as a BLU Button or BLU Door/Window, keyed by its Bluetooth address.
 --- Every Shelly driver whose Shelly hosts the device reports it here (shelly.blu_protocol); what it shows is
---- shelly.blu_device's.
+--- shelly.blu_device's. For a device that encrypts its reports, BLU Key holds its key, which every Shelly that has the
+--- device is given.
 
 require("lib.utils")
 require("drivers-common-public.global.handlers")
@@ -31,6 +32,10 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- @type integer|nil
 local gDuplicateOf = nil
 
+--- The key of a device that encrypts its reports, and whether the last value typed there wasn't a key.
+local BLU_KEY = "BLU Key"
+local gKeyRefused = false
+
 local DEVICE_ACTIONS = "Device Specific Actions"
 local SELECT_OPTION = "(Select)"
 local SPREAD_ACTION = "Add to Shellys in Range"
@@ -59,6 +64,14 @@ local function showStatus()
       "Another Shelly BLU (%s) is this device; remove this one",
       C4:GetDeviceDisplayName(gDuplicateOf) or tostring(gDuplicateOf)
     )
+  elseif gKeyRefused then
+    status = "BLU Key must be 32 hex characters"
+  elseif device:keyNeed() == "needed" then
+    status = "Encrypted: enter the device's key in BLU Key"
+  elseif device:keyNeed() == "bad" then
+    status = "Wrong key: BLU Key doesn't match the device"
+  elseif device:keyNeed() == "waiting" then
+    status = "Key entered: waiting for the device's next report"
   elseif device:online() then
     status = "Online"
   else
@@ -74,6 +87,16 @@ device.onHost = function(_, rssi)
   UpdateProperty("Heard By", device:heardBy())
   UpdateProperty("Signal", rssi and string.format("%d dBm", round(rssi, 0)) or "")
 end
+
+--- Give one Shelly driver the device's key, or tell it there is none. Kept out of every log.
+--- @param host integer
+--- @param key string|nil
+local function sendKey(host, key)
+  if device.addr then
+    Protocol.send(host, Protocol.KEY, { addr = device.addr, key = key, device = tointeger(C4:GetDeviceID()) }, true)
+  end
+end
+device.onKey = sendKey
 
 --- Ask every Shelly driver for the device.
 local function askHosts()
@@ -299,6 +322,33 @@ function OPC.Log_Mode(propertyValue)
   OnPropertyChanged("Log Level")
 end
 
+--- The device's key, for one that encrypts its reports. Never logged. A value that isn't 32 hex characters changes
+--- nothing: the key held stays, and goes back in the property. A key goes to every Shelly driver each time it is
+--- typed, the same one too, so each Shelly that has the device takes it; an empty value has them forget it. At a
+--- start the key is only taken up, and a Shelly that lacks it is given it when it reports the device.
+OPC.suppressDebug[BLU_KEY] = true
+function OPC.BLU_Key(propertyValue)
+  log:trace("OPC.BLU_Key('%s')", not IsEmpty(propertyValue) and "****" or "")
+  local key = Protocol.keyOf(propertyValue)
+  gKeyRefused = key == nil and type(propertyValue) == "string" and propertyValue:match("%S") ~= nil
+  if gKeyRefused then
+    log:warn("BLU Key must be 32 hex characters, as the device's key is; kept what it was")
+    UpdateProperty(BLU_KEY, device.key or "")
+  elseif key ~= nil or device.key ~= nil then
+    device:setKey(key)
+    -- A duplicate tells no Shelly: the key is the other Shelly BLU's to give.
+    if gInitialized and not gDuplicateOf then
+      log:print(
+        key and "Giving the device's key to every Shelly that has it" or "Every Shelly forgets the device's key"
+      )
+      for id in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
+        sendKey(tointeger(id), key)
+      end
+    end
+  end
+  showStatus()
+end
+
 function OPC.Device_Specific_Actions(propertyValue)
   log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
   if not gInitialized or propertyValue ~= SPREAD_ACTION then
@@ -321,6 +371,7 @@ EC[Protocol.STATE] = function(params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:state(body)
+    showStatus()
   end
 end
 
@@ -335,6 +386,7 @@ EC[Protocol.GONE] = function(params)
   local body = Protocol.read(params)
   if gInitialized and forMe(body) then
     device:gone(body)
+    showStatus()
   end
 end
 

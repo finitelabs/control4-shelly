@@ -5,13 +5,16 @@
 --- to the Shelly BLU that has its address, whichever Shelly driver set that one up.
 ---
 --- Adding a device: scan() has the Shelly listen for BLU devices, and add() adds a found one. A device that encrypts
---- its reports needs its key from the Shelly app; the driver can't read it.
+--- its reports is added like any other, and the Shelly can't read it until it has the device's key. The device's
+--- Shelly BLU holds that key and gives it to each Shelly that has the device (key()); the driver can't read it from
+--- the device.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local persist = require("lib.persist")
 local deferred = require("deferred")
 local Protocol = require("shelly.blu_protocol")
+local RpcClient = require("shelly.rpc")
 local Thermostats = require("shelly.thermostats")
 
 require("drivers-common-public.global.lib")
@@ -30,6 +33,10 @@ require("lib.utils")
 --- @field buttons table<integer, boolean> The idx of each button it reports.
 --- @field readings table<string, BluReading> By bthomesensor key.
 --- @field bindingId integer|nil Its SHELLY_BLU connection.
+--- @field keyed boolean|nil Whether the Shelly has a key for it; nil when the Shelly doesn't say.
+--- @field unreadable boolean Whether the Shelly can't read its reports, for want of a key that fits.
+--- @field heard integer|nil When the Shelly last heard it, as the Shelly counts time.
+--- @field reading boolean|nil Whether its status is being read whole.
 
 --- @class BluFound
 --- @field addr string Its Bluetooth address.
@@ -38,7 +45,9 @@ require("lib.utils")
 --- @field rssi number|nil Its signal as the Shelly heard it.
 
 --- @class ShellyBlu
---- @field call fun(method: string, params: table|nil): Deferred Calls a method on the Shelly.
+--- @field call fun(method: string, params: table|nil, secret: boolean|nil): Deferred Calls a method on the Shelly;
+--- secret when the params hold one.
+--- @field replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
 --- @field host integer This driver's device id.
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
@@ -79,6 +88,10 @@ local NO_HANDLER = 404
 --- What a Shelly says to a Bluetooth call while its Bluetooth is off.
 local BLUETOOTH_STOPPED = "Bluetooth is stopped"
 
+--- What a Shelly's status lists among a device's errors while it can't read its reports: with no key for them, and
+--- with one that doesn't fit.
+local KEY_ERRORS = { key_missing_or_bad = true, decrypt_failed = true }
+
 --- The button reading, which an older Shelly gave a sensor for, and the battery's, which the device reports itself.
 local BUTTON_OBJECT = 58
 local BATTERY_OBJECT = 1
@@ -113,12 +126,35 @@ local function addrOf(addr)
   return type(addr) == "string" and addr ~= "" and addr:lower() or nil
 end
 
+--- Take from a device's status whether the Shelly has its key, whether it can read it, and when it last heard it.
+--- @param device BluHosted
+--- @param status table|nil The bthomedevice component's status.
+--- @return boolean changed Whether any of the three did, or the Shelly heard a device again that it can't read.
+local function takeKeyState(device, status)
+  local keyed = nil
+  if type(Select(status, "key")) == "boolean" then
+    keyed = status.key
+  end
+  local unreadable = false
+  local errors = Select(status, "errors")
+  for _, each in ipairs(type(errors) == "table" and errors or {}) do
+    unreadable = unreadable or KEY_ERRORS[each] == true
+  end
+  local heard = tointeger(Select(status, "last_updated_ts"))
+  local changed = keyed ~= device.keyed or unreadable ~= (device.unreadable == true)
+  changed = changed or (unreadable and heard ~= device.heard)
+  device.keyed, device.unreadable, device.heard = keyed, unreadable, heard
+  return changed
+end
+
 --- @param call fun(method: string, params: table|nil): Deferred
 --- @param host integer|nil This driver's device id; C4:GetDeviceID() when nil.
+--- @param replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
 --- @return ShellyBlu blu
-function Blu:new(call, host)
+function Blu:new(call, host, replace)
   local instance = setmetatable({}, self)
   instance.call = call
+  instance.replace = replace
   instance.host = host or tointeger(C4:GetDeviceID())
   instance.devices = {}
   instance.found = {}
@@ -183,6 +219,9 @@ function Blu:_tell(device, to)
     battery = device.battery,
     buttons = buttons,
     readings = readings,
+    keyed = device.keyed,
+    unreadable = device.unreadable == true,
+    heard = device.heard,
   }, to)
 end
 
@@ -280,6 +319,80 @@ function Blu:refused(body)
   self.refusals[key] = true
   log:info("Shelly BLU %s is BLU device %s, not %s; setting up %s again", id, had, addr, addr)
   return true
+end
+
+--- Read a device's status whole, and tell its Shelly BLU when what it says of the device's key changed. A report
+--- from the Shelly lists only what changed, and an error that went isn't listed, so a device the Shelly couldn't read
+--- is read this way.
+--- @param device BluHosted
+function Blu:_readStatus(device)
+  if device.reading then
+    return
+  end
+  device.reading = true
+  self.call("BTHomeDevice.GetStatus", { id = device.id }):next(function(status)
+    if self.devices[device.key] ~= device or type(status) ~= "table" then
+      device.reading = nil
+      return nil
+    end
+    local couldnt = device.unreadable
+    local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
+    local changed = takeKeyState(device, status)
+    if changed or (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) then
+      device.rssi = rssi or device.rssi
+      device.battery = battery or device.battery
+      self:_tell(device)
+    end
+    if couldnt and not device.unreadable then
+      -- What it reports shows only now that the Shelly reads it.
+      self:_knownObjects(device)
+    end
+    if self.replace then
+      -- Held while still reading, so the change this makes isn't read again.
+      self.replace(device.key, status)
+    end
+    device.reading = nil
+    return nil
+  end, function(err)
+    device.reading = nil
+    log:debug("Could not read %s again: %s", device.name, tostring(Select(err, "message") or err))
+    return nil
+  end)
+end
+
+--- A Shelly BLU gave its device's key, or took it back: have the Shelly take it, when it has the device, then read
+--- the device's status again, which says whether it has a key now.
+--- @param body table|nil { addr, key }: key as 32 hex digits, or none to forget it.
+--- @return boolean has Whether this Shelly has the device.
+function Blu:key(body)
+  local addr, given = addrOf(Select(body, "addr")), Select(body, "key")
+  local key = Protocol.keyOf(given)
+  if given ~= nil and not key then
+    -- Not a key a Shelly takes, and not a request to forget one.
+    return false
+  end
+  for _, device in pairs(self.devices) do
+    if device.addr == addr then
+      local config = { key = key or RpcClient.NULL }
+      self.call("BTHomeDevice.SetConfig", { id = device.id, config = config }, true):next(function()
+        log:info("%s: the Shelly %s", device.name, key and "took its key" or "forgot its key")
+        if self.devices[device.key] == device then
+          self:_readStatus(device)
+        end
+        return nil
+      end, function(err)
+        log:warn(
+          "%s: the Shelly could not %s: %s",
+          device.name,
+          key and "take its key" or "forget its key",
+          tostring(Select(err, "message") or err)
+        )
+        return nil
+      end)
+      return true
+    end
+  end
+  return false
 end
 
 -- Sync ---------------------------------------------------------------------------------------------------------------
@@ -412,6 +525,7 @@ function Blu:sync(config, status)
     -- A packet read at a sync isn't a press's: none is sent until the next.
     device.packet = tointeger(Select(s, "packet_id"))
     device.packetAt = nil
+    takeKeyState(device, s)
     self:_connect(device)
     self:_adopt(device)
     self:_tell(device)
@@ -449,8 +563,13 @@ function Blu:changed(key, status)
       device.packet = packet
       device.packetAt = C4:GetTime()
     end
+    if device.unreadable then
+      self:_readStatus(device)
+      return
+    end
     local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
-    if (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) then
+    local told = takeKeyState(device, status)
+    if (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) or told then
       device.rssi = rssi or device.rssi
       device.battery = battery or device.battery
       self:_tell(device)
@@ -733,8 +852,8 @@ function Blu:remove(device)
   end)
 end
 
---- Look for a device and add it, when the Shelly hears it and doesn't have it yet. One that encrypts its reports is
---- left for the installer to add with its key. Resolves with one of Protocol.SPREAD_RESULTS's keys; never rejects.
+--- Look for a device and add it, when the Shelly hears it and doesn't have it yet. Resolves with one of
+--- Protocol.SPREAD_RESULTS's keys; never rejects.
 --- @param addr string
 --- @return Deferred result
 function Blu:spread(addr)
@@ -756,10 +875,6 @@ function Blu:spread(addr)
       end
       for _, each in ipairs(found) do
         if each.addr == addr then
-          if each.encrypted then
-            result:resolve("needs key")
-            return
-          end
           self:add(each):next(function()
             result:resolve("added")
           end, function(reason)
@@ -784,21 +899,12 @@ function Blu:spread(addr)
   return result
 end
 
---- Add a found device to the Shelly.
+--- Add a found device to the Shelly. One that encrypts its reports is added without its key, which its Shelly BLU
+--- gives once it has it.
 --- @param found BluFound
---- @param key string|nil Its encryption key, as hex, for a device that encrypts its reports.
 --- @return Deferred added Resolves with its component key; rejects with the reason, as a sentence.
-function Blu:add(found, key)
+function Blu:add(found)
   local cfg = { addr = found.addr, name = found.name }
-  if found.encrypted then
-    key = type(key) == "string" and key:gsub("%s", "") or ""
-    if key == "" then
-      return deferred.new():reject(
-        Blu.itemOf(found) .. " encrypts its reports: type its key from the Shelly app in BLU Key, then pick it again"
-      )
-    end
-    cfg.key = key
-  end
   return self:_withBluetooth("BTHome.AddDevice", { config = cfg }):next(function(result)
     self.added[found.addr] = true
     persist:set(ADDED_KEY, self.added)

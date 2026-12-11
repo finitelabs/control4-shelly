@@ -304,8 +304,6 @@ Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
 
 1. Put the BLU device in its pairing mode. On most, hold the button for 10
    seconds; the device's own guide has the steps.
-1. For a device that encrypts its reports, type its key from the Shelly app in
-   [BLU Key](#blu-key).
 1. Pick `-- Scan` in [BLU Device](#blu-device). The scan turns on the Shelly's
    Bluetooth if it is off and runs for 30 seconds. `-- Stop Scan` ends it early
    and lists what it found, and `-- Abort Scan` ends it without listing anything
@@ -313,11 +311,19 @@ Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
 1. Pick the device, marked `[ ]`, once the scan is done. Its readings show as
    the device sends them.
 
+A scan doesn't find a device whose security is on, which encrypts its reports.
+Turn its security off in the Shelly app, add the device, then turn security back
+on if it is wanted. From then on a Shelly can't read the device until it has the
+device's key, so its **Shelly BLU** asks for the key in Driver Status. Type it
+there once, in that driver's **BLU Key** property, and every Shelly that hosts
+the device gets it.
+
 Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
 report to the same **Shelly BLU**, and a press heard by several Shellys acts
 only once. Removing a device from a Shelly leaves its **Shelly BLU** in the
-project.
+project. `Update Firmware` updates the Shelly only; for a BLU device's own
+firmware, see the **Shelly BLU** driver's documentation.
 
 A BLU button linked to the Shelly's outputs in the Shelly app acts on them
 directly, and can work against programming on the same outputs.
@@ -602,12 +608,6 @@ Shown only when the Shelly can host BLU devices. Lists the BLU devices the
 Shelly hosts, marked `[X]`, then those the last scan found, marked `[ ]`. Pick
 `-- Scan` to search, a `[ ]` device to add it, or an `[X]` device to remove it;
 see [Adding a BLU Device](#adding-a-blu-device).
-
-##### BLU Key
-
-Shown only with [BLU Device](#blu-device). Sets the key of a BLU device that
-encrypts its reports, typed before the device is picked. The driver clears it
-once a device is picked and never logs it.
 
 #### Power Settings
 
@@ -933,8 +933,10 @@ a battery Shelly by taking its battery out and putting it back.
 [Device Specific Actions](#device-specific-actions) again.
 
 **A BLU device doesn't show after a scan**: Put the device in pairing mode just
-before the scan, and scan again. If [Driver Status](#driver-status-read-only)
-says a restart is needed, pick `Restart Device` first.
+before the scan, and scan again. A device whose security is on doesn't show
+until it is turned off; see [Adding a BLU Device](#adding-a-blu-device). If
+[Driver Status](#driver-status-read-only) says a restart is needed, pick
+`Restart Device` first.
 
 <!-- #ifdef DRIVERCENTRAL -->
 

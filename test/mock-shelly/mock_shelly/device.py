@@ -23,6 +23,11 @@ RESOURCE_EXHAUSTED = -108
 FAILED_PRECONDITION = -109
 NO_HANDLER = 404
 
+# What a bthomedevice's status lists while the Shelly can't read the device's reports: with no key for them,
+# and with one that doesn't fit.
+KEY_ERROR = "key_missing_or_bad"
+WRONG_KEY_ERROR = "decrypt_failed"
+
 UNAUTHENTICATED = {"Shelly.GetDeviceInfo"}
 SYSTEM = ("sys", "wifi", "cloud", "mqtt", "ws")
 EV_TOKEN = re.compile(r"\$\{ev\.(\w+)\}")
@@ -130,6 +135,8 @@ class Device:
         self.webhook_log = []
         # The calls BluTrv.Call passed to a TRV, in order.
         self.trv_calls = []
+        # Each BLU device's key, by component key. A Shelly takes a key and never gives it back.
+        self.bthome_keys = {}
         self.travel_s = float(profile.get("cover_travel_s", 0))
         self.runs = {}
         self.components = {}
@@ -283,7 +290,12 @@ class Device:
             raise RpcError(INVALID_ARGUMENT, "Missing required argument 'config'!")
         if key.startswith("flood:"):
             check_flood_config(cfg)
+        if key.startswith("bthomedevice:") and "key" in cfg:
+            cfg = dict(cfg)
+            self.bthome_keys[key] = cfg.pop("key")
         self.components[key]["config"] = components.deep_merge(self.components[key]["config"], cfg)
+        if key.startswith("bthomedevice:"):
+            self._bthome_keyed(key)
         if key.startswith("cover:"):
             st = self.components[key]["status"]
             if slats_on(self.components[key]) and "slat_pos" not in st:
@@ -829,6 +841,39 @@ class Device:
                 return found
         return None
 
+    def _bthome_readable(self, key):
+        """Whether the Shelly can read a device's reports: always for one that doesn't encrypt them, and for one
+        that does only with the key its profile entry gives, in any case of hex."""
+        cfg = self.components[key]["config"]
+        nearby = self._nearby(cfg.get("addr") or "") or {}
+        if not nearby.get("encrypted"):
+            return True
+        have, want = self.bthome_keys.get(key), nearby.get("key")
+        return isinstance(have, str) and isinstance(want, str) and have.lower() == want.lower()
+
+    def _bthome_unread(self, key):
+        """What the status of a device the Shelly can't read says: its error, and no battery or packet id."""
+        error = WRONG_KEY_ERROR if self.bthome_keys.get(key) else KEY_ERROR
+        return {"errors": [error], "battery": None, "packet_id": None}
+
+    def _bthome_keyed(self, key):
+        """Make a device's status say whether the Shelly has a key for it.
+
+        Seen on a 2PM Gen4 (2.2.1), for a BLU Button Tough that encrypts its reports. Added with no key:
+        BTHome.AddDevice accepts it; once heard, its status has rssi and "key": false, lists "errors":
+        ["key_missing_or_bad"], and has no battery and no packet_id; BTHomeDevice.GetKnownObjects lists no
+        objects. Given its key with BTHomeDevice.SetConfig: the Shelly says config_changed and "key": true at
+        once, and the error goes with the device's next report (blu_report), which brings the battery and packet
+        id. Given a key that doesn't fit: "key": true, and the next report brings "errors": ["decrypt_failed"],
+        with no battery and no packet_id, and moves last_updated_ts. The key is in no config afterwards:
+        BTHomeDevice.GetConfig and Shelly.GetComponents have addr, id, meta and name. A device that doesn't
+        encrypt has "key": false and no errors.
+
+        Not seen on a device, and assumed here: that a key taken away shows as "key": false at once and as
+        key_missing_or_bad at the next report. A device added here shows its error at once, not once heard.
+        """
+        self.set_status(key, {"key": bool(self.bthome_keys.get(key))})
+
     def bthome_discover(self, params, source):
         """Reports each nearby device not yet added, then discovery_done, at once."""
         self._bthome_host()
@@ -848,6 +893,8 @@ class Device:
         return None
 
     def bthome_add(self, params, source):
+        """Adds a device, with or without a key: one that encrypts its reports is accepted without, and the
+        Shelly then can't read it (_bthome_keyed)."""
         self._bthome_host()
         cfg = params.get("config")
         if not isinstance(cfg, dict) or not isinstance(cfg.get("addr"), str):
@@ -862,10 +909,14 @@ class Device:
         self.components[key] = components.make(
             key,
             {
-                "config": {"addr": addr, "name": cfg.get("name"), "key": cfg.get("key")},
+                "config": {"addr": addr, "name": cfg.get("name")},
                 "status": {"rssi": (self._nearby(addr) or {}).get("rssi", -60), "packet_id": 0},
             },
         )
+        self.bthome_keys[key] = cfg.get("key")
+        self._bthome_keyed(key)
+        if not self._bthome_readable(key):
+            self.set_status(key, self._bthome_unread(key))
         self.config_changed(key)
         return {"added": key}
 
@@ -874,6 +925,7 @@ class Device:
         key = self.need(params, "bthomedevice")
         addr = self.components[key]["config"]["addr"].lower()
         del self.components[key]
+        self.bthome_keys.pop(key, None)
         for k in [k for k in self.components if k.startswith("bthomesensor:")]:
             if (self.components[k]["config"].get("addr") or "").lower() == addr:
                 del self.components[k]
@@ -882,8 +934,23 @@ class Device:
 
     def blu_report(self, key, event=None, idx=0, **status):
         """A BLU device's next packet: its status names the packet first, then any press or turn it carries,
-        which names none, as Shelly's pages show them."""
-        packet = (self.components[key]["status"].get("packet_id", 0) + 1) % 256
+        which names none, as Shelly's pages show them. One the Shelly can't read changes only when it was heard
+        and its signal, with no packet id, reading or press, as seen on a device; the first one it reads after
+        it was given the key takes the error away and brings the battery."""
+        if not self._bthome_readable(key):
+            heard = {"last_updated_ts": int(self.wall())}
+            if "rssi" in status:
+                heard["rssi"] = status["rssi"]
+            unread = self._bthome_unread(key)
+            if self.components[key]["status"].get("errors") != unread["errors"]:
+                heard.update(unread)
+            self.set_status(key, heard)
+            return None
+        had = self.components[key]["status"]
+        if had.get("errors"):
+            nearby = self._nearby(self.components[key]["config"].get("addr") or "") or {}
+            status = {"errors": None, "battery": nearby.get("battery", 100), **status}
+        packet = ((had.get("packet_id") or 0) + 1) % 256
         self.set_status(key, {"packet_id": packet, **status})
         if event:
             self.emit_event(key, event, {"idx": idx, "channel": 0})
@@ -966,9 +1033,12 @@ class Device:
         return None
 
     def bthome_known_objects(self, params, source):
-        """The device's sensors, plus what the profile says it reports without one."""
+        """The device's sensors, plus what the profile says it reports without one. None for a device the Shelly
+        can't read, as seen on a device."""
         key = self.need(params, "bthomedevice")
         addr = self.components[key]["config"]["addr"].lower()
+        if not self._bthome_readable(key):
+            return {"id": params.get("id"), "objects": []}
         objects = []
         for k, c in self.components.items():
             cfg = c["config"]

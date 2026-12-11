@@ -27,7 +27,7 @@ local NULL = setmetatable({}, {
 --- @field pending table<integer, table> Calls waiting for a reply, by id.
 --- @field challenge table|nil The device's last digest challenge.
 --- @field nc integer The nonce count used with the current challenge.
---- @field send fun(text: string) Sends one text frame to the device.
+--- @field send fun(text: string, secret: boolean) Sends one text frame to the device; secret when it holds one.
 --- @field password fun(): string Returns the device password, or "" for none.
 --- @field onNotify fun(method: string, params: table)|nil Receives the device's notifications.
 local RpcClient = {}
@@ -82,15 +82,16 @@ function RpcClient:_sendFrame(call)
     frame.auth = Digest.answer(self.challenge, password, self.nc, Digest.newCnonce())
   end
   log:ultra("RpcClient: send %s (id %s)", call.method, call.id)
-  self.send(JSON:encode(frame, nil, { null = NULL }))
+  self.send(JSON:encode(frame, nil, { null = NULL }), call.secret)
 end
 
 --- Call a method on the device.
 --- @param method string The method, such as Shelly.GetStatus.
 --- @param params? table The method's params.
+--- @param secret? boolean Whether the params hold a secret, which `send` is told with each frame of the call.
 --- @return Deferred result Resolves with the result, rejects with an RpcError.
-function RpcClient:call(method, params)
-  local call = { id = self.nextId, method = method, params = params, d = deferred.new() }
+function RpcClient:call(method, params, secret)
+  local call = { id = self.nextId, method = method, params = params, secret = secret == true, d = deferred.new() }
   self.nextId = self.nextId + 1
   self.pending[call.id] = call
   self:_sendFrame(call)

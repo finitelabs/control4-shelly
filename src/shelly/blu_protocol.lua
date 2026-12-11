@@ -22,6 +22,11 @@
 --- Shelly BLU to every Shelly driver, and back:
 ---   BLU_SPREAD  { addr, device } Look for the device and add it, when the Shelly can hear it and doesn't have it.
 ---   BLU_SPREAD_RESULT { addr, host, hostName, result } To `device`: how that went, one of BluProtocol.SPREAD_RESULTS.
+--- Shelly BLU to Shelly drivers, by device id:
+---   BLU_KEY     { addr, key, device } The key of a device that encrypts its reports, as 32 hex digits, or no key to
+---               forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key is
+---               typed, and to one whose BLU_STATE says its Shelly has no key or can't read the device while the
+---               Shelly BLU holds one.
 
 --- @class BluState
 --- @field addr string
@@ -31,6 +36,10 @@
 --- @field battery number|nil Its battery, in percent.
 --- @field buttons integer[] The idx of each button it reports.
 --- @field readings BluReading[]
+--- @field keyed boolean|nil Whether the Shelly has a key for the device; nil when it doesn't say.
+--- @field unreadable boolean|nil Whether the Shelly can't read the device's reports: it has no key for them, or one
+--- that doesn't fit.
+--- @field heard integer|nil When the Shelly last heard the device, as the Shelly counts time, read or not.
 
 --- @class BluReading
 --- @field obj integer Its BTHome object id.
@@ -63,6 +72,7 @@ BluProtocol.ASK = "BLU_REFRESH"
 BluProtocol.REFUSED = "BLU_REFUSED"
 BluProtocol.ADOPT = "BLU_ADOPT"
 BluProtocol.SPREAD = "BLU_SPREAD"
+BluProtocol.KEY = "BLU_KEY"
 --- How long a Shelly listens for BLU devices, in seconds.
 BluProtocol.SCAN_SECONDS = 30
 BluProtocol.SPREAD_RESULT = "BLU_SPREAD_RESULT"
@@ -72,7 +82,6 @@ BluProtocol.SPREAD_RESULTS = {
   added = "added it",
   has = "has it already",
   ["not heard"] = "did not hear it",
-  ["needs key"] = "heard it, but it encrypts its reports: add it on that Shelly in BLU Device, with its key",
   busy = "was looking for BLU devices already; try again in a minute",
   stopped = "stopped looking before it was done",
   ["can't host"] = "can't host BLU devices",
@@ -106,11 +115,27 @@ BluProtocol.READINGS = {
   [63] = "rotation",
 }
 
+--- A key as each Shelly takes it, from what an installer typed.
+--- @param text any
+--- @return string|nil key 32 lowercase hex digits; nil for anything else, an empty value too.
+function BluProtocol.keyOf(text)
+  if type(text) ~= "string" then
+    return nil
+  end
+  local key = text:gsub("%s", ""):lower()
+  return #key == 32 and key:match("^%x+$") or nil
+end
+
 --- @param device integer
 --- @param command string
 --- @param body table
-function BluProtocol.send(device, command, body)
-  SendToDevice(device, command, { body = SerializeSafe(body) })
+--- @param secret boolean|nil Whether the body holds a secret, such as a key, which no log is to show.
+function BluProtocol.send(device, command, body, secret)
+  if secret then
+    SendSecretToDevice(device, command, { body = SerializeSafe(body) })
+  else
+    SendToDevice(device, command, { body = SerializeSafe(body) })
+  end
 end
 
 --- @param params table|nil
