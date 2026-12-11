@@ -218,9 +218,9 @@ The key is 32 hex characters, and only the device gives it out. To read it:
    or the
    [App Store](https://apps.apple.com/us/app/shelly-ble-debug/id6449539118). The
    Shelly app doesn't show the key.
-1. Put the device in its pairing mode and open it in the app.
-1. Copy the encryption key shown with the device's settings, and paste it in
-   this property.
+1. Put the device in its pairing mode and connect to it in the app.
+1. Copy the encryption key from the app's Info tab, and paste it in this
+   property.
 
 Spaces and letter case don't matter. The device makes a new key each time its
 security is turned on, so read it again after that. The 6-digit code that turns
