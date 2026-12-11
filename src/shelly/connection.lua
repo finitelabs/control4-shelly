@@ -48,6 +48,8 @@ local STATUS = {
   CONNECTED = "Connected",
   PASSWORD_REQUIRED = "Password Required",
   PASSWORD_INCORRECT = "Password Incorrect",
+  -- A Gen1 device's login has a name too, and the device doesn't say which of the two it refused.
+  LOGIN_INCORRECT = "Username or Password Incorrect",
   LOCKED_OUT = "Too many failed logins, retrying in %d seconds",
   OFFLINE = "Offline, retrying in %d seconds",
   SLEEPING = "Sleeping",

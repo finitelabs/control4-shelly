@@ -212,7 +212,7 @@ do
   w.conn:configure("192.0.2.21", "bad")
   w.answer(SHELLY)
   w.answer(nil, 401)
-  T.eq("password incorrect", w.status(), Connection.STATUS.PASSWORD_INCORRECT)
+  T.eq("a refused login names both", w.status(), "Username or Password Incorrect")
 end
 
 T.section("no answer retries, further apart each time")
