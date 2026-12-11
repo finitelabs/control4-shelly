@@ -395,6 +395,62 @@ do
     T.eq("and is the driver's again, so the device's webhooks needn't move", Properties["Webhook Port"], "41000")
   end
 
+  T.section("a restart while the webhooks were partly moved to the port used meanwhile")
+  do
+    local function restart()
+      ShimRestartDirector()
+      listening = {}
+      local restarted, restartErr = T.capture(function()
+        F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+        OnDriverInit()
+      end)
+      T.truthy("loads again", restarted, restartErr)
+    end
+    taken[41000] = true
+    restart()
+    ShimLateInit()
+    T.truthy("listens on the next port while its own is held", listening[41001])
+    s = sync()
+    T.eq("on a wake, lists the webhooks", s:last().method, "Webhook.List")
+    s:reply({ hooks = hooks, rev = 1 })
+    local moved = s:last()
+    T.eq("and moves the first", moved.method, "Webhook.Update")
+    T.truthy("to the port it listens on", moved.params.urls[1]:find(":41001/shelly", 1, true))
+    local movedHook, urlsBefore
+    for _, hook in ipairs(hooks) do
+      if hook.id == moved.params.id then
+        movedHook, urlsBefore = hook, hook.urls
+        hook.urls = moved.params.urls
+      end
+    end
+    T.truthy("one of its own", movedHook)
+    s:reply({ rev = 2 })
+    T.eq("the device sleeps before the next is moved", s:last().method, "Webhook.Update")
+    s.closedByRemote(s)
+
+    taken[41000] = nil
+    restart()
+    T.truthy("after a restart, listens on its own port, which the other webhook calls", listening[41000])
+    T.eq("answering it", webhook("c=temperature:0&e=change&tC=19", nil, 41000), "200")
+    T.eq("and still answers the webhook already moved", webhook("c=temperature:0&e=change&tC=20", nil, 41001), "200")
+
+    ShimLateInit()
+    s = sync()
+    calls = answerHooks(s, hooks)
+    local back
+    for _, call in ipairs(calls) do
+      if call.method == "Webhook.Update" and call.params.id == movedHook.id then
+        back = call.params.urls[1]
+      end
+    end
+    T.truthy("on the next wake, moves that one back to its own port", back and back:find(":41000/shelly", 1, true))
+    movedHook.urls = urlsBefore
+    T.falsy("then closes the port used meanwhile", listening[41001])
+    s.closedByRemote(s)
+    restart()
+    T.truthy("and a later restart listens on its own port alone", listening[41000] and not listening[41001])
+  end
+
   T.section("a port another service holds")
   do
     ShimLateInit()
