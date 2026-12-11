@@ -865,8 +865,27 @@ T.truthy("says so", said("can't host BLU devices"))
 sync({ ["input:0"] = { id = 0, type = "button" }, sys = {} }, { ["input:0"] = { id = 0 } })
 T.eq("and one without BTHome hides BLU Device", attribs["BLU Device"], 1)
 
-T.section("the driver removed")
+T.section("a Shelly that can't be reached")
 config["bthomedevice:200"] = { id = 200, addr = HALL, name = "Hall" }
+sync(config, status)
+told = {}
+s.closedByRemote(s)
+T.eq("tells each Shelly BLU it no longer reports the device", #toldTo(COMPANION, Protocol.GONE), 1)
+told = {}
+ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION }) })
+T.eq("a Shelly BLU that asks is told the same", #toldTo(COMPANION, Protocol.GONE), 1)
+T.eq("and not what the Shelly last said of the device", #toldTo(COMPANION, Protocol.STATE), 0)
+told = {}
+ReceivedFromProxy(hall.bindingId, Protocol.REFRESH, {})
+T.eq("as is one that asks on its connection", #toldTo(COMPANION, Protocol.GONE), 1)
+T.eq("which gets no state either", #toldTo(COMPANION, Protocol.STATE), 0)
+told = {}
+ExecuteCommand(Protocol.KEY, { body = SerializeSafe({ addr = HALL, key = secret, device = COMPANION }) })
+T.eq("nor does one that gives a key", #toldTo(COMPANION, Protocol.STATE), 0)
+OPC.IP_Address("192.0.2.10")
+s = sockets[#sockets]
+
+T.section("the driver removed")
 sync(config, status)
 told = {}
 OnDriverDestroyed()

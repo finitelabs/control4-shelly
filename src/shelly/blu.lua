@@ -55,6 +55,7 @@ require("lib.utils")
 --- @field call fun(method: string, params: table|nil, secret: boolean|nil): Deferred Calls a method on the Shelly;
 --- secret when the params hold one.
 --- @field replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
+--- @field connected (fun(): boolean)|nil Whether the Shelly can be reached now; taken as reachable when nil.
 --- @field host integer This driver's device id.
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
@@ -212,11 +213,13 @@ end
 --- @param call fun(method: string, params: table|nil): Deferred
 --- @param host integer|nil This driver's device id; C4:GetDeviceID() when nil.
 --- @param replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
+--- @param connected (fun(): boolean)|nil Whether the Shelly can be reached now.
 --- @return ShellyBlu blu
-function Blu:new(call, host, replace)
+function Blu:new(call, host, replace, connected)
   local instance = setmetatable({}, self)
   instance.call = call
   instance.replace = replace
+  instance.connected = connected
   instance.host = host or tointeger(C4:GetDeviceID())
   instance.devices = {}
   instance.found = {}
@@ -267,9 +270,15 @@ function Blu:_send(device, command, body, to)
   Protocol.send(to, command, body)
 end
 
+--- Tell a device's Shelly BLU what the Shelly says of it, or that this Shelly no longer reports it while the Shelly
+--- can't be reached.
 --- @param device BluHosted
 --- @param to integer|nil
 function Blu:_tell(device, to)
+  if self.connected and not self.connected() then
+    self:_send(device, Protocol.GONE, {}, to)
+    return
+  end
   local buttons, readings = {}, {}
   for idx in pairs(device.buttons) do
     buttons[#buttons + 1] = idx
