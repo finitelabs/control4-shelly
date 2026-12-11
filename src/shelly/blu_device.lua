@@ -5,8 +5,10 @@
 --- - A BUTTON_LINK connection for each button, with Pressed, Double Pressed, Triple Pressed, Long Pressed, Long
 ---   Double Pressed and Long Triple Pressed events, and Rotated Left and Rotated Right once it reports a turn.
 --- - Each reading, by its BTHome object id:
----   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, and Motion Detected and Motion Cleared.
----   - window (45): a CONTACT_SENSOR connection, Opened while open, and Opened and Closed events.
+---   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, Motion Detected and Motion Cleared
+---     events, and a Motion Detected variable, true while it does.
+---   - window (45): a CONTACT_SENSOR connection, Opened while open, Opened and Closed events, and a Window Open
+---     variable, true while it is.
 ---   - temperature (2, 69): a TEMPERATURE_VALUE connection and Temperature C and Temperature F.
 ---   - humidity (3, 46): a HUMIDITY_VALUE connection and Humidity.
 ---   - illuminance (5): Illuminance in lux.
@@ -117,12 +119,14 @@ local KINDS = {
   motion = {
     label = "Motion",
     contact = true,
+    state = "Detected",
     on = { key = "detected", name = "Motion Detected", says = "sees motion" },
     off = { key = "cleared", name = "Motion Cleared", says = "sees no more motion" },
   },
   window = {
     label = "Window",
     contact = true,
+    state = "Open",
     on = { key = "opened", name = "Opened", says = "is opened" },
     off = { key = "closed", name = "Closed", says = "is closed" },
   },
@@ -366,7 +370,12 @@ function BluDevice:_reading(item, value)
     if type(value) == "number" then
       value = value ~= 0
     end
-    if type(value) ~= "boolean" or value == item.detected then
+    if type(value) ~= "boolean" then
+      return
+    end
+    -- Motion Detected or Window Open, for programming to test what the events only tell of.
+    values:update(item.name .. " " .. spec.state, value, "BOOL")
+    if value == item.detected then
       return
     end
     local first = item.detected == nil

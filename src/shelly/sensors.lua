@@ -2,13 +2,16 @@
 ---
 --- - temperature:N: a TEMPERATURE_VALUE connection and Temperature C and Temperature F variables.
 --- - humidity:N: a HUMIDITY_VALUE connection and a Humidity variable.
---- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, and Flood Detected and Flood Cleared events.
---- - smoke:N: a CONTACT_SENSOR connection, Opened while it detects smoke, Smoke Detected and Smoke Cleared events, and a
----   Smoke Muted variable, true while its alarm is muted.
+--- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, Flood Detected and Flood Cleared events, and
+---   a Flood Detected variable, true while it does.
+--- - smoke:N: a CONTACT_SENSOR connection, Opened while it detects smoke, Smoke Detected and Smoke Cleared events, a
+---   Smoke Detected variable, true while it does, and a Smoke Muted variable, true while its alarm is muted.
 --- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
 ---   events, and a Zone N Objects variable with the number of people in it.
---- - window:N: a CONTACT_SENSOR connection, Opened while the door or window is open, and Opened and Closed events.
---- - motion:N: a CONTACT_SENSOR connection, Opened while it detects motion, and Detected and Cleared events.
+--- - window:N: a CONTACT_SENSOR connection, Opened while the door or window is open, Opened and Closed events, and a
+---   Door/Window Open variable, true while it is.
+--- - motion:N: a CONTACT_SENSOR connection, Opened while it detects motion, Detected and Cleared events, and a Motion
+---   Detected variable, true while it does.
 --- - illuminance:N: an Illuminance variable in lux, where the device reports lux, and an Illumination variable (Dark,
 ---   Twilight or Bright) with Illumination Dark, Twilight and Bright events, where it reports its light level.
 --- - devicepower:0: a Battery variable in percent, and a Battery Low event.
@@ -117,10 +120,12 @@ local MEASURED = {
   },
 }
 
---- Each contact kind: its plain name, its events and what reads as detected.
+--- Each contact kind: its plain name, its events, what reads as detected, and what its state variable's name ends
+--- with, for a kind programming can't test another way.
 local CONTACTS = {
   flood = {
     name = "Flood",
+    state = "Detected",
     numberedAlways = false,
     detected = function(status)
       return status.alarm
@@ -130,6 +135,7 @@ local CONTACTS = {
   },
   smoke = {
     name = "Smoke",
+    state = "Detected",
     numberedAlways = false,
     detected = function(status)
       return status.alarm
@@ -148,6 +154,7 @@ local CONTACTS = {
   },
   window = {
     name = "Door/Window",
+    state = "Open",
     numberedAlways = false,
     detected = function(status)
       return status.open
@@ -157,6 +164,7 @@ local CONTACTS = {
   },
   motion = {
     name = "Motion",
+    state = "Detected",
     numberedAlways = false,
     detected = function(status)
       return status.motion
@@ -182,6 +190,14 @@ local OWNED = {
   "^Zone %d+ Objects$",
   "^Smoke Muted$",
   "^Smoke %d+ Muted$",
+  "^Flood Detected$",
+  "^Flood %d+ Detected$",
+  "^Smoke Detected$",
+  "^Smoke %d+ Detected$",
+  "^Motion Detected$",
+  "^Motion %d+ Detected$",
+  "^Door/Window Open$",
+  "^Door/Window %d+ Open$",
   "^Battery$",
   "^Signal$",
 }
@@ -236,6 +252,15 @@ end
 --- @return string
 local function smokeMuted(number)
   return number == 1 and "Smoke Muted" or ("Smoke " .. number .. " Muted")
+end
+
+--- The variable that says whether a contact sensor detects now, such as Flood Detected or Door/Window 2 Open.
+--- @param kind string
+--- @param number integer
+--- @return string|nil name nil for a kind with no such variable.
+local function stateVariable(kind, number)
+  local spec = CONTACTS[kind]
+  return spec.state and (numbered(spec.name, number, false) .. " " .. spec.state) or nil
 end
 
 --- @return ShellySensors sensors
@@ -438,6 +463,9 @@ function Sensors:_reportContact(item, status)
   end
   local spec = CONTACTS[item.kind]
   local detected = spec.detected(status)
+  if type(detected) == "boolean" and spec.state then
+    values:update(stateVariable(item.kind, item.number), detected, "BOOL")
+  end
   if type(detected) == "boolean" and detected ~= item.detected then
     local first = item.detected == nil
     item.detected = detected
@@ -568,6 +596,9 @@ function Sensors:sync(config, status)
             name .. " " .. e.name,
             "When " .. name .. " " .. e.says
           )
+        end
+        if spec.state then
+          liveVariables[stateVariable(kind, number)] = true
         end
         if kind == "presencezone" then
           liveVariables["Zone " .. number .. " Objects"] = true

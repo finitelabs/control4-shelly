@@ -822,6 +822,10 @@ longer has that sensor or meter.
 | `Illuminance`                     | NUMBER | The light level in lux.                                                                                  |
 | `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                                         |
 | `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                                 |
+| `Flood Detected`                  | BOOL   | Whether a flood sensor detects water now. A second sensor's is `Flood 2 Detected`.                       |
+| `Smoke Detected`                  | BOOL   | Whether a smoke sensor detects smoke now. A second sensor's is `Smoke 2 Detected`.                       |
+| `Motion Detected`                 | BOOL   | Whether a motion sensor detects motion now. A second sensor's is `Motion 2 Detected`.                    |
+| `Door/Window Open`                | BOOL   | Whether a door or window sensor is open. A second sensor's is `Door/Window 2 Open`.                      |
 | `Smoke Muted`                     | BOOL   | Whether a smoke sensor's alarm is muted, on one that can be muted. A second sensor's is `Smoke 2 Muted`. |
 | `Battery`                         | NUMBER | The battery's charge in percent.                                                                         |
 | `Signal`                          | NUMBER | The Wi-Fi signal in dBm.                                                                                 |
