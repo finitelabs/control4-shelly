@@ -23,8 +23,10 @@ RESOURCE_EXHAUSTED = -108
 FAILED_PRECONDITION = -109
 NO_HANDLER = 404
 
-# What a bthomedevice's status lists while the Shelly can't read the device's reports.
+# What a bthomedevice's status lists while the Shelly can't read the device's reports: with no key for them,
+# and with one that doesn't fit.
 KEY_ERROR = "key_missing_or_bad"
+WRONG_KEY_ERROR = "decrypt_failed"
 
 UNAUTHENTICATED = {"Shelly.GetDeviceInfo"}
 SYSTEM = ("sys", "wifi", "cloud", "mqtt", "ws")
@@ -849,24 +851,28 @@ class Device:
         have, want = self.bthome_keys.get(key), nearby.get("key")
         return isinstance(have, str) and isinstance(want, str) and have.lower() == want.lower()
 
+    def _bthome_unread(self, key):
+        """What the status of a device the Shelly can't read says: its error, and no battery or packet id."""
+        error = WRONG_KEY_ERROR if self.bthome_keys.get(key) else KEY_ERROR
+        return {"errors": [error], "battery": None, "packet_id": None}
+
     def _bthome_keyed(self, key):
-        """Make a device's status say whether the Shelly has a key for it, and whether it can't read it.
+        """Make a device's status say whether the Shelly has a key for it.
 
         Seen on a 2PM Gen4 (2.2.1), for a BLU Button Tough that encrypts its reports. Added with no key:
-        BTHome.AddDevice accepts it; its status has rssi and "key": false, lists "errors":
+        BTHome.AddDevice accepts it; once heard, its status has rssi and "key": false, lists "errors":
         ["key_missing_or_bad"], and has no battery and no packet_id; BTHomeDevice.GetKnownObjects lists no
         objects. Given its key with BTHomeDevice.SetConfig: the Shelly says config_changed and "key": true at
         once, and the error goes with the device's next report (blu_report), which brings the battery and packet
-        id. The key is in no config afterwards: BTHomeDevice.GetConfig and Shelly.GetComponents have addr, id,
-        meta and name. A device that doesn't encrypt has "key": false and no errors.
+        id. Given a key that doesn't fit: "key": true, and the next report brings "errors": ["decrypt_failed"],
+        with no battery and no packet_id, and moves last_updated_ts. The key is in no config afterwards:
+        BTHomeDevice.GetConfig and Shelly.GetComponents have addr, id, meta and name. A device that doesn't
+        encrypt has "key": false and no errors.
 
-        Not seen on a device, and assumed here: that a wrong key leaves the same error as none, and that taking
-        the key away brings the error back at once.
+        Not seen on a device, and assumed here: that a key taken away shows as "key": false at once and as
+        key_missing_or_bad at the next report. A device added here shows its error at once, not once heard.
         """
-        patch = {"key": bool(self.bthome_keys.get(key))}
-        if not self._bthome_readable(key):
-            patch.update({"errors": [KEY_ERROR], "battery": None, "packet_id": None})
-        self.set_status(key, patch)
+        self.set_status(key, {"key": bool(self.bthome_keys.get(key))})
 
     def bthome_discover(self, params, source):
         """Reports each nearby device not yet added, then discovery_done, at once."""
@@ -909,6 +915,8 @@ class Device:
         )
         self.bthome_keys[key] = cfg.get("key")
         self._bthome_keyed(key)
+        if not self._bthome_readable(key):
+            self.set_status(key, self._bthome_unread(key))
         self.config_changed(key)
         return {"added": key}
 
@@ -933,6 +941,9 @@ class Device:
             heard = {"last_updated_ts": int(self.wall())}
             if "rssi" in status:
                 heard["rssi"] = status["rssi"]
+            unread = self._bthome_unread(key)
+            if self.components[key]["status"].get("errors") != unread["errors"]:
+                heard.update(unread)
             self.set_status(key, heard)
             return None
         had = self.components[key]["status"]

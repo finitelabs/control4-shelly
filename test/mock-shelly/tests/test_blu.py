@@ -1,7 +1,7 @@
 """BLU devices through a Shelly host: discovery, adding and deleting, known objects, a device
 that encrypts its reports with and without its key, and a Shelly that can't host them."""
 
-from mock_shelly.device import INVALID_ARGUMENT, KEY_ERROR, NO_HANDLER
+from mock_shelly.device import INVALID_ARGUMENT, KEY_ERROR, NO_HANDLER, WRONG_KEY_ERROR
 
 # The i4-gen3 profile's device that encrypts its reports, and its made-up key.
 ENCRYPTED = "02:00:00:00:b0:04"
@@ -121,20 +121,33 @@ async def test_a_key_the_shelly_took_is_in_no_config(mock, rpc):
     assert ITS_KEY not in str(await r.call("Shelly.GetConfig"))
 
 
-async def test_a_wrong_key_leaves_it_unreadable_and_no_key_takes_it_away(mock, rpc):
+async def test_a_wrong_key_fails_to_decrypt_at_the_next_report_and_no_key_is_missing(mock, rpc):
     inst, client = await mock("i4-gen3")
     r = await rpc(client)
     await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED, "key": ITS_KEY}})
     await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": "00" * 16}})
     status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
-    assert status["key"] is True and status["errors"] == [KEY_ERROR]
+    assert status["key"] is True and "errors" not in status
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202", "event": "single_push"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and status["errors"] == [WRONG_KEY_ERROR]
     assert "battery" not in status and "packet_id" not in status
+    assert status["last_updated_ts"] > 0
     await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": None}})
     status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
-    assert status["key"] is False and status["errors"] == [KEY_ERROR]
+    assert status["key"] is False and status["errors"] == [WRONG_KEY_ERROR]
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["errors"] == [KEY_ERROR]
     await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"name": "Cellar"}})
     status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
     assert status["errors"] == [KEY_ERROR]
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": ITS_KEY}})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is True and status["errors"] == [KEY_ERROR]
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert "errors" not in status and status["packet_id"] == 1
 
 
 async def test_a_packet_the_shelly_cannot_read_names_no_packet_and_no_press(mock, rpc):
