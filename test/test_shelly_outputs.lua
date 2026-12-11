@@ -212,6 +212,18 @@ sent = {}
 RFP[b0.bindingId](b0.bindingId, "GET_STATE", {})
 T.eq("GET_STATE agrees", lastSent().command, "STATE_OPENED")
 
+-- ON sent again while the first ON, which changed nothing, is still waited on: neither changes the output.
+outputs:changed("switch:0", { id = 0, output = true })
+sent, calls = {}, {}
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+RFP[b0.bindingId](b0.bindingId, "ON", {})
+calls[1].d:resolve({ was_on = true })
+calls[2].d:resolve({ was_on = true })
+T.eq("ON twice while on shows nothing new", #sent, 0)
+outputs:changed("switch:0", { id = 0, output = false })
+T.eq("a wall switch off after the repeated ON shows at once", lastSent() and lastSent().command, "OPENED")
+T.falsy("and ends the wait", pendingTimer("switch:0"))
+
 -- A Gen1 relay may answer a command and stay as it was, and then reports nothing.
 sent, calls = {}, {}
 RFP[b0.bindingId](b0.bindingId, "ON", {})
