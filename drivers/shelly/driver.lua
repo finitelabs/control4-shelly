@@ -292,8 +292,8 @@ local function keepGen(gen)
   applyGen()
 end
 
---- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for and
---- whether a flood setting waits for its next wake.
+--- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for, whether
+--- it had no room for one of the driver's webhooks, and whether a flood setting waits for its next wake.
 --- @param text string|nil Online, or the license's state; nil keeps the last.
 local function showDriverStatus(text)
   gDriverStatus = text or gDriverStatus
@@ -306,9 +306,13 @@ local function showDriverStatus(text)
   end
   local shown = gConnectionStatus or Connection.STATUS.CONNECTING
   local notes = {}
-  if gRestartNeeded and (shown == Connection.STATUS.CONNECTED or shown == Connection.STATUS.SLEEPING) then
+  local reached = shown == Connection.STATUS.CONNECTED or shown == Connection.STATUS.SLEEPING
+  if gRestartNeeded and reached then
     local how = driver.battery.battery and "restart the Shelly" or string.format("'%s'", RESTART_ACTION)
     notes[#notes + 1] = string.format("restart needed (%s to apply)", how)
+  end
+  if reached and driver.battery.noRoom then
+    notes[#notes + 1] = "no room on the Shelly for a webhook"
   end
   if shown == Connection.STATUS.SLEEPING and floodSettings:waiting() then
     notes[#notes + 1] = "flood settings wait for the next wake"
@@ -676,6 +680,9 @@ driver.battery = Battery:new({
   end,
   deviceAddress = ipAddress,
   onFailure = showConnectionStatus,
+  onNoRoom = function()
+    showDriverStatus()
+  end,
   onOther = function(path, params, address)
     if path ~= Gen1Connection.ACTION_PATH then
       return false
@@ -923,6 +930,7 @@ function OPC.IP_Address(propertyValue)
     Lights.forgetInputModes()
     floodSettings:forget()
     thermostats:forget()
+    driver.battery:forget()
     gLost = false
     stopFollowing()
     connectDevice()
@@ -958,6 +966,7 @@ function OPC.Device(propertyValue)
     Lights.forgetInputModes()
     floodSettings:forget()
     thermostats:forget()
+    driver.battery:forget()
   end
   if device.mac then
     persist:set(MAC_PERSIST_KEY, device.mac)
@@ -1001,7 +1010,9 @@ function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
     return
   end
   if coiot:hears(strData, strPort, identifier) then
-    driver.connection.gen1:coiot(strData, strClientAddress)
+    if driver.connection.gen1:coiot(strData, strClientAddress) then
+      driver.battery:heard()
+    end
     return
   end
   driver.battery.listener:data(nHandle, strData, strClientAddress)

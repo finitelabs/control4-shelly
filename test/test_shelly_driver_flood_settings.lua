@@ -403,8 +403,13 @@ do
     end
   end
   T.truthy("another Flood is listed in Device", item)
+  T.truthy(
+    "the Shelly the driver leaves was heard from",
+    tostring(Properties["Last Heard"]):match("^%d%d%d%d%-%d%d%-%d%d ")
+  )
   pick("Device", item)
   T.eq("picking it connects there", socket().url, "ws://192.0.2.30/rpc")
+  T.eq("to a Shelly never heard from", Properties["Last Heard"], "Never")
   local picked = floodDevice("02000000A030", "normal", 0)
   wake(picked)
   T.eq("and it is sent nothing", #changes(), 9)

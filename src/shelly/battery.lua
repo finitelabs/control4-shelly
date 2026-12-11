@@ -35,8 +35,19 @@ local CONFIRMS_PERSIST_KEY = "ShellyServerConfirms"
 --- Persist key for the driver's webhook key.
 local SECRET_PERSIST_KEY = "ShellyWebhookSecret"
 
+--- Persist key for whether the device had no room for one of the driver's webhooks when they were last set.
+local NO_ROOM_PERSIST_KEY = "ShellyWebhookNoRoom"
+
+--- Persist key for when the device was last heard from, as os.time().
+local LAST_HEARD_PERSIST_KEY = "ShellyLastHeard"
+
 --- The property that shows and sets the port.
 local PORT_PROPERTY = "Webhook Port"
+
+--- The property that shows when the device was last heard from, and what it shows until then.
+local LAST_HEARD_PROPERTY = "Last Heard"
+local LAST_HEARD_FORMAT = "%Y-%m-%d %H:%M"
+local NEVER_HEARD = "Never"
 
 --- Ports tried from the one wanted, when it is taken.
 local PORT_TRIES = 5
@@ -56,6 +67,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field deviceAddress fun(): string The address the driver has for the device.
 --- @field follow fun(address: string) Called when the device reports from another address.
 --- @field onFailure fun(text: string) Called with what Driver Status shows while no port could be opened.
+--- @field onNoRoom fun() Called when whether the device had room for every webhook changes.
 --- @field onOther? fun(path: string, params: table, address: string): boolean Takes a call that isn't a webhook's;
 ---   true when it did.
 
@@ -67,6 +79,9 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field requests integer Counts the times they were asked to be set, so a run that began before the last ask runs again.
 --- @field busy boolean Whether setting them is under way.
 --- @field failure string|nil What Driver Status shows while no port could be opened.
+--- @field noRoom boolean Whether the device had no room for one of the driver's webhooks when they were last set; kept
+---   across restarts, as the device may sleep through several.
+--- @field lastHeard integer|nil When the device was last heard from, as os.time(); kept across restarts.
 --- @field reclaim integer|nil The port the device calls, taken back once free after the driver started without it; kept
 ---   across restarts, as the device may sleep through several.
 --- @field reopened table<integer, boolean> Ports opened again because the controller never said they listen.
@@ -86,6 +101,7 @@ function Battery:new(opts)
     connection = opts.connection,
     owner = opts.owner,
     battery = false,
+    noRoom = false,
     pending = false,
     requests = 0,
     busy = false,
@@ -190,6 +206,51 @@ function Battery:_setGiven(port)
 end
 
 --- @private
+--- @param noRoom boolean
+function Battery:_setNoRoom(noRoom)
+  if noRoom == self.noRoom then
+    return
+  end
+  self.noRoom = noRoom
+  if noRoom then
+    persist:set(NO_ROOM_PERSIST_KEY, true)
+  else
+    persist:delete(NO_ROOM_PERSIST_KEY)
+  end
+  self.opts.onNoRoom()
+end
+
+--- @private
+--- @return string text What Last Heard shows.
+function Battery:_lastHeardText()
+  return self.lastHeard and os.date(LAST_HEARD_FORMAT, self.lastHeard) or NEVER_HEARD
+end
+
+--- The device was heard from: show when. The property shows minutes, so only the first report in a minute is kept.
+function Battery:heard()
+  if not self.battery then
+    return
+  end
+  local was = self:_lastHeardText()
+  self.lastHeard = os.time()
+  local text = self:_lastHeardText()
+  if text ~= was then
+    persist:set(LAST_HEARD_PERSIST_KEY, self.lastHeard)
+    UpdateProperty(LAST_HEARD_PROPERTY, text)
+  end
+end
+
+--- The driver is pointed at another device, which may fit every webhook and was never heard from.
+function Battery:forget()
+  self:_setNoRoom(false)
+  self.lastHeard = nil
+  persist:delete(LAST_HEARD_PERSIST_KEY)
+  if self.battery then
+    UpdateProperty(LAST_HEARD_PROPERTY, NEVER_HEARD)
+  end
+end
+
+--- @private
 --- Keep a port among those the device's webhooks may still call, once.
 --- @param port integer
 function Battery:_keepOld(port)
@@ -277,8 +338,10 @@ function Battery:_apply(battery)
   self.battery = battery
   self.connection:setSleepy(battery)
   SetPropertyVisible(PORT_PROPERTY, battery)
+  SetPropertyVisible(LAST_HEARD_PROPERTY, battery)
   if battery then
     UpdateProperty(PORT_PROPERTY, tostring(self:port()))
+    UpdateProperty(LAST_HEARD_PROPERTY, self:_lastHeardText())
     if self.reclaim and self.listener.port == 0 then
       -- A restart before the port the device calls was taken back: it comes first again. Webhooks already moved to
       -- the port used meanwhile still call that one.
@@ -299,6 +362,7 @@ function Battery:_apply(battery)
     self:_retryOld()
   else
     self.failure = nil
+    self:_setNoRoom(false)
     if not self.serving then
       self.listener:stop()
     end
@@ -331,6 +395,8 @@ end
 function Battery:restore()
   self.reclaim = tonumber(persist:get(RECLAIM_PERSIST_KEY))
   self.given = tonumber(persist:get(GIVEN_PERSIST_KEY))
+  self.noRoom = persist:get(NO_ROOM_PERSIST_KEY, false) == true
+  self.lastHeard = tonumber(persist:get(LAST_HEARD_PERSIST_KEY))
   self:_apply(persist:get(BATTERY_PERSIST_KEY, false) == true)
 end
 
@@ -342,7 +408,7 @@ function Battery:watch()
   end
 end
 
---- The device synced: tell whether it sleeps, and set its webhooks while it is awake.
+--- The device synced: tell whether it sleeps, note that it answered, and set its webhooks while it is awake.
 --- @param conn ShellyConnection
 --- @param connected boolean Whether this is a fresh connection.
 function Battery:synced(conn, connected)
@@ -352,6 +418,7 @@ function Battery:synced(conn, connected)
     persist:set(BATTERY_PERSIST_KEY, battery)
     self:_apply(battery)
   end
+  self:heard()
   if battery and connected then
     self:_request()
   end
@@ -413,6 +480,7 @@ function Battery:setUp()
       for _, want in ipairs(plan.skipped) do
         log:warn("No room on the Shelly for the webhook %s", want.name)
       end
+      self:_setNoRoom(#plan.skipped > 0)
       local steps = {}
       for _, id in ipairs(plan.delete) do
         steps[#steps + 1] = { "Webhook.Delete", { id = id } }
@@ -466,15 +534,21 @@ function Battery:follow(address)
   end
 end
 
---- A webhook arrived from the device, which follows it to a new address.
+--- A webhook arrived from the device, which follows it to a new address. It, or another call of the device's the
+--- driver takes, says the device was heard from.
 --- @param path string
 --- @param params table<string, string>
 --- @param address string Where it came from.
 --- @return boolean handled Whether the path is the driver's.
 function Battery:request(path, params, address)
   if path ~= Wake.PATH then
-    return self.opts.onOther ~= nil and self.opts.onOther(path, params, address) == true
+    local handled = self.opts.onOther ~= nil and self.opts.onOther(path, params, address) == true
+    if handled then
+      self:heard()
+    end
+    return handled
   end
+  self:heard()
   self:follow(address)
   local report = Wake.parse(params)
   if not report then
