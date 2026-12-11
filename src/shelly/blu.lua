@@ -38,7 +38,9 @@ require("lib.utils")
 --- @field heard integer|nil When the Shelly last heard it, as the Shelly counts time.
 --- @field keyCheck string|nil Whether the key the Shelly has fits: "waiting" from when it is given one until it says
 --- what it made of a report with it, "fits", "wrong"; nil with no key.
---- @field keyHeard integer|nil What `heard` was when the Shelly was given the key it is waited on for.
+--- @field keyBase table|nil { heard, packet, unreadable } as the Shelly had them just before it was given the key it
+--- is waited on for; nil until the Shelly has said.
+--- @field keyAsk integer|nil Counts the keys given, so an answer to an earlier one is told from the latest.
 --- @field reading boolean|nil Whether its status is being read whole.
 --- @field readAgain boolean|nil Whether a report came while it was, so it is read once more.
 --- @field replacing boolean|nil Whether the status read whole is taking the place of the one held.
@@ -142,35 +144,64 @@ local function keyCheckOf(keyed, unreadable)
   return unreadable and "wrong" or "fits"
 end
 
+--- Whether a status lists that the Shelly can't read the device's reports.
+--- @param status table|nil The bthomedevice component's status.
+--- @return boolean
+local function unreadableIn(status)
+  local errors = Select(status, "errors")
+  for _, each in ipairs(type(errors) == "table" and errors or {}) do
+    if KEY_ERRORS[each] then
+      return true
+    end
+  end
+  return false
+end
+
+--- Whether a status is of a report after the one a key's wait started from: heard later, or heard in the same
+--- second with another packet or read differently.
+--- @param base table { heard, packet, unreadable }
+--- @param heard integer|nil
+--- @param packet integer|nil
+--- @param unreadable boolean
+--- @return boolean
+local function newerThan(base, heard, packet, unreadable)
+  local was, now = base.heard or 0, heard or 0
+  if now ~= was then
+    return now > was
+  end
+  return packet ~= base.packet or unreadable ~= base.unreadable
+end
+
 --- Take from a device's status whether the Shelly has its key, whether it can read it, when it last heard it, and
---- so whether the key fits. A Shelly given a key says what it made of the device's last report with it a moment
---- later, with a new time heard, and says nothing more of reports it can't read; until then, what it says is from
---- before the key. So after a key is given the verdict waits for a new time heard, and otherwise follows the Shelly.
+--- so whether the key fits. A Shelly given a key says nothing of it until the device's next report, and nothing of
+--- later reports it can't read; what it tells of a device also comes some seconds after its status has it. So a
+--- key given is waited on until a status shows a report after the one the Shelly had when it was given the key,
+--- and otherwise the verdict follows the Shelly. A status older than the one held is one told late, and is left.
 --- @param device BluHosted
 --- @param status table|nil The bthomedevice component's status.
+--- @param whole boolean|nil Whether it was read with the rest of the Shelly, which is then taken as it is.
 --- @return boolean changed Whether any of them did, or the Shelly heard a device again that it can't read.
-local function takeKeyState(device, status)
+local function takeKeyState(device, status, whole)
+  local heard = tointeger(Select(status, "last_updated_ts"))
+  if not whole and heard and device.heard and heard < device.heard then
+    return false
+  end
   local keyed = nil
   if type(Select(status, "key")) == "boolean" then
     keyed = status.key
   end
-  local unreadable = false
-  local errors = Select(status, "errors")
-  for _, each in ipairs(type(errors) == "table" and errors or {}) do
-    unreadable = unreadable or KEY_ERRORS[each] == true
-  end
-  local heard = tointeger(Select(status, "last_updated_ts"))
+  local unreadable = unreadableIn(status)
   local check = device.keyCheck
   if check ~= "waiting" then
     check = keyCheckOf(keyed, unreadable)
-  elseif heard ~= nil and heard ~= device.keyHeard then
+  elseif device.keyBase and newerThan(device.keyBase, heard, tointeger(Select(status, "packet_id")), unreadable) then
     check = unreadable and "wrong" or "fits"
   end
   local changed = keyed ~= device.keyed or unreadable ~= (device.unreadable == true) or check ~= device.keyCheck
   changed = changed or (unreadable and heard ~= device.heard)
   device.keyed, device.unreadable, device.heard, device.keyCheck = keyed, unreadable, heard, check
   if check ~= "waiting" then
-    device.keyHeard = nil
+    device.keyBase = nil
   end
   return changed
 end
@@ -377,7 +408,7 @@ function Blu:_readStatus(device)
     end
     local heard = tointeger(status.last_updated_ts)
     if heard and device.heard and heard < device.heard then
-      -- Read before a report that came since: what it says is older than what is held.
+      -- Older than what is held, which then stays, in the status held too.
       return done()
     end
     local couldnt = device.unreadable
@@ -405,9 +436,42 @@ function Blu:_readStatus(device)
   end)
 end
 
---- A Shelly BLU gave its device's key, or took it back: have the Shelly take it, when it has the device, then read
---- the device's status again. Whether a key fits is waited on from before the Shelly is given it, since the Shelly
---- says so on its own a moment after it takes it; its Shelly BLU is told of the wait at once.
+--- Have the Shelly take a device's key, or forget it, then read the device's status again.
+--- @param device BluHosted
+--- @param key string|nil
+--- @param ask integer|nil The count of the key given, for one waited on.
+function Blu:_setKey(device, key, ask)
+  local config = { key = key or RpcClient.NULL }
+  self.call("BTHomeDevice.SetConfig", { id = device.id, config = config }, true):next(function()
+    log:info("%s: the Shelly %s", device.name, key and "took its key" or "forgot its key")
+    if self.devices[device.key] == device then
+      self:_readStatus(device)
+    end
+    return nil
+  end, function(err)
+    log:warn(
+      "%s: the Shelly could not %s: %s",
+      device.name,
+      key and "take its key" or "forget its key",
+      tostring(Select(err, "message") or err)
+    )
+    if self.devices[device.key] == device and (ask == nil or ask == device.keyAsk) then
+      -- No key was taken, so there is none to wait on: back to what the Shelly says of the one it has.
+      local check = keyCheckOf(device.keyed, device.unreadable == true)
+      device.keyBase = nil
+      if check ~= device.keyCheck then
+        device.keyCheck = check
+        self:_tell(device)
+      end
+    end
+    return nil
+  end)
+end
+
+--- A Shelly BLU gave its device's key, or took it back: have the Shelly take it, when it has the device. Whether a
+--- key fits is waited on from here, which its Shelly BLU is told at once. What the wait starts from is read from
+--- the Shelly just before it is given the key, since what the Shelly told last of the device may be seconds old;
+--- when it can't be read, what is held serves.
 --- @param body table|nil { addr, key }: key as 32 hex digits, or none to forget it.
 --- @return boolean has Whether this Shelly has the device.
 function Blu:key(body)
@@ -420,35 +484,31 @@ function Blu:key(body)
   for _, device in pairs(self.devices) do
     if device.addr == addr then
       local was = device.keyCheck
-      device.keyCheck = key and "waiting" or nil
-      device.keyHeard = key and device.heard or nil
+      device.keyAsk = (device.keyAsk or 0) + 1
+      device.keyCheck, device.keyBase = key and "waiting" or nil, nil
       if device.keyCheck ~= was then
         self:_tell(device)
       end
-      local config = { key = key or RpcClient.NULL }
-      self.call("BTHomeDevice.SetConfig", { id = device.id, config = config }, true):next(function()
-        log:info("%s: the Shelly %s", device.name, key and "took its key" or "forgot its key")
-        if self.devices[device.key] == device then
-          self:_readStatus(device)
+      if not key then
+        self:_setKey(device, nil)
+        return true
+      end
+      local ask = device.keyAsk
+      local function give(base)
+        if self.devices[device.key] == device and device.keyAsk == ask then
+          device.keyBase = base
+          self:_setKey(device, key, ask)
         end
         return nil
-      end, function(err)
-        log:warn(
-          "%s: the Shelly could not %s: %s",
-          device.name,
-          key and "take its key" or "forget its key",
-          tostring(Select(err, "message") or err)
-        )
-        if self.devices[device.key] == device then
-          -- No key was taken, so there is none to wait on: back to what the Shelly says of the one it has.
-          local check = keyCheckOf(device.keyed, device.unreadable == true)
-          device.keyHeard = nil
-          if check ~= device.keyCheck then
-            device.keyCheck = check
-            self:_tell(device)
-          end
-        end
-        return nil
+      end
+      self.call("BTHomeDevice.GetStatus", { id = device.id }):next(function(status)
+        return give({
+          heard = tointeger(Select(status, "last_updated_ts")),
+          packet = tointeger(Select(status, "packet_id")),
+          unreadable = unreadableIn(status),
+        })
+      end, function()
+        return give({ heard = device.heard, packet = device.packet, unreadable = device.unreadable == true })
       end)
       return true
     end
@@ -586,7 +646,7 @@ function Blu:sync(config, status)
     -- A packet read at a sync isn't a press's: none is sent until the next.
     device.packet = tointeger(Select(s, "packet_id"))
     device.packetAt = nil
-    takeKeyState(device, s)
+    takeKeyState(device, s, true)
     self:_connect(device)
     self:_adopt(device)
     self:_tell(device)
