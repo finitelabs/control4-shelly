@@ -316,6 +316,52 @@ T.eq("a key for a device this Shelly doesn't have is left alone", #s:calls("BTHo
 keyed(HALL, "not a key")
 T.eq("and so is one that isn't a key", #s:calls("BTHomeDevice.SetConfig"), sets)
 
+T.section("the Shelly's settings read again after a key change")
+-- As a Shelly answers: its BLU devices are in what it lists, a page at a time, and not in Shelly.GetConfig.
+local function listed(...)
+  local out = {}
+  for _, key in ipairs({ ... }) do
+    out[#out + 1] = { key = key, config = config[key], status = status[key] }
+  end
+  return out
+end
+s:answer("Shelly.GetComponents", {
+  components = listed(
+    "bthomedevice:200",
+    "bthomedevice:201",
+    "bthomesensor:200",
+    "bthomesensor:201",
+    "bthomesensor:202"
+  ),
+  offset = 0,
+  total = 5,
+})
+told = {}
+s:notify("NotifyEvent", {
+  events = { { component = "bthomedevice:200", id = 200, event = "config_changed", restart_required = false } },
+})
+s:answer("Shelly.GetConfig", { ["input:0"] = config["input:0"], ble = {}, bthome = {}, sys = {} })
+T.eq("the Shelly BLU is told the device still", #toldTo(COMPANION, Protocol.STATE) > 0, true)
+s:answer("Shelly.GetComponents", {
+  components = listed("bthomedevice:200", "bthomedevice:201", "bthomesensor:200"),
+  offset = 0,
+  total = 5,
+})
+s:answer("Shelly.GetComponents", {
+  components = listed("bthomesensor:201", "bthomesensor:202"),
+  offset = 3,
+  total = 5,
+})
+T.eq("and never that it is gone", #toldTo(COMPANION, Protocol.GONE), 0)
+T.truthy("its connection stays", bindings:getDynamicBinding(Blu.NAMESPACE, HALL))
+for _, frame in ipairs(s:calls("BTHomeDevice.GetKnownObjects")) do
+  if not frame.answered then
+    frame.answered = true
+    local objects = frame.params.id == 200 and { { obj_id = 58, idx = 0 } } or {}
+    s.message(s, JSON:encode({ id = frame.id, src = "dev", result = { id = frame.params.id, objects = objects } }))
+  end
+end
+
 T.section("a device the Shelly can't read")
 told = {}
 s:notify("NotifyStatus", {
@@ -548,6 +594,12 @@ told = {}
 config["bthomedevice:200"] = nil
 config["bthomesensor:200"] = nil
 sync(config, status)
+T.eq("not before the Shelly lists what it has", #toldTo(COMPANION, Protocol.GONE), 0)
+s:answer("Shelly.GetComponents", {
+  components = listed("bthomedevice:201", "bthomesensor:201", "bthomesensor:202"),
+  offset = 0,
+  total = 3,
+})
 T.eq("its Shelly BLU is told it's gone", Select(toldTo(COMPANION, Protocol.GONE), 1, "addr"), HALL)
 T.eq("and its connection goes", bindings:getDynamicBinding(Blu.NAMESPACE, HALL), nil)
 
@@ -564,6 +616,7 @@ local components = {
     status = { id = 200, value = 80 },
   },
 }
+sync(config, status)
 s:answer("Shelly.GetComponents", { components = components, offset = 0, total = #components })
 hall = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
 T.eq("gets its connection", hall and hall.displayName, "Hall")

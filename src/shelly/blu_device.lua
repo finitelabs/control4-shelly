@@ -21,9 +21,10 @@
 --- A device that encrypts its reports is read only by a Shelly that has its key. The key is kept here, for the one
 --- device, and given to each Shelly that has the device and says it lacks one or can't read it: once for each key,
 --- until that Shelly reads the device, and up to KEY_RESENDS times more to one that still says it has none after
---- hearing the device again. A Shelly says it has the key as soon as it takes it, and reads the device only from
---- the next report on, so one that still can't read a report it hears after that has a key that doesn't fit. What a
---- Shelly that can't read the device says of its battery and readings is from before, and isn't shown as new.
+--- hearing the device again. A Shelly says it has the key as soon as it takes it, and what it says of reading the
+--- device is from the last report it heard, so the key is judged by the next one: read, it fits; not read, it
+--- doesn't. What a Shelly that can't read the device says of its battery and readings is from before, and isn't
+--- shown as new.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -533,6 +534,11 @@ function BluDevice:_keyed(host, body)
   entry.unreadable = body.unreadable == true
   entry.heard = tointeger(body.heard)
   if not entry.unreadable and entry.keyed ~= false then
+    if entry.sent and entry.heard ~= nil and entry.heard == entry.givenHeard then
+      -- It hasn't heard the device since it was given the key: what it read, it read with what it had before.
+      entry.took, entry.sentHeard = true, entry.heard
+      return
+    end
     markGiven(entry, false)
     entry.resends = nil
     return

@@ -542,6 +542,18 @@ keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, errors = {
 T.eq("another error isn't a missing key", lastState().unreadable, false)
 T.eq("a Shelly that doesn't say whether it has a key is told as not saying", lastState().keyed, nil)
 told = {}
+-- As a 2PM Gen4 showed the same device with a key that doesn't fit.
+keys:sync(keyConfig, {
+  ["bthomedevice:240"] = { id = 240, rssi = -53, key = true, errors = { "decrypt_failed" }, last_updated_ts = 100 },
+})
+T.eq("one it can't read with the key it has is unreadable too", lastState().unreadable, true)
+T.eq("with a key on the Shelly", lastState().keyed, true)
+keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, battery = 94, key = true } })
+told = {}
+keys:changed("bthomedevice:240", { id = 240, rssi = -53, key = true, errors = { "decrypt_failed" } })
+T.eq("which a report brings as it brings any change", lastState() and lastState().unreadable, true)
+keys:sync(keyConfig, { ["bthomedevice:240"] = { id = 240, rssi = -53, battery = 94, key = false } })
+told = {}
 keys:changed("bthomedevice:240", unread)
 T.eq("an error that comes in a report is told", lastState() and lastState().unreadable, true)
 

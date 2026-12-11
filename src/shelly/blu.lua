@@ -88,8 +88,9 @@ local NO_HANDLER = 404
 --- What a Shelly says to a Bluetooth call while its Bluetooth is off.
 local BLUETOOTH_STOPPED = "Bluetooth is stopped"
 
---- What a Shelly's status lists among a device's errors while it can't read its reports.
-local KEY_ERROR = "key_missing_or_bad"
+--- What a Shelly's status lists among a device's errors while it can't read its reports: with no key for them, and
+--- with one that doesn't fit.
+local KEY_ERRORS = { key_missing_or_bad = true, decrypt_failed = true }
 
 --- The button reading, which an older Shelly gave a sensor for, and the battery's, which the device reports itself.
 local BUTTON_OBJECT = 58
@@ -137,7 +138,7 @@ local function takeKeyState(device, status)
   local unreadable = false
   local errors = Select(status, "errors")
   for _, each in ipairs(type(errors) == "table" and errors or {}) do
-    unreadable = unreadable or each == KEY_ERROR
+    unreadable = unreadable or KEY_ERRORS[each] == true
   end
   local heard = tointeger(Select(status, "last_updated_ts"))
   local changed = keyed ~= device.keyed or unreadable ~= (device.unreadable == true)

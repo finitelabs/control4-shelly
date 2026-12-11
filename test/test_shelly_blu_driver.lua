@@ -540,6 +540,22 @@ T.eq("without the key again: it had it when it was typed", #keysSent(), 0)
 state(HOST_B, { keyed = true, unreadable = false, heard = 202 })
 T.eq("Online once it reads it", shown["Driver Status"], "Online")
 
+-- As a 2PM Gen4 showed when one character of a working key was changed.
+devices = {}
+typeKey(SECRET)
+state(HOST_A, { keyed = true, unreadable = false, heard = 114 })
+T.eq("a key changed to one that doesn't fit shows nothing until the device is heard", shown["Driver Status"], "Online")
+state(HOST_A, { keyed = true, unreadable = true, heard = 115 })
+T.eq("the first report its Shelly can't read with it says the key is wrong", shown["Driver Status"], WRONG)
+sent, sentTo = keysSent()
+T.eq("with the key given only when it was typed", sentTo, HOST_A .. "," .. HOST_B)
+typeKey(OTHER)
+T.eq("the right key typed again is waited on", shown["Driver Status"], WAITING)
+state(HOST_A, { keyed = true, unreadable = true, heard = 115 })
+T.eq("while its Shelly still shows the report it couldn't read", shown["Driver Status"], WAITING)
+state(HOST_A, { battery = 50, keyed = true, unreadable = false, heard = 116 })
+T.eq("and is Online once it reads the next", shown["Driver Status"], "Online")
+
 T.section("BLU Key on a duplicate")
 devices = {}
 withDuplicate(true)
@@ -553,7 +569,7 @@ withDuplicate(false)
 ShimFireTimers()
 typeKey(OTHER)
 devices = {}
-state(HOST_A, { keyed = true, unreadable = false, heard = 115 })
+state(HOST_A, { keyed = true, unreadable = false, heard = 117 })
 state(HOST_B, { keyed = true, unreadable = false, heard = 203 })
 
 T.section("BLU Key after a restart")
@@ -561,7 +577,7 @@ ShimRestartDirector()
 devices, proxied, shown = {}, {}, {}
 start()
 T.eq("the key is kept, and not sent to every Shelly again", #keysSent(), 0)
-state(HOST_A, { keyed = true, unreadable = false, heard = 116 })
+state(HOST_A, { keyed = true, unreadable = false, heard = 118 })
 T.eq("a Shelly that has it is given nothing", #keysSent(), 0)
 state(HOST_B, { keyed = false, unreadable = true, heard = 204 })
 sent, sentTo = keysSent()
