@@ -26,7 +26,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   network with no cloud service or hub, encrypted where a Shelly offers it, and
   Find and Add Shellys to add a driver for every Shelly on the network
 - Added a Control4 connection for each relay, input and button, with events for
-  every press, variables, commands and a Connected conditional
+  every press, variables and commands, and a Connected conditional for the
+  Shelly
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
 - Added temperature, humidity, flood, door and window, motion, presence, smoke
