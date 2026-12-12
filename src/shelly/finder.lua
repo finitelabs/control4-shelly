@@ -104,7 +104,7 @@ function Finder.missing(found, known)
 end
 
 --- The name a new driver gets: the device's own, else its model's product name and the end of its MAC, as Shelly 2PM
---- Gen4 34A944. A device found without a model goes by the end of its MAC alone.
+--- Gen4 1A2B3C. A device found without a model goes by the end of its MAC alone.
 --- @param device ShellyFound
 --- @return string name
 function Finder.nameFor(device)
