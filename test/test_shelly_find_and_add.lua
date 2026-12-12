@@ -493,7 +493,7 @@ T.eq("the product name and the end of the MAC", Finder.nameFor(GARAGE), "Shelly 
 T.eq("a Gen4 model", nameOf("shelly2pmg4-0200001a2b3c", 4, "S2PMG4"), "Shelly 2PM Gen4 1A2B3C")
 T.eq("a Gen3 model", nameOf("shellyhtg3-02000000c0de", 3, "HTG3"), "Shelly H&T Gen3 00C0DE")
 T.eq("a Gen2 model", nameOf("shellyplus1pm-02000000c0de", 2, "Plus1PM"), "Shelly Plus 1PM 00C0DE")
-T.eq("two of one model differ", nameOf("shelly2pmg4-02000034a945", 4, "S2PMG4"), "Shelly 2PM Gen4 34A945")
+T.eq("two of one model differ", nameOf("shelly2pmg4-0200001a2b3d", 4, "S2PMG4"), "Shelly 2PM Gen4 1A2B3D")
 T.eq("a Gen1 model, by its host name", nameOf("shellyswitch25-02000000B001", 1), "Shelly 2.5 00B001")
 T.eq("a Gen1 host name with a dash", nameOf("shellyplug-s-0200000A1B2C", 1), "Shelly Plug S 0A1B2C")
 T.eq(
