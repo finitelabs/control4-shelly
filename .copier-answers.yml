@@ -17,7 +17,7 @@ project_description: Control4 driver for Shelly devices on the local network, Ge
     to Gen4 and BLU
 project_name: control4-shelly
 readme_driver_slug: shelly
-repo_visibility: private
+repo_visibility: public
 stale_close_days: 14
 stale_days: 30
 stale_exempt_authors: derek-miller svc-finitelabs[bot]
