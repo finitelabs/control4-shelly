@@ -161,21 +161,9 @@ function Connection:new(opts)
   instance.held = false
   instance.rpc = RpcClient:new({
     src = opts.src,
-    send = function(text, secret)
-      if not instance.socket then
-        return
-      end
-      if not secret then
+    send = function(text)
+      if instance.socket then
         instance.socket:Send(text)
-        return
-      end
-      -- The websocket module prints each frame it sends while this is on, as it is at Ultra with Print.
-      local dumps = DEBUG_WEBSOCKET
-      DEBUG_WEBSOCKET = false
-      local ok, err = pcall(instance.socket.Send, instance.socket, text)
-      DEBUG_WEBSOCKET = dumps
-      if not ok then
-        error(err, 0)
       end
     end,
     password = function()
@@ -515,13 +503,12 @@ end
 --- Call a method on the device over the open connection.
 --- @param method string The method, such as Switch.Set.
 --- @param params? table The method's params.
---- @param secret? boolean Whether the params hold a secret, which is then kept out of the dump of what is sent.
 --- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while the device isn't connected.
-function Connection:call(method, params, secret)
+function Connection:call(method, params)
   if not self:isConnected() then
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
-  return self.rpc:call(method, params, secret)
+  return self.rpc:call(method, params)
 end
 
 --- Read the device's settings again, as after it reports a change to them.

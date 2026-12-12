@@ -206,15 +206,14 @@ local driver = {}
 --- Calls a method on the device. A call made without a license is refused here.
 --- @param method string
 --- @param params table|nil
---- @param secret boolean|nil Whether the params hold a secret, such as a BLU device's key.
 --- @return Deferred answer Resolves with the device's answer.
-local function call(method, params, secret)
+local function call(method, params)
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
     return deferred.new():reject({ message = "no active license" })
   end
   --#endif
-  return driver.connection:call(method, params, secret)
+  return driver.connection:call(method, params)
 end
 
 --- @return boolean connected Whether the device can be called now.

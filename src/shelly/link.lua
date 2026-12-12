@@ -334,13 +334,12 @@ end
 --- Call a method on the device over the connection in use.
 --- @param method string The method, such as Switch.Set.
 --- @param params? table The method's params.
---- @param secret? boolean Whether the params hold a secret, which is then kept out of the dump of what is sent.
 --- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while there is no connection.
-function methods:call(method, params, secret)
+function methods:call(method, params)
   if not self.active then
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
-  return self.active:call(method, params, secret)
+  return self.active:call(method, params)
 end
 
 --- Read the device's settings again, as after it reports a change to them.

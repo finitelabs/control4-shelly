@@ -884,10 +884,10 @@ do
   end
 end
 
--- Tests through the real WebSocket module's Send: at Ultra with Print it prints every frame it sends, and a call marked
--- as carrying a secret, such as a BLU device's key, is kept out of that.
+-- Tests through the real WebSocket module's Send: at Ultra with Print it prints every frame it sends, one that holds
+-- a BLU device's key like any other, and below Ultra it prints none.
 do
-  T.section("a call that carries a secret, through the WebSocket module's own send")
+  T.section("a call that holds a key, through the WebSocket module's own send")
   do
     local printed = {}
     local realPrint = print
@@ -921,8 +921,11 @@ do
         error("the network is down")
       end
     end
+    -- Whether the module was printing what it sends as each frame reached it.
+    local dumping = {}
     function socket:Send(text)
       frames[#frames + 1] = JSON:decode(text)
+      dumping[#frames] = DEBUG_WEBSOCKET == true
       return Real.Send(self, text)
     end
     function socket:SetEstablishedFunction(f)
@@ -957,19 +960,27 @@ do
     reply({ ["switch:0"] = { id = 0, output = false } })
     T.truthy("connected", conn:isConnected())
 
-    log:setLogLevel("6 - Ultra")
+    log:setLogLevel("4 - Debug")
     log:setLogMode("Print")
+    T.eq("below Ultra the module prints nothing it sends", DEBUG_WEBSOCKET, false)
+    printed = {}
+    conn:call("BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } })
+    T.eq("a call that holds a key is sent", Select(frames[#frames], "params", "config", "key"), SECRET)
+    T.falsy("and below Ultra nothing printed holds the key", said(SECRET))
+    reply({ restart_required = false })
+
+    log:setLogLevel("6 - Ultra")
     T.eq("at Ultra with Print the module prints what it sends", DEBUG_WEBSOCKET, true)
     printed = {}
     conn:call("Switch.Set", { id = 0, on = true })
     T.truthy("a call's frame is printed whole", said('"method":"Switch.Set"'))
 
     printed = {}
-    conn:call("BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } }, true)
-    T.eq("a call marked secret is sent all the same", Select(frames[#frames], "params", "config", "key"), SECRET)
-    T.truthy("and named in the log", said("BTHomeDevice.SetConfig"))
-    T.falsy("but its frame is not printed", said(SECRET))
-    T.eq("and the next frame is printed again", DEBUG_WEBSOCKET, true)
+    conn:call("BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } })
+    T.eq("a call that holds a key is sent the same way", Select(frames[#frames], "params", "config", "key"), SECRET)
+    T.eq("with the module printing as it was", dumping[#frames], true)
+    T.truthy("so its frame is printed whole too", said(SECRET))
+    T.eq("and the printing is left as it was", DEBUG_WEBSOCKET, true)
 
     local before = #frames
     reply(nil, {
@@ -978,19 +989,13 @@ do
     })
     T.eq("a device that asks for the password is sent it again", #frames, before + 1)
     T.truthy("with the answer to its challenge", Select(frames[#frames], "auth") ~= nil)
-    T.eq("and the secret", Select(frames[#frames], "params", "config", "key"), SECRET)
-    T.falsy("which is still not printed", said(SECRET))
+    T.eq("and the key", Select(frames[#frames], "params", "config", "key"), SECRET)
 
     socket.down = true
-    local ok = pcall(conn.call, conn, "BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } }, true)
+    local ok = pcall(conn.call, conn, "BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } })
     T.falsy("a send that fails still fails", ok)
     T.eq("and leaves the printing as it was", DEBUG_WEBSOCKET, true)
-    T.falsy("with nothing printed of it", said(SECRET))
     socket.down = false
-
-    printed = {}
-    conn:call("BTHomeDevice.SetConfig", { id = 240, config = { key = SECRET } })
-    T.truthy("the same call without the mark is printed, as any other", said(SECRET))
 
     log:setLogMode("Off")
     log:setLogLevel("3 - Info")
