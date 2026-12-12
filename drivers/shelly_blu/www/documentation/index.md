@@ -234,7 +234,8 @@ takes the key says whether it fits at the device's next report, which
 [Driver Status](#driver-status-read-only) shows. Emptying the property makes
 every Shelly forget the key.
 
-Composer hides the key, and the driver never logs it. A value that isn't 32 hex
+Composer hides the key, and it stays out of the logs below the `6 - Ultra` log
+level (see [Driver Settings](#driver-settings)). A value that isn't 32 hex
 characters changes nothing: the key held before stays, and
 [Driver Status](#driver-status-read-only) says why.
 

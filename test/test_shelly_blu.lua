@@ -54,8 +54,8 @@ end
 local answers = {}
 local calls = {}
 local HOLD, held = {}, {}
-local function call(method, params, secret)
-  calls[#calls + 1] = { method = method, params = params, secret = secret }
+local function call(method, params)
+  calls[#calls + 1] = { method = method, params = params }
   local answer = answers[method]
   if answer == HOLD then
     held[#held + 1] = { method = method, d = deferred.new() }
@@ -646,7 +646,6 @@ T.truthy("a Shelly that has the device takes it", keys:key({ addr = KEYED:upper(
 local set = callsOf("BTHomeDevice.SetConfig")[1]
 T.eq("for that device", set and set.params.id, 240)
 T.eq("as lowercase hex", set and set.params.config.key, SECRET)
-T.eq("marked as a secret, for what sends it to keep out of its dump", set and set.secret, true)
 T.eq("having read the device before, and reading it again after", #callsOf("BTHomeDevice.GetStatus"), 2)
 T.eq(
   "with the read before the key",
@@ -659,7 +658,7 @@ for _, line in ipairs(printed) do
   logged = logged or line:lower():find(SECRET, 1, true) ~= nil
 end
 T.truthy("at the fullest log level, where the take is logged", #printed > 0)
-T.falsy("the key is never logged", logged)
+T.falsy("no log line of the driver's own holds the key", logged)
 calls, told = {}, {}
 answers["BTHomeDevice.GetStatus"] = { id = 240, rssi = -50, battery = 93, key = false, last_updated_ts = 900 }
 T.truthy("no key has it forget the one it had", keys:key({ addr = KEYED }))
