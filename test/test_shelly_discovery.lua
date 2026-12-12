@@ -620,7 +620,7 @@ do
       closedGroup = closedGroup + 1
     end
     sent, queued = {}, {}
-    local gen1 = "shellyswitch25-3c6105e51048"
+    local gen1 = "shellyswitch25-02000000b025"
     local found
     Discovery.search({ names = false }):next(function(list)
       found = list

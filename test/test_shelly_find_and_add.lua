@@ -490,7 +490,7 @@ local function nameOf(id, gen, app, name)
   return Finder.nameFor({ id = id, mac = id:match("%-(%x+)$"):lower(), gen = gen, app = app, name = name })
 end
 T.eq("the product name and the end of the MAC", Finder.nameFor(GARAGE), "Shelly Pro 2 00BEEF")
-T.eq("a Gen4 model", nameOf("shelly2pmg4-02000034a944", 4, "S2PMG4"), "Shelly 2PM Gen4 34A944")
+T.eq("a Gen4 model", nameOf("shelly2pmg4-0200001a2b3c", 4, "S2PMG4"), "Shelly 2PM Gen4 1A2B3C")
 T.eq("a Gen3 model", nameOf("shellyhtg3-02000000c0de", 3, "HTG3"), "Shelly H&T Gen3 00C0DE")
 T.eq("a Gen2 model", nameOf("shellyplus1pm-02000000c0de", 2, "Plus1PM"), "Shelly Plus 1PM 00C0DE")
 T.eq("two of one model differ", nameOf("shelly2pmg4-02000034a945", 4, "S2PMG4"), "Shelly 2PM Gen4 34A945")
@@ -498,11 +498,11 @@ T.eq("a Gen1 model, by its host name", nameOf("shellyswitch25-02000000B001", 1),
 T.eq("a Gen1 host name with a dash", nameOf("shellyplug-s-0200000A1B2C", 1), "Shelly Plug S 0A1B2C")
 T.eq(
   "a Gen1 model goes by its host name, not the app name it announces",
-  nameOf("shellydimmer2-020000729D88", 1, "dimmer-l51"),
-  "Shelly Dimmer 2 729D88"
+  nameOf("shellydimmer2-0200004D5E6F", 1, "dimmer-l51"),
+  "Shelly Dimmer 2 4D5E6F"
 )
-T.eq("as an RGBW2 does", nameOf("shellyrgbw2-020000635385", 1, "rgbw2"), "Shelly RGBW2 635385")
-T.eq("and a 2.5", nameOf("shellyswitch25-020000E51048", 1, "switch25"), "Shelly 2.5 E51048")
+T.eq("as an RGBW2 does", nameOf("shellyrgbw2-020000123456", 1, "rgbw2"), "Shelly RGBW2 123456")
+T.eq("and a 2.5", nameOf("shellyswitch25-020000D40517", 1, "switch25"), "Shelly 2.5 D40517")
 T.eq(
   "a Gen1 host name with a short MAC",
   Finder.nameFor({ id = "shellydw2-0A1B2C", gen = 1 }),
@@ -513,7 +513,7 @@ T.eq("an app name with no known part", nameOf("shellynew-02000000c0de", 2, "NewT
 T.eq("an empty app name", nameOf("shellyx-02000000c0de", 2, ""), "Shelly 00C0DE")
 T.eq("a Gen1 model the driver doesn't connect to", nameOf("shellyspot-0200000a1b2c", 1), "Shelly 0A1B2C")
 T.eq("without a model", Finder.nameFor({ id = "shellyx-02000000abcd", mac = "02000000abcd", gen = 2 }), "Shelly 00ABCD")
-T.eq("the device's own name wins", nameOf("shelly2pmg4-02000034a944", 4, "S2PMG4", "Porch"), "Porch")
+T.eq("the device's own name wins", nameOf("shelly2pmg4-0200001a2b3c", 4, "S2PMG4", "Porch"), "Porch")
 
 T.section("every Gen1 model has a product name")
 local Gen1 = require("shelly.gen1")
