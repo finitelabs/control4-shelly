@@ -235,10 +235,10 @@ takes the key says whether it fits at the device's next report, which
 every Shelly forget the key.
 
 Composer hides the key, and the logs leave it out. The one exception is the
-**Shelly** driver's `6 - Ultra` log level, which prints everything sent to the
-Shelly, this key included. A value that isn't 32 hex characters changes nothing:
-the key held before stays, and [Driver Status](#driver-status-read-only) says
-why.
+**Shelly** driver's `6 - Ultra` log level with Log Mode on `Print` or
+`Print and Log`, which prints everything sent to the Shelly, this key included.
+A value that isn't 32 hex characters changes nothing: the key held before stays,
+and [Driver Status](#driver-status-read-only) says why.
 
 #### Device Specific Actions
 
