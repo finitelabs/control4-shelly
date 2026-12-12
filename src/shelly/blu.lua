@@ -57,8 +57,7 @@ require("lib.utils")
 --- @field rssi number|nil Its signal as the Shelly heard it.
 
 --- @class ShellyBlu
---- @field call fun(method: string, params: table|nil, secret: boolean|nil): Deferred Calls a method on the Shelly;
---- secret when the params hold one.
+--- @field call fun(method: string, params: table|nil): Deferred Calls a method on the Shelly.
 --- @field replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
 --- @field connected (fun(): boolean)|nil Whether the Shelly can be reached now; taken as reachable when nil.
 --- @field host integer This driver's device id.
@@ -484,7 +483,7 @@ end
 --- @param ask integer|nil The count of the key given, for one waited on.
 function Blu:_setKey(device, key, ask)
   local config = { key = key or RpcClient.NULL }
-  self.call("BTHomeDevice.SetConfig", { id = device.id, config = config }, true):next(function()
+  self.call("BTHomeDevice.SetConfig", { id = device.id, config = config }):next(function()
     log:info("%s: the Shelly %s", device.name, key and "took its key" or "forgot its key")
     if self.devices[device.key] == device then
       self:_readStatus(device)

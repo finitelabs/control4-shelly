@@ -273,7 +273,8 @@ end
 printed = {}
 told = {}
 local sets = #s:calls("BTHomeDevice.SetConfig")
--- As at Ultra with Print, where each handler's arguments and each frame sent are printed.
+-- As at Ultra with Print, where each handler's arguments and each frame sent are printed. The socket here prints
+-- nothing itself and notes whether the real module would have.
 local dumps = DEBUG_WEBSOCKET
 DEBUGPRINT, DEBUG_WEBSOCKET = true, true
 keyed(HALL, secret)
@@ -289,15 +290,15 @@ DEBUGPRINT = false
 local set = s:calls("BTHomeDevice.SetConfig")[sets + 1]
 T.eq("the Shelly is given it for that device", set and set.params.id, 200)
 T.eq("as the device's key", set and set.params.config.key, secret)
-T.eq("in a frame kept out of the dump of what is sent", set and set.dumped, false)
+T.eq("in a frame sent as any other, which the module prints at Ultra with Print", set and set.dumped, true)
 s:answer("BTHomeDevice.SetConfig", { restart_required = false })
 local reads = s:calls("BTHomeDevice.GetStatus")
 T.eq("then the device is read again", reads[#reads] and reads[#reads].params.id, 200)
-T.eq("in a frame that is dumped, as any other", reads[#reads] and reads[#reads].dumped, true)
+T.eq("in a frame sent the same way", reads[#reads] and reads[#reads].dumped, true)
 DEBUG_WEBSOCKET = dumps
 s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 90, key = true, last_updated_ts = 50 })
 T.eq("and its Shelly BLU told the Shelly has a key", Select(toldTo(COMPANION, Protocol.STATE), 2, "keyed"), true)
-T.falsy("the key is never logged, at the fullest log level", said(secret))
+T.falsy("no log line or handler dump of the driver's own holds the key, at the fullest log level", said(secret))
 T.falsy("nor in any other case", said(secret:upper()))
 T.falsy("nor the message that carried it", said(SerializeSafe({ addr = HALL, key = secret, device = COMPANION })))
 T.truthy("the command is named with its address only", said("EC." .. Protocol.KEY .. "(" .. HALL .. ")"))
