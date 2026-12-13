@@ -50,7 +50,9 @@ async def test_boost_and_clear(mock, rpc):
     assert (await r.call("BluTrv.Call", boost))["result"] is None
     clear = {"id": 200, "method": "TRV.ClearBoost", "params": {"id": 0}}
     assert (await r.call("BluTrv.Call", clear))["result"] is None
-    assert [c["method"] for c in inst.device.trv_calls] == ["TRV.SetBoost", "TRV.ClearBoost"]
+    calibrate = {"id": 200, "method": "TRV.Calibrate", "params": {"id": 0}}
+    assert (await r.call("BluTrv.Call", calibrate))["result"] is None
+    assert [c["method"] for c in inst.device.trv_calls] == ["TRV.SetBoost", "TRV.ClearBoost", "TRV.Calibrate"]
     other = {"id": 200, "method": "TRV.Dance", "params": {"id": 0}}
     assert (await r.call("BluTrv.Call", other))["error"]["code"] == NO_HANDLER
 
@@ -94,3 +96,16 @@ async def test_gen1_trv_boost(mock):
     out = await (await client.get("/thermostats/0?boost_minutes=0")).json()
     assert out["boost_minutes"] == 0
     assert (await client.get("/thermostats/0?boost_minutes=-1")).status == 400
+
+
+async def test_gen1_trv_calibrate(mock):
+    inst, client = await mock("gen1-trv")
+    before = (await (await client.get("/status")).json())["calibrated"]
+    assert (await client.get("/calibrate")).status == 200
+    assert inst.device.trv_calibrations == 1
+    assert (await (await client.get("/status")).json())["calibrated"] == before
+
+
+async def test_gen1_calibrate_on_a_device_that_isnt_a_trv(mock):
+    inst, client = await mock("gen1-dimmer")
+    assert (await client.get("/calibrate")).status == 404
