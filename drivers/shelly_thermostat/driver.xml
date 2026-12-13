@@ -107,6 +107,11 @@
         <readonly>true</readonly>
         <description>'OK', or what the valve says is wrong, such as not calibrated.</description>
       </property>
+      <property>
+        <name>Device Specific Actions</name>
+        <type>DYNAMIC_LIST</type>
+        <description>Pick an action for this valve.</description>
+      </property>
     </properties>
     <commands>
       <command>
@@ -132,10 +137,6 @@
       </command>
     </commands>
     <actions>
-      <action>
-        <name>Calibrate</name>
-        <command>Calibrate</command>
-      </action>
       <!-- #ifdef DRIVERCENTRAL -->
       <action>
         <name>Diagnostics Snapshot</name>

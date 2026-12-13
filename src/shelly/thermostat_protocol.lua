@@ -10,7 +10,7 @@
 ---                     the Shelly driver sends again once the TRV answers.
 ---   UPDATE_DISCONNECT {} The device can't be reached, or no longer has this valve.
 --- Shelly Thermostat to Shelly driver:
----   ENTITY_COMMAND    { body = ShellyThermostatCommand } Set the target, or start or stop a boost.
+---   ENTITY_COMMAND    { body = ShellyThermostatCommand } Set the target, start or stop a boost, or calibrate.
 ---   REFRESH_STATE     {} Read the valve and send UPDATE_STATE, when the device is reached.
 
 --- @class ShellyThermostatInfo
