@@ -510,7 +510,8 @@ class Gen1Device:
 
     def trv_calibrate(self):
         """GET /calibrate on a TRV. Shelly documents no answer, so it answers an empty object; the request is kept,
-        and the TRV stays as it was, as one not mounted on a radiator does. Returns (answer, error)."""
+        and the TRV stays as it was, as one not mounted on a radiator does. Returns (answer, error).
+        """
         if not self.settings().get("thermostats"):
             return None, "Not a TRV"
         self.trv_calibrations += 1

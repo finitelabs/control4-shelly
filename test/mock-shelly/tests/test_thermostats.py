@@ -52,7 +52,11 @@ async def test_boost_and_clear(mock, rpc):
     assert (await r.call("BluTrv.Call", clear))["result"] is None
     calibrate = {"id": 200, "method": "TRV.Calibrate", "params": {"id": 0}}
     assert (await r.call("BluTrv.Call", calibrate))["result"] is None
-    assert [c["method"] for c in inst.device.trv_calls] == ["TRV.SetBoost", "TRV.ClearBoost", "TRV.Calibrate"]
+    assert [c["method"] for c in inst.device.trv_calls] == [
+        "TRV.SetBoost",
+        "TRV.ClearBoost",
+        "TRV.Calibrate",
+    ]
     other = {"id": 200, "method": "TRV.Dance", "params": {"id": 0}}
     assert (await r.call("BluTrv.Call", other))["error"]["code"] == NO_HANDLER
 
