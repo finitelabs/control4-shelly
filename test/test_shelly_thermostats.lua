@@ -203,6 +203,8 @@ ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op =
 T.eq("for the valve's own time without minutes", lastCall().params.params, { id = 0 })
 ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "stop_boost", id = 5 }) })
 T.eq("stopping it", lastCall().params, { id = 200, method = "TRV.ClearBoost", params = { id = 0 } })
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "calibrate", id = 0 }) })
+T.eq("a calibration", lastCall().params, { id = 200, method = "TRV.Calibrate", params = { id = 0 } })
 
 T.section("a refused command")
 refuse = true
@@ -312,6 +314,8 @@ ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op =
 T.eq("its calls go to the device itself", lastCall(), { method = "TRV.SetTarget", params = { id = 0, target_C = 31 } })
 ReceivedFromProxy(trv.bindingId, "REFRESH_STATE", {})
 T.eq("as its reads do", lastCall(), { method = "TRV.GetStatus", params = { id = 0 } })
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "calibrate", id = 0 }) })
+T.eq("and a calibration", lastCall(), { method = "TRV.Calibrate", params = { id = 0 } })
 
 T.section("a target a Gen1 TRV didn't take")
 proxied = {}

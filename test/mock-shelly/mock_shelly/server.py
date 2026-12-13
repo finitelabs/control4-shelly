@@ -142,6 +142,7 @@ class Instance:
             r.add_route("GET", "/settings/valve/{id:\\d+}", self.gen1_valve)
             r.add_route("GET", "/settings/thermostats/{id:\\d+}", self.gen1_thermostat_settings)
             r.add_route("GET", "/thermostats/{id:\\d+}", self.gen1_thermostat)
+            r.add_route("GET", "/calibrate", self.gen1_trv_calibrate)
         else:
             r.add_route("GET", "/rpc", self.rpc_get)
             r.add_route("POST", "/rpc", self.rpc_post)
@@ -500,6 +501,13 @@ class Instance:
         out, err = self.device.thermostat(int(request.match_info["id"]), request.query)
         if err:
             raise web.HTTPBadRequest(text=err)
+        return web.json_response(out)
+
+    async def gen1_trv_calibrate(self, request):
+        self.basic_auth(request)
+        out, err = self.device.trv_calibrate()
+        if err:
+            raise web.HTTPNotFound(text=err)
         return web.json_response(out)
 
     async def gen1_reboot(self, request):

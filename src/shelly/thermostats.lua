@@ -208,6 +208,8 @@ function Thermostats.trvCall(item, command)
     return "TRV.SetBoost", { id = 0, duration = seconds }
   elseif op == "stop_boost" then
     return "TRV.ClearBoost", { id = 0 }
+  elseif op == "calibrate" then
+    return "TRV.Calibrate", { id = 0 }
   end
   return nil, nil
 end

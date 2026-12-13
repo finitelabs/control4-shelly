@@ -14,6 +14,7 @@ local log = require("lib.logging")
 local values = require("lib.values")
 local Thermostat = require("lib.thermostat")
 local Protocol = require("shelly.thermostat_protocol")
+local PropertyList = require("shelly.property_list")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local supportCode = require("lib.support-code")
@@ -29,9 +30,13 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- gateway, which can take up to a minute, and reports the change after.
 local TARGET_WAIT_MS = 90 * ONE_SECOND
 
---- The id a boost command carries. The thermostat's command ids start at 1, so a refused boost is never taken for
---- one of them.
-local BOOST_ID = 0
+--- The id a boost or calibration carries. The thermostat's command ids start at 1, so a refused one is never taken
+--- for one of them.
+local VALVE_ACTION_ID = 0
+
+local DEVICE_ACTIONS = "Device Specific Actions"
+local SELECT_OPTION = "(Select)"
+local CALIBRATE_ACTION = "Calibrate"
 
 --- Whether the Shelly driver has told this thermostat its valve since the last load, bind or loss.
 local gConnected = false
@@ -167,6 +172,7 @@ function OnDriverLateInit()
     OnPropertyChanged(p)
   end
   gInitialized = true
+  PropertyList.show(DEVICE_ACTIONS, { SELECT_OPTION, CALIBRATE_ACTION }, SELECT_OPTION)
   updateStatus("Waiting for thermostat")
   thermostat:start()
 end
@@ -256,7 +262,7 @@ function EC.Start_Boost(tParams)
     return
   end
   local minutes = tointeger(tonumber(Select(tParams, "Minutes")))
-  sendCommand({ op = "boost", minutes = minutes and minutes > 0 and minutes or nil, id = BOOST_ID })
+  sendCommand({ op = "boost", minutes = minutes and minutes > 0 and minutes or nil, id = VALVE_ACTION_ID })
 end
 
 function EC.Stop_Boost()
@@ -265,7 +271,26 @@ function EC.Stop_Boost()
     log:print("Not stopping the boost: the Shelly driver has not reached the valve")
     return
   end
-  sendCommand({ op = "stop_boost", id = BOOST_ID })
+  sendCommand({ op = "stop_boost", id = VALVE_ACTION_ID })
+end
+
+function OPC.Device_Specific_Actions(propertyValue)
+  log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
+  if not gInitialized or propertyValue ~= CALIBRATE_ACTION then
+    return
+  end
+  UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
+  EC.Calibrate()
+end
+
+--- Have the valve learn how far its pin travels, which it needs before it can heat.
+function EC.Calibrate()
+  log:trace("EC.Calibrate()")
+  if not gConnected then
+    log:print("Not calibrating: the Shelly driver has not reached the valve")
+    return
+  end
+  sendCommand({ op = "calibrate", id = VALVE_ACTION_ID })
 end
 
 ---------------------------------------------------------------------------

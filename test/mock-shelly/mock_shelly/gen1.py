@@ -56,6 +56,8 @@ class Gen1Device:
         self.calibrates = "calibrated" in (profile.get("settings") or {})
         self.calibrated = bool((profile.get("settings") or {}).get("calibrated"))
         self.calibrate_at = None
+        # How many times a TRV was asked to calibrate.
+        self.trv_calibrations = 0
         self.boot_at = clock()
         self.reboot_requests = []
         self.next_mode = None
@@ -505,6 +507,15 @@ class Gen1Device:
             self.status_extra["thermostats"] = thermostats
             self._changed()
         return thermostat, None
+
+    def trv_calibrate(self):
+        """GET /calibrate on a TRV. Shelly documents no answer, so it answers an empty object; the request is kept,
+        and the TRV stays as it was, as one not mounted on a radiator does. Returns (answer, error).
+        """
+        if not self.settings().get("thermostats"):
+            return None, "Not a TRV"
+        self.trv_calibrations += 1
+        return {}, None
 
     def press(self, idx, event):
         """A press on input idx: S, L, SS, SSS, or on an i3 SL or LS, counted as the device counts them."""

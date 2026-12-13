@@ -968,8 +968,9 @@ class Device:
     TRV_TARGET = (4.0, 30.0)
 
     def blutrv_call(self, params, source):
-        """BluTrv.Call: an RPC to the TRV through the gateway. TRV.SetTarget, TRV.SetBoost and TRV.ClearBoost answer
-        null; the new target shows in the gateway's status as the TRV reports it, here at once."""
+        """BluTrv.Call: an RPC to the TRV through the gateway. TRV.SetTarget, TRV.SetBoost, TRV.ClearBoost and
+        TRV.Calibrate answer null; the new target shows in the gateway's status as the TRV reports it, here at once.
+        A calibration changes nothing here, as on a valve not mounted on a radiator."""
         key = self.need(params, "blutrv")
         method = params.get("method")
         if not isinstance(method, str):
@@ -989,6 +990,8 @@ class Device:
             duration = inner.get("duration")
             if duration is not None and (not isinstance(duration, int) or duration <= 0):
                 raise RpcError(INVALID_ARGUMENT, "duration must be a positive number of seconds")
+            return None
+        if method == "TRV.Calibrate":
             return None
         raise RpcError(NO_HANDLER, f"No handler for {method}")
 
