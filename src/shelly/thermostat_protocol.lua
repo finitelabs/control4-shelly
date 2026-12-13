@@ -24,8 +24,8 @@
 --- @field valve number|nil How far the valve is open, 0 to 100; absent while it isn't calibrated.
 --- @field battery number|nil Its battery, 0 to 100.
 --- @field boosting boolean|nil Whether a boost is running; absent where the device doesn't say.
---- @field errors string[] What the device says is wrong, in its own words, and not_heard for a BLU TRV its gateway
---- hasn't heard from in a while.
+--- @field errors string[] What the device says is wrong, in its own words; for a BLU TRV also not_heard when its
+--- gateway hasn't heard from it in a while, and gateway_firmware_too_old when the gateway's status lacks its readings.
 
 --- @alias ShellyThermostatChange
 --- | "snapshot" # Told at a sync.
