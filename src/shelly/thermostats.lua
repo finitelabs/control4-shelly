@@ -126,9 +126,11 @@ function Thermostats.state(item)
   if unheard and unheard > Thermostats.STALE_S then
     errors[#errors + 1] = "not_heard"
   end
-  -- A gateway on older firmware (1.4.99) leaves the valve's readings, and connected, out of its status; 2.0 has them,
-  -- unset only until the valve first reports.
-  if item.kind == "blutrv" and status.connected == nil and status.current_C == nil and status.target_C == nil then
+  -- A gateway on older firmware (1.4.99) leaves the valve's readings, and connected, out of its full status; 2.0 has
+  -- them, unset only until the valve first reports. A change alone, which can come before the full status, carries
+  -- no paired, so it is never taken for older firmware.
+  local readings = status.current_C ~= nil or status.target_C ~= nil
+  if item.kind == "blutrv" and status.paired ~= nil and status.connected == nil and not readings then
     errors[#errors + 1] = "gateway_firmware_too_old"
   end
   local valve = finite(status.pos)

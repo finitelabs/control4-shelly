@@ -179,6 +179,10 @@ T.eq("with no readings", state.currentC, nil)
 thermostats:changed("blutrv:200", { id = 200, connected = true, battery = 100, last_updated_ts = os.time() - 60 })
 info, state = toldTo(den.bindingId)
 T.eq("not when the readings are only unset yet", state.errors, {})
+-- A change as 2.0 sends it, taken as the whole status when it comes before the full one.
+thermostats:changed("blutrv:200", { last_updated_ts = os.time() - 60, packet_id = 64, rssi = -48 })
+info, state = toldTo(den.bindingId)
+T.eq("nor from a change that came before the full status", state.errors, {})
 thermostats:changed("blutrv:200", bluStatus({ target_C = 22, errors = { "not_mounted" } }))
 
 T.section("commands")
