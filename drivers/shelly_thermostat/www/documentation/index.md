@@ -42,6 +42,7 @@ like any other Control4 thermostat.
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
+  - [Driver Actions](#driver-actions)
   - [Connections](#connections)
 - [Setpoints](#setpoints)
 - [Programming](#programming)
@@ -73,6 +74,7 @@ like any other Control4 thermostat.
 - Valve position and battery as variables, and what the valve says is wrong in
   [Device Status](#device-status-read-only)
 - Start and stop a boost from [programming](#commands)
+- Calibrate the valve from Composer or programming
 
 # <span style="color:#4594D1">Compatibility</span>
 
@@ -192,12 +194,25 @@ by commas:
 | Status                                                    | Meaning                                                                                                            |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `OK`                                                      | Nothing is wrong.                                                                                                  |
-| `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. Calibrate a valve in the Shelly app.                                              |
+| `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. For `not calibrated`, run [Calibrate](#calibrate).                                |
 | `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new setpoint.                                                                         |
 | `not heard`                                               | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.                                               |
 | `gateway firmware too old`                                | The BLU Gateway Gen3's firmware doesn't give the valve's readings. Run `Update Firmware` on the **Shelly** driver. |
 
 </div>
+
+## Driver Actions
+
+### Calibrate
+
+Has the valve learn how far its pin travels, which it needs before it can heat.
+Mount the valve on the radiator first, since it calibrates against the
+radiator's valve. Programming runs the same with the [Calibrate](#commands)
+command. [Device Status](#device-status-read-only) drops `not calibrated` once
+the valve reports it is done.
+
+> [!NOTE]
+> The valve moves its pin end to end while it calibrates.
 
 ## Connections
 
@@ -255,6 +270,7 @@ thermostat, with the variables and commands below as well.
 | ------------- | ------------------------------- | ------------------------------------------------------------------------------------ |
 | `Start Boost` | `Minutes`, 0 to 1000, default 0 | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0. |
 | `Stop Boost`  | None                            | Ends a boost.                                                                        |
+| `Calibrate`   | None                            | Calibrates the valve; see [Calibrate](#calibrate).                                   |
 
 </div>
 

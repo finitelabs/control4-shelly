@@ -33,7 +33,7 @@
 --- | "answer" # The answer to a read or a refused command.
 
 --- @class ShellyThermostatCommand
---- @field op "target"|"boost"|"stop_boost"
+--- @field op "target"|"boost"|"stop_boost"|"calibrate"
 --- @field targetC number|nil The target in Celsius, with target.
 --- @field minutes number|nil How long to boost, with boost; the device's own default when absent.
 --- @field id integer The command's id, named again by `refused`.

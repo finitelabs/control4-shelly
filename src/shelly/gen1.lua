@@ -1054,6 +1054,8 @@ function Gen1.request(method, params, shelly, settings, status)
     return minutes and Gen1.url("/thermostats/" .. id, { { "boost_minutes", minutes } }) or nil
   elseif method == "TRV.ClearBoost" then
     return Gen1.url("/thermostats/" .. id, { { "boost_minutes", 0 } })
+  elseif method == "TRV.Calibrate" then
+    return "/calibrate"
   elseif method == "Shelly.Reboot" then
     return "/reboot"
   elseif method == "Shelly.SetProfile" and type(params.name) == "string" then

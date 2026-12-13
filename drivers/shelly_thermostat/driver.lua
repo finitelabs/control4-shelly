@@ -29,9 +29,9 @@ local SHELLY_BINDING = Protocol.CONSUMER_BINDING
 --- gateway, which can take up to a minute, and reports the change after.
 local TARGET_WAIT_MS = 90 * ONE_SECOND
 
---- The id a boost command carries. The thermostat's command ids start at 1, so a refused boost is never taken for
---- one of them.
-local BOOST_ID = 0
+--- The id a boost or calibration carries. The thermostat's command ids start at 1, so a refused one is never taken
+--- for one of them.
+local VALVE_ACTION_ID = 0
 
 --- Whether the Shelly driver has told this thermostat its valve since the last load, bind or loss.
 local gConnected = false
@@ -256,7 +256,7 @@ function EC.Start_Boost(tParams)
     return
   end
   local minutes = tointeger(tonumber(Select(tParams, "Minutes")))
-  sendCommand({ op = "boost", minutes = minutes and minutes > 0 and minutes or nil, id = BOOST_ID })
+  sendCommand({ op = "boost", minutes = minutes and minutes > 0 and minutes or nil, id = VALVE_ACTION_ID })
 end
 
 function EC.Stop_Boost()
@@ -265,7 +265,17 @@ function EC.Stop_Boost()
     log:print("Not stopping the boost: the Shelly driver has not reached the valve")
     return
   end
-  sendCommand({ op = "stop_boost", id = BOOST_ID })
+  sendCommand({ op = "stop_boost", id = VALVE_ACTION_ID })
+end
+
+--- Have the valve learn how far its pin travels, which it needs before it can heat.
+function EC.Calibrate()
+  log:trace("EC.Calibrate()")
+  if not gConnected then
+    log:print("Not calibrating: the Shelly driver has not reached the valve")
+    return
+  end
+  sendCommand({ op = "calibrate", id = VALVE_ACTION_ID })
 end
 
 ---------------------------------------------------------------------------

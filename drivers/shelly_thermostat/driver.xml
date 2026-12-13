@@ -126,8 +126,16 @@
         <name>Stop Boost</name>
         <description>Stop the boost on NAME</description>
       </command>
+      <command>
+        <name>Calibrate</name>
+        <description>Calibrate NAME</description>
+      </command>
     </commands>
     <actions>
+      <action>
+        <name>Calibrate</name>
+        <command>Calibrate</command>
+      </action>
       <!-- #ifdef DRIVERCENTRAL -->
       <action>
         <name>Diagnostics Snapshot</name>

@@ -898,6 +898,7 @@ do
     )
     T.eq("its own default without one", request("TRV.SetBoost", { id = 0 }), "/thermostats/0?boost_minutes=30")
     T.eq("stopping it", request("TRV.ClearBoost", { id = 0 }), "/thermostats/0?boost_minutes=0")
+    T.eq("a calibration", request("TRV.Calibrate", { id = 0 }), "/calibrate")
   end
 end
 
