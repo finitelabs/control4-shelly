@@ -126,6 +126,13 @@ function Thermostats.state(item)
   if unheard and unheard > Thermostats.STALE_S then
     errors[#errors + 1] = "not_heard"
   end
+  -- A gateway on older firmware (1.4.99) leaves the valve's readings, and connected, out of its full status; 2.0 has
+  -- them, unset only until the valve first reports. A change alone, which can come before the full status, carries
+  -- no paired, so it is never taken for older firmware.
+  local readings = status.current_C ~= nil or status.target_C ~= nil
+  if item.kind == "blutrv" and status.paired ~= nil and status.connected == nil and not readings then
+    errors[#errors + 1] = "gateway_firmware_too_old"
+  end
   local valve = finite(status.pos)
   local battery = finite(status.battery)
   local boost = finite(status.boost_minutes)
@@ -244,7 +251,14 @@ function Thermostats:command(item, command)
     self:_sendTarget(item)
     return
   end
-  self.call(method, params):next(nil, function(err)
+  self.call(method, params):next(function(result)
+    -- The gateway answers a valve's own refusal as a result carrying its error code.
+    local code = item.kind == "blutrv" and tonumber(Select(result, "code")) or nil
+    if code and code < 0 then
+      log:warn("%s: the valve refused %s: %s", item.name, Select(params, "method"), tostring(Select(result, "message")))
+      self:tell(item, "answer", id)
+    end
+  end, function(err)
     log:warn("%s: the Shelly refused %s: %s", item.name, method, tostring(err and err.message))
     self:tell(item, "answer", id)
     return nil

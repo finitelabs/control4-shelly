@@ -56,6 +56,8 @@ local refuse = false
 local refusal = { code = -1, message = "Deadline exceeded" }
 local isConnected = true
 local answer = nil
+--- What a call other than a read answers.
+local callAnswer = nil
 --- Reads left unanswered until the test answers them, while set.
 local held = nil
 --- Every call left unanswered until the test answers it, while set.
@@ -75,7 +77,7 @@ local function newThermostats()
       held[#held + 1] = deferred.new()
       return held[#held]
     end
-    return deferred.new():resolve(read and answer or nil)
+    return deferred.new():resolve(read and answer or callAnswer)
   end, function()
     return isConnected
   end)
@@ -158,6 +160,31 @@ proxied = {}
 thermostats:changed("switch:0", { id = 0, output = true })
 T.eq("another component's change tells nothing", #proxied, 0)
 
+T.section("a gateway on older firmware")
+-- As a BLU Gateway Gen3 on 1.4.99 gives it: none of the valve's readings.
+thermostats:changed("blutrv:200", {
+  id = 200,
+  rssi = -56,
+  battery = 100,
+  packet_id = 44,
+  last_updated_ts = os.time() - 60,
+  paired = true,
+  rpc = true,
+  rsv = 13,
+})
+info, state = toldTo(den.bindingId)
+T.eq("says its firmware is too old", state.errors, { "gateway_firmware_too_old" })
+T.eq("with no readings", state.currentC, nil)
+-- As 2.0 gives it after a restart, before the valve first reports.
+thermostats:changed("blutrv:200", { id = 200, connected = true, battery = 100, last_updated_ts = os.time() - 60 })
+info, state = toldTo(den.bindingId)
+T.eq("not when the readings are only unset yet", state.errors, {})
+-- A change as 2.0 sends it, taken as the whole status when it comes before the full one.
+thermostats:changed("blutrv:200", { last_updated_ts = os.time() - 60, packet_id = 64, rssi = -48 })
+info, state = toldTo(den.bindingId)
+T.eq("nor from a change that came before the full status", state.errors, {})
+thermostats:changed("blutrv:200", bluStatus({ target_C = 22, errors = { "not_mounted" } }))
+
 T.section("commands")
 ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 23.46, id = 1 }) })
 T.eq("a target goes through the gateway to the valve", lastCall(), {
@@ -191,6 +218,20 @@ ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op =
 T.eq("one it can't carry out sends nothing", #calls, before)
 info, state, params = toldTo(den.bindingId)
 T.eq("and is told refused", params and params.refused, 10)
+
+T.section("a command the valve refuses")
+-- The gateway answers the valve's own refusal as a result, not an error.
+callAnswer = { code = -102, message = "Error" }
+proxied = {}
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "boost", minutes = 5, id = 12 }) })
+info, state, params = toldTo(den.bindingId)
+T.eq("is told as refused, naming the command", params and params.refused, 12)
+T.eq("as an answer", params and params.change, "answer")
+callAnswer = {}
+proxied = {}
+ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "boost", minutes = 5, id = 13 }) })
+T.eq("one the valve takes tells nothing", #proxied, 0)
+callAnswer = nil
 
 T.section("a device not connected")
 isConnected = false

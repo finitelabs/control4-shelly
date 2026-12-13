@@ -86,6 +86,8 @@ like any other Control4 thermostat.
 
 ## Adding the Driver
 
+1. Pair a BLU TRV with its BLU Gateway Gen3 in the Shelly app. The drivers don't
+   pair valves.
 1. Add the **Shelly** driver for the BLU Gateway Gen3 or Gen1 TRV and connect it
    (see that driver's documentation).
 1. The Shelly driver adds a **Shelly Thermostat** for each radiator valve on the
@@ -187,12 +189,13 @@ by commas:
 
 <div style="font-size: small">
 
-| Status                                                    | Meaning                                                               |
-| --------------------------------------------------------- | --------------------------------------------------------------------- |
-| `OK`                                                      | Nothing is wrong.                                                     |
-| `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. Calibrate a valve in the Shelly app. |
-| `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new setpoint.                            |
-| `not heard`                                               | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.  |
+| Status                                                    | Meaning                                                                                                            |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `OK`                                                      | Nothing is wrong.                                                                                                  |
+| `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. Calibrate a valve in the Shelly app.                                              |
+| `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new setpoint.                                                                         |
+| `not heard`                                               | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.                                               |
+| `gateway firmware too old`                                | The BLU Gateway Gen3's firmware doesn't give the valve's readings. Run `Update Firmware` on the **Shelly** driver. |
 
 </div>
 
