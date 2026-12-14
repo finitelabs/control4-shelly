@@ -786,8 +786,10 @@ function Gen1Connection:call(method, params)
     return self
       :_get(path)
       :next(nil, function(err)
-        if Select(err, "code") == 401 then
-          if generation == self.generation then
+        local code = Select(err, "code")
+        if code ~= 0 then
+          -- An answer with a status is a refusal.
+          if code == 401 and generation == self.generation then
             self:_failed(err)
           end
           return deferred.new():reject(err)

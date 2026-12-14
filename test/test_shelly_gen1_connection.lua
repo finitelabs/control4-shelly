@@ -510,6 +510,17 @@ do
     h.answer(nil, 0)
   end
   T.eq("past the longest calibration, no answer counts again", h.lost, 1)
+
+  h = rollerHarness()
+  h.changes = {}
+  local refused
+  h.conn:call("Cover.Calibrate", { id = 0 }):next(nil, function(err)
+    refused = err.code
+  end)
+  h.answer(nil, 400)
+  T.eq("a calibration it answers with an error is refused", refused, 400)
+  T.eq("and not shown calibrating", h.conn.status["cover:0"].state, "stopped")
+  T.eq("nor told", #h.changes, 0)
   ShimSetClock(nil)
 end
 
