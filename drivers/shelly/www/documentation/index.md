@@ -324,6 +324,9 @@ device's key, so its **Shelly BLU** asks for the key in Driver Status. Type it
 there once, in that driver's **BLU Key** property, and every Shelly that hosts
 the device gets it.
 
+A scan doesn't list a BLU TRV. Pair it with its BLU Gateway Gen3 in the Shelly
+app, and it gets a [**Shelly Thermostat**](#shelly-thermostat) instead.
+
 Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
 report to the same **Shelly BLU**, and a press heard by several Shellys acts
