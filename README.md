@@ -691,6 +691,7 @@ longer has that sensor or meter.
 | `Input {N} Percent`                        | NUMBER | The reading of an input set to Analog, in percent.                                                                       |
 | `Counter {N} Value` / `Input {N} Value`    | NUMBER | A Count or Analog input's reading, in the unit set in the Shelly app. Present only when the input has scaling set there. |
 | `Analog {N} Voltage`                       | NUMBER | An analog input's voltage to 0.01 V.                                                                                     |
+| `Analog {N} Value`                         | NUMBER | An analog input's reading, in the unit set in the Shelly app. Present only when the input has scaling set there.         |
 
 </div>
 
