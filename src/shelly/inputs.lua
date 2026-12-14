@@ -22,6 +22,7 @@ local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local programming = require("shelly.programming")
+local Scaling = require("shelly.scaling")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -233,13 +234,6 @@ local READINGS = {
 --- Each reading event's key suffix, so a type change drops the old type's.
 local READING_EVENTS = { "count", "changed" }
 
---- Whether an input's config sets a scaling, such as a count input's xcounts.
---- @param scaling any
---- @return boolean
-local function scalingSet(scaling)
-  return type(scaling) == "table" and type(scaling.expr) == "string" and scaling.expr ~= ""
-end
-
 --- Show a reading input's values; a new value fires its event.
 --- @param item ShellyReading
 --- @param status table|nil
@@ -354,8 +348,7 @@ function Inputs:sync(config, status)
         for _, extra in ipairs(kind.extras) do
           local gone
           if extra.scaling then
-            -- The device gives a scaled value of null while it can't work it out, so its config decides.
-            item.scaled[extra.scaling] = scalingSet(cfg[extra.scaling])
+            item.scaled[extra.scaling] = Scaling.isSet(cfg[extra.scaling])
             gone = not item.scaled[extra.scaling]
           else
             -- A rate the device no longer gives leaves no variable behind.

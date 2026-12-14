@@ -20,6 +20,7 @@
 
 local log = require("lib.logging")
 local values = require("lib.values")
+local Scaling = require("shelly.scaling")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -140,13 +141,6 @@ local function ours(name)
     or name:match("^Analog %d+ Value$") ~= nil
 end
 
---- Whether a component's config sets a scaling, such as the voltmeter's xvoltage.
---- @param scaling any
---- @return boolean
-local function scalingSet(scaling)
-  return type(scaling) == "table" and type(scaling.expr) == "string" and scaling.expr ~= ""
-end
-
 --- @param variable table
 --- @param status table
 --- @return number|nil
@@ -194,9 +188,8 @@ function Meters:sync(config, status)
     if variables and type(componentStatus) == "table" then
       live[key] = true
       for _, variable in ipairs(variables) do
-        -- The device gives a scaled value of null while it can't work it out, so its config decides.
         if variable.scaled then
-          scaled[key] = scalingSet(Select(config, key, variable.field))
+          scaled[key] = Scaling.isSet(Select(config, key, variable.field))
         end
         if not variable.scaled or scaled[key] then
           owned[variable.name] = true
