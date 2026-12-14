@@ -229,7 +229,11 @@ T.truthy(
 before = #s.sent
 ExecuteCommand("Turn_Output_On", { Output = "Output 3 (Fan)" })
 T.eq("an output it lacks sends nothing", #s.sent, before)
-T.eq("a switch lists no actions", #GetCommandParamList("Execute Action", "Action"), 0)
+T.eq(
+  "a switch lists only its own actions, no sensor's",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Restart Device"
+)
 config["switch:1"].name = nil
 
 T.section("config changed")

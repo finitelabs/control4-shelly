@@ -210,7 +210,7 @@ before = #s.sent
 T.eq(
   "Execute Action lists muting it",
   table.concat(GetCommandParamList("Execute Action", "Action"), ","),
-  "Mute Smoke Alarm"
+  "Restart Device,Mute Smoke Alarm"
 )
 ExecuteCommand("Execute Action", { Action = "Mute Smoke Alarm" })
 local mute = s:since(before, "Smoke.Mute")
@@ -245,7 +245,7 @@ do
   T.eq(
     "Execute Action still lists muting the smoke alarm",
     table.concat(GetCommandParamList("Execute Action", "Action"), ","),
-    "Mute Smoke Alarm"
+    "Restart Device,Mute Smoke Alarm"
   )
 end
 

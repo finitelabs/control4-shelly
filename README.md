@@ -394,11 +394,13 @@ now. Picking one runs it, and the list goes back to `(Select)`.
 | `Gen1: Use This Controller for Updates` | The Shelly is a Gen1                                                         | Has the Shelly send its changes to this controller; see [Gen1 Shellys](#gen1-shellys).                                                                                                            |
 | `Detach Buttons from Lights`            | A light's own buttons control it on the Shelly, as on a Gen2 or later dimmer | Sets those buttons' inputs to Detached, so the buttons only send their presses to Control4. While the controller is offline, they don't control the light.                                        |
 | `Reattach Buttons to Lights`            | Buttons that `Detach Buttons from Lights` detached are still detached        | Gives those buttons back the input mode they had.                                                                                                                                                 |
+| A gas or smoke sensor's actions         | The Shelly has a gas or smoke sensor                                         | As listed under [Commands](#commands).                                                                                                                                                            |
 
 </div>
 
-`Update Firmware`, `Restart Device` and [Refresh Device](#refresh-device) are
-also [Commands](#commands).
+Each of these actions can also be programmed, with the
+[Execute Action](#commands) command. `Update Firmware`, `Restart Device` and
+[Refresh Device](#refresh-device) are also commands of their own.
 
 ##### Model (read-only)
 
@@ -792,7 +794,7 @@ renames its variable, and its events keep their place in programming.
 | Refresh Device                                   |                 | Reads the device again, or reconnects.                                                |
 | Update Firmware                                  |                 | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-). |
 | Restart Device                                   |                 | Restarts the Shelly.                                                                  |
-| Execute Action                                   | Action          | Runs one of this Shelly's sensor actions, listed below.                               |
+| Execute Action                                   | Action          | Runs one of this Shelly's actions, listed below.                                      |
 | Press Virtual Button                             | Button, Press   | Presses a virtual button component: Single, Double, Triple or Long.                   |
 
 </div>
@@ -801,7 +803,8 @@ Output lists this Shelly's outputs as `Output N`, with the name set in the
 Shelly app after it, such as `Output 2 (Pump)`. A command follows the number, so
 it keeps working after the output is renamed.
 
-Action lists only the actions this Shelly has:
+Action lists only the actions this Shelly has: each one
+[Device Specific Actions](#device-specific-actions) lists, and these:
 
 - `Open Gas Valve` and `Close Gas Valve`, on a gas sensor with a valve.
 - `Start Gas Self Test`, `Mute Gas Alarm` and `Unmute Gas Alarm`, on a gas
@@ -809,10 +812,15 @@ Action lists only the actions this Shelly has:
 - `Mute Smoke Alarm`, on a smoke sensor. It mutes the alarm while it sounds, on
   one that can be muted.
 - `Set Flood Alarm Mode to` each [Flood Alarm Mode](#flood-alarm-mode), on a
-  flood sensor.
+  flood sensor. These are only in Execute Action, since Flood Alarm Mode offers
+  the same.
 
-On a Shelly with none, the list is empty. An action this Shelly no longer has
-sends nothing, and the driver logs why.
+Action holds both `Detach Buttons from Lights` and `Reattach Buttons to Lights`
+whenever this Shelly has lights whose buttons can be detached, so a detach and
+the reattach after it can be programmed together.
+
+On a Shelly with none, the list is empty. An action with nothing to do, or that
+this Shelly no longer has, sends nothing, and the driver logs why.
 
 # <span style="color:#4594D1">Troubleshooting</span>
 
