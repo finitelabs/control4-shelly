@@ -22,7 +22,6 @@ local function settings(peer)
   return {
     device = { hostname = "shellyswitch25-02000000B001" },
     mode = "relay",
-    alt_modes = { "roller" },
     relays = { { name = "Ceiling", btn_type = "momentary" }, { btn_type = "toggle" } },
     coiot = { enabled = true, peer = peer or "" },
   }
@@ -350,7 +349,7 @@ do
   h.conn:call("Shelly.ListProfiles"):next(function(result)
     profiles = result
   end)
-  T.truthy("modes from /settings", profiles and profiles.profiles.roller)
+  T.truthy("the 2.5 has roller mode though /settings lists no other", profiles and profiles.profiles.roller)
   local offered
   h.conn:call("Shelly.CheckForUpdate"):next(function(result)
     offered = result
@@ -416,7 +415,7 @@ do
   h.conn:call("Shelly.SetProfile", { name = "roller" })
   T.eq("asks for the mode", h.last().url, "http://192.0.2.21/settings?mode=roller")
   local s = settings()
-  s.mode, s.alt_modes, s.rollers = "roller", { "relay" }, { { button_type = "toggle" } }
+  s.mode, s.rollers = "roller", { { button_type = "toggle" } }
   h.answer(s)
   T.truthy("the cover is in the config at once", h.conn.config["cover:0"])
   T.eq("and the outputs gone", h.conn.config["switch:0"], nil)
@@ -455,6 +454,74 @@ do
   h.answer(raw)
   T.eq("and back to the slow poll when it stops", scheduled["G1Poll"], Gen1Connection.POLL_MS)
   SetTimer = saved
+end
+
+T.section("a roller that calibrates answers nothing for a while, and stays connected")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local function rollerHarness()
+    local h = newHarness()
+    h.conn:configure("192.0.2.21", "")
+    h.answer(SHELLY)
+    local s = settings()
+    s.mode, s.rollers = "roller", { { button_type = "toggle" } }
+    h.answer(s)
+    local raw = status(false)
+    raw.rollers = { { state = "stop", positioning = true, current_pos = 72 } }
+    h.answer(raw)
+    return h
+  end
+  local h = rollerHarness()
+  local connected = h.status()
+  h.changes = {}
+  local started
+  h.conn:call("Cover.Calibrate", { id = 0 }):next(function()
+    started = true
+  end)
+  T.eq("asks it to calibrate", h.last().url, "http://192.0.2.21/roller/0/calibrate")
+  -- A 2.5 drops the request as its calibration starts.
+  h.answer(nil, 0)
+  T.truthy("taken as started", started)
+  T.eq("shown calibrating at once", h.conn.status["cover:0"].state, "calibrating")
+  T.eq("and told", h.changes[1] and h.changes[1].value.state, "calibrating")
+  for i = 1, 5 do
+    T.eq("read again " .. i, h.last().url, "http://192.0.2.21/status")
+    h.answer(nil, 0)
+    now = now + Gen1Connection.MOVING_POLL_MS
+    ShimFireTimers()
+  end
+  T.eq("still connected", h.status(), connected)
+  T.eq("never lost", h.lost, 0)
+  T.eq("still calibrating", h.conn.status["cover:0"].state, "calibrating")
+  local raw = status(false)
+  raw.rollers = { { state = "open", positioning = true, current_pos = 72, power = 94 } }
+  h.answer(raw)
+  T.eq("its first answer shows it again", h.conn.status["cover:0"].state, "opening")
+
+  h = rollerHarness()
+  h.conn:call("Cover.Calibrate", { id = 0 })
+  h.answer(nil, 0)
+  now = now + Gen1Connection.ROLLER_CALIBRATE_MS
+  for _ = 1, Gen1Connection.READ_FAILURES do
+    ShimFireTimers()
+    h.answer(nil, 0)
+  end
+  T.eq("past the longest calibration, no answer counts again", h.lost, 1)
+
+  h = rollerHarness()
+  h.changes = {}
+  local refused
+  h.conn:call("Cover.Calibrate", { id = 0 }):next(nil, function(err)
+    refused = err.code
+  end)
+  h.answer(nil, 400)
+  T.eq("a calibration it answers with an error is refused", refused, 400)
+  T.eq("and not shown calibrating", h.conn.status["cover:0"].state, "stopped")
+  T.eq("nor told", #h.changes, 0)
+  ShimSetClock(nil)
 end
 
 T.section("CoIoT: a device that multicasts is left multicasting")

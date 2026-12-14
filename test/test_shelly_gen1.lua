@@ -22,7 +22,6 @@ do
       device = { hostname = "shellyswitch25-02000000B001" },
       name = "Hall",
       mode = mode or "relay",
-      alt_modes = { mode == "roller" and "relay" or "roller" },
       relays = { { name = "Ceiling", btn_type = "toggle" }, { name = "", btn_type = "momentary" } },
       rollers = { { button_type = "momentary" } },
       coiot = { enabled = true, peer = "" },
@@ -534,7 +533,7 @@ do
 
   T.section("profiles and updates")
   do
-    local profiles = Gen1.profiles(relaySettings())
+    local profiles = Gen1.profiles(relaySettings(), SHELLY_25)
     T.truthy("relay", profiles.profiles.relay)
     T.truthy("roller", profiles.profiles.roller)
     T.eq("none on a device with one mode", Gen1.profiles({}), { profiles = {} })

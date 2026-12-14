@@ -159,9 +159,8 @@ class Gen1Device:
         if self.profile.get("coiot", True):
             out["coiot"] = {"enabled": True, "update_period": 15, "peer": self.coiot_peer}
         if self.modes:
-            mode = self.next_mode or self.mode
-            out["mode"] = mode
-            out["alt_modes"] = [m for m in self.modes if m != mode]
+            # Only the mode it runs in: a real 2.5 lists no other.
+            out["mode"] = self.next_mode or self.mode
         out = deep_merge(out, self._part("settings"))
         if self.calibrates:
             self._settle_calibration()

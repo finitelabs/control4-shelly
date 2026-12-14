@@ -132,6 +132,8 @@ local CALIBRATES = { ["SHDM-2"] = true }
 
 --- The modes of models whose /settings may not list them.
 local MODES = {
+  ["SHSW-21"] = { "relay", "roller" },
+  ["SHSW-25"] = { "relay", "roller" },
   SHRGBW2 = { "color", "white" },
   ["SHRGBWW-01"] = { "color", "white" },
   ["SHCB-1"] = { "color", "white" },
