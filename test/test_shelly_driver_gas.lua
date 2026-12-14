@@ -185,6 +185,19 @@ T.eq("Start Gas Self Test", sends("Start Gas Self Test", "/self_test"), "http://
 T.eq("Mute Gas Alarm", sends("Mute Gas Alarm", "/mute"), "http://192.0.2.21/mute")
 T.eq("Unmute Gas Alarm", sends("Unmute Gas Alarm", "/unmute"), "http://192.0.2.21/unmute")
 
+T.section("a valve that is disconnected")
+ExecuteCommand("Execute Action", { Action = "Mute Gas Alarm" })
+answer("/mute", { ok = true })
+answer("/status$", status("heavy", "not_connected"))
+T.eq("the valve shows not connected", Variables["Gas Valve"], "not_connected")
+T.eq(
+  "Execute Action leaves the valve out",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+)
+T.eq("Open Gas Valve sends nothing", sends("Open Gas Valve", "/settings/valve/"), nil)
+T.eq("nor does Close Gas Valve", sends("Close Gas Valve", "/settings/valve/"), nil)
+
 T.section("every command in driver.xml")
 local commands = 0
 for block in xml:match("<commands>(.-)</commands>"):gmatch("<command>(.-)</command>") do

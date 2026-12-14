@@ -1459,15 +1459,20 @@ function EC.Turn_Output_On_For(params)
   end
 end
 
---- Make a gas sensor call, when the driver may act and the Shelly has a gas sensor.
+--- Make a gas sensor call, when the driver may act and the Shelly has a gas sensor, and its valve when the call needs one.
 --- @param doing string What the call does, for the log.
 --- @param method string
-local function gasCall(doing, method)
+--- @param needsValve boolean|nil
+local function gasCall(doing, method, needsValve)
   if not canAct(doing) then
     return
   end
   if not gas.present then
     log:warn("Not %s: this Shelly has no gas sensor", doing)
+    return
+  end
+  if needsValve and not gas.valve then
+    log:warn("Not %s: this Shelly has no valve connected", doing)
     return
   end
   call(method, { id = 0 }):next(nil, function(err)
@@ -1528,7 +1533,7 @@ do
         return gas.present and (not needsValve or gas.valve)
       end,
       run = function()
-        gasCall(doing, method)
+        gasCall(doing, method, needsValve)
       end,
     }
   end
