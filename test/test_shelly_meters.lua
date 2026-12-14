@@ -174,4 +174,24 @@ do
   T.eq("after a restart without it, it goes", shown("Analog 2 Voltage"), nil)
 end
 
+T.section("an analog input's scaled value")
+do
+  local analog = Meters:new()
+  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.36 } })
+  T.eq("none without scaling", shown("Analog 1 Value"), nil)
+  analog:changed("voltmeter:100", { id = 100, voltage = 3.36, xvoltage = 33.61 })
+  T.eq("the device's scaled value, as it gives it", shown("Analog 1 Value"), "33.61")
+  T.eq("beside the voltage", shown("Analog 1 Voltage"), "3.36")
+  analog:changed("voltmeter:100", { id = 100, voltage = 3.4 })
+  T.eq("a reading without it keeps it", shown("Analog 1 Value"), "33.61")
+  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 0.0034 } })
+  T.eq("a small value isn't rounded away", shown("Analog 1 Value"), "0.0034")
+  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.4 } })
+  T.eq("scaling cleared on the device, it goes", shown("Analog 1 Value"), nil)
+  T.eq("and the voltage stays", shown("Analog 1 Voltage"), "3.4")
+  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
+  Meters:new():sync({}, {})
+  T.eq("after a restart without the input, it goes", shown("Analog 1 Value"), nil)
+end
+
 T.finish()

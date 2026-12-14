@@ -221,7 +221,14 @@ def _group(i):
 
 
 def _voltmeter(i):
-    return {"id": i, "name": None, "report_thr": 0.1}, {"id": i, "voltage": 0.0}
+    config = {
+        "id": i,
+        "name": None,
+        "report_thr": 0.1,
+        "range": 0,
+        "xvoltage": {"expr": None, "unit": None},
+    }
+    return config, {"id": i, "voltage": 0.0}
 
 
 def _illuminance(i):

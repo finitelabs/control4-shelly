@@ -10,10 +10,12 @@
 ---   Channel N Power Factor and Channel N Frequency, where N is its id plus 1, and Channel N Reactive Power (var) on a
 ---   meter that reports it.
 --- - em1data:N, that channel's energy in kWh: Channel N Energy and Channel N Returned Energy.
---- - voltmeter:N, an analog input's voltage: Analog N Voltage (V), where N counts add-on inputs from 100 as 1.
+--- - voltmeter:N, an analog input's voltage: Analog N Voltage (V), where N counts add-on inputs from 100 as 1, plus
+---   Analog N Value with the device's own scaling of it where one is set on it.
 ---
 --- A second three-phase meter's variables start Meter 2, and so on. Each variable is set only when its rounded value
---- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value.
+--- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value;
+--- a scaled value goes once the device stops giving it, as it does when its scaling is cleared.
 --- Every variable of a meter that goes away is removed, including those saved before a restart.
 
 local log = require("lib.logging")
@@ -108,7 +110,10 @@ local KINDS = {
   end,
   voltmeter = function(id)
     local n = id >= 100 and id - 99 or id + 1
-    return { { name = string.format("Analog %d Voltage", n), field = "voltage", format = "%.2f" } }
+    return {
+      { name = string.format("Analog %d Voltage", n), field = "voltage", format = "%.2f" },
+      { name = string.format("Analog %d Value", n), field = "xvoltage", scaled = true },
+    }
   end,
 }
 
@@ -128,16 +133,19 @@ end
 --- @param name string
 --- @return boolean
 local function ours(name)
-  return name:match("^Meter ") ~= nil or name:match("^Channel %d+ ") ~= nil or name:match("^Analog %d+ Voltage$") ~= nil
+  return name:match("^Meter ") ~= nil
+    or name:match("^Channel %d+ ") ~= nil
+    or name:match("^Analog %d+ Voltage$") ~= nil
+    or name:match("^Analog %d+ Value$") ~= nil
 end
 
 --- @param variable table
 --- @param status table
 --- @return number|nil
 local function read(variable, status)
-  local value = tonumber(status[variable.field])
-  if not value then
-    return nil
+  local value = tofinite(status[variable.field])
+  if not value or variable.scaled then
+    return value
   end
   if variable.scale then
     value = value / variable.scale
@@ -176,7 +184,9 @@ function Meters:sync(_, status)
     if variables and type(componentStatus) == "table" then
       live[key] = true
       for _, variable in ipairs(variables) do
-        owned[variable.name] = true
+        if not variable.scaled or read(variable, componentStatus) then
+          owned[variable.name] = true
+        end
       end
     end
   end
