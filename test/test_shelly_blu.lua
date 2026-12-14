@@ -329,9 +329,14 @@ hostA:event({
   event = "device_discovered",
   device = { addr = "7c:c6:b6:00:00:0a", local_name = "SBMO-003Z", rssi = -70, encrypted = true },
 })
+hostA:event({
+  component = "bthome",
+  event = "device_discovered",
+  device = { addr = "7c:c6:b6:00:00:0e", local_name = "SBTR-EU0001", rssi = -60, encrypted = false },
+})
 T.eq("nothing until it's done", found, nil)
-hostA:event({ component = "bthome", event = "discovery_done", device_count = 3 })
-T.eq("then what the Shelly doesn't have yet", found and #found, 2)
+hostA:event({ component = "bthome", event = "discovery_done", device_count = 4 })
+T.eq("then what the Shelly doesn't have yet, but a radiator valve", found and #found, 2)
 T.eq("listed by name and address", found and Blu.itemOf(found[1]), "SBDW-002C (7c:c6:b6:00:00:09)")
 T.eq("an encrypted one says so", found and Blu.itemOf(found[2]), "SBMO-003Z (7c:c6:b6:00:00:0a) encrypted")
 

@@ -869,6 +869,10 @@ function Blu:_discovered(device)
   if not self.scanning or not addr then
     return
   end
+  -- A BLU TRV pairs with its gateway in the Shelly app, as a valve, not as a BLU device.
+  if (ownName(device.local_name) or ""):match("^SBTR%-") then
+    return
+  end
   for _, have in pairs(self.devices) do
     if have.addr == addr then
       return
