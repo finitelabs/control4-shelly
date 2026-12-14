@@ -374,53 +374,41 @@
     <commands>
       <command>
         <name>Turn Output On</name>
-        <description>Turn NAME output PARAM1 on</description>
+        <description>Turn NAME PARAM1 on</description>
         <params>
           <param>
             <name>Output</name>
-            <type>RANGED_INTEGER</type>
-            <minimum>1</minimum>
-            <maximum>4</maximum>
-            <default>1</default>
+            <type>DYNAMIC_LIST</type>
           </param>
         </params>
       </command>
       <command>
         <name>Turn Output Off</name>
-        <description>Turn NAME output PARAM1 off</description>
+        <description>Turn NAME PARAM1 off</description>
         <params>
           <param>
             <name>Output</name>
-            <type>RANGED_INTEGER</type>
-            <minimum>1</minimum>
-            <maximum>4</maximum>
-            <default>1</default>
+            <type>DYNAMIC_LIST</type>
           </param>
         </params>
       </command>
       <command>
         <name>Toggle Output</name>
-        <description>Toggle NAME output PARAM1</description>
+        <description>Toggle NAME PARAM1</description>
         <params>
           <param>
             <name>Output</name>
-            <type>RANGED_INTEGER</type>
-            <minimum>1</minimum>
-            <maximum>4</maximum>
-            <default>1</default>
+            <type>DYNAMIC_LIST</type>
           </param>
         </params>
       </command>
       <command>
         <name>Turn Output On For</name>
-        <description>Turn NAME output PARAM1 on for PARAM2 seconds</description>
+        <description>Turn NAME PARAM1 on for PARAM2 seconds</description>
         <params>
           <param>
             <name>Output</name>
-            <type>RANGED_INTEGER</type>
-            <minimum>1</minimum>
-            <maximum>4</maximum>
-            <default>1</default>
+            <type>DYNAMIC_LIST</type>
           </param>
           <param>
             <name>Seconds</name>
@@ -444,42 +432,12 @@
         <description>Restart NAME</description>
       </command>
       <command>
-        <name>Open Gas Valve</name>
-        <description>Open NAME's gas valve</description>
-      </command>
-      <command>
-        <name>Close Gas Valve</name>
-        <description>Close NAME's gas valve</description>
-      </command>
-      <command>
-        <name>Start Gas Self Test</name>
-        <description>Start NAME's gas sensor self-test</description>
-      </command>
-      <command>
-        <name>Mute Gas Alarm</name>
-        <description>Mute NAME's gas alarm</description>
-      </command>
-      <command>
-        <name>Unmute Gas Alarm</name>
-        <description>Unmute NAME's gas alarm</description>
-      </command>
-      <command>
-        <name>Mute Smoke Alarm</name>
-        <description>Mute NAME's smoke alarm</description>
-      </command>
-      <command>
-        <name>Set Flood Alarm Mode</name>
-        <description>Set NAME's flood alarm mode to PARAM1</description>
+        <name>Execute Action</name>
+        <description>NAME - PARAM1</description>
         <params>
           <param>
-            <name>Mode</name>
-            <type>LIST</type>
-            <items>
-              <item>Flood: Intense</item>
-              <item>Flood: Normal</item>
-              <item>Flood: Economic</item>
-              <item>Rain</item>
-            </items>
+            <name>Action</name>
+            <type>DYNAMIC_LIST</type>
           </param>
         </params>
       </command>

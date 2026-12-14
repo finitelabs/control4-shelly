@@ -163,8 +163,14 @@ T.eq("shows heavy", Variables["Gas Alarm"], "heavy")
 T.eq("and the concentration", Variables["Gas Concentration"], "9000")
 
 T.section("commands")
-local function sends(command, pattern)
-  ExecuteCommand(command, {})
+T.eq(
+  "Execute Action lists the gas actions, the valve's too",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Open Gas Valve,Close Gas Valve,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+)
+T.eq("the output commands list no output", #GetCommandParamList("Turn Output On", "Output"), 0)
+local function sends(action, pattern)
+  ExecuteCommand("Execute Action", { Action = action })
   local r = waiting(pattern)
   if r then
     answer(pattern, { ok = true })

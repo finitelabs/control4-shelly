@@ -186,6 +186,52 @@ T.eq("an output it lacks sends nothing", #s.sent, before)
 RFP[relay0.bindingId](relay0.bindingId, "ON", {})
 T.eq("a relay command goes to the device", s.sent[#s.sent].method, "Switch.Set")
 
+T.section("the output commands' Output list")
+local function outputList(command)
+  return table.concat(GetCommandParamList(command, "Output"), ",")
+end
+local function configChanged(rev)
+  s.message(
+    s,
+    '{"src":"dev","method":"NotifyEvent","params":{"ts":'
+      .. rev
+      .. ',"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":'
+      .. rev
+      .. ',"cfg_rev":'
+      .. rev
+      .. "}]}}"
+  )
+  s:reply(config)
+end
+T.eq("lists each output by its number", outputList("Turn Output On"), "Output 1,Output 2")
+T.eq("for every output command", outputList("Turn Output On For"), "Output 1,Output 2")
+config["switch:1"].name = "Pump"
+configChanged(3)
+T.eq("an output's name shows after its number", outputList("Toggle Output"), "Output 1,Output 2 (Pump)")
+ExecuteCommand("Turn_Output_Off", { Output = "Output 2 (Pump)" })
+last = s.sent[#s.sent]
+T.truthy("a listed output is switched", last.method == "Switch.Set" and last.params.id == 1 and last.params.on == false)
+config["switch:1"].name = "Well"
+configChanged(4)
+T.eq("a rename shows in the list", outputList("Turn Output Off"), "Output 1,Output 2 (Well)")
+ExecuteCommand("Turn_Output_On", { Output = "Output 2 (Pump)" })
+last = s.sent[#s.sent]
+T.truthy(
+  "and the output picked before it still switches by its number",
+  last.method == "Switch.Set" and last.params.id == 1 and last.params.on == true
+)
+ExecuteCommand("Turn_Output_Off", { Output = "2" })
+last = s.sent[#s.sent]
+T.truthy(
+  "as does a bare number from older programming",
+  last.method == "Switch.Set" and last.params.id == 1 and last.params.on == false
+)
+before = #s.sent
+ExecuteCommand("Turn_Output_On", { Output = "Output 3 (Fan)" })
+T.eq("an output it lacks sends nothing", #s.sent, before)
+T.eq("a switch lists no actions", #GetCommandParamList("Execute Action", "Action"), 0)
+config["switch:1"].name = nil
+
 T.section("config changed")
 s.message(
   s,

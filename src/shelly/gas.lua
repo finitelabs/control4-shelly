@@ -8,7 +8,7 @@
 --- - Gas Detected, Gas Heavy Leak, Gas Cleared, Gas Self-Test Passed and Gas Sensor Fault events, fired on a change the
 ---   driver sees. The first state after the driver loads is no change, so it fires nothing.
 ---
---- The valve is opened and closed, the self-test started and the alarm muted with the driver's commands.
+--- The valve is opened and closed, the self-test started and the alarm muted with the driver's Execute Action command.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
@@ -26,6 +26,7 @@ require("lib.utils")
 --- @field sensor string|nil The sensor state last seen.
 --- @field selfTest string|nil The self-test state last seen.
 --- @field present boolean Whether the device has a gas sensor, as last synced.
+--- @field valve boolean Whether the device reports a valve, as last synced or since.
 local Gas = {}
 Gas.__index = Gas
 
@@ -50,6 +51,7 @@ local VARIABLES = { "Gas Alarm", "Gas Concentration", "Gas Sensor", "Gas Self Te
 function Gas:new()
   local instance = setmetatable({}, self)
   instance.present = false
+  instance.valve = false
   return instance
 end
 
@@ -191,7 +193,8 @@ function Gas:sync(config, status)
       deleteIfSet(name)
     end
   end
-  if status[Gas.VALVE_KEY] ~= nil then
+  self.valve = status[Gas.VALVE_KEY] ~= nil
+  if self.valve then
     reportValve(status[Gas.VALVE_KEY])
   else
     deleteIfSet("Gas Valve")
@@ -208,6 +211,7 @@ function Gas:changed(key, status)
   if key == Gas.KEY and self.present then
     self:_report(status)
   elseif key == Gas.VALVE_KEY then
+    self.valve = true
     reportValve(status)
   end
 end

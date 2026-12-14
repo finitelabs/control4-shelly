@@ -207,7 +207,12 @@ fired = {}
 s:notify("NotifyStatus", { ["smoke:0"] = { alarm = true } })
 T.eq("smoke fires Smoke Detected", fired[1], eventId("sensor", "smoke:0:detected"))
 before = #s.sent
-ExecuteCommand("Mute Smoke Alarm", {})
+T.eq(
+  "Execute Action lists muting it",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Mute Smoke Alarm"
+)
+ExecuteCommand("Execute Action", { Action = "Mute Smoke Alarm" })
 local mute = s:since(before, "Smoke.Mute")
 T.eq("the command mutes it", #mute, 1)
 T.eq("by its id", Select(mute, 1, "params", "id"), 0)
