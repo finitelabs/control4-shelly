@@ -31,7 +31,6 @@ local bindings = require("lib.bindings")
 local events = require("lib.events")
 local Inputs = require("shelly.inputs")
 local values = require("lib.values")
-local NULL = require("shelly.rpc").NULL
 
 -- Shapes as the mock's i4-gen3 profile gives them: two buttons, two switches.
 local function configI4(over)
@@ -324,7 +323,7 @@ do
   })
   T.eq("a restart with scaling set deletes nothing", #deleted, 0)
   readings:sync(scaled, {
-    ["input:0"] = { id = 0, counts = { total = 101, xtotal = NULL }, freq = 3 },
+    ["input:0"] = { id = 0, counts = { total = 101 }, freq = 3 },
     ["input:1"] = { id = 1, percent = 25 },
   })
   T.eq("a scaled value the device can't work out deletes nothing", #deleted, 0)
@@ -332,8 +331,8 @@ do
   T.eq("an analog one too", Variables["Input 2 Value"], "1.9")
   values.delete = delete
   readings:sync({
-    ["input:0"] = { id = 0, type = "count", name = "Meter", xcounts = { expr = NULL, unit = NULL } },
-    ["input:1"] = { id = 1, type = "analog", xpercent = { expr = NULL, unit = NULL } },
+    ["input:0"] = { id = 0, type = "count", name = "Meter", xcounts = {} },
+    ["input:1"] = { id = 1, type = "analog", xpercent = {} },
   }, {
     ["input:0"] = { id = 0, counts = { total = 101 }, freq = 3 },
     ["input:1"] = { id = 1, percent = 25 },
@@ -343,6 +342,9 @@ do
   T.eq("the rest stay", Variables["Counter 1 Frequency"], "3")
   readings:changed("input:0", { id = 0, counts = { total = 102, xtotal = 10.2 }, freq = 3 })
   T.eq("a scaled value without scaling set shows nothing", Variables["Counter 1 Value"], nil)
+  readings:sync(scaled, { ["input:0"] = { id = 0, counts = { total = 102, xtotal = 10.2 } } })
+  T.eq("a rate the device no longer gives goes", Variables["Counter 1 Frequency"], nil)
+  T.eq("while the scaled value stays", Variables["Counter 1 Value"], "10.2")
   readings:sync({
     ["input:0"] = { id = 0, type = "switch", name = "Meter" },
     ["input:1"] = { id = 1, type = "count" },

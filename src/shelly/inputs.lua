@@ -10,6 +10,8 @@
 --- - analog: an Input N Percent variable with the device's reading in percent, plus Input N Value with the device's
 ---   own scaling of it where one is set on it, and a Changed event.
 ---
+--- A scaled value stays while its scaling is set on the device, and goes once it is cleared.
+---
 --- A count or analog input's event fires when the device reports a new total or reading, which it does once the change
 --- passes the report threshold set on it. The first reading after the driver loads is no change, so it fires nothing.
 ---
