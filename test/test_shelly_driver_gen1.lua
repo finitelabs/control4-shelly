@@ -191,6 +191,11 @@ T.contains(
   lists["Device Specific Actions"],
   "Gen1: Use This Controller for Updates"
 )
+T.eq(
+  "and Execute Action lists the same actions",
+  "(Select)," .. table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  lists["Device Specific Actions"]
+)
 OPC.Device_Specific_Actions("Gen1: Use This Controller for Updates")
 T.contains("sets this controller as the peer", waiting("coiot_peer").url, "coiot_peer=192.0.2.1%3A" .. udp.port)
 local peered = {}

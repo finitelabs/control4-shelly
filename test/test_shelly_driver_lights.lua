@@ -235,6 +235,11 @@ T.truthy(
   (lists["Device Specific Actions"] or ""):find("Detach Buttons from Lights", 1, true)
 )
 T.eq("with nothing to reattach yet", (lists["Device Specific Actions"] or ""):find("Reattach", 1, true), nil)
+T.eq(
+  "Execute Action lists the same actions",
+  "(Select)," .. table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  lists["Device Specific Actions"]
+)
 Properties["Device Specific Actions"] = "Detach Buttons from Lights"
 OnPropertyChanged("Device Specific Actions")
 T.eq("picking it sets that light's input mode", s.sent[#s.sent].method, "Light.SetConfig")
@@ -248,9 +253,12 @@ T.truthy(
   "and it can be reattached",
   (lists["Device Specific Actions"] or ""):find("Reattach Buttons to Lights", 1, true)
 )
-Properties["Device Specific Actions"] = "Reattach Buttons to Lights"
-OnPropertyChanged("Device Specific Actions")
-T.eq("reattaching puts back the mode it had", s.sent[#s.sent].params, { id = 0, config = { in_mode = "dim" } })
+ExecuteCommand("Execute Action", { Action = "Reattach Buttons to Lights" })
+T.eq(
+  "reattaching from programming puts back the mode it had",
+  s.sent[#s.sent].params,
+  { id = 0, config = { in_mode = "dim" } }
+)
 s:reply({ restart_required = false })
 configChanged(12)
 config["light:0"] = { id = 0, in_mode = "dim" }

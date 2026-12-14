@@ -130,6 +130,10 @@ end
 function C4:UpdateProperty(name, value)
   Properties[name] = value
 end
+local lists = {}
+function C4:UpdatePropertyList(name, value)
+  lists[name] = value
+end
 
 local bindings = require("lib.bindings")
 local persist = require("lib.persist")
@@ -164,9 +168,16 @@ T.eq("and the concentration", Variables["Gas Concentration"], "9000")
 
 T.section("commands")
 T.eq(
-  "Execute Action lists the gas actions, the valve's too",
+  "Execute Action lists the gas actions, the valve's too, after the device's own",
   table.concat(GetCommandParamList("Execute Action", "Action"), ","),
-  "Open Gas Valve,Close Gas Valve,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+  "Restart Device,Gen1: Use This Controller for Updates,"
+    .. "Open Gas Valve,Close Gas Valve,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+)
+T.eq(
+  "Device Specific Actions offers the same",
+  lists["Device Specific Actions"],
+  "(Select),Restart Device,Gen1: Use This Controller for Updates,"
+    .. "Open Gas Valve,Close Gas Valve,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
 )
 T.eq("the output commands list no output", #GetCommandParamList("Turn Output On", "Output"), 0)
 local function sends(action, pattern)
@@ -193,7 +204,12 @@ T.eq("the valve shows not connected", Variables["Gas Valve"], "not_connected")
 T.eq(
   "Execute Action leaves the valve out",
   table.concat(GetCommandParamList("Execute Action", "Action"), ","),
-  "Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+  "Restart Device,Gen1: Use This Controller for Updates,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+)
+T.eq(
+  "and so does Device Specific Actions, as soon as the valve reports it",
+  lists["Device Specific Actions"],
+  "(Select),Restart Device,Gen1: Use This Controller for Updates,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
 )
 T.eq("Open Gas Valve sends nothing", sends("Open Gas Valve", "/settings/valve/"), nil)
 T.eq("nor does Close Gas Valve", sends("Close Gas Valve", "/settings/valve/"), nil)

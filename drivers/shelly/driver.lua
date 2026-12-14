@@ -181,13 +181,19 @@ local function showSignal(wifi)
   UpdateProperty("Signal Strength", rssi and string.format("%d dBm", rssi) or "")
 end
 
---- The actions Device Specific Actions lists, each only while it applies to this Shelly.
 local DEVICE_ACTIONS = "Device Specific Actions"
-local UPDATE_FIRMWARE_ACTION = "Update Firmware"
 local RESTART_ACTION = "Restart Device"
-local COIOT_ACTION = "Gen1: Use This Controller for Updates"
-local DETACH_ACTION = "Detach Buttons from Lights"
-local REATTACH_ACTION = "Reattach Buttons to Lights"
+
+--- @class ShellyAction
+--- @field label string What Device Specific Actions and Execute Action list for it.
+--- @field has fun(): boolean Whether this Shelly can take it now.
+--- @field run fun()
+--- @field inProperty boolean|nil false for one a property of its own already offers.
+
+--- Each action Device Specific Actions and Execute Action take, in the order they list them; filled in once the calls
+--- they make are defined. One the Shelly no longer has still runs, and says why it sends nothing.
+--- @type ShellyAction[]
+local ACTIONS = {}
 
 --- Online, or the license's state, which Driver Status shows in place of the device's.
 local gDriverStatus = nil
@@ -244,27 +250,30 @@ local power = Power:new(function()
   return gInitialized == true
 end)
 
+--- The actions this Shelly can take now: none before the driver has started.
+--- @param forProperty boolean|nil Leave out the ones a property of their own offers.
+--- @return string[]
+local function actionLabels(forProperty)
+  local labels = {}
+  if not driver.battery then
+    return labels
+  end
+  for _, action in ipairs(ACTIONS) do
+    if not (forProperty and action.inProperty == false) and action.has() then
+      labels[#labels + 1] = action.label
+    end
+  end
+  return labels
+end
+
 --- List what Device Specific Actions can do for this Shelly now, and hide it when that is nothing.
 local function showDeviceActions()
   if not driver.battery then
     return
   end
   local items = { SELECT_OPTION }
-  if system:offered() then
-    items[#items + 1] = UPDATE_FIRMWARE_ACTION
-  end
-  -- The generation is known once the driver has reached its device, which a blank driver hasn't.
-  if not driver.battery.battery and persist:get(GEN_PERSIST_KEY) ~= nil then
-    items[#items + 1] = RESTART_ACTION
-  end
-  if persist:get(GEN_PERSIST_KEY) == 1 then
-    items[#items + 1] = COIOT_ACTION
-  end
-  if #lights:attached() > 0 then
-    items[#items + 1] = DETACH_ACTION
-  end
-  if #lights:detachedByDriver() > 0 then
-    items[#items + 1] = REATTACH_ACTION
+  for _, label in ipairs(actionLabels(true)) do
+    items[#items + 1] = label
   end
   PropertyList.show(DEVICE_ACTIONS, items, SELECT_OPTION)
   SetPropertyVisible(DEVICE_ACTIONS, #items > 1)
@@ -578,6 +587,9 @@ local callbacks = {
     power:changed(key, status)
     meters:changed(key, status)
     gas:changed(key, status)
+    if key == Gas.VALVE_KEY then
+      showDeviceActions()
+    end
     sensors:changed(key, status)
     blu:changed(key, status)
     lights:changed(key, status)
@@ -1354,6 +1366,19 @@ local function useControllerForCoiot()
   end
 end
 
+--- Run the action with this label.
+--- @param label any
+--- @return boolean found Whether it is an action the driver takes.
+local function runAction(label)
+  for _, action in ipairs(ACTIONS) do
+    if action.label == label then
+      action.run()
+      return true
+    end
+  end
+  return false
+end
+
 --- Picking an action runs it, and the list goes back to its idle item so the same action can be picked again.
 function OPC.Device_Specific_Actions(propertyValue)
   log:trace("OPC.Device_Specific_Actions('%s')", propertyValue)
@@ -1361,21 +1386,7 @@ function OPC.Device_Specific_Actions(propertyValue)
     return
   end
   UpdateProperty(DEVICE_ACTIONS, SELECT_OPTION)
-  if propertyValue == UPDATE_FIRMWARE_ACTION then
-    EC.Update_Firmware()
-  elseif propertyValue == RESTART_ACTION then
-    EC.Restart_Device()
-  elseif propertyValue == COIOT_ACTION then
-    useControllerForCoiot()
-  elseif propertyValue == DETACH_ACTION then
-    if canAct("detaching the buttons") then
-      lights:detach()
-    end
-  elseif propertyValue == REATTACH_ACTION then
-    if canAct("reattaching the buttons") then
-      lights:reattach()
-    end
-  end
+  runAction(propertyValue)
 end
 
 function OPC.Firmware_Channel(propertyValue)
@@ -1517,15 +1528,55 @@ local function setFloodAlarmMode(label)
   end
 end
 
---- @class ShellyAction
---- @field label string What Execute Action lists for it.
---- @field has fun(): boolean Whether this Shelly can take it now.
---- @field run fun()
-
---- Each action Execute Action takes. One the Shelly no longer has still runs, and says why it sends nothing.
---- @type ShellyAction[]
-local ACTIONS = {}
 do
+  ACTIONS[#ACTIONS + 1] = {
+    label = "Update Firmware",
+    has = function()
+      return system:offered()
+    end,
+    run = function()
+      EC.Update_Firmware()
+    end,
+  }
+  ACTIONS[#ACTIONS + 1] = {
+    label = RESTART_ACTION,
+    has = function()
+      -- The generation is known once the driver has reached its device, which a blank driver hasn't.
+      return not driver.battery.battery and persist:get(GEN_PERSIST_KEY) ~= nil
+    end,
+    run = function()
+      EC.Restart_Device()
+    end,
+  }
+  ACTIONS[#ACTIONS + 1] = {
+    label = "Gen1: Use This Controller for Updates",
+    has = function()
+      return persist:get(GEN_PERSIST_KEY) == 1
+    end,
+    run = useControllerForCoiot,
+  }
+  ACTIONS[#ACTIONS + 1] = {
+    label = "Detach Buttons from Lights",
+    has = function()
+      return #lights:attached() > 0
+    end,
+    run = function()
+      if canAct("detaching the buttons") then
+        lights:detach()
+      end
+    end,
+  }
+  ACTIONS[#ACTIONS + 1] = {
+    label = "Reattach Buttons to Lights",
+    has = function()
+      return #lights:detachedByDriver() > 0
+    end,
+    run = function()
+      if canAct("reattaching the buttons") then
+        lights:reattach()
+      end
+    end,
+  }
   local function gasAction(label, doing, method, needsValve)
     ACTIONS[#ACTIONS + 1] = {
       label = label,
@@ -1558,36 +1609,22 @@ do
       run = function()
         setFloodAlarmMode(mode)
       end,
+      inProperty = false,
     }
   end
 end
 
---- The actions this Shelly can take now, as Execute Action lists them.
---- @return string[]
-local function actionChoices()
-  local labels = {}
-  for _, action in ipairs(ACTIONS) do
-    if action.has() then
-      labels[#labels + 1] = action.label
-    end
-  end
-  return labels
-end
-
 function GCPL.Execute_Action(paramName)
   if paramName == "Action" then
-    return actionChoices()
+    return actionLabels()
   end
 end
 
 function EC.Execute_Action(params)
   log:trace("EC.Execute_Action(%s)", params)
   local label = Select(params, "Action")
-  for _, action in ipairs(ACTIONS) do
-    if action.label == label then
-      action.run()
-      return
-    end
+  if runAction(label) then
+    return
   end
   log:warn("Not running '%s': it isn't an action this driver takes", tostring(label))
 end
