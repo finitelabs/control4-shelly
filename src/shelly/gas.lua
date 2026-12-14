@@ -26,7 +26,7 @@ require("lib.utils")
 --- @field sensor string|nil The sensor state last seen.
 --- @field selfTest string|nil The self-test state last seen.
 --- @field present boolean Whether the device has a gas sensor, as last synced.
---- @field valve boolean Whether the device reports a valve, as last synced or since.
+--- @field valve boolean Whether the device reports a connected valve, as last synced or since.
 local Gas = {}
 Gas.__index = Gas
 
@@ -80,6 +80,7 @@ end
 --- Keep the Gas connection from before, until the device is reached.
 function Gas:restore()
   if bindings:getDynamicBinding(Gas.NAMESPACE, Gas.KEY) then
+    self.present = true
     self:_add()
   end
 end
@@ -165,6 +166,14 @@ local function deleteIfSet(name)
   end
 end
 
+--- Whether a valve:0 status is a valve the device can open and close: a Shelly Gas with none still reports one, as
+--- not_connected.
+--- @param status any
+--- @return boolean
+local function hasValve(status)
+  return status ~= nil and Select(status, "state") ~= "not_connected"
+end
+
 --- Match the gas sensor and valve to the device's components, then show their readings.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
@@ -193,8 +202,8 @@ function Gas:sync(config, status)
       deleteIfSet(name)
     end
   end
-  self.valve = status[Gas.VALVE_KEY] ~= nil
-  if self.valve then
+  self.valve = hasValve(status[Gas.VALVE_KEY])
+  if status[Gas.VALVE_KEY] ~= nil then
     reportValve(status[Gas.VALVE_KEY])
   else
     deleteIfSet("Gas Valve")
@@ -211,7 +220,7 @@ function Gas:changed(key, status)
   if key == Gas.KEY and self.present then
     self:_report(status)
   elseif key == Gas.VALVE_KEY then
-    self.valve = true
+    self.valve = hasValve(status)
     reportValve(status)
   end
 end

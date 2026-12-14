@@ -785,17 +785,34 @@ renames its variable, and its events keep their place in programming.
 
 <div style="font-size: small">
 
-| Command                                          | Parameters      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Turn Output On / Turn Output Off / Toggle Output | Output          | Switches one of this Shelly's outputs. Output lists them as `Output N`, with the name set in the Shelly app after it, such as `Output 2 (Pump)`. The command follows the number, so it keeps working after the output is renamed.                                                                                                                                                                                                                                                                                                                                 |
-| Turn Output On For                               | Output, Seconds | Turns an output on, then off again after the seconds given.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Refresh Device                                   |                 | Reads the device again, or reconnects.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Update Firmware                                  |                 | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-).                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Restart Device                                   |                 | Restarts the Shelly.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Execute Action                                   | Action          | Runs one of this Shelly's sensor actions. Action lists only the ones this Shelly has: `Open Gas Valve` and `Close Gas Valve` on a gas sensor with a valve; `Start Gas Self Test`, `Mute Gas Alarm` and `Unmute Gas Alarm` on a gas sensor; `Mute Smoke Alarm` on a smoke sensor, which mutes its alarm while it sounds on one that can be muted; and `Set Flood Alarm Mode to` each [Flood Alarm Mode](#flood-alarm-mode) on a flood sensor. On a Shelly with none the list is empty. An action this Shelly no longer has sends nothing, and the driver logs why. |
-| Press Virtual Button                             | Button, Press   | Presses a virtual button component: Single, Double, Triple or Long.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Command                                          | Parameters      | Description                                                                           |
+| ------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------- |
+| Turn Output On / Turn Output Off / Toggle Output | Output          | Switches one of this Shelly's outputs.                                                |
+| Turn Output On For                               | Output, Seconds | Turns an output on, then off again after the seconds given.                           |
+| Refresh Device                                   |                 | Reads the device again, or reconnects.                                                |
+| Update Firmware                                  |                 | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-). |
+| Restart Device                                   |                 | Restarts the Shelly.                                                                  |
+| Execute Action                                   | Action          | Runs one of this Shelly's sensor actions, listed below.                               |
+| Press Virtual Button                             | Button, Press   | Presses a virtual button component: Single, Double, Triple or Long.                   |
 
 </div>
+
+Output lists this Shelly's outputs as `Output N`, with the name set in the
+Shelly app after it, such as `Output 2 (Pump)`. A command follows the number, so
+it keeps working after the output is renamed.
+
+Action lists only the actions this Shelly has:
+
+- `Open Gas Valve` and `Close Gas Valve`, on a gas sensor with a valve.
+- `Start Gas Self Test`, `Mute Gas Alarm` and `Unmute Gas Alarm`, on a gas
+  sensor.
+- `Mute Smoke Alarm`, on a smoke sensor. It mutes the alarm while it sounds, on
+  one that can be muted.
+- `Set Flood Alarm Mode to` each [Flood Alarm Mode](#flood-alarm-mode), on a
+  flood sensor.
+
+On a Shelly with none, the list is empty. An action this Shelly no longer has
+sends nothing, and the driver logs why.
 
 # <span style="color:#4594D1">Troubleshooting</span>
 

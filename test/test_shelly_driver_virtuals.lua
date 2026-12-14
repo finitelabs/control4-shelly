@@ -230,4 +230,23 @@ for block in xml:match("<commands>(.-)</commands>"):gmatch("<command>(.-)</comma
   T.eq(name .. " has a handler", type(EC[(name:gsub("%s+", "_"))]), "function")
 end
 
+T.section("a driver restart while the Shelly can't be reached")
+do
+  local socketsBefore = #sockets
+  local ok, err = T.capture(function()
+    OnDriverDestroyed()
+    ShimRestartDirector()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", ok, err)
+  T.eq("with no status read yet", #sockets > socketsBefore and #sockets[#sockets].sent, 0)
+  T.eq(
+    "Execute Action still lists muting the smoke alarm",
+    table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+    "Mute Smoke Alarm"
+  )
+end
+
 T.finish()

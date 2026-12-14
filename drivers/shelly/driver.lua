@@ -1475,11 +1475,11 @@ local function gasCall(doing, method)
   end)
 end
 
---- The Shelly's smoke sensors, by id in order.
+--- The Shelly's smoke sensors, by id in order: from their connections, which a sleeping Shelly keeps through a restart.
 --- @return integer[]
 local function smokeIds()
   local ids = {}
-  for key, _ in pairs(Select(driver.connection, "status") or {}) do
+  for key, _ in pairs(sensors.contacts) do
     local id = tointeger(key:match("^smoke:(%d+)$"))
     if id then
       ids[#ids + 1] = id
