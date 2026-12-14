@@ -1,5 +1,6 @@
--- Tests for src/shelly/meters.lua: a three-phase meter's and single-circuit meters' variables, kept by component key,
--- rounded, kept while the meter is there and removed with it, and none for a component that isn't a meter.
+-- Tests for src/shelly/meters.lua: a three-phase meter's, single-circuit meters' and analog inputs' variables, kept by
+-- component key, rounded, kept while the meter is there and removed with it, and none for a component that isn't a
+-- meter; an analog input's scaled value kept while its scaling is set.
 --
 -- Run from the driver root:
 --   make test
@@ -176,20 +177,29 @@ end
 
 T.section("an analog input's scaled value")
 do
+  local scaled = { ["voltmeter:100"] = { id = 100, xvoltage = { expr = "x*10", unit = "dV" } } }
+  local unscaled = { ["voltmeter:100"] = { id = 100, xvoltage = { expr = nil, unit = nil } } }
   local analog = Meters:new()
-  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.36 } })
+  analog:sync(unscaled, { ["voltmeter:100"] = { id = 100, voltage = 3.36 } })
   T.eq("none without scaling", shown("Analog 1 Value"), nil)
   analog:changed("voltmeter:100", { id = 100, voltage = 3.36, xvoltage = 33.61 })
   T.eq("the device's scaled value, as it gives it", shown("Analog 1 Value"), "33.61")
   T.eq("beside the voltage", shown("Analog 1 Voltage"), "3.36")
   analog:changed("voltmeter:100", { id = 100, voltage = 3.4 })
   T.eq("a reading without it keeps it", shown("Analog 1 Value"), "33.61")
-  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 0.0034 } })
+  analog:sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 0.0034 } })
   T.eq("a small value isn't rounded away", shown("Analog 1 Value"), "0.0034")
-  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.4 } })
+  local id = Select(values:getValue("Analog 1 Value"), "id")
+  T.truthy("it has a Director variable id", id)
+  Meters:new():sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
+  T.eq("a restart with scaling set keeps the same variable", Select(values:getValue("Analog 1 Value"), "id"), id)
+  T.eq("with its new value", shown("Analog 1 Value"), "34")
+  analog:sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4 } })
+  T.eq("a value the device can't work out keeps it", shown("Analog 1 Value"), "34")
+  analog:sync(unscaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4 } })
   T.eq("scaling cleared on the device, it goes", shown("Analog 1 Value"), nil)
   T.eq("and the voltage stays", shown("Analog 1 Voltage"), "3.4")
-  analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
+  analog:sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
   Meters:new():sync({}, {})
   T.eq("after a restart without the input, it goes", shown("Analog 1 Value"), nil)
 end

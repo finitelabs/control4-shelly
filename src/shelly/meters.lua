@@ -14,8 +14,8 @@
 ---   Analog N Value with the device's own scaling of it where one is set on it.
 ---
 --- A second three-phase meter's variables start Meter 2, and so on. Each variable is set only when its rounded value
---- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value;
---- a scaled value goes once the device stops giving it, as it does when its scaling is cleared.
+--- changes. One whose reading the device stops giving, as it does for a reading it can't take, keeps its last value.
+--- A scaled value stays while its scaling is set on the device, and goes once it is cleared.
 --- Every variable of a meter that goes away is removed, including those saved before a restart.
 
 local log = require("lib.logging")
@@ -139,6 +139,13 @@ local function ours(name)
     or name:match("^Analog %d+ Value$") ~= nil
 end
 
+--- Whether a component's config sets a scaling, such as the voltmeter's xvoltage.
+--- @param scaling any
+--- @return boolean
+local function scalingSet(scaling)
+  return type(scaling) == "table" and type(scaling.expr) == "string" and scaling.expr ~= ""
+end
+
 --- @param variable table
 --- @param status table
 --- @return number|nil
@@ -175,16 +182,17 @@ end
 
 --- Match the meters to the device's components and show each one's readings. A saved variable of a meter the device
 --- no longer has goes.
---- @param _ table<string, table> Shelly.GetConfig's result.
+--- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
-function Meters:sync(_, status)
+function Meters:sync(config, status)
   local live, owned = {}, {}
   for key, componentStatus in pairs(status or {}) do
     local variables = variablesOf(key)
     if variables and type(componentStatus) == "table" then
       live[key] = true
       for _, variable in ipairs(variables) do
-        if not variable.scaled or read(variable, componentStatus) then
+        -- The device gives a scaled value of null while it can't work it out, which keeps the variable.
+        if not variable.scaled or scalingSet(Select(config, key, variable.field)) then
           owned[variable.name] = true
         end
       end
