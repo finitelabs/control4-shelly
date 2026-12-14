@@ -948,8 +948,12 @@ Action lists only the actions this Shelly has: each one
   flood sensor. These are only in Execute Action, since Flood Alarm Mode offers
   the same.
 
-On a Shelly with none, the list is empty. An action this Shelly no longer has
-sends nothing, and the driver logs why.
+Action holds both `Detach Buttons from Lights` and `Reattach Buttons to Lights`
+whenever this Shelly has lights whose buttons can be detached, so a detach and
+the reattach after it can be programmed together.
+
+On a Shelly with none, the list is empty. An action with nothing to do, or that
+this Shelly no longer has, sends nothing, and the driver logs why.
 
 # <span style="color:#4594D1">Troubleshooting</span>
 

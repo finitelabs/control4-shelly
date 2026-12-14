@@ -314,7 +314,17 @@ do
     lists[MODE],
     "Flood: Intense,Flood: Normal,Flood: Economic,Rain"
   )
-  T.eq("and Device Specific Actions' list", lists["Device Specific Actions"] ~= nil, true)
+  T.eq(
+    "and Device Specific Actions' list, without the flood modes Flood Alarm Mode offers",
+    lists["Device Specific Actions"],
+    "(Select)"
+  )
+  T.eq(
+    "which Execute Action lists",
+    table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+    "Set Flood Alarm Mode to Flood: Intense,Set Flood Alarm Mode to Flood: Normal,"
+      .. "Set Flood Alarm Mode to Flood: Economic,Set Flood Alarm Mode to Rain"
+  )
   T.eq("Flood Alarm Mode still shows", hidden[MODE], 0)
   T.eq("with the mode picked", Properties[MODE], "Flood: Intense")
   T.eq("and Flood Hold Time with the time typed", Properties[HOLD], "30")
@@ -430,7 +440,7 @@ do
   wake(relay)
   T.eq("hides Flood Alarm Mode", hidden[MODE], 1)
   T.eq("and Flood Hold Time", hidden[HOLD], 1)
-  T.eq("lists no flood action", (table.concat(GetCommandParamList("Execute Action", "Action"), ","):find("Flood")), nil)
+  T.eq("lists no flood action", table.concat(GetCommandParamList("Execute Action", "Action"), ","), "Restart Device")
   local _, _, out = T.capture(function()
     ExecuteCommand("Execute Action", { Action = "Set Flood Alarm Mode to Rain" })
     serve(socket(), relay)

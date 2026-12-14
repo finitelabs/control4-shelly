@@ -236,10 +236,21 @@ T.truthy(
 )
 T.eq("with nothing to reattach yet", (lists["Device Specific Actions"] or ""):find("Reattach", 1, true), nil)
 T.eq(
-  "Execute Action lists the same actions",
-  "(Select)," .. table.concat(GetCommandParamList("Execute Action", "Action"), ","),
-  lists["Device Specific Actions"]
+  "Device Specific Actions offers only the one that applies now",
+  lists["Device Specific Actions"],
+  "(Select),Restart Device,Detach Buttons from Lights"
 )
+T.eq(
+  "while Execute Action lists both, so a reattach can be scheduled now",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Restart Device,Detach Buttons from Lights,Reattach Buttons to Lights"
+)
+local sentBefore = #s.sent
+local _, _, idleOut = T.capture(function()
+  ExecuteCommand("Execute Action", { Action = "Reattach Buttons to Lights" })
+end)
+T.eq("reattaching with nothing detached sends nothing", #s.sent, sentBefore)
+T.contains("and says why", idleOut, "Not reattaching the buttons: the driver detached none")
 Properties["Device Specific Actions"] = "Detach Buttons from Lights"
 OnPropertyChanged("Device Specific Actions")
 T.eq("picking it sets that light's input mode", s.sent[#s.sent].method, "Light.SetConfig")
@@ -249,6 +260,17 @@ configChanged(11)
 config["light:0"] = { id = 0, in_mode = "detached" }
 s:reply(config)
 T.eq("once detached, it isn't offered again", (lists["Device Specific Actions"] or ""):find("Detach", 1, true), nil)
+T.eq(
+  "while Execute Action still lists both",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Restart Device,Detach Buttons from Lights,Reattach Buttons to Lights"
+)
+sentBefore = #s.sent
+_, _, idleOut = T.capture(function()
+  ExecuteCommand("Execute Action", { Action = "Detach Buttons from Lights" })
+end)
+T.eq("detaching with nothing attached sends nothing", #s.sent, sentBefore)
+T.contains("and says why", idleOut, "Not detaching the buttons: none are attached to a light")
 T.truthy(
   "and it can be reattached",
   (lists["Device Specific Actions"] or ""):find("Reattach Buttons to Lights", 1, true)

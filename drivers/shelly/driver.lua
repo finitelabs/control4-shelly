@@ -188,6 +188,8 @@ local RESTART_ACTION = "Restart Device"
 --- @field label string What Device Specific Actions and Execute Action list for it.
 --- @field has fun(): boolean Whether this Shelly can take it now.
 --- @field run fun()
+--- @field listed (fun(): boolean)|nil Whether Execute Action lists it, when that differs from has: programming made now
+--- can run it later, when it applies.
 --- @field inProperty boolean|nil false for one a property of its own already offers.
 
 --- Each action Device Specific Actions and Execute Action take, in the order they list them; filled in once the calls
@@ -259,7 +261,8 @@ local function actionLabels(forProperty)
     return labels
   end
   for _, action in ipairs(ACTIONS) do
-    if not (forProperty and action.inProperty == false) and action.has() then
+    local listed = not forProperty and action.listed or action.has
+    if not (forProperty and action.inProperty == false) and listed() then
       labels[#labels + 1] = action.label
     end
   end
@@ -1555,15 +1558,25 @@ do
     end,
     run = useControllerForCoiot,
   }
+  -- Programming lists both, so a detach and the reattach after it can be scheduled whichever applies now.
+  local function hasDetachableButtons()
+    return #lights:attached() > 0 or #lights:detachedByDriver() > 0
+  end
   ACTIONS[#ACTIONS + 1] = {
     label = "Detach Buttons from Lights",
     has = function()
       return #lights:attached() > 0
     end,
+    listed = hasDetachableButtons,
     run = function()
-      if canAct("detaching the buttons") then
-        lights:detach()
+      if not canAct("detaching the buttons") then
+        return
       end
+      if #lights:attached() == 0 then
+        log:warn("Not detaching the buttons: none are attached to a light")
+        return
+      end
+      lights:detach()
     end,
   }
   ACTIONS[#ACTIONS + 1] = {
@@ -1571,10 +1584,16 @@ do
     has = function()
       return #lights:detachedByDriver() > 0
     end,
+    listed = hasDetachableButtons,
     run = function()
-      if canAct("reattaching the buttons") then
-        lights:reattach()
+      if not canAct("reattaching the buttons") then
+        return
       end
+      if #lights:detachedByDriver() == 0 then
+        log:warn("Not reattaching the buttons: the driver detached none")
+        return
+      end
+      lights:reattach()
     end,
   }
   local function gasAction(label, doing, method, needsValve)
