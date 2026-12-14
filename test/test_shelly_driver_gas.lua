@@ -163,8 +163,14 @@ T.eq("shows heavy", Variables["Gas Alarm"], "heavy")
 T.eq("and the concentration", Variables["Gas Concentration"], "9000")
 
 T.section("commands")
-local function sends(command, pattern)
-  ExecuteCommand(command, {})
+T.eq(
+  "Execute Action lists the gas actions, the valve's too",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Open Gas Valve,Close Gas Valve,Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+)
+T.eq("the output commands list no output", #GetCommandParamList("Turn Output On", "Output"), 0)
+local function sends(action, pattern)
+  ExecuteCommand("Execute Action", { Action = action })
   local r = waiting(pattern)
   if r then
     answer(pattern, { ok = true })
@@ -178,6 +184,19 @@ T.eq("Open Gas Valve", sends("Open Gas Valve", "/settings/valve/"), "http://192.
 T.eq("Start Gas Self Test", sends("Start Gas Self Test", "/self_test"), "http://192.0.2.21/self_test")
 T.eq("Mute Gas Alarm", sends("Mute Gas Alarm", "/mute"), "http://192.0.2.21/mute")
 T.eq("Unmute Gas Alarm", sends("Unmute Gas Alarm", "/unmute"), "http://192.0.2.21/unmute")
+
+T.section("a valve that is disconnected")
+ExecuteCommand("Execute Action", { Action = "Mute Gas Alarm" })
+answer("/mute", { ok = true })
+answer("/status$", status("heavy", "not_connected"))
+T.eq("the valve shows not connected", Variables["Gas Valve"], "not_connected")
+T.eq(
+  "Execute Action leaves the valve out",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Start Gas Self Test,Mute Gas Alarm,Unmute Gas Alarm"
+)
+T.eq("Open Gas Valve sends nothing", sends("Open Gas Valve", "/settings/valve/"), nil)
+T.eq("nor does Close Gas Valve", sends("Close Gas Valve", "/settings/valve/"), nil)
 
 T.section("every command in driver.xml")
 local commands = 0

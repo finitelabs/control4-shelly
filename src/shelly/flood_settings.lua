@@ -46,6 +46,16 @@ FloodSettings.MODES = {
   { mode = "rain", label = "Rain" },
 }
 
+--- What Composer shows for each mode, in order.
+--- @return string[]
+function FloodSettings.labels()
+  local labels = {}
+  for i, known in ipairs(FloodSettings.MODES) do
+    labels[i] = known.label
+  end
+  return labels
+end
+
 --- The hold times the device takes, in seconds.
 FloodSettings.HOLD_MAX_S = 60
 FloodSettings.HOLD_STEP_S = 5
@@ -183,10 +193,7 @@ function FloodSettings:show()
   local label = self:modeLabel()
   SetPropertyVisible(FloodSettings.MODE_PROPERTY, label ~= nil)
   if label then
-    local labels = {}
-    for i, known in ipairs(FloodSettings.MODES) do
-      labels[i] = known.label
-    end
+    local labels = FloodSettings.labels()
     if not FloodSettings.modeOf(label) then
       labels[#labels + 1] = label
     end

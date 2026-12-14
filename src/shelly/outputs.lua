@@ -184,11 +184,37 @@ function Outputs:toggle(item)
   return self:_send(item, "Switch.Toggle", { id = item.id }, expected)
 end
 
---- The output a programming command names by its 1-based number.
---- @param number any
+--- What a programming command lists for an output: Output N, with the device's name for it after when it has one.
+--- @param item ShellyOutput
+--- @return string
+function Outputs.choiceOf(item)
+  local plain = "Output " .. (item.id + 1)
+  return item.name == plain and plain or string.format("%s (%s)", plain, item.name)
+end
+
+--- What a programming command lists for the outputs, in order.
+--- @return string[]
+function Outputs:choices()
+  local items = {}
+  for _, item in pairs(self.items) do
+    items[#items + 1] = item
+  end
+  table.sort(items, function(a, b)
+    return a.id < b.id
+  end)
+  local choices = {}
+  for i, item in ipairs(items) do
+    choices[i] = Outputs.choiceOf(item)
+  end
+  return choices
+end
+
+--- The output a programming command names: by the Output N its choice starts with, so programming outlives a rename,
+--- or by the bare 1-based number programming from before the list holds.
+--- @param choice any
 --- @return ShellyOutput|nil
-function Outputs:byNumber(number)
-  local n = tointeger(number)
+function Outputs:byChoice(choice)
+  local n = tointeger(choice) or tointeger(type(choice) == "string" and choice:match("^Output (%d+)"))
   return n and self.items["switch:" .. (n - 1)] or nil
 end
 

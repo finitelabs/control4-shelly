@@ -347,19 +347,25 @@ T.eq("shows at the Shelly's next wake", Properties[MODE], "Flood: Economic")
 T.eq("as does its time", Properties[HOLD], "5")
 T.eq("and is left as it is", #changes(), 6)
 
-T.section("the Set Flood Alarm Mode command")
+T.section("the Execute Action command")
+T.eq(
+  "lists a flood alarm mode action for each mode",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Set Flood Alarm Mode to Flood: Intense,Set Flood Alarm Mode to Flood: Normal,"
+    .. "Set Flood Alarm Mode to Flood: Economic,Set Flood Alarm Mode to Rain"
+)
 sleep()
-ExecuteCommand("Set Flood Alarm Mode", { Mode = "Rain" })
+ExecuteCommand("Execute Action", { Action = "Set Flood Alarm Mode to Rain" })
 T.eq("shows its mode while the Shelly sleeps", Properties[MODE], "Rain")
 T.eq("sends nothing yet", #changes(), 6)
 alarm(flood)
 T.eq("and the Shelly takes it when it wakes", flood.config["flood:0"].alarm_mode, "rain")
-ExecuteCommand("Set Flood Alarm Mode", { Mode = "Flood: Normal" })
+ExecuteCommand("Execute Action", { Action = "Set Flood Alarm Mode to Flood: Normal" })
 serve(socket(), flood)
 T.eq("an awake Shelly takes it at once", flood.config["flood:0"].alarm_mode, "normal")
-ExecuteCommand("Set Flood Alarm Mode", { Mode = "Loud" })
+ExecuteCommand("Execute Action", { Action = "Set Flood Alarm Mode to Loud" })
 serve(socket(), flood)
-T.eq("a mode that isn't one of the four is sent nowhere", #changes(), 8)
+T.eq("an action that isn't one of the list is sent nowhere", #changes(), 8)
 T.eq("and the property keeps the Shelly's mode", Properties[MODE], "Flood: Normal")
 
 T.section("a mode the Shelly refuses")
@@ -424,9 +430,13 @@ do
   wake(relay)
   T.eq("hides Flood Alarm Mode", hidden[MODE], 1)
   T.eq("and Flood Hold Time", hidden[HOLD], 1)
-  ExecuteCommand("Set Flood Alarm Mode", { Mode = "Rain" })
-  serve(socket(), relay)
-  T.eq("and the command sends it nothing", #changes(), 9)
+  T.eq("lists no action", #GetCommandParamList("Execute Action", "Action"), 0)
+  local _, _, out = T.capture(function()
+    ExecuteCommand("Execute Action", { Action = "Set Flood Alarm Mode to Rain" })
+    serve(socket(), relay)
+  end)
+  T.eq("and a flood action programmed before sends it nothing", #changes(), 9)
+  T.contains("but says why", out, "this Shelly has no flood alarm mode")
 end
 
 T.finish()

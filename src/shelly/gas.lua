@@ -8,7 +8,7 @@
 --- - Gas Detected, Gas Heavy Leak, Gas Cleared, Gas Self-Test Passed and Gas Sensor Fault events, fired on a change the
 ---   driver sees. The first state after the driver loads is no change, so it fires nothing.
 ---
---- The valve is opened and closed, the self-test started and the alarm muted with the driver's commands.
+--- The valve is opened and closed, the self-test started and the alarm muted with the driver's Execute Action command.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
@@ -26,6 +26,7 @@ require("lib.utils")
 --- @field sensor string|nil The sensor state last seen.
 --- @field selfTest string|nil The self-test state last seen.
 --- @field present boolean Whether the device has a gas sensor, as last synced.
+--- @field valve boolean Whether the device reports a connected valve, as last synced or since.
 local Gas = {}
 Gas.__index = Gas
 
@@ -50,6 +51,7 @@ local VARIABLES = { "Gas Alarm", "Gas Concentration", "Gas Sensor", "Gas Self Te
 function Gas:new()
   local instance = setmetatable({}, self)
   instance.present = false
+  instance.valve = false
   return instance
 end
 
@@ -78,6 +80,7 @@ end
 --- Keep the Gas connection from before, until the device is reached.
 function Gas:restore()
   if bindings:getDynamicBinding(Gas.NAMESPACE, Gas.KEY) then
+    self.present = true
     self:_add()
   end
 end
@@ -163,6 +166,14 @@ local function deleteIfSet(name)
   end
 end
 
+--- Whether a valve:0 status is a valve the device can open and close: a Shelly Gas with none still reports one, as
+--- not_connected.
+--- @param status any
+--- @return boolean
+local function hasValve(status)
+  return status ~= nil and Select(status, "state") ~= "not_connected"
+end
+
 --- Match the gas sensor and valve to the device's components, then show their readings.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
@@ -191,6 +202,7 @@ function Gas:sync(config, status)
       deleteIfSet(name)
     end
   end
+  self.valve = hasValve(status[Gas.VALVE_KEY])
   if status[Gas.VALVE_KEY] ~= nil then
     reportValve(status[Gas.VALVE_KEY])
   else
@@ -208,6 +220,7 @@ function Gas:changed(key, status)
   if key == Gas.KEY and self.present then
     self:_report(status)
   elseif key == Gas.VALVE_KEY then
+    self.valve = hasValve(status)
     reportValve(status)
   end
 end

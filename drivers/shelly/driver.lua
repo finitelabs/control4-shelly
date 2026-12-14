@@ -1406,12 +1406,26 @@ local function commandOutput(params)
     return nil
   end
   --#endif
-  local item = outputs:byNumber(params and params.Output)
+  local item = outputs:byChoice(params and params.Output)
   if not item then
-    log:warn("This Shelly has no output %s", tostring(params and params.Output))
+    log:warn("Not switching: '%s' isn't one of this Shelly's outputs", tostring(params and params.Output))
   end
   return item
 end
+
+--- The output commands' Output list: this Shelly's outputs.
+--- @param paramName string
+--- @return string[]|nil
+local function outputChoices(paramName)
+  if paramName == "Output" then
+    return outputs:choices()
+  end
+end
+
+GCPL.Turn_Output_On = outputChoices
+GCPL.Turn_Output_Off = outputChoices
+GCPL.Toggle_Output = outputChoices
+GCPL.Turn_Output_On_For = outputChoices
 
 function EC.Turn_Output_On(params)
   log:trace("EC.Turn_Output_On(%s)", params)
@@ -1445,10 +1459,11 @@ function EC.Turn_Output_On_For(params)
   end
 end
 
---- Make a gas sensor call, when the driver may act and the Shelly has a gas sensor.
+--- Make a gas sensor call, when the driver may act and the Shelly has a gas sensor, and its valve when the call needs one.
 --- @param doing string What the call does, for the log.
 --- @param method string
-local function gasCall(doing, method)
+--- @param needsValve boolean|nil
+local function gasCall(doing, method, needsValve)
   if not canAct(doing) then
     return
   end
@@ -1456,48 +1471,125 @@ local function gasCall(doing, method)
     log:warn("Not %s: this Shelly has no gas sensor", doing)
     return
   end
+  if needsValve and not gas.valve then
+    log:warn("Not %s: this Shelly has no valve connected", doing)
+    return
+  end
   call(method, { id = 0 }):next(nil, function(err)
     log:warn("Could not finish %s: %s", doing, tostring(Select(err, "message")))
   end)
 end
 
-function EC.Open_Gas_Valve()
-  log:trace("EC.Open_Gas_Valve()")
-  gasCall("opening the gas valve", "Valve.Open")
-end
-
-function EC.Close_Gas_Valve()
-  log:trace("EC.Close_Gas_Valve()")
-  gasCall("closing the gas valve", "Valve.Close")
-end
-
-function EC.Start_Gas_Self_Test()
-  log:trace("EC.Start_Gas_Self_Test()")
-  gasCall("starting the gas self-test", "Gas.SelfTest")
-end
-
-function EC.Mute_Smoke_Alarm()
-  log:trace("EC.Mute_Smoke_Alarm()")
-  if not canAct("muting the smoke alarm") then
-    return
-  end
+--- The Shelly's smoke sensors, by id in order: from their connections, which a sleeping Shelly keeps through a restart.
+--- @return integer[]
+local function smokeIds()
   local ids = {}
-  for key, _ in pairs(Select(driver.connection, "status") or {}) do
+  for key, _ in pairs(sensors.contacts) do
     local id = tointeger(key:match("^smoke:(%d+)$"))
     if id then
       ids[#ids + 1] = id
     end
   end
+  table.sort(ids)
+  return ids
+end
+
+local function muteSmokeAlarm()
+  if not canAct("muting the smoke alarm") then
+    return
+  end
+  local ids = smokeIds()
   if #ids == 0 then
     log:warn("Not muting the smoke alarm: this Shelly has no smoke sensor")
     return
   end
-  table.sort(ids)
   for _, id in ipairs(ids) do
     call("Smoke.Mute", { id = id }):next(nil, function(err)
       log:warn("Could not mute the smoke alarm: %s", tostring(Select(err, "message")))
     end)
   end
+end
+
+--- @param label string A Flood Alarm Mode item.
+local function setFloodAlarmMode(label)
+  if canAct("changing the flood alarm mode", true) then
+    floodSettings:setMode(label)
+  end
+end
+
+--- @class ShellyAction
+--- @field label string What Execute Action lists for it.
+--- @field has fun(): boolean Whether this Shelly can take it now.
+--- @field run fun()
+
+--- Each action Execute Action takes. One the Shelly no longer has still runs, and says why it sends nothing.
+--- @type ShellyAction[]
+local ACTIONS = {}
+do
+  local function gasAction(label, doing, method, needsValve)
+    ACTIONS[#ACTIONS + 1] = {
+      label = label,
+      has = function()
+        return gas.present and (not needsValve or gas.valve)
+      end,
+      run = function()
+        gasCall(doing, method, needsValve)
+      end,
+    }
+  end
+  gasAction("Open Gas Valve", "opening the gas valve", "Valve.Open", true)
+  gasAction("Close Gas Valve", "closing the gas valve", "Valve.Close", true)
+  gasAction("Start Gas Self Test", "starting the gas self-test", "Gas.SelfTest")
+  gasAction("Mute Gas Alarm", "muting the gas alarm", "Gas.Mute")
+  gasAction("Unmute Gas Alarm", "unmuting the gas alarm", "Gas.Unmute")
+  ACTIONS[#ACTIONS + 1] = {
+    label = "Mute Smoke Alarm",
+    has = function()
+      return #smokeIds() > 0
+    end,
+    run = muteSmokeAlarm,
+  }
+  for _, mode in ipairs(FloodSettings.labels()) do
+    ACTIONS[#ACTIONS + 1] = {
+      label = "Set Flood Alarm Mode to " .. mode,
+      has = function()
+        return floodSettings:modeLabel() ~= nil
+      end,
+      run = function()
+        setFloodAlarmMode(mode)
+      end,
+    }
+  end
+end
+
+--- The actions this Shelly can take now, as Execute Action lists them.
+--- @return string[]
+local function actionChoices()
+  local labels = {}
+  for _, action in ipairs(ACTIONS) do
+    if action.has() then
+      labels[#labels + 1] = action.label
+    end
+  end
+  return labels
+end
+
+function GCPL.Execute_Action(paramName)
+  if paramName == "Action" then
+    return actionChoices()
+  end
+end
+
+function EC.Execute_Action(params)
+  log:trace("EC.Execute_Action(%s)", params)
+  local label = Select(params, "Action")
+  for _, action in ipairs(ACTIONS) do
+    if action.label == label then
+      action.run()
+      return
+    end
+  end
+  log:warn("Not running '%s': it isn't an action this driver takes", tostring(label))
 end
 
 --- Picking a mode puts the Shelly's flood sensor in it; a Shelly that sleeps takes it at its next wake.
@@ -1511,13 +1603,6 @@ function OPC.Flood_Alarm_Mode(propertyValue)
     return
   end
   floodSettings:setMode(propertyValue)
-end
-
-function EC.Set_Flood_Alarm_Mode(params)
-  log:trace("EC.Set_Flood_Alarm_Mode(%s)", params)
-  if canAct("changing the flood alarm mode", true) then
-    floodSettings:setMode(Select(params, "Mode"))
-  end
 end
 
 --- A typed time goes to the Shelly's flood sensor at the nearest step it takes; a Shelly that sleeps takes it at its
@@ -1559,16 +1644,6 @@ function EC.Press_Virtual_Button(params)
       log:warn("Could not press %s: %s", tostring(Select(params, "Button")), tostring(Select(err, "message")))
     end)
   end
-end
-
-function EC.Mute_Gas_Alarm()
-  log:trace("EC.Mute_Gas_Alarm()")
-  gasCall("muting the gas alarm", "Gas.Mute")
-end
-
-function EC.Unmute_Gas_Alarm()
-  log:trace("EC.Unmute_Gas_Alarm()")
-  gasCall("unmuting the gas alarm", "Gas.Unmute")
 end
 
 function OPC.Log_Mode(propertyValue)

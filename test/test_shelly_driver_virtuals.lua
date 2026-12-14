@@ -207,7 +207,12 @@ fired = {}
 s:notify("NotifyStatus", { ["smoke:0"] = { alarm = true } })
 T.eq("smoke fires Smoke Detected", fired[1], eventId("sensor", "smoke:0:detected"))
 before = #s.sent
-ExecuteCommand("Mute Smoke Alarm", {})
+T.eq(
+  "Execute Action lists muting it",
+  table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+  "Mute Smoke Alarm"
+)
+ExecuteCommand("Execute Action", { Action = "Mute Smoke Alarm" })
 local mute = s:since(before, "Smoke.Mute")
 T.eq("the command mutes it", #mute, 1)
 T.eq("by its id", Select(mute, 1, "params", "id"), 0)
@@ -223,6 +228,25 @@ T.section("every command in driver.xml")
 for block in xml:match("<commands>(.-)</commands>"):gmatch("<command>(.-)</command>") do
   local name = block:match("<name>(.-)</name>")
   T.eq(name .. " has a handler", type(EC[(name:gsub("%s+", "_"))]), "function")
+end
+
+T.section("a driver restart while the Shelly can't be reached")
+do
+  local socketsBefore = #sockets
+  local ok, err = T.capture(function()
+    OnDriverDestroyed()
+    ShimRestartDirector()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", ok, err)
+  T.eq("with no status read yet", #sockets > socketsBefore and #sockets[#sockets].sent, 0)
+  T.eq(
+    "Execute Action still lists muting the smoke alarm",
+    table.concat(GetCommandParamList("Execute Action", "Action"), ","),
+    "Mute Smoke Alarm"
+  )
 end
 
 T.finish()

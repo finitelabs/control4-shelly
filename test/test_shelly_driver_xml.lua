@@ -63,11 +63,14 @@ end
 T.section("a command's choices are the ones the driver takes")
 do
   local xml = read(ROOT .. "/drivers/shelly/driver.xml")
-  local modes = {}
-  for i, known in ipairs(require("shelly.flood_settings").MODES) do
-    modes[i] = known.label
+  local function paramType(command, param)
+    local body = xml:match("<command>%s*<name>" .. command .. "</name>(.-)</command>") or ""
+    return (body:match("<param>%s*<name>" .. param .. "</name>%s*<type>(.-)</type>"))
   end
-  T.eq("Set Flood Alarm Mode lists every flood alarm mode", choices(xml, "Set Flood Alarm Mode", "Mode"), modes)
+  for _, command in ipairs({ "Turn Output On", "Turn Output Off", "Toggle Output", "Turn Output On For" }) do
+    T.eq(command .. " lists the Shelly's own outputs", paramType(command, "Output"), "DYNAMIC_LIST")
+  end
+  T.eq("Execute Action lists the Shelly's own actions", paramType("Execute Action", "Action"), "DYNAMIC_LIST")
   local presses = {}
   for i, press in ipairs(require("shelly.virtuals").PRESSES) do
     presses[i] = press.name
