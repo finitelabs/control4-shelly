@@ -1558,7 +1558,6 @@ do
     end,
     run = useControllerForCoiot,
   }
-  -- Programming lists both, so a detach and the reattach after it can be scheduled whichever applies now.
   local function hasDetachableButtons()
     return #lights:attached() > 0 or #lights:detachedByDriver() > 0
   end
