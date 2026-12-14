@@ -10,6 +10,8 @@
 --- - analog: an Input N Percent variable with the device's reading in percent, plus Input N Value with the device's
 ---   own scaling of it where one is set on it, and a Changed event.
 ---
+--- A scaled value stays while its scaling is set on the device, and goes once it is cleared.
+---
 --- A count or analog input's event fires when the device reports a new total or reading, which it does once the change
 --- passes the report threshold set on it. The first reading after the driver loads is no change, so it fires nothing.
 ---
@@ -20,6 +22,7 @@ local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local programming = require("shelly.programming")
+local Scaling = require("shelly.scaling")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -48,6 +51,7 @@ require("lib.utils")
 --- @field variable string Its variable: Counter N for a count input, Input N Percent for an analog one.
 --- @field field fun(status: table): number|nil Its value in the component's status.
 --- @field value number|nil Its last value shown; nil until the device says.
+--- @field scaled table<string, boolean> Which of its scalings, by config setting, are set on the device.
 
 --- @class ShellyInputs
 --- @field contacts table<string, ShellyContact> The switch inputs, by component key.
@@ -179,8 +183,8 @@ function Inputs:restore()
   end
 end
 
---- Each reading input type: its variable's name and where its value is in the status, its other variables and its
---- event.
+--- Each reading input type: its variable's name and where its value is in the status, its other variables (a scaled
+--- one names the config setting it follows) and its event.
 local READINGS = {
   count = {
     variable = "Counter %d",
@@ -190,6 +194,7 @@ local READINGS = {
     extras = {
       {
         variable = "Counter %d Value",
+        scaling = "xcounts",
         field = function(status)
           return tonumber(Select(status, "counts", "xtotal"))
         end,
@@ -216,6 +221,7 @@ local READINGS = {
     extras = {
       {
         variable = "Input %d Value",
+        scaling = "xpercent",
         field = function(status)
           return tonumber(status.xpercent)
         end,
@@ -238,7 +244,7 @@ function Inputs:_reportReading(item, status)
   local kind = READINGS[item.type]
   for _, extra in ipairs(kind.extras) do
     local value = tofinite(extra.field(status))
-    if value then
+    if value and (not extra.scaling or item.scaled[extra.scaling]) then
       values:update(string.format(extra.variable, item.number), value, "NUMBER")
     end
   end
@@ -338,9 +344,17 @@ function Inputs:sync(config, status)
           "When " .. name .. " " .. kind.event.says
         )
         local current = Select(status, key)
+        item.scaled = {}
         for _, extra in ipairs(kind.extras) do
-          -- A scaling the device no longer has, or a rate it no longer gives, leaves no variable behind.
-          if type(current) == "table" and not tofinite(extra.field(current)) then
+          local gone
+          if extra.scaling then
+            item.scaled[extra.scaling] = Scaling.isSet(cfg[extra.scaling])
+            gone = not item.scaled[extra.scaling]
+          else
+            -- A rate the device no longer gives leaves no variable behind.
+            gone = type(current) == "table" and not tofinite(extra.field(current))
+          end
+          if gone then
             deleteIfSet(string.format(extra.variable, id + 1))
           end
         end

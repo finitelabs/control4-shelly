@@ -20,12 +20,14 @@
 
 local log = require("lib.logging")
 local values = require("lib.values")
+local Scaling = require("shelly.scaling")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
 
 --- @class ShellyMeters
 --- @field keys table<string, boolean> The metering components last synced, by component key.
+--- @field scaled table<string, boolean> Those with a scaling set on the device, by component key.
 local Meters = {}
 Meters.__index = Meters
 
@@ -139,13 +141,6 @@ local function ours(name)
     or name:match("^Analog %d+ Value$") ~= nil
 end
 
---- Whether a component's config sets a scaling, such as the voltmeter's xvoltage.
---- @param scaling any
---- @return boolean
-local function scalingSet(scaling)
-  return type(scaling) == "table" and type(scaling.expr) == "string" and scaling.expr ~= ""
-end
-
 --- @param variable table
 --- @param status table
 --- @return number|nil
@@ -165,16 +160,18 @@ end
 function Meters:new()
   local instance = setmetatable({}, self)
   instance.keys = {}
+  instance.scaled = {}
   return instance
 end
 
---- Show a metering component's readings. One it doesn't give stays as it was.
+--- Show a metering component's readings. One it doesn't give stays as it was, and a scaled one shows only while its
+--- scaling is set.
 --- @param key string
 --- @param status table
 function Meters:_report(key, status)
   for _, variable in ipairs(variablesOf(key) or {}) do
     local value = read(variable, status)
-    if value then
+    if value and (not variable.scaled or self.scaled[key]) then
       values:update(variable.name, value, "NUMBER")
     end
   end
@@ -185,14 +182,16 @@ end
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Meters:sync(config, status)
-  local live, owned = {}, {}
+  local live, scaled, owned = {}, {}, {}
   for key, componentStatus in pairs(status or {}) do
     local variables = variablesOf(key)
     if variables and type(componentStatus) == "table" then
       live[key] = true
       for _, variable in ipairs(variables) do
-        -- The device gives a scaled value of null while it can't work it out, which keeps the variable.
-        if not variable.scaled or scalingSet(Select(config, key, variable.field)) then
+        if variable.scaled then
+          scaled[key] = Scaling.isSet(Select(config, key, variable.field))
+        end
+        if not variable.scaled or scaled[key] then
           owned[variable.name] = true
         end
       end
@@ -204,6 +203,7 @@ function Meters:sync(config, status)
     end
   end
   self.keys = live
+  self.scaled = scaled
   for name, value in pairs(values:getValues()) do
     if ours(name) and not owned[name] and not Select(value, "deleted") then
       values:delete(name)

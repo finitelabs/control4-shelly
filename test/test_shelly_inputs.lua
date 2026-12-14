@@ -30,6 +30,7 @@ end
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local Inputs = require("shelly.inputs")
+local values = require("lib.values")
 
 -- Shapes as the mock's i4-gen3 profile gives them: two buttons, two switches.
 local function configI4(over)
@@ -283,10 +284,11 @@ T.eq("a missing input loses its variable", Variables["Counter 4"], nil)
 T.section("count and analog values, rates and events")
 do
   local readings = Inputs:new()
-  readings:sync({
-    ["input:0"] = { id = 0, type = "count", name = "Meter" },
-    ["input:1"] = { id = 1, type = "analog" },
-  }, {
+  local scaled = {
+    ["input:0"] = { id = 0, type = "count", name = "Meter", xcounts = { expr = "x/10", unit = "kWh" } },
+    ["input:1"] = { id = 1, type = "analog", xpercent = { expr = "x*0.15", unit = "V" } },
+  }
+  readings:sync(scaled, {
     ["input:0"] = { id = 0, counts = { total = 100, xtotal = 10.0 }, freq = 2.5 },
     ["input:1"] = { id = 1, percent = 20, xpercent = 1.5 },
   })
@@ -310,9 +312,27 @@ do
   T.eq("a new reading fires Changed", fired[2], eventOf("input:1:changed").eventId)
   readings:changed("input:1", { id = 1, percent = 25, xpercent = 1.9 })
   T.eq("the same reading fires nothing", #fired, 2)
+  local deleted, delete = {}, values.delete
+  values.delete = function(self, name)
+    deleted[#deleted + 1] = name
+    return delete(self, name)
+  end
+  Inputs:new():sync(scaled, {
+    ["input:0"] = { id = 0, counts = { total = 101, xtotal = 10.1 }, freq = 3 },
+    ["input:1"] = { id = 1, percent = 25, xpercent = 1.9 },
+  })
+  T.eq("a restart with scaling set deletes nothing", #deleted, 0)
+  readings:sync(scaled, {
+    ["input:0"] = { id = 0, counts = { total = 101 }, freq = 3 },
+    ["input:1"] = { id = 1, percent = 25 },
+  })
+  T.eq("a scaled value the device can't work out deletes nothing", #deleted, 0)
+  T.eq("and keeps the last one", Variables["Counter 1 Value"], "10.1")
+  T.eq("an analog one too", Variables["Input 2 Value"], "1.9")
+  values.delete = delete
   readings:sync({
-    ["input:0"] = { id = 0, type = "count", name = "Meter" },
-    ["input:1"] = { id = 1, type = "analog" },
+    ["input:0"] = { id = 0, type = "count", name = "Meter", xcounts = {} },
+    ["input:1"] = { id = 1, type = "analog", xpercent = {} },
   }, {
     ["input:0"] = { id = 0, counts = { total = 101 }, freq = 3 },
     ["input:1"] = { id = 1, percent = 25 },
@@ -320,6 +340,11 @@ do
   T.eq("a scaling taken off the device loses its variable", Variables["Counter 1 Value"], nil)
   T.eq("and an analog one", Variables["Input 2 Value"], nil)
   T.eq("the rest stay", Variables["Counter 1 Frequency"], "3")
+  readings:changed("input:0", { id = 0, counts = { total = 102, xtotal = 10.2 }, freq = 3 })
+  T.eq("a scaled value without scaling set shows nothing", Variables["Counter 1 Value"], nil)
+  readings:sync(scaled, { ["input:0"] = { id = 0, counts = { total = 102, xtotal = 10.2 } } })
+  T.eq("a rate the device no longer gives goes", Variables["Counter 1 Frequency"], nil)
+  T.eq("while the scaled value stays", Variables["Counter 1 Value"], "10.2")
   readings:sync({
     ["input:0"] = { id = 0, type = "switch", name = "Meter" },
     ["input:1"] = { id = 1, type = "count" },
