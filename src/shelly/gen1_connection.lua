@@ -85,6 +85,7 @@ local REQUEST_TIMEOUT_S = 10
 --- @field patched table<string, table> By component, what action calls reported since the last reading taken, which
 ---   that reading doesn't show: a status built again from it carries them over.
 --- @field reads integer Readings of /status sent, so one answered after a later one isn't taken.
+--- @field calibratingUntil number|nil While a roller calibrates, by C4:GetTime(), when reads that fail count again.
 local Gen1Connection = {}
 Gen1Connection.__index = Gen1Connection
 
@@ -94,6 +95,9 @@ Gen1Connection.MOVING_POLL_MS = ONE_SECOND
 
 --- How long after it is asked a dimmer's calibration shows in its status.
 Gen1Connection.CALIBRATE_START_MS = 3 * ONE_SECOND
+
+--- The longest a roller's calibration runs. Meanwhile the device answers no request that needs its login.
+Gen1Connection.ROLLER_CALIBRATE_MS = 3 * ONE_MINUTE
 
 --- How long the device takes to look for firmware after /ota/check.
 Gen1Connection.OTA_CHECK_MS = 5 * ONE_SECOND
@@ -182,6 +186,7 @@ end
 function Gen1Connection:_drop()
   self.generation = self.generation + 1
   self.reading, self.readAgain = false, false
+  self.calibratingUntil = nil
   for _, name in ipairs({ "Reconnect", "Poll", "CoIoT", "Calibrate" }) do
     CancelTimer(self:_timer(name))
   end
@@ -513,6 +518,32 @@ function Gen1Connection:_take(raw)
   end
 end
 
+--- @private
+--- Whether a roller may still be calibrating, so the device not answering is expected.
+--- @return boolean
+function Gen1Connection:_calibrating()
+  return self.calibratingUntil ~= nil and C4:GetTime() < self.calibratingUntil
+end
+
+--- @private
+--- Show a cover calibrating, until a read says otherwise.
+--- @param key string
+function Gen1Connection:_showCalibrating(key)
+  local cover = self.status[key]
+  if type(cover) ~= "table" or cover.state == "calibrating" then
+    return
+  end
+  local now = {}
+  for k, v in pairs(cover) do
+    now[k] = v
+  end
+  now.state = "calibrating"
+  self.status[key] = now
+  if self.opts.onChange then
+    self.opts.onChange(key, now)
+  end
+end
+
 --- Read /status now; a read asked for while one runs runs once it ends.
 function Gen1Connection:read()
   if not self.connected then
@@ -532,6 +563,7 @@ function Gen1Connection:read()
     end
     self.reading = false
     self.readFailures = 0
+    self.calibratingUntil = nil
     if reports ~= self.reports then
       -- An action's call came after this read was sent, so the read may show the state from before it.
       log:trace("Discarding a /status read sent before an action's call")
@@ -550,6 +582,12 @@ function Gen1Connection:read()
     end
   end, function(err)
     if generation ~= self.generation then
+      return
+    end
+    if self:_calibrating() and Select(err, "code") ~= 401 then
+      log:debug("%s doesn't answer while a cover calibrates: %s", self.host, tostring(err.message))
+      self.reading, self.readAgain = false, false
+      self:_schedulePoll()
       return
     end
     self.readFailures = self.readFailures + 1
@@ -740,6 +778,31 @@ function Gen1Connection:call(method, params)
       end)
       return body
     end)
+  end
+  if method == "Cover.Calibrate" then
+    -- The device drops this request as its calibration starts, and answers no other but /shelly until it ends.
+    local generation = self.generation
+    local key = "cover:" .. (tointeger(Select(params, "id")) or 0)
+    return self
+      :_get(path)
+      :next(nil, function(err)
+        if Select(err, "code") == 401 then
+          if generation == self.generation then
+            self:_failed(err)
+          end
+          return deferred.new():reject(err)
+        end
+        log:debug("%s dropped the calibration request as it started: %s", self.host, tostring(Select(err, "message")))
+        return nil
+      end)
+      :next(function(body)
+        if generation == self.generation then
+          self.calibratingUntil = C4:GetTime() + Gen1Connection.ROLLER_CALIBRATE_MS
+          self:_showCalibrating(key)
+          self:read()
+        end
+        return body
+      end)
   end
   if method == "Shelly.SetProfile" then
     -- /settings answers with the settings in the new mode; they are taken before /status is read in it.

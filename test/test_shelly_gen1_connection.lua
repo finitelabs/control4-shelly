@@ -456,6 +456,63 @@ do
   SetTimer = saved
 end
 
+T.section("a roller that calibrates answers nothing for a while, and stays connected")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local function rollerHarness()
+    local h = newHarness()
+    h.conn:configure("192.0.2.21", "")
+    h.answer(SHELLY)
+    local s = settings()
+    s.mode, s.rollers = "roller", { { button_type = "toggle" } }
+    h.answer(s)
+    local raw = status(false)
+    raw.rollers = { { state = "stop", positioning = true, current_pos = 72 } }
+    h.answer(raw)
+    return h
+  end
+  local h = rollerHarness()
+  local connected = h.status()
+  h.changes = {}
+  local started
+  h.conn:call("Cover.Calibrate", { id = 0 }):next(function()
+    started = true
+  end)
+  T.eq("asks it to calibrate", h.last().url, "http://192.0.2.21/roller/0/calibrate")
+  -- A 2.5 drops the request as its calibration starts.
+  h.answer(nil, 0)
+  T.truthy("taken as started", started)
+  T.eq("shown calibrating at once", h.conn.status["cover:0"].state, "calibrating")
+  T.eq("and told", h.changes[1] and h.changes[1].value.state, "calibrating")
+  for i = 1, 5 do
+    T.eq("read again " .. i, h.last().url, "http://192.0.2.21/status")
+    h.answer(nil, 0)
+    now = now + Gen1Connection.MOVING_POLL_MS
+    ShimFireTimers()
+  end
+  T.eq("still connected", h.status(), connected)
+  T.eq("never lost", h.lost, 0)
+  T.eq("still calibrating", h.conn.status["cover:0"].state, "calibrating")
+  local raw = status(false)
+  raw.rollers = { { state = "open", positioning = true, current_pos = 72, power = 94 } }
+  h.answer(raw)
+  T.eq("its first answer shows it again", h.conn.status["cover:0"].state, "opening")
+
+  h = rollerHarness()
+  h.conn:call("Cover.Calibrate", { id = 0 })
+  h.answer(nil, 0)
+  now = now + Gen1Connection.ROLLER_CALIBRATE_MS
+  for _ = 1, Gen1Connection.READ_FAILURES do
+    ShimFireTimers()
+    h.answer(nil, 0)
+  end
+  T.eq("past the longest calibration, no answer counts again", h.lost, 1)
+  ShimSetClock(nil)
+end
+
 T.section("CoIoT: a device that multicasts is left multicasting")
 do
   local h = newHarness({ peer = "192.0.2.1:45001" })
