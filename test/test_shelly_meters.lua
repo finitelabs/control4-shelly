@@ -189,13 +189,18 @@ do
   T.eq("a reading without it keeps it", shown("Analog 1 Value"), "33.61")
   analog:sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 0.0034 } })
   T.eq("a small value isn't rounded away", shown("Analog 1 Value"), "0.0034")
-  local id = Select(values:getValue("Analog 1 Value"), "id")
-  T.truthy("it has a Director variable id", id)
+  local deleted, delete = {}, values.delete
+  values.delete = function(self, name)
+    deleted[#deleted + 1] = name
+    return delete(self, name)
+  end
   Meters:new():sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
-  T.eq("a restart with scaling set keeps the same variable", Select(values:getValue("Analog 1 Value"), "id"), id)
-  T.eq("with its new value", shown("Analog 1 Value"), "34")
+  T.eq("a restart with scaling set deletes nothing", #deleted, 0)
+  T.eq("and shows the new value", shown("Analog 1 Value"), "34")
   analog:sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4 } })
-  T.eq("a value the device can't work out keeps it", shown("Analog 1 Value"), "34")
+  T.eq("a value the device can't work out deletes nothing", #deleted, 0)
+  T.eq("and keeps the last one", shown("Analog 1 Value"), "34")
+  values.delete = delete
   analog:sync(unscaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4 } })
   T.eq("scaling cleared on the device, it goes", shown("Analog 1 Value"), nil)
   T.eq("and the voltage stays", shown("Analog 1 Voltage"), "3.4")
