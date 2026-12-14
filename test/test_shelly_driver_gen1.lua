@@ -121,7 +121,6 @@ local SHELLY =
 local SETTINGS = {
   device = { hostname = "shellyswitch25-02000000B001" },
   mode = "relay",
-  alt_modes = { "roller" },
   relays = { { name = "Ceiling", btn_type = "toggle" }, { btn_type = "momentary" } },
   coiot = { enabled = true, peer = "" },
 }

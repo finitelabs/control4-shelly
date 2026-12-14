@@ -20,7 +20,7 @@ async def test_shelly_status_settings(mock):
     assert len(status["relays"]) == 2 and len(status["meters"]) == 2
     assert status["wifi_sta"]["ip"] == "192.0.2.21"
     settings = await (await client.get("/settings")).json()
-    assert settings["mode"] == "relay" and settings["alt_modes"] == ["roller"]
+    assert settings["mode"] == "relay" and "alt_modes" not in settings
     assert settings["device"]["hostname"] == "shellyswitch25-02000000B001"
 
 
@@ -361,7 +361,7 @@ async def test_vintage_dims_and_has_no_white(mock):
 async def test_duo_rgbw_has_color_and_white_modes(mock):
     inst, client = await mock("gen1-duo-rgbw")
     settings = await (await client.get("/settings")).json()
-    assert settings["mode"] == "color" and settings["alt_modes"] == ["white"]
+    assert settings["mode"] == "color" and "alt_modes" not in settings
     assert (await client.get("/light/0?turn=on&red=5&green=6&blue=7&gain=50")).status == 200
     assert (await client.get("/light/0?temp=2900")).status == 400
     resp = await client.get("/settings?mode=white")
@@ -645,7 +645,7 @@ async def test_first_rgbw_answers_only_at_light(mock):
 async def test_bulb_has_color_and_white_modes_in_its_range(mock):
     inst, client = await mock("gen1-bulb")
     settings = await (await client.get("/settings")).json()
-    assert settings["mode"] == "color" and settings["alt_modes"] == ["white"]
+    assert settings["mode"] == "color" and "alt_modes" not in settings
     await client.get("/settings?mode=white")
     await asyncio.sleep(0.05)
     assert (await (await client.get("/light/0?temp=4000")).json())["temp"] == 4000

@@ -22,7 +22,6 @@ local function settings(peer)
   return {
     device = { hostname = "shellyswitch25-02000000B001" },
     mode = "relay",
-    alt_modes = { "roller" },
     relays = { { name = "Ceiling", btn_type = "momentary" }, { btn_type = "toggle" } },
     coiot = { enabled = true, peer = peer or "" },
   }
@@ -350,7 +349,7 @@ do
   h.conn:call("Shelly.ListProfiles"):next(function(result)
     profiles = result
   end)
-  T.truthy("modes from /settings", profiles and profiles.profiles.roller)
+  T.truthy("the 2.5 has roller mode though /settings lists no other", profiles and profiles.profiles.roller)
   local offered
   h.conn:call("Shelly.CheckForUpdate"):next(function(result)
     offered = result
@@ -416,7 +415,7 @@ do
   h.conn:call("Shelly.SetProfile", { name = "roller" })
   T.eq("asks for the mode", h.last().url, "http://192.0.2.21/settings?mode=roller")
   local s = settings()
-  s.mode, s.alt_modes, s.rollers = "roller", { "relay" }, { { button_type = "toggle" } }
+  s.mode, s.rollers = "roller", { { button_type = "toggle" } }
   h.answer(s)
   T.truthy("the cover is in the config at once", h.conn.config["cover:0"])
   T.eq("and the outputs gone", h.conn.config["switch:0"], nil)
