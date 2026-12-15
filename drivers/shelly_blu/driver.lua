@@ -99,7 +99,12 @@ device.onHost = showHosts
 --- @param key string|nil
 local function sendKey(host, key)
   if device.addr then
-    Protocol.send(host, Protocol.KEY, { addr = device.addr, key = key, device = tointeger(C4:GetDeviceID()) }, true)
+    Protocol.send(host, Protocol.KEY, {
+      addr = device.addr,
+      key = key,
+      keyId = device:keyId(),
+      device = tointeger(C4:GetDeviceID()),
+    }, true)
   end
 end
 device.onKey = sendKey
@@ -346,7 +351,7 @@ function OPC.BLU_Key(propertyValue)
     log:warn("BLU Key must be 32 hex characters, as the device's key is; kept what it was")
     UpdateProperty(BLU_KEY, device.key or "")
   elseif key ~= nil or device.key ~= nil then
-    device:setKey(key)
+    device:setKey(key, gInitialized)
     -- A duplicate tells no Shelly: the key is the other Shelly BLU's to give.
     if gInitialized and not gDuplicateOf then
       log:print(

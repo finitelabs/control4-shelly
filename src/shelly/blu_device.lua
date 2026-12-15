@@ -65,6 +65,7 @@ require("lib.utils")
 --- @field sent boolean|nil Whether it was given the key held now and hasn't said it has a key since.
 --- @field givenHeard integer|nil What `heard` was when it was last given the key.
 --- @field resends integer|nil How often it was given the key again after saying it had none.
+--- @field replaced boolean|nil Whether it was given the key held now in place of another that didn't fit.
 
 --- @class ShellyBluDevice
 --- @field addr string|nil Its Bluetooth address, lowercase.
@@ -76,6 +77,8 @@ require("lib.utils")
 --- @field batteryLow boolean|nil
 --- @field recent table[] The presses acted on lately, newest last.
 --- @field key string|nil The device's key, as 32 hex digits, for one that encrypts its reports.
+--- @field keyCount integer How many keys have been typed, so each has an id of its own (keyId); kept.
+--- @field keyFits boolean|nil Whether a Shelly has read the device with the key held now.
 --- @field onKey fun(host: integer, key: string)|nil Gives one Shelly driver the key.
 local BluDevice = {}
 BluDevice.__index = BluDevice
@@ -187,6 +190,7 @@ function BluDevice:new(onStatus, onHost)
   instance.buttons = {}
   instance.sensors = {}
   instance.recent = {}
+  instance.keyCount = 0
   return instance
 end
 
@@ -506,19 +510,31 @@ end
 --- Hold the device's key, or none. Every Shelly that has the device is taken as given it, and as waited on for
 --- whether it fits until its driver says: the driver sends it to them all.
 --- @param key string|nil 32 hex digits.
-function BluDevice:setKey(key)
+--- @param typed boolean|nil Whether it was typed now, not taken up at a start.
+function BluDevice:setKey(key, typed)
   self.key = key
+  self.keyFits = nil
+  if typed then
+    self.keyCount = self.keyCount + 1
+    self:_save()
+  end
   for _, entry in pairs(self.hosts) do
     markGiven(entry, key ~= nil)
-    entry.resends = nil
+    entry.resends, entry.replaced = nil, nil
     entry.check = key and "waiting" or nil
   end
+end
+
+--- Which typed key is held, for a Shelly driver to say which its Shelly took. It says nothing of the key.
+--- @return string
+function BluDevice:keyId()
+  return string.format("%d:%d", tointeger(C4:GetDeviceID()) or 0, self.keyCount)
 end
 
 --- What the device's key still wants.
 --- @return string|nil need "needed" when a Shelly can't read the device and no key is held; with one held, "bad"
 --- when a Shelly's key doesn't fit, "unsure" while one given a key in a wrong one's place hasn't read the device, as
---- it says nothing more if that one is wrong too, and "waiting" while a Shelly is yet to say whether its key fits or
+--- it says nothing more if that one is wrong too, unless another Shelly read the device with it, and "waiting" while a Shelly is yet to say whether its key fits or
 --- can't read the device with none; nil otherwise.
 function BluDevice:keyNeed()
   local unreadable, wrong, waiting, unsure = false, false, false, false
@@ -531,11 +547,13 @@ function BluDevice:keyNeed()
   if not self.key then
     return unreadable and "needed" or nil
   end
-  return wrong and "bad" or unsure and "unsure" or waiting and "waiting" or nil
+  return wrong and "bad" or unsure and not self.keyFits and "unsure" or waiting and "waiting" or nil
 end
 
 --- Take what a Shelly says of the device's key, and give that Shelly the key when it has none and needs one: it
---- can't read the device, or hasn't heard it yet. A Shelly paired with the device reads it and says it has no key.
+--- can't read the device, or hasn't heard it yet. A Shelly paired with the device reads it and says it has no key. One
+--- whose key doesn't fit is given the one held once, when that isn't the one it took: it couldn't be reached when the
+--- key was typed, say.
 --- @param host integer
 --- @param body BluState
 function BluDevice:_keyed(host, body)
@@ -549,6 +567,19 @@ function BluDevice:_keyed(host, body)
   entry.heard = tointeger(body.heard)
   entry.check = KEY_CHECKS[body.keyCheck] and body.keyCheck or nil
   local reads = not entry.unreadable and (entry.keyed == nil or entry.heard ~= nil)
+  local ours = body.keyId == self:keyId()
+  if entry.check == "fits" and (ours or body.keyId == nil) or entry.check == nil and ours and entry.heard and reads then
+    self.keyFits = true
+  elseif entry.check == "wrong" and self.key and not ours and body.keyId ~= nil then
+    if not entry.replaced then
+      entry.replaced = true
+      markGiven(entry, true)
+      if self.onKey then
+        self.onKey(host, self.key)
+      end
+    end
+    return
+  end
   if entry.keyed == true or reads or entry.check == "wrong" then
     -- It has a key, right or wrong, or reads the device without one: there is none to give it. A Shelly paired with
     -- the device says it has none even when it has a wrong one, which its driver tells.
@@ -705,6 +736,7 @@ end
 --- Keep the device's address, buttons, readings and battery, so a restart picks them up.
 function BluDevice:_save()
   local state = { addr = self.addr, buttons = {}, sensors = {}, battery = self.battery, low = self.batteryLow }
+  state.keyCount = self.keyCount
   for idx in pairs(self.buttons) do
     state.buttons[#state.buttons + 1] = idx
   end
@@ -738,6 +770,7 @@ function BluDevice:restore()
   local state = persist:get(STATE_PERSIST_KEY, {})
   state = type(state) == "table" and state or {}
   self.addr = type(state.addr) == "string" and state.addr or nil
+  self.keyCount = tointeger(state.keyCount) or 0
   self.battery = tonumber(state.battery)
   if type(state.low) == "boolean" then
     self.batteryLow = state.low

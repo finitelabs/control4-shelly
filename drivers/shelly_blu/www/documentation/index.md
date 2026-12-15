@@ -228,12 +228,13 @@ security is turned on, so read it again after that. The 6-digit code that turns
 security on is not the key.
 
 The driver gives the key to every Shelly that hosts the device, and to any that
-hosts it later and can't read it. A Shelly that is paired with the device reads
-it without the key and is given none. Until a Shelly can read the device, the
-battery and readings keep their last values and no press arrives. A Shelly that
-takes the key says whether it fits at the device's next report, which
-[Driver Status](#driver-status-read-only) shows. Emptying the property makes
-every Shelly forget the key.
+hosts it later and can't read it. A Shelly that is paired with the device can
+read it with no key typed here. Until a Shelly can read the device, the battery
+and readings keep their last values and no press arrives. A Shelly that takes
+the key says whether it fits at the device's next report, which
+[Driver Status](#driver-status-read-only) shows. The exception is a key typed
+over a wrong one: the Shelly says so when it fits, and nothing when it doesn't.
+Emptying the property makes every Shelly forget the key.
 
 Composer hides the key, and the logs leave it out. The one exception is the
 **Shelly** driver's `6 - Ultra` log level with Log Mode on `Print` or
