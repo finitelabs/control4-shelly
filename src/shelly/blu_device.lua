@@ -532,10 +532,10 @@ function BluDevice:keyId()
 end
 
 --- What the device's key still wants.
---- @return string|nil need "needed" when a Shelly can't read the device and no key is held; with one held, "bad"
---- when a Shelly's key doesn't fit, "unsure" while one given a key in a wrong one's place hasn't read the device, as
---- it says nothing more if that one is wrong too, unless another Shelly read the device with it, and "waiting" while a Shelly is yet to say whether its key fits or
---- can't read the device with none; nil otherwise.
+--- @return string|nil need "needed" when a Shelly can't read the device and no key is held. With one held: "bad" when
+--- a Shelly's key doesn't fit; "unsure" while no Shelly has read the device with it and one was given it in a wrong
+--- one's place, as that Shelly says nothing more if this one is wrong too; "waiting" while a Shelly is yet to say
+--- whether its key fits, or can't read the device with none. nil otherwise.
 function BluDevice:keyNeed()
   local unreadable, wrong, waiting, unsure = false, false, false, false
   for _, entry in pairs(self.hosts) do
@@ -568,7 +568,8 @@ function BluDevice:_keyed(host, body)
   entry.check = KEY_CHECKS[body.keyCheck] and body.keyCheck or nil
   local reads = not entry.unreadable and (entry.keyed == nil or entry.heard ~= nil)
   local ours = body.keyId == self:keyId()
-  -- A key held since before keys had ids is the one its Shellys took.
+  -- A key held since before keys had ids counts as the one a Shelly took when it fits. When it doesn't, the Shelly is
+  -- given the one held once, as it may have missed it.
   local unnamed = body.keyId == nil or (body.keyId == "" and self.keyCount == 0)
   if entry.check == "fits" and (ours or unnamed) or entry.check == nil and ours and entry.heard and reads then
     self.keyFits = true
