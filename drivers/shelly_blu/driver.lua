@@ -70,6 +70,8 @@ local function showStatus()
     status = "Encrypted: enter the device's key in BLU Key"
   elseif device:keyNeed() == "bad" then
     status = "Wrong key: BLU Key doesn't match the device"
+  elseif device:keyNeed() == "unsure" then
+    status = "Key entered: press the device; if this stays, the key is still wrong"
   elseif device:keyNeed() == "waiting" then
     status = "Key entered: waiting for the device's next report"
   elseif device:online() then
@@ -97,7 +99,12 @@ device.onHost = showHosts
 --- @param key string|nil
 local function sendKey(host, key)
   if device.addr then
-    Protocol.send(host, Protocol.KEY, { addr = device.addr, key = key, device = tointeger(C4:GetDeviceID()) }, true)
+    Protocol.send(host, Protocol.KEY, {
+      addr = device.addr,
+      key = key,
+      keyId = device:keyId(),
+      device = tointeger(C4:GetDeviceID()),
+    }, true)
   end
 end
 device.onKey = sendKey
@@ -344,7 +351,7 @@ function OPC.BLU_Key(propertyValue)
     log:warn("BLU Key must be 32 hex characters, as the device's key is; kept what it was")
     UpdateProperty(BLU_KEY, device.key or "")
   elseif key ~= nil or device.key ~= nil then
-    device:setKey(key)
+    device:setKey(key, gInitialized)
     -- A duplicate tells no Shelly: the key is the other Shelly BLU's to give.
     if gInitialized and not gDuplicateOf then
       log:print(

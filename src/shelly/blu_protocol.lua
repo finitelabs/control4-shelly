@@ -23,9 +23,10 @@
 ---   BLU_SPREAD  { addr, device } Look for the device and add it, when the Shelly can hear it and doesn't have it.
 ---   BLU_SPREAD_RESULT { addr, host, hostName, result } To `device`: how that went, one of BluProtocol.SPREAD_RESULTS.
 --- Shelly BLU to Shelly drivers, by device id:
----   BLU_KEY     { addr, key, device } The key of a device that encrypts its reports, as 32 hex digits, or no key to
----               forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key is
----               typed, and to one whose BLU_STATE says its Shelly has no key while the Shelly BLU holds one.
+---   BLU_KEY     { addr, key, keyId, device } The key of a device that encrypts its reports, as 32 hex digits, or no
+---               key to forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key
+---               is typed, and to one whose BLU_STATE says its Shelly has no key, or one that doesn't fit and isn't
+---               the one held, while the Shelly BLU holds one. keyId says which typed key it is, and nothing of it.
 
 --- @class BluState
 --- @field addr string
@@ -42,6 +43,10 @@
 --- @field keyCheck string|nil Whether the key the Shelly has fits the device, as its driver judges it: "waiting"
 --- from when the Shelly is given a key until it says what it made of a report with it, then "fits" or "wrong"; nil
 --- with no key, and from a driver that doesn't judge.
+--- @field keyId string|nil The keyId of the key the Shelly last took, "" for none known; nil from a driver that
+--- doesn't say.
+--- @field misfit boolean|nil Whether the last report the Shelly told of failed for a key that didn't fit. With keyCheck
+--- "waiting", the key given took a wrong one's place, and the Shelly says nothing if it doesn't fit either.
 
 --- @class BluReading
 --- @field obj integer Its BTHome object id.

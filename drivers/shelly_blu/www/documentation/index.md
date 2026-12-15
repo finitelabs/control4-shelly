@@ -137,17 +137,18 @@ Displays the current status of the driver.
 
 <div style="font-size: small">
 
-| Status                                                                | Meaning                                                                                                                         |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `Online`                                                              | A Shelly that hosts the device can be reached.                                                                                  |
-| `Offline: no Shelly has the device`                                   | No Shelly that hosts the device can be reached, or no Shelly hosts it any more.                                                 |
-| `Encrypted: enter the device's key in BLU Key`                        | A Shelly hosts the device but can't read its reports. Type the device's key in [BLU Key](#blu-key).                             |
-| `Key entered: waiting for the device's next report`                   | A Shelly has the key, and says whether it fits at the device's next report. Press a button on the device, or open and close it. |
-| `Wrong key: BLU Key doesn't match the device`                         | A Shelly can't read the device's reports with the key. Read the key from the device again and type it in [BLU Key](#blu-key).   |
-| `BLU Key must be 32 hex characters`                                   | What was typed in [BLU Key](#blu-key) isn't a key. The key held before is kept.                                                 |
-| `Looking for the device on every Shelly`                              | `Add to Shellys in Range` is running; see [Device Specific Actions](#device-specific-actions).                                  |
-| `Another Shelly BLU (name) is this device; remove this one`           | The named Shelly BLU already has this device, so this one acts on nothing. Delete this one.                                     |
-| `Not set up: bind it to a BLU device's connection on a Shelly driver` | The driver has no device yet. Bind its [Shelly](#shelly-consumer) connection.                                                   |
+| Status                                                                 | Meaning                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Online`                                                               | A Shelly that hosts the device can be reached.                                                                                                                                                                           |
+| `Offline: no Shelly has the device`                                    | No Shelly that hosts the device can be reached, or no Shelly hosts it any more.                                                                                                                                          |
+| `Encrypted: enter the device's key in BLU Key`                         | A Shelly hosts the device but can't read its reports. Type the device's key in [BLU Key](#blu-key).                                                                                                                      |
+| `Key entered: waiting for the device's next report`                    | A Shelly has the key, and says whether it fits at the device's next report. Press a button on the device, or open and close it.                                                                                          |
+| `Key entered: press the device; if this stays, the key is still wrong` | The key took the place of a wrong one. Press a button on the device, or open and close it. A key that fits changes this to `Online`; if it stays, read the key from the device again and type it in [BLU Key](#blu-key). |
+| `Wrong key: BLU Key doesn't match the device`                          | A Shelly can't read the device's reports with the key. Read the key from the device again and type it in [BLU Key](#blu-key).                                                                                            |
+| `BLU Key must be 32 hex characters`                                    | What was typed in [BLU Key](#blu-key) isn't a key. The key held before is kept.                                                                                                                                          |
+| `Looking for the device on every Shelly`                               | `Add to Shellys in Range` is running; see [Device Specific Actions](#device-specific-actions).                                                                                                                           |
+| `Another Shelly BLU (name) is this device; remove this one`            | The named Shelly BLU already has this device, so this one acts on nothing. Delete this one.                                                                                                                              |
+| `Not set up: bind it to a BLU device's connection on a Shelly driver`  | The driver has no device yet. Bind its [Shelly](#shelly-consumer) connection.                                                                                                                                            |
 
 </div>
 
@@ -227,12 +228,13 @@ security is turned on, so read it again after that. The 6-digit code that turns
 security on is not the key.
 
 The driver gives the key to every Shelly that hosts the device, and to any that
-hosts it later and can't read it. A Shelly that is paired with the device reads
-it without the key and is given none. Until a Shelly can read the device, the
-battery and readings keep their last values and no press arrives. A Shelly that
-takes the key says whether it fits at the device's next report, which
-[Driver Status](#driver-status-read-only) shows. Emptying the property makes
-every Shelly forget the key.
+hosts it later and can't read it. A Shelly that is paired with the device can
+read it with no key typed here. Until a Shelly can read the device, the battery
+and readings keep their last values and no press arrives. A Shelly that takes
+the key says whether it fits at the device's next report, which
+[Driver Status](#driver-status-read-only) shows. The exception is a key typed
+over a wrong one: the Shelly says so when it fits, and nothing when it doesn't.
+Emptying the property makes every Shelly forget the key.
 
 Composer hides the key, and the logs leave it out. The one exception is the
 **Shelly** driver's `6 - Ultra` log level with Log Mode on `Print` or

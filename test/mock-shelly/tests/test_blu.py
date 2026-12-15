@@ -172,6 +172,23 @@ async def test_a_wrong_key_fails_to_decrypt_at_the_next_report_and_says_no_more(
     assert "errors" not in status and status["packet_id"] == 1
 
 
+async def test_a_paired_shelly_says_it_has_no_key_with_one_given(mock, rpc):
+    inst, client = await mock("i4-gen3")
+    inst.device.profile["blu_nearby"] = [
+        {**found, "paired": True} if found["addr"].lower() == ENCRYPTED else found
+        for found in inst.device.profile["blu_nearby"]
+    ]
+    r = await rpc(client)
+    await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED, "key": ITS_KEY}})
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is False and status["paired"] is True and "errors" not in status
+    await r.call("BTHomeDevice.SetConfig", {"id": 202, "config": {"key": "00" * 16}})
+    await client.post("/_mock/blu", json={"key": "bthomedevice:202"})
+    status = (await r.call("BTHomeDevice.GetStatus", {"id": 202}))["result"]
+    assert status["key"] is False and status["errors"] == [WRONG_KEY_ERROR]
+
+
 async def test_a_packet_the_shelly_cannot_read_names_no_packet_and_no_press(mock, rpc):
     inst, client = await mock("i4-gen3")
     r = await rpc(client)

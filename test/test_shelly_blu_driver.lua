@@ -382,6 +382,7 @@ local SECRET = "00112233445566778899aabbccddeeff"
 local NEEDS = "Encrypted: enter the device's key in BLU Key"
 local WAITING = "Key entered: waiting for the device's next report"
 local WRONG = "Wrong key: BLU Key doesn't match the device"
+local UNSURE = "Key entered: press the device; if this stays, the key is still wrong"
 local REFUSED = "BLU Key must be 32 hex characters"
 local printed = {}
 local realPrint = print
@@ -569,6 +570,79 @@ state(HOST_A, { keyed = true, unreadable = true, heard = 115, keyCheck = "waitin
 T.eq("while its Shelly still shows the report it couldn't read", shown["Driver Status"], WAITING)
 state(HOST_A, { battery = 50, keyed = true, unreadable = false, heard = 116, keyCheck = "fits" })
 T.eq("and is Online once its driver says the key fits", shown["Driver Status"], "Online")
+
+-- As a 2PM Gen4 paired with the device showed: it says it has no key, with one given or not.
+devices = {}
+typeKey(SECRET)
+state(HOST_A, { keyed = false, unreadable = false, heard = 116, keyCheck = "waiting" })
+T.eq("a paired Shelly given a key is waited on", shown["Driver Status"], WAITING)
+state(HOST_A, { keyed = false, unreadable = true, heard = 117, keyCheck = "wrong", misfit = true })
+T.eq("until its driver says the key doesn't fit", shown["Driver Status"], WRONG)
+sent, sentTo = keysSent()
+T.eq("and isn't given it again, which would start the wait over", sentTo, HOST_A .. "," .. HOST_B)
+typeKey(OTHER)
+T.eq("a key typed over a wrong one may be wrong too, which the Shelly won't say", shown["Driver Status"], UNSURE)
+state(HOST_A, { keyed = false, unreadable = true, heard = 117, keyCheck = "waiting", misfit = true })
+T.eq("for as long as the Shelly has read no report with it", shown["Driver Status"], UNSURE)
+state(HOST_B, { keyed = true, unreadable = false, heard = 202, keyCheck = "fits" })
+state(HOST_A, { battery = 50, keyed = false, unreadable = false, heard = 118, keyCheck = "fits" })
+state(HOST_A, { battery = 50, keyed = false, unreadable = false, heard = 118 })
+T.eq("the right key typed again puts it Online", shown["Driver Status"], "Online")
+
+T.section("BLU Key and a Shelly that missed it")
+devices = {}
+typeKey(SECRET)
+local firstId = Select(keysSent(), 1, "body", "keyId")
+T.truthy("each key typed is sent with an id", firstId)
+T.falsy("that says nothing of the key", SECRET:find(firstId, 1, true))
+state(HOST_A, { keyed = false, unreadable = true, heard = 120, keyCheck = "wrong", misfit = true, keyId = firstId })
+devices = {}
+typeKey(OTHER)
+local secondId = Select(keysSent(), 1, "body", "keyId")
+T.truthy("another key has another id", secondId and secondId ~= firstId)
+-- It couldn't be reached when the key was typed, and comes back with the one before.
+ExecuteCommand(Protocol.GONE, { body = SerializeSafe({ addr = ADDR, host = HOST_A, hostName = "Hall Shelly" }) })
+devices = {}
+local missed = { keyed = false, unreadable = true, heard = 120, keyCheck = "wrong", misfit = true, keyId = firstId }
+state(HOST_A, missed)
+sent, sentTo = keysSent()
+T.eq("a Shelly back with the wrong key from before is given the one held", sentTo, tostring(HOST_A))
+T.eq("as the key it is", Select(sent, 1, "body", "key"), OTHER)
+T.eq("under the same id", Select(sent, 1, "body", "keyId"), secondId)
+state(HOST_A, missed)
+T.eq("once", #keysSent(), 1)
+state(HOST_A, { keyed = false, unreadable = true, heard = 121, keyCheck = "wrong", misfit = true, keyId = secondId })
+T.eq("and not once it has tried that one", #keysSent(), 1)
+T.eq("which is then wrong", shown["Driver Status"], WRONG)
+ShimRestartDirector()
+devices, proxied, shown = {}, {}, {}
+start()
+state(HOST_A, { keyed = true, unreadable = true, heard = 121, keyCheck = "wrong", misfit = true, keyId = secondId })
+T.eq("nor after a restart, which keeps the id", #keysSent(), 0)
+state(HOST_B, { keyed = true, unreadable = true, heard = 203, keyCheck = "wrong", misfit = true, keyId = "" })
+sent, sentTo = keysSent()
+T.eq("a Shelly whose key isn't known to be the one held is given it", sentTo, tostring(HOST_B))
+
+T.section("BLU Key held since before keys had ids")
+local Device = require("shelly.blu_device")
+local held = Device:new(function() end, function() end)
+held:setKey(OTHER)
+held.hosts = { [HOST_A] = {}, [HOST_B] = {} }
+held:_keyed(HOST_B, { keyed = true, unreadable = false, heard = 1, keyCheck = "fits", keyId = "" })
+held:_keyed(HOST_A, { keyed = true, unreadable = true, heard = 1, keyCheck = "waiting", misfit = true, keyId = "" })
+T.eq("a Shelly that reads the device with it says it is right", held:keyNeed(), "waiting")
+
+T.section("BLU Key right on one Shelly while another hasn't heard the device")
+typeKey(OTHER)
+local id = Select(devices, #devices, "body", "keyId")
+state(HOST_A, { keyed = true, unreadable = true, heard = 121, keyCheck = "waiting", misfit = true, keyId = id })
+T.eq("the key may be wrong until a Shelly reads the device with it", shown["Driver Status"], UNSURE)
+state(HOST_B, { keyed = false, unreadable = false, heard = 204, keyCheck = "fits", keyId = id })
+T.eq("then it is only waited on", shown["Driver Status"], WAITING)
+state(HOST_B, { keyed = false, unreadable = false, heard = 205, keyId = id })
+T.eq("later too, when that Shelly, being paired, says no more of the key", shown["Driver Status"], WAITING)
+state(HOST_A, { keyed = true, unreadable = false, heard = 122, keyCheck = "fits", keyId = id })
+T.eq("and Online once both read it", shown["Driver Status"], "Online")
 
 T.section("BLU Key on a duplicate")
 devices = {}

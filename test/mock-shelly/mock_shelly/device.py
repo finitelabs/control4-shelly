@@ -866,13 +866,19 @@ class Device:
         else in its status changes until the device's next report (blu_report); with a made-up key on a silent
         device, nothing changed for 6 s. The key is in no config: BTHomeDevice.GetConfig and
         Shelly.GetComponents have addr, id, meta and name. A device that doesn't encrypt has "key": false and no
-        errors. A real Shelly's NotifyStatus for a device also comes seconds after its status has the change;
-        here it comes at once.
+        errors. One the Shelly is paired with ("paired" in the profile's blu_nearby entry) has "key": false with a
+        key given too, and lists decrypt_failed all the same. A real Shelly's NotifyStatus for a device also comes
+        seconds after its status has the change; here it comes at once.
 
         Not seen on a device, and assumed here: that a key taken away shows as "key": false at once and as
         key_missing_or_bad at the next report.
         """
-        self.set_status(key, {"key": bool(self.bthome_keys.get(key))})
+        nearby = self._nearby(self.components[key]["config"].get("addr") or "") or {}
+        paired = nearby.get("paired") is True
+        status = {"key": bool(self.bthome_keys.get(key)) and not paired}
+        if paired:
+            status["paired"] = True
+        self.set_status(key, status)
 
     def _bthome_heard_now(self, key):
         """A time heard later than the one the device's status has."""
