@@ -174,9 +174,9 @@ async def test_a_wrong_key_fails_to_decrypt_at_the_next_report_and_says_no_more(
 
 async def test_a_paired_shelly_says_it_has_no_key_with_one_given(mock, rpc):
     inst, client = await mock("i4-gen3")
-    inst.profile["blu_nearby"] = [
+    inst.device.profile["blu_nearby"] = [
         {**found, "paired": True} if found["addr"].lower() == ENCRYPTED else found
-        for found in inst.profile["blu_nearby"]
+        for found in inst.device.profile["blu_nearby"]
     ]
     r = await rpc(client)
     await r.call("BTHome.AddDevice", {"config": {"addr": ENCRYPTED, "key": ITS_KEY}})
