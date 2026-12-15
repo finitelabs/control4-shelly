@@ -70,6 +70,8 @@ local function showStatus()
     status = "Encrypted: enter the device's key in BLU Key"
   elseif device:keyNeed() == "bad" then
     status = "Wrong key: BLU Key doesn't match the device"
+  elseif device:keyNeed() == "unsure" then
+    status = "Key entered: press the device; if this stays, the key is still wrong"
   elseif device:keyNeed() == "waiting" then
     status = "Key entered: waiting for the device's next report"
   elseif device:online() then

@@ -772,6 +772,7 @@ release("BTHomeDevice.GetStatus", pairedFailsAt(1130))
 release("BTHomeDevice.SetConfig", OK)
 release("BTHomeDevice.GetStatus", pairedFailsAt(1130))
 T.eq("another key is waited on, over the error from before it", lastState().keyCheck, "waiting")
+T.eq("told as taking a wrong one's place", lastState().misfit, true)
 local pairedAgain = Blu:new(call, 555)
 told = {}
 pairedAgain:sync(keyConfig, { ["bthomedevice:240"] = pairedFailsAt(1130) })
@@ -780,6 +781,39 @@ answers["BTHomeDevice.GetStatus"] = pairedAt(1140, 2)
 keys:changed("bthomedevice:240", { id = 240, last_updated_ts = 1140 })
 T.eq("until the Shelly reads a report", lastState().unreadable, false)
 T.eq("and it is waited on no more", lastState().keyCheck ~= "waiting" and lastState().keyCheck ~= "wrong", true)
+
+T.section("a press while a key is waited on")
+settle(pairedAt(1141, 3))
+local function reads()
+  return #callsOf("BTHomeDevice.GetStatus")
+end
+local press = { component = "bthomedevice:240", event = "single_push", idx = 0 }
+keys:event(press)
+T.eq("with none waited on, isn't a reason to read the device", reads(), 0)
+keys:key({ addr = KEYED, key = OTHER_KEY })
+release("BTHomeDevice.GetStatus", pairedAt(1141, 3))
+release("BTHomeDevice.SetConfig", OK)
+release("BTHomeDevice.GetStatus", pairedAt(1141, 3))
+-- The Shelly sends the press at once, and says it heard the device again only later.
+local before = reads()
+keys:event(press)
+T.eq("has the device read", reads(), before + 1)
+release("BTHomeDevice.GetStatus", pairedAt(1145, 4))
+T.eq("which ends the wait", lastState().keyCheck, "fits")
+local doorConfig = {
+  ["bthomedevice:240"] = keyConfig["bthomedevice:240"],
+  ["bthomesensor:241"] = { id = 241, addr = KEYED, obj_id = 45, idx = 0 },
+}
+keys:sync(doorConfig, { ["bthomedevice:240"] = pairedAt(1146, 5), ["bthomesensor:241"] = { id = 241, value = false } })
+keys:key({ addr = KEYED, key = OTHER_KEY })
+release("BTHomeDevice.GetStatus", pairedAt(1146, 5))
+release("BTHomeDevice.SetConfig", OK)
+release("BTHomeDevice.GetStatus", pairedAt(1146, 5))
+before = reads()
+keys:changed("bthomesensor:241", { id = 241, value = true })
+T.eq("as does a reading of it", reads(), before + 1)
+release("BTHomeDevice.GetStatus", pairedAt(1147, 6))
+T.eq("which ends the wait too", lastState().keyCheck, "fits")
 
 T.section("a Shelly that lost the key it was given")
 settle(at(1150, 3))

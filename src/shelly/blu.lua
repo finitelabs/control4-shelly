@@ -315,6 +315,7 @@ function Blu:_tell(device, to)
     unreadable = device.unreadable == true,
     heard = device.heard,
     keyCheck = device.keyCheck,
+    misfit = device.misfit == true,
   }, to)
 end
 
@@ -490,6 +491,15 @@ function Blu:_readStatus(device)
     log:debug("Could not read %s again: %s", device.name, tostring(Select(err, "message") or err))
     return done()
   end)
+end
+
+--- Read a device waited on for its key when a press or a reading of it comes. The Shelly could read that report, but
+--- may not say it heard the device again for most of a minute.
+--- @param device BluHosted
+function Blu:_heardWaiting(device)
+  if device.keyCheck == "waiting" then
+    self:_readStatus(device)
+  end
 end
 
 --- Have the Shelly take a device's key, or forget it, then read the device's status again.
@@ -779,6 +789,7 @@ function Blu:changed(key, status)
         reading.value = status.value
         self:_tell(each)
       end
+      self:_heardWaiting(each)
       return
     end
   end
@@ -826,6 +837,7 @@ function Blu:event(event)
       packet = packet,
       rssi = device.rssi,
     })
+    self:_heardWaiting(device)
   end
   return true
 end

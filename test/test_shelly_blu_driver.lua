@@ -382,6 +382,7 @@ local SECRET = "00112233445566778899aabbccddeeff"
 local NEEDS = "Encrypted: enter the device's key in BLU Key"
 local WAITING = "Key entered: waiting for the device's next report"
 local WRONG = "Wrong key: BLU Key doesn't match the device"
+local UNSURE = "Key entered: press the device; if this stays, the key is still wrong"
 local REFUSED = "BLU Key must be 32 hex characters"
 local printed = {}
 local realPrint = print
@@ -575,11 +576,14 @@ devices = {}
 typeKey(SECRET)
 state(HOST_A, { keyed = false, unreadable = false, heard = 116, keyCheck = "waiting" })
 T.eq("a paired Shelly given a key is waited on", shown["Driver Status"], WAITING)
-state(HOST_A, { keyed = false, unreadable = true, heard = 117, keyCheck = "wrong" })
+state(HOST_A, { keyed = false, unreadable = true, heard = 117, keyCheck = "wrong", misfit = true })
 T.eq("until its driver says the key doesn't fit", shown["Driver Status"], WRONG)
 sent, sentTo = keysSent()
 T.eq("and isn't given it again, which would start the wait over", sentTo, HOST_A .. "," .. HOST_B)
 typeKey(OTHER)
+T.eq("a key typed over a wrong one may be wrong too, which the Shelly won't say", shown["Driver Status"], UNSURE)
+state(HOST_A, { keyed = false, unreadable = true, heard = 117, keyCheck = "waiting", misfit = true })
+T.eq("for as long as the Shelly has read no report with it", shown["Driver Status"], UNSURE)
 state(HOST_B, { keyed = true, unreadable = false, heard = 202, keyCheck = "fits" })
 state(HOST_A, { battery = 50, keyed = false, unreadable = false, heard = 118, keyCheck = "fits" })
 state(HOST_A, { battery = 50, keyed = false, unreadable = false, heard = 118 })

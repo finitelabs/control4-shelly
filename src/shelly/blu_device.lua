@@ -59,6 +59,7 @@ require("lib.utils")
 --- @field rssi number|nil
 --- @field keyed boolean|nil Whether its Shelly has a key for the device; nil when it doesn't say.
 --- @field unreadable boolean|nil Whether its Shelly can't read the device's reports.
+--- @field misfit boolean|nil Whether that is for a key that didn't fit, the one held now or the one before it.
 --- @field heard integer|nil When its Shelly last heard the device, as that Shelly counts time.
 --- @field check string|nil Whether the key its Shelly has fits, as its driver judges: "waiting", "fits" or "wrong".
 --- @field sent boolean|nil Whether it was given the key held now and hasn't said it has a key since.
@@ -516,19 +517,21 @@ end
 
 --- What the device's key still wants.
 --- @return string|nil need "needed" when a Shelly can't read the device and no key is held; with one held, "bad"
---- when a Shelly's key doesn't fit, and "waiting" while a Shelly is yet to say whether its key fits or can't read
---- the device with none; nil otherwise.
+--- when a Shelly's key doesn't fit, "unsure" while one given a key in a wrong one's place hasn't read the device, as
+--- it says nothing more if that one is wrong too, and "waiting" while a Shelly is yet to say whether its key fits or
+--- can't read the device with none; nil otherwise.
 function BluDevice:keyNeed()
-  local unreadable, wrong, waiting = false, false, false
+  local unreadable, wrong, waiting, unsure = false, false, false, false
   for _, entry in pairs(self.hosts) do
     unreadable = unreadable or entry.unreadable == true
     wrong = wrong or entry.check == "wrong"
     waiting = waiting or entry.check == "waiting" or (entry.unreadable == true and entry.check == nil)
+    unsure = unsure or (entry.check == "waiting" and entry.misfit == true)
   end
   if not self.key then
     return unreadable and "needed" or nil
   end
-  return wrong and "bad" or waiting and "waiting" or nil
+  return wrong and "bad" or unsure and "unsure" or waiting and "waiting" or nil
 end
 
 --- Take what a Shelly says of the device's key, and give that Shelly the key when it has none and needs one: it
@@ -542,6 +545,7 @@ function BluDevice:_keyed(host, body)
     entry.keyed = body.keyed
   end
   entry.unreadable = body.unreadable == true
+  entry.misfit = body.misfit == true
   entry.heard = tointeger(body.heard)
   entry.check = KEY_CHECKS[body.keyCheck] and body.keyCheck or nil
   local reads = not entry.unreadable and (entry.keyed == nil or entry.heard ~= nil)

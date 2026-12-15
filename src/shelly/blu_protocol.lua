@@ -42,6 +42,8 @@
 --- @field keyCheck string|nil Whether the key the Shelly has fits the device, as its driver judges it: "waiting"
 --- from when the Shelly is given a key until it says what it made of a report with it, then "fits" or "wrong"; nil
 --- with no key, and from a driver that doesn't judge.
+--- @field misfit boolean|nil Whether the last report the Shelly told of failed for a key that didn't fit. With keyCheck
+--- "waiting", the key given took a wrong one's place, and the Shelly says nothing if it doesn't fit either.
 
 --- @class BluReading
 --- @field obj integer Its BTHome object id.
