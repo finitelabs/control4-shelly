@@ -545,8 +545,9 @@ function BluDevice:_keyed(host, body)
   entry.heard = tointeger(body.heard)
   entry.check = KEY_CHECKS[body.keyCheck] and body.keyCheck or nil
   local reads = not entry.unreadable and (entry.keyed == nil or entry.heard ~= nil)
-  if entry.keyed == true or reads then
-    -- It has a key, right or wrong, or reads the device without one: there is none to give it.
+  if entry.keyed == true or reads or entry.check == "wrong" then
+    -- It has a key, right or wrong, or reads the device without one: there is none to give it. A Shelly paired with
+    -- the device says it has none even when it has a wrong one, which its driver tells.
     markGiven(entry, false)
     entry.resends = nil
     return

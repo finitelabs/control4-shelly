@@ -749,6 +749,51 @@ T.eq("the Shelly reading the device's next report with it says it fits", lastSta
 T.eq("told as readable", lastState().unreadable, false)
 T.eq("with its battery", lastState().battery, 93)
 
+T.section("a wrong key on a Shelly paired with the device")
+-- As a 2PM Gen4 showed: paired, it says it has no key, before it is given one and after.
+local function pairedAt(ts, packet)
+  return { id = 240, rssi = -50, battery = 93, packet_id = packet, key = false, paired = true, last_updated_ts = ts }
+end
+local function pairedFailsAt(ts)
+  return { id = 240, rssi = -50, key = false, paired = true, errors = { "decrypt_failed" }, last_updated_ts = ts }
+end
+settle(pairedAt(1120, 1))
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.GetStatus", pairedAt(1120, 1))
+release("BTHomeDevice.SetConfig", OK)
+keys:changed("bthomedevice:240", pairedFailsAt(1130))
+T.eq("the next report, which the Shelly can't read, says it's wrong", lastState().keyCheck, "wrong")
+release("BTHomeDevice.GetStatus", pairedFailsAt(1130))
+T.eq("and it stays wrong when the Shelly is read after", lastState().keyCheck, "wrong")
+settle(pairedFailsAt(1130))
+T.eq("and over a restart of the driver", keys.devices["bthomedevice:240"].keyCheck, "wrong")
+keys:key({ addr = KEYED, key = OTHER_KEY })
+release("BTHomeDevice.GetStatus", pairedFailsAt(1130))
+release("BTHomeDevice.SetConfig", OK)
+release("BTHomeDevice.GetStatus", pairedFailsAt(1130))
+T.eq("another key is waited on, over the error from before it", lastState().keyCheck, "waiting")
+local pairedAgain = Blu:new(call, 555)
+told = {}
+pairedAgain:sync(keyConfig, { ["bthomedevice:240"] = pairedFailsAt(1130) })
+T.eq("by a driver restarted meanwhile too", lastState().keyCheck, "waiting")
+answers["BTHomeDevice.GetStatus"] = pairedAt(1140, 2)
+keys:changed("bthomedevice:240", { id = 240, last_updated_ts = 1140 })
+T.eq("until the Shelly reads a report", lastState().unreadable, false)
+T.eq("and it is waited on no more", lastState().keyCheck ~= "waiting" and lastState().keyCheck ~= "wrong", true)
+
+T.section("a Shelly that lost the key it was given")
+settle(at(1150, 3))
+keys:key({ addr = KEYED, key = SECRET })
+release("BTHomeDevice.GetStatus", at(1150, 3))
+release("BTHomeDevice.SetConfig", OK)
+release("BTHomeDevice.GetStatus", at(1150, 3))
+keys:changed(
+  "bthomedevice:240",
+  { id = 240, rssi = -50, key = false, errors = { "key_missing_or_bad" }, last_updated_ts = 1160 }
+)
+T.eq("has none to be wrong", lastState().keyCheck, nil)
+T.eq("and can't read the device", lastState().unreadable, true)
+
 T.section("a report in the same second as the one before the key")
 settle(at(1200, 30))
 keys:key({ addr = KEYED, key = SECRET })

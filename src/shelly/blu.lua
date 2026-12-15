@@ -40,6 +40,7 @@ require("lib.utils")
 --- @field bindingId integer|nil Its SHELLY_BLU connection.
 --- @field keyed boolean|nil Whether the Shelly has a key for it; nil when the Shelly doesn't say.
 --- @field unreadable boolean Whether the Shelly can't read its reports, for want of a key that fits.
+--- @field misfit boolean|nil Whether the Shelly says that is for a key that doesn't fit.
 --- @field heard integer|nil When the Shelly last heard it, as the Shelly counts time.
 --- @field keyCheck string|nil Whether the key the Shelly has fits: "waiting" from when it is given one until it says
 --- what it made of a report with it, "fits", "wrong"; nil with no key.
@@ -107,6 +108,10 @@ local BLUETOOTH_STOPPED = "Bluetooth is stopped"
 --- with one that doesn't fit.
 local KEY_ERRORS = { key_missing_or_bad = true, decrypt_failed = true }
 
+--- The one of them that says the Shelly has a key and it doesn't fit. A Shelly paired with the device says it has no
+--- key even after it is given one, so this error is what tells a wrong key there.
+local WRONG_KEY = "decrypt_failed"
+
 --- The button reading, which an older Shelly gave a sensor for, and the battery's, which the device reports itself.
 local BUTTON_OBJECT = 58
 local BATTERY_OBJECT = 1
@@ -144,25 +149,29 @@ end
 --- Whether the key a Shelly has fits, going by what it says now of the device.
 --- @param keyed boolean|nil
 --- @param unreadable boolean
+--- @param misfit boolean|nil Whether it says the key it has doesn't fit.
 --- @return string|nil check "wrong", "fits", or nil with no key.
-local function keyCheckOf(keyed, unreadable)
-  if keyed ~= true then
+local function keyCheckOf(keyed, unreadable, misfit)
+  if misfit then
+    return "wrong"
+  elseif keyed ~= true then
     return nil
   end
   return unreadable and "wrong" or "fits"
 end
 
---- Whether a status lists that the Shelly can't read the device's reports.
+--- Whether a status lists that the Shelly can't read the device's reports, and that it is for a key that doesn't fit.
 --- @param status table|nil The bthomedevice component's status.
---- @return boolean
+--- @return boolean unreadable
+--- @return boolean misfit
 local function unreadableIn(status)
   local errors = Select(status, "errors")
+  local unreadable, misfit = false, false
   for _, each in ipairs(type(errors) == "table" and errors or {}) do
-    if KEY_ERRORS[each] then
-      return true
-    end
+    unreadable = unreadable or KEY_ERRORS[each] == true
+    misfit = misfit or each == WRONG_KEY
   end
-  return false
+  return unreadable, misfit
 end
 
 --- Whether a status is of a report after the one a key's wait started from: heard later, or heard in the same
@@ -198,16 +207,22 @@ local function takeKeyState(device, status, whole)
   if type(Select(status, "key")) == "boolean" then
     keyed = status.key
   end
-  local unreadable = unreadableIn(status)
+  local unreadable, misfit = unreadableIn(status)
   local check = device.keyCheck
   if check ~= "waiting" then
-    check = keyCheckOf(keyed, unreadable)
+    check = keyCheckOf(keyed, unreadable, misfit)
   elseif device.keyBase and newerThan(device.keyBase, heard, tointeger(Select(status, "packet_id")), unreadable) then
-    check = unreadable and "wrong" or "fits"
+    if unreadable and keyed == false then
+      -- With no key and no word of one that doesn't fit, the Shelly lost the one it was given.
+      check = keyCheckOf(keyed, unreadable, misfit)
+    else
+      check = unreadable and "wrong" or "fits"
+    end
   end
   local changed = keyed ~= device.keyed or unreadable ~= (device.unreadable == true) or check ~= device.keyCheck
   changed = changed or (unreadable and heard ~= device.heard)
   device.keyed, device.unreadable, device.heard, device.keyCheck = keyed, unreadable, heard, check
+  device.misfit = misfit
   if check ~= "waiting" then
     device.keyBase = nil
   end
@@ -498,7 +513,7 @@ function Blu:_setKey(device, key, ask)
     )
     if self.devices[device.key] == device and (ask == nil or ask == device.keyAsk) then
       -- No key was taken, so there is none to wait on: back to what the Shelly says of the one it has.
-      local check = keyCheckOf(device.keyed, device.unreadable == true)
+      local check = keyCheckOf(device.keyed, device.unreadable == true, device.misfit)
       device.keyBase = nil
       if check ~= device.keyCheck then
         device.keyCheck = check
@@ -549,7 +564,7 @@ function Blu:key(body)
         return give({
           heard = tointeger(Select(status, "last_updated_ts")),
           packet = tointeger(Select(status, "packet_id")),
-          unreadable = unreadableIn(status),
+          unreadable = (unreadableIn(status)),
         })
       end, function()
         return give({ heard = device.heard, packet = device.packet, unreadable = device.unreadable == true })
@@ -699,7 +714,8 @@ function Blu:sync(config, status)
     -- A packet read at a sync isn't a press's: none is sent until the next.
     device.packet = tointeger(Select(s, "packet_id"))
     device.packetAt = nil
-    if device.keyCheck == nil and self.waits[device.addr] and Select(s, "key") ~= false then
+    local _, misfit = unreadableIn(s)
+    if device.keyCheck == nil and self.waits[device.addr] and (misfit or Select(s, "key") ~= false) then
       -- A wait a restart of the driver cut short: what the Shelly says now is judged as it would have been.
       device.keyCheck, device.keyBase = "waiting", self.waits[device.addr]
     end

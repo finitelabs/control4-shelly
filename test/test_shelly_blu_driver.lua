@@ -570,6 +570,21 @@ T.eq("while its Shelly still shows the report it couldn't read", shown["Driver S
 state(HOST_A, { battery = 50, keyed = true, unreadable = false, heard = 116, keyCheck = "fits" })
 T.eq("and is Online once its driver says the key fits", shown["Driver Status"], "Online")
 
+-- As a 2PM Gen4 paired with the device showed: it says it has no key, with one given or not.
+devices = {}
+typeKey(SECRET)
+state(HOST_A, { keyed = false, unreadable = false, heard = 116, keyCheck = "waiting" })
+T.eq("a paired Shelly given a key is waited on", shown["Driver Status"], WAITING)
+state(HOST_A, { keyed = false, unreadable = true, heard = 117, keyCheck = "wrong" })
+T.eq("until its driver says the key doesn't fit", shown["Driver Status"], WRONG)
+sent, sentTo = keysSent()
+T.eq("and isn't given it again, which would start the wait over", sentTo, HOST_A .. "," .. HOST_B)
+typeKey(OTHER)
+state(HOST_B, { keyed = true, unreadable = false, heard = 202, keyCheck = "fits" })
+state(HOST_A, { battery = 50, keyed = false, unreadable = false, heard = 118, keyCheck = "fits" })
+state(HOST_A, { battery = 50, keyed = false, unreadable = false, heard = 118 })
+T.eq("the right key typed again puts it Online", shown["Driver Status"], "Online")
+
 T.section("BLU Key on a duplicate")
 devices = {}
 withDuplicate(true)
