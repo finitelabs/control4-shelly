@@ -623,6 +623,15 @@ state(HOST_B, { keyed = true, unreadable = true, heard = 203, keyCheck = "wrong"
 sent, sentTo = keysSent()
 T.eq("a Shelly whose key isn't known to be the one held is given it", sentTo, tostring(HOST_B))
 
+T.section("BLU Key held since before keys had ids")
+local Device = require("shelly.blu_device")
+local held = Device:new(function() end, function() end)
+held:setKey(OTHER)
+held.hosts = { [HOST_A] = {}, [HOST_B] = {} }
+held:_keyed(HOST_B, { keyed = true, unreadable = false, heard = 1, keyCheck = "fits", keyId = "" })
+held:_keyed(HOST_A, { keyed = true, unreadable = true, heard = 1, keyCheck = "waiting", misfit = true, keyId = "" })
+T.eq("a Shelly that reads the device with it says it is right", held:keyNeed(), "waiting")
+
 T.section("BLU Key right on one Shelly while another hasn't heard the device")
 typeKey(OTHER)
 local id = Select(devices, #devices, "body", "keyId")

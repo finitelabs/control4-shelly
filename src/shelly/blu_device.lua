@@ -568,7 +568,9 @@ function BluDevice:_keyed(host, body)
   entry.check = KEY_CHECKS[body.keyCheck] and body.keyCheck or nil
   local reads = not entry.unreadable and (entry.keyed == nil or entry.heard ~= nil)
   local ours = body.keyId == self:keyId()
-  if entry.check == "fits" and (ours or body.keyId == nil) or entry.check == nil and ours and entry.heard and reads then
+  -- A key held since before keys had ids is the one its Shellys took.
+  local unnamed = body.keyId == nil or (body.keyId == "" and self.keyCount == 0)
+  if entry.check == "fits" and (ours or unnamed) or entry.check == nil and ours and entry.heard and reads then
     self.keyFits = true
   elseif entry.check == "wrong" and self.key and not ours and body.keyId ~= nil then
     if not entry.replaced then

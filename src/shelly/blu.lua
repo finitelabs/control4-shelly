@@ -48,6 +48,7 @@ require("lib.utils")
 --- @field keyBase ShellyBluKeyWait|nil The report the Shelly had just before it was given the key it is waited on for;
 --- nil until the Shelly has said.
 --- @field keyAsk integer|nil Counts the keys given, so an answer to an earlier one is told from the latest.
+--- @field keyGiving string|nil The keyId of the key the Shelly is being given, until it answers.
 --- @field reading boolean|nil Whether its status is being read whole.
 --- @field readAgain boolean|nil Whether a report came while it was, so it is read once more.
 --- @field replacing boolean|nil Whether the status read whole is taking the place of the one held.
@@ -325,7 +326,8 @@ function Blu:_tell(device, to)
     heard = device.heard,
     keyCheck = device.keyCheck,
     misfit = device.misfit == true,
-    keyId = self.keyIds[device.addr] or "",
+    -- The one being given counts already: its verdict can come before the Shelly's answer.
+    keyId = device.keyGiving or self.keyIds[device.addr] or "",
   }, to)
 end
 
@@ -519,10 +521,15 @@ end
 --- @param keyId string|nil Which key it is.
 function Blu:_setKey(device, key, ask, keyId)
   local config = { key = key or RpcClient.NULL }
-  -- Taken as given from now, so a verdict that comes before the Shelly's answer is told as this key's.
-  local had = self.keyIds[device.addr]
-  self.keyIds[device.addr] = key and keyId or nil
+  device.keyGiving = key and keyId or nil
+  local function answered()
+    if ask == nil or ask == device.keyAsk then
+      device.keyGiving = nil
+    end
+  end
   self.call("BTHomeDevice.SetConfig", { id = device.id, config = config }):next(function()
+    answered()
+    self.keyIds[device.addr] = key and keyId or nil
     persist:set(KEY_IDS_PERSIST_KEY, self.keyIds)
     log:info("%s: the Shelly %s", device.name, key and "took its key" or "forgot its key")
     if self.devices[device.key] == device then
@@ -530,6 +537,7 @@ function Blu:_setKey(device, key, ask, keyId)
     end
     return nil
   end, function(err)
+    answered()
     log:warn(
       "%s: the Shelly could not %s: %s",
       device.name,
@@ -538,7 +546,6 @@ function Blu:_setKey(device, key, ask, keyId)
     )
     if self.devices[device.key] == device and (ask == nil or ask == device.keyAsk) then
       -- No key was taken, so there is none to wait on: back to what the Shelly says of the one it has.
-      self.keyIds[device.addr] = had
       local check = keyCheckOf(device.keyed, device.unreadable == true, device.misfit)
       device.keyBase = nil
       if check ~= device.keyCheck then
@@ -756,8 +763,9 @@ function Blu:sync(config, status)
     -- A packet read at a sync isn't a press's: none is sent until the next.
     device.packet = tointeger(Select(s, "packet_id"))
     device.packetAt = nil
-    local _, misfit = unreadableIn(s)
-    if device.keyCheck == nil and self.waits[device.addr] and (misfit or Select(s, "key") ~= false) then
+    local unreadable, misfit = unreadableIn(s)
+    local lost = Select(s, "key") == false and unreadable and not misfit
+    if device.keyCheck == nil and self.waits[device.addr] and not lost then
       -- A wait a restart of the driver cut short: what the Shelly says now is judged as it would have been.
       device.keyCheck, device.keyBase = "waiting", self.waits[device.addr]
     end
