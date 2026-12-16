@@ -1,5 +1,6 @@
 -- Tests for drivers/shelly_light/driver.lua's connection to the Shelly driver: STATE brings the light online with
--- its power and energy, OFFLINE and an unbind take it offline, and a bind asks for the state.
+-- its power and energy, OFFLINE and an unbind take it offline, a bind asks for the state, and a driver update and a
+-- restart keep its variables.
 --
 -- Run from the driver root:
 --   make test
@@ -9,7 +10,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
-local Light = require("lib.light")
+local S = require("shelly_fixtures")
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly_light/driver.xml")):read("*a")
@@ -44,12 +45,10 @@ function C4:UpdatePropertyList(name, value)
   lists[name] = value
 end
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly_light/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local driver = S.driver("shelly_light")
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
+local Light = require("lib.light")
 local light = Light.made[#Light.made]
 T.eq("disconnected until the Shelly driver speaks", updates["Driver Status"], "Disconnected")
 T.eq("and asks it for the state", lastTo(SHELLY), "REFRESH_STATE")
@@ -152,5 +151,16 @@ T.eq("and the status is Connected", updates["Driver Status"], "Connected")
 state({}, { calibrates = true, calibrated = false })
 ReceivedFromProxy(SHELLY, "UPDATE_DISCONNECT", {})
 T.eq("an uncalibrated light that goes offline shows it", updates["Driver Status"], "Disconnected")
+
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
+  state({ power = 40.5, energy = 12.345 })
+  local had = S.declared().variables
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.init))
+  T.eq("its variables are back under their ids", S.declared().variables, had)
+  T.eq("with its last power and energy", metered(), { "40.5", "12.345" })
+  ShimLateInit()
+end
 
 T.finish()

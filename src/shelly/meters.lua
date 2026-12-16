@@ -80,8 +80,16 @@ local function channelPrefix(id)
   return string.format("Channel %d ", id + 1)
 end
 
---- Each metering kind: every variable it can give, as { name, field, part, format, scale }, where part is the reading's
---- key within a field that is a table.
+--- @class ShellyMeterVariable
+--- @field name string The variable's name.
+--- @field field string Its reading's field in the component's status.
+--- @field part string|nil The reading's key within a field that is a table.
+--- @field format string|nil How the reading is rounded; ENERGY_FORMAT when nil.
+--- @field scale number|nil What the reading is divided by.
+--- @field scaled boolean|nil Whether the device gives it only while a scaling is set, and scales it itself.
+
+--- Each metering kind: every variable it can give, by the component's id.
+--- @type table<string, fun(id: integer): ShellyMeterVariable[]>
 local KINDS = {
   em = function(id)
     local prefix, list = meterPrefix(id), {}
@@ -148,7 +156,7 @@ local KINDS = {
 
 --- The variables a metering component can give, or nil for a component that isn't one.
 --- @param key string
---- @return table[]|nil
+--- @return ShellyMeterVariable[]|nil
 local function variablesOf(key)
   if type(key) ~= "string" then
     return nil
@@ -168,7 +176,7 @@ local function ours(name)
     or name:match("^Analog %d+ Value$") ~= nil
 end
 
---- @param variable table
+--- @param variable ShellyMeterVariable
 --- @param status table
 --- @return number|nil
 local function read(variable, status)
@@ -187,6 +195,7 @@ local function read(variable, status)
   return tonumber(string.format(variable.format or ENERGY_FORMAT, value)) + 0
 end
 
+--- Create it with no meters; a sync finds the device's.
 --- @return ShellyMeters meters
 function Meters:new()
   local instance = setmetatable({}, self)

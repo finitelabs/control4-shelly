@@ -69,7 +69,7 @@ do
   T.eq("smoke alarm", smoke[1].event, "smoke.alarm")
   T.eq("smoke alarm off", smoke[2].event, "smoke.alarm_off")
   for _, hook in ipairs(Wake.wanted(HT_STATUS, OWNER, BASE, KEY, MAC)) do
-    T.truthy("within the URL limit: " .. hook.name, #hook.url <= Wake.URL_LIMIT)
+    T.truthy("within the URL limit: " .. hook.name, #hook.url <= 300)
   end
 end
 

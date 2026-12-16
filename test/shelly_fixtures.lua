@@ -1,10 +1,129 @@
--- A network of fake Shellys with a fresh controller and Shelly driver on it, for a test that plays more than one Shelly
--- or lets one sleep and wake. Each Shelly answers only while awake, keeps the webhooks or action URLs the driver gives
--- it, and calls them itself.
+-- What the Shelly suites share. S.driver runs a driver as Director does, through a driver update and a Director
+-- restart. S.start gives a network of fake Shellys with a fresh controller and Shelly driver on it, for a test that
+-- plays more than one Shelly or lets one sleep and wake: each answers only while awake, keeps the webhooks or action
+-- URLs the driver gives it, and calls them itself.
 
 local T = require("testlib")
+local freshController = require("fresh_controller")
 
 local S = {}
+
+--- A driver in a test, in the Lua VM Director gave it.
+--- @class DriverRun
+--- @field init fun() Director loads the driver's file and calls its OnDriverInit. Raises what either raises.
+--- @field start fun() The same, then its OnDriverLateInit.
+--- @field stop fun(how: DriverStop) The driver ends, and a new Lua VM waits for init or start.
+
+--- Why a driver ends, which says what Director has for the next one. Both lose everything in the Lua VM but what the
+--- driver saved, as C4:Persist* keeps it.
+---
+--- "update": a driver update. Director tells the driver, and keeps its variables, events, bindings and their
+--- connections.
+--- "restart": a Director restart, as by a power cut: nothing tells the driver. Its variables, events and dynamic
+--- bindings go. The connections stay in the project, and Director tells the next one's bind handlers of them between
+--- OnDriverInit and OnDriverLateInit.
+--- @alias DriverStop "update"|"restart"
+
+--- Both, for a case that is the same through either.
+--- @type DriverStop[]
+S.STOPS = { "update", "restart" }
+
+--- A driver to run, with a virtual clock already made where the test uses one.
+--- @param folder string Its folder in drivers/.
+--- @param fakes? fun() Puts the test's own in place of what the driver's modules do. Called now, and in each new Lua
+--- VM.
+--- @return DriverRun
+function S.driver(folder, fakes)
+  assert(not package.loaded["lib.utils"], "S.driver comes before anything that loads the driver's modules")
+  fakes = fakes or function() end
+  local F = require("c4_fixtures")
+  local path = F.repoRoot() .. "/drivers/" .. folder .. "/driver.lua"
+  -- A virtual clock's, which the next Lua VM is to have too.
+  local onTimerError, onRejection = ON_TIMER_ERROR, ON_UNHANDLED_REJECTION
+  local directorStarts = false
+  local driver = {}
+
+  --- Director tells the bind handlers of the connections it has for the bindings the driver made again.
+  local function tellBound()
+    local me, made = C4:GetDeviceID(), {}
+    for _, binding in ipairs(C4:GetBindingsByDevice(me).bindings) do
+      made[binding.bindingid] = true
+    end
+    for _, c in ipairs(TableDeepCopy(ShimConnections())) do
+      if c.provider == me and made[c.providerBinding] then
+        OnBindingChanged(c.providerBinding, c.class, true, c.consumer, c.consumerBinding)
+      elseif c.consumer == me and made[c.consumerBinding] then
+        OnBindingChanged(c.consumerBinding, c.class, true, c.provider, c.providerBinding)
+      end
+    end
+  end
+
+  function driver.init()
+    F.dofileBuild(path, "oss")
+    OnDriverInit()
+    if directorStarts then
+      directorStarts = false
+      tellBound()
+    end
+  end
+
+  function driver.start()
+    driver.init()
+    ShimLateInit()
+  end
+
+  function driver.stop(how)
+    if how == "update" then
+      if OnDriverDestroyed then
+        OnDriverDestroyed()
+      end
+      ShimUpdateDriver()
+    else
+      assert(how == "restart", how)
+      directorStarts = true
+      ShimRestartDirector()
+      ShimResetEvents()
+      local made = ShimDynamicBindings()
+      for id in pairs(made) do
+        made[id] = nil
+      end
+    end
+    ShimResetServers()
+    KillAllTimers()
+    freshController(true)
+    ON_TIMER_ERROR, ON_UNHANDLED_REJECTION = onTimerError, onRejection
+    fakes()
+  end
+
+  fakes()
+  return driver
+end
+
+--- What Director has of the driver: the name under each id, which is what programming and the project's connections go
+--- by. A connection is to be back by the end of OnDriverInit, or Director drops those it consumes.
+--- @return { variables: table<integer, string>, events: table<integer, string>, connections: table<integer, string> }
+function S.declared()
+  local out = { variables = {}, events = {}, connections = {} }
+  for id, variable in pairs(C4:GetDeviceVariables(C4:GetDeviceID())) do
+    out.variables[tonumber(id)] = variable.name
+  end
+  for id, event in pairs(ShimEvents()) do
+    out.events[id] = event.name
+  end
+  for id, binding in pairs(ShimDynamicBindings()) do
+    out.connections[id] = binding.name
+  end
+  return out
+end
+
+--- For a suite that makes one of the driver's objects again rather than the driver: lib.persist forgets what it has
+--- read and written, so the new object reads what was saved, as it does in a new Lua VM.
+function S.freshPersist()
+  local persist = require("lib.persist")
+  persist:flush()
+  ShimPersistLand()
+  persist._persist = {}
+end
 
 local CONTROLLER = "192.0.2.1"
 
@@ -182,7 +301,7 @@ end
 --- @return table net
 function S.start(devices, opts)
   opts = opts or {}
-  require("fresh_controller")()
+  freshController()
   local F = require("c4_fixtures")
   local JSON = require("JSON")
   local deferred = require("deferred")
@@ -199,10 +318,7 @@ function S.start(devices, opts)
     return t and realTime(t) or started + math.floor(clock.now() / 1000)
   end
 
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
-  require("shelly.discovery").search = function()
+  local function search()
     local copy = {}
     for i, device in ipairs(net.found) do
       copy[i] = device
@@ -245,27 +361,37 @@ function S.start(devices, opts)
       onComplete()
     end
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      local s = setmetatable({ host = url:match("^wss?://([^/:]+)"), url = url, queue = {}, buf = "" }, Socket)
-      sockets[#sockets + 1] = s
-      return s
-    end,
-  }
 
   -- How many HTTP requests the driver sent, and those under way. One to an address where nothing is awake fails once its time is up.
   net.sent = 0
   local requests = {}
-  package.loaded["lib.http"] = {
-    get = function(_, url, _, options)
-      net.sent = net.sent + 1
-      local d = deferred.new()
-      local wait = (options and options.timeout or 10) * 1000
-      local checked = not options or options.ssl_verify_peer ~= false
-      requests[#requests + 1] = { url = url, d = d, expires = clock.now() + wait, checked = checked }
-      return d
-    end,
-  }
+
+  -- The controller closes what the driver before had open, and nothing answers what it had asked.
+  local driver = S.driver("shelly", function()
+    sockets, requests, net.listening, net.udp = {}, {}, {}, {}
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        local s = setmetatable({ host = url:match("^wss?://([^/:]+)"), url = url, queue = {}, buf = "" }, Socket)
+        sockets[#sockets + 1] = s
+        return s
+      end,
+    }
+    package.loaded["lib.http"] = {
+      get = function(_, url, _, options)
+        net.sent = net.sent + 1
+        local d = deferred.new()
+        local wait = (options and options.timeout or 10) * 1000
+        local checked = not options or options.ssl_verify_peer ~= false
+        requests[#requests + 1] = { url = url, d = d, expires = clock.now() + wait, checked = checked }
+        return d
+      end,
+    }
+    local Discovery = require("shelly.discovery")
+    Discovery.search = search
+    Discovery.openUdp = function()
+      return nil
+    end
+  end)
 
   --- Answer a Gen2 or later Shelly's call.
   local function rpc(device, method, params)
@@ -668,22 +794,15 @@ function S.start(devices, opts)
     net.printed[#net.printed + 1] = table.concat({ ... }, " ")
   end
   local function load()
-    local ok, err = pcall(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-      ShimLateInit()
-    end)
-    T.truthy("the driver loads and starts", ok, err)
+    T.truthy("the driver loads and starts", pcall(driver.start))
     net.pump()
   end
 
-  --- The driver restarts, as for an update.
+  --- The driver ends and loads again.
+  --- @param how DriverStop
   --- @param meanwhile? fun() What happens before it loads again.
-  function net.restart(meanwhile)
-    OnDriverDestroyed()
-    net.pump()
-    ShimResetEvents()
-    ShimRestartDirector()
+  function net.restart(how, meanwhile)
+    driver.stop(how)
     if meanwhile then
       meanwhile()
     end

@@ -21,7 +21,7 @@
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
-local programming = require("shelly.programming")
+local Programming = require("shelly.programming")
 local Scaling = require("shelly.scaling")
 local values = require("lib.values")
 
@@ -88,6 +88,7 @@ local function idOf(key)
   return tointeger(type(key) == "string" and key:match("^input:(%d+)$"))
 end
 
+--- Create it with no inputs: restore() brings back the saved ones, and a sync matches them to the device's.
 --- @return ShellyInputs inputs
 function Inputs:new()
   local instance = setmetatable({}, self)
@@ -168,7 +169,7 @@ function Inputs:_addButton(key, name, linkName, combos)
         "When " .. name .. " " .. e.says
       )
     elseif Select(events:getEvents(), Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key) then
-      programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
+      Programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
     end
   end
   return item
@@ -294,7 +295,7 @@ function Inputs:_removeReading(key)
   end
   for _, suffix in ipairs(READING_EVENTS) do
     if Select(events:getEvents(), Inputs.EVENTS_NAMESPACE, key .. ":" .. suffix) then
-      programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. suffix)
+      Programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. suffix)
     end
   end
 end
@@ -311,11 +312,11 @@ function Inputs:_removeButton(key)
   log:info("%s is no longer a button input; removing its button link and events", key)
   bindings:retireBinding(Inputs.BUTTON_NAMESPACE, key)
   for _, e in ipairs(BUTTON_EVENTS) do
-    programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
+    Programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
   end
   for _, e in ipairs(COMBO_EVENTS) do
     if Select(events:getEvents(), Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key) then
-      programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
+      Programming.dropEvent(Inputs.EVENTS_NAMESPACE, key .. ":" .. e.key)
     end
   end
   self.buttons[key] = nil
@@ -404,11 +405,11 @@ function Inputs:sync(config, status)
     local item = component and self.readings[component]
     if suffix == "count" or suffix == "changed" then
       if not (item and READINGS[item.type].event.key == suffix) then
-        programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
+        Programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
       end
     elseif component and not buttons[component] then
       -- A press event kept for its programming outlives its button link, so look again once it isn't a button.
-      programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
+      Programming.dropEvent(Inputs.EVENTS_NAMESPACE, eventKey)
     end
   end
   for key, _ in pairs(bindings:getDynamicBindings(Inputs.CONTACT_NAMESPACE)) do
@@ -469,7 +470,7 @@ local function send(item, command)
 end
 
 --- Act on an event the device sent, when it is a button input's.
---- @param event table A NotifyEvent entry: { component = "input:0", event = "btn_down", ... }.
+--- @param event ShellyNotifyEvent
 function Inputs:event(event)
   local item = self.buttons[type(event) == "table" and event.component or ""]
   if not item then

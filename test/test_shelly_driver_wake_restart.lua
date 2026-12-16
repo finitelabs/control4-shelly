@@ -1,5 +1,5 @@
--- Tests for drivers/shelly/driver.lua with a sleeping Gen1 device across driver restarts, as each driver update makes
--- one: the device sleeps through them and keeps calling the port, and sending CoIoT to the port, it was last given.
+-- Tests for drivers/shelly/driver.lua with a sleeping Gen1 device across driver updates and Director restarts: the
+-- device sleeps through them and keeps calling the port, and sending CoIoT to the port, it was last given.
 --
 -- Run from the driver root:
 --   make test
@@ -9,24 +9,14 @@
 local T = require("testlib")
 
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 do
   local F = require("c4_fixtures")
   local deferred = require("deferred")
 
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
-
   -- Every HTTP request, answered by the test as the device.
   local requests = {}
-  package.loaded["lib.http"] = {
-    get = function(_, url, headers)
-      local d = deferred.new()
-      requests[#requests + 1] = { url = url, headers = headers, d = d }
-      return d
-    end,
-  }
   local function answer(pattern, body, code)
     for _, r in ipairs(requests) do
       if not r.done and r.url:find(pattern) then
@@ -67,11 +57,6 @@ do
       end
     end
   end
-  local function settle()
-    for _, r in ipairs(requests) do
-      r.done = true
-    end
-  end
 
   local FakeSocket = {}
   FakeSocket.__index = FakeSocket
@@ -90,11 +75,6 @@ do
       onComplete()
     end
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      return setmetatable({ url = url }, FakeSocket)
-    end,
-  }
 
   -- A controller's servers. A port the driver it replaces still holds can't be opened; a request or a datagram
   -- reaches only an open one. A controller that confirms tells, later, each server that listens; a silent port is
@@ -140,6 +120,26 @@ do
     Properties[name] = value
   end
 
+  local driver = S.driver("shelly", function()
+    -- The controller closes what the driver before had open, and nothing answers what it had asked.
+    listening, udpOpen, told, requests = {}, {}, {}, {}
+    package.loaded["lib.http"] = {
+      get = function(_, url, headers)
+        local d = deferred.new()
+        requests[#requests + 1] = { url = url, headers = headers, d = d }
+        return d
+      end,
+    }
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        return setmetatable({ url = url }, FakeSocket)
+      end,
+    }
+    require("shelly.discovery").openUdp = function()
+      return nil
+    end
+  end)
+
   local root = F.repoRoot()
   local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
   F.seedProperties(xml)
@@ -148,9 +148,10 @@ do
   Properties["Log Level"] = "6 - Ultra"
   Properties["Log Mode"] = "Print"
 
-  local persist = require("lib.persist")
   local KEY = "0123456789abcdef0123456789abcdef"
-  persist:set("ShellyWebhookSecret", KEY, true)
+  require("lib.persist"):set("ShellyWebhookSecret", KEY, true)
+  -- So the driver reads it from storage.
+  driver.stop("restart")
 
   local COIOT_PORT = 45000 + C4:GetDeviceID() % 1000
   local SHELLY = { type = "SHHT-1", mac = "02000000B010", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
@@ -218,32 +219,26 @@ do
     return true
   end
 
-  --- The driver restarts, as for an update; the device sleeps through it.
+  --- The driver ends and starts again; the device sleeps through it.
+  --- @param how DriverStop
   --- @param dropLoadTimers boolean|nil Whether the controller never runs a timer set while the driver loads.
-  local function restart(dropLoadTimers)
-    settle()
-    ShimResetEvents()
-    OnDriverDestroyed()
-    ShimRestartDirector()
-    listening, udpOpen, told = {}, {}, {}
-    local ok, err = T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-      if dropLoadTimers then
-        CancelTimer("ShellyWebhookPortRetry")
-      end
-      ShimLateInit()
-    end)
-    T.truthy("loads again", ok, err)
+  local function restart(how, dropLoadTimers)
+    driver.stop(how)
+    T.truthy(
+      "loads again",
+      T.capture(function()
+        driver.init()
+        if dropLoadTimers then
+          CancelTimer("ShellyWebhookPortRetry")
+        end
+        ShimLateInit()
+      end)
+    )
     asleep()
     tell()
   end
 
-  local ok, err = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+  local ok, err = T.capture(driver.start)
 
   T.section("a sleeping sensor set up while awake")
   T.truthy("loads and starts", ok, err)
@@ -255,10 +250,10 @@ do
   asleep()
   T.eq("then sleeps", Properties["Driver Status"], "Sleeping")
 
-  T.section("a restart that finds the port still held, on a controller that runs no timer set while the driver loads")
-  do
+  for _, how in ipairs(S.STOPS) do
+    T.section(how .. " with the port still held, on a controller that runs no timer set while the driver loads")
     taken[P] = true
-    restart(true)
+    restart(how, true)
     T.falsy("the port the device calls can't be opened yet", listening[P])
     T.truthy("the next one is, meanwhile", listening[P + 1])
     T.eq("a call from the device reaches nothing", call(P, "18.00"), nil)
@@ -270,20 +265,20 @@ do
     T.truthy("it listens there once the port is free", listening[P])
     T.eq("and it is the driver's port again", Properties["Webhook Port"], tostring(P))
     T.falsy("the port used meanwhile, which the device never called, is closed", listening[P + 1])
-    T.eq("and isn't kept for the next restart to find held", #persist:get("ShellyWebhookOldPorts", {}), 0)
+    T.eq("and isn't kept for the next driver to find held", #require("lib.persist"):get("ShellyWebhookOldPorts", {}), 0)
     T.eq("the device's next call is answered", call(P, "18.00"), "200")
     T.eq("and read", Variables["Temperature C"], "18")
     asleep()
   end
 
-  T.section("a second restart before the device's port was taken back")
+  T.section("a second update before the device's port was taken back")
   do
     taken[P] = true
-    restart()
+    restart("update")
     T.truthy("on the next port meanwhile", listening[P + 1])
     -- Held now by the driver just replaced, as the device's own still is.
     taken[P + 1] = true
-    restart()
+    restart("update")
     T.truthy("and on the one after", listening[P + 2])
     T.falsy("the device's port still held", listening[P])
     taken[P], taken[P + 1] = nil, nil
@@ -293,14 +288,14 @@ do
     T.eq("the device's next call is answered", call(P, "17.00"), "200")
     T.eq("and read", Variables["Temperature C"], "17")
     asleep()
-    restart()
-    T.truthy("a restart that finds it free listens there at once", listening[P])
-    T.eq("with nothing to take back", persist:get("ShellyWebhookCalledPort"), nil)
+    restart("update")
+    T.truthy("an update that finds it free listens there at once", listening[P])
+    T.eq("with nothing to take back", require("lib.persist"):get("ShellyWebhookCalledPort"), nil)
   end
 
-  T.section("a wake told by CoIoT alone, after a restart")
-  do
-    restart()
+  for _, how in ipairs(S.STOPS) do
+    T.section("a wake told by CoIoT alone, after a driver " .. how)
+    restart(how)
     T.truthy("the driver listens for the device's CoIoT before it has reached it", udpOpen[COIOT_PORT])
     local before = #requests
     T.truthy("a datagram from the device arrives", datagram(COIOT_PORT))
@@ -313,10 +308,10 @@ do
     T.eq("asleep again", Properties["Driver Status"], "Sleeping")
   end
 
-  T.section("a restart that finds the CoIoT port still held")
+  T.section("an update that finds the CoIoT port still held")
   do
     taken[COIOT_PORT] = true
-    restart()
+    restart("update")
     T.falsy("the port the device sends to can't be opened yet", udpOpen[COIOT_PORT])
     T.falsy("so its datagram reaches nothing", datagram(COIOT_PORT))
     ShimFireTimers("ShellyCoiotPortRetry")
@@ -334,7 +329,7 @@ do
   T.section("a port the controller takes without ever listening on it")
   do
     confirming = true
-    restart()
+    restart("update")
     T.truthy("a controller that says its servers listen", listening[P])
     local closes = destroyed[P] or 0
     ShimFireTimers("ShellyWebhookPortRetry")
@@ -342,7 +337,7 @@ do
     T.eq("and nothing is left to try", Timer["ShellyWebhookPortRetry"], nil)
 
     silent[P] = true
-    restart()
+    restart("update")
     T.falsy("the device's port isn't really open", listening[P])
     T.eq("though the driver takes it as its own", Properties["Webhook Port"], tostring(P))
     ShimFireTimers("ShellyWebhookPortRetry")
@@ -357,7 +352,7 @@ do
     asleep()
 
     silent[P] = true
-    restart()
+    restart("update")
     ShimFireTimers("ShellyWebhookPortRetry")
     ShimFireTimers("ShellyWebhookPortRetry")
     local reopened = destroyed[P]
@@ -366,9 +361,9 @@ do
     T.eq("a port that stays silent is opened again once, not over and over", destroyed[P], reopened)
     silent[P] = nil
   end
-  T.section("no port free at a restart: an older port the device still calls doesn't become the driver's own")
+  T.section("no port free at an update: an older port the device still calls doesn't become the driver's own")
   do
-    restart()
+    restart("update")
     OPC.Webhook_Port(tostring(P + 20))
     tell()
     T.truthy("the installer's port opens", listening[P + 20])
@@ -377,7 +372,7 @@ do
       taken[port] = true
     end
     taken[P] = true
-    restart()
+    restart("update")
     T.falsy("nothing can be opened", next(listening))
     taken[P] = nil
     ShimFireTimers("ShellyWebhookPortRetry")
@@ -393,26 +388,26 @@ do
     T.eq("the device's call on its old port is still answered", call(P, "15.00"), "200")
   end
 
-  T.section("no port free at a restart, with the device's port still to take back")
+  T.section("no port free at an update, with the device's port still to take back")
   do
     OPC.Webhook_Port(tostring(P))
     tell()
-    restart()
+    restart("update")
     T.eq("the driver's port is the one the device calls", Properties["Webhook Port"], tostring(P))
     taken[P] = true
-    restart()
+    restart("update")
     T.truthy("on the next port meanwhile", listening[P + 1])
-    T.eq("with the device's port kept to take back", persist:get("ShellyWebhookCalledPort"), P)
+    T.eq("with the device's port kept to take back", require("lib.persist"):get("ShellyWebhookCalledPort"), P)
     -- The ports it would move to, and the installer's earlier one, which it still listens on for the device.
     for port = P + 1, P + 6 do
       taken[port] = true
     end
     taken[P + 20] = true
-    restart()
+    restart("update")
     T.falsy("nothing can be opened", next(listening))
     T.eq(
       "starting changes no port: the device's is still the one to take back",
-      persist:get("ShellyWebhookCalledPort"),
+      require("lib.persist"):get("ShellyWebhookCalledPort"),
       P
     )
     for port = P, P + 20 do
@@ -438,7 +433,7 @@ do
     local function shown()
       return os.date("%Y-%m-%d %H:%M", now)
     end
-    restart()
+    restart("update")
     local before = Properties["Last Heard"]
     T.eq("a call from the device is answered", call(P, "14.00"), "200")
     T.eq("and Last Heard shows when", Properties["Last Heard"], shown())
@@ -456,8 +451,12 @@ do
     T.eq("another device's datagram is not this one's", Properties["Last Heard"], sentAt)
     OnServerDataIn(1, "not coap", "192.0.2.40", "5683", "shelly-coiot")
     T.eq("nor is what isn't CoIoT", Properties["Last Heard"], sentAt)
-    restart()
-    T.eq("a restart keeps it", Properties["Last Heard"], sentAt)
+    for _, how in ipairs(S.STOPS) do
+      -- What the next driver shows is then its own, not what the property kept.
+      Properties["Last Heard"] = ""
+      restart(how)
+      T.eq("the driver after a " .. how .. " shows it", Properties["Last Heard"], sentAt)
+    end
     os.time = realTime
   end
 end

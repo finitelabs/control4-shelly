@@ -10,6 +10,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 local deferred = require("deferred")
 
 local printed = {}
@@ -505,6 +506,7 @@ local appAdded = Blu:new(call)
 appAdded:sync({ ["bthomedevice:220"] = { id = 220, addr = "7c:c6:b6:00:00:21", name = "Hall Motion" } }, {})
 T.eq("none for a device the driver didn't add", #callsOf("BTHome.AddSensor"), 0)
 T.truthy("whose button is still taken", appAdded.devices["bthomedevice:220"].buttons[0])
+S.freshPersist()
 T.truthy("the driver's adds are kept over a restart", Blu:new(call).added[MOTION])
 
 T.section("removing")
@@ -515,6 +517,7 @@ sensors:remove(sensors.devices["bthomedevice:220"]):next(function()
 end)
 T.eq("by the device's id", callsOf("BTHome.DeleteDevice")[1].params.id, 220)
 T.truthy("and done", removed)
+S.freshPersist()
 T.falsy("it's no longer one the driver added", Blu:new(call).added[MOTION])
 answers["BTHome.DeleteDevice"] = { code = -105, message = "busy" }
 local why
@@ -819,6 +822,7 @@ release("BTHomeDevice.SetConfig", OK)
 release("BTHomeDevice.GetStatus", pairedFailsAt(1130))
 T.eq("another key is waited on, over the error from before it", lastState().keyCheck, "waiting")
 T.eq("told as taking a wrong one's place", lastState().misfit, true)
+S.freshPersist()
 local pairedAgain = Blu:new(call, 555)
 told = {}
 pairedAgain:sync(keyConfig, { ["bthomedevice:240"] = pairedFailsAt(1130) })
@@ -854,6 +858,7 @@ release("BTHomeDevice.SetConfig", OK)
 release("BTHomeDevice.SetConfig", { code = -1, message = "timeout" })
 release("BTHomeDevice.GetStatus", pairedFailsAt(1133))
 T.eq("and the one the Shelly took once it refuses the last", lastState().keyId, "9040:3")
+S.freshPersist()
 local keptIds = Blu:new(call, 555)
 told = {}
 keptIds:sync(keyConfig, { ["bthomedevice:240"] = pairedFailsAt(1132) })
@@ -863,6 +868,7 @@ keys:key({ addr = KEYED, key = SECRET, keyId = "9040:5" })
 release("BTHomeDevice.GetStatus", pairedAt(1132, 2))
 release("BTHomeDevice.SetConfig", OK)
 release("BTHomeDevice.GetStatus", pairedAt(1132, 2))
+S.freshPersist()
 keptIds = Blu:new(call, 555)
 told = {}
 keptIds:sync(keyConfig, { ["bthomedevice:240"] = pairedAt(1132, 2) })
@@ -1101,6 +1107,7 @@ local function giveOverStale()
 end
 --- A driver started anew, which reads the Shelly as it is.
 local function restarted(status)
+  S.freshPersist()
   local again = Blu:new(call, 555)
   told = {}
   again:sync(keyConfig, { ["bthomedevice:240"] = status })

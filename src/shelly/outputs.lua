@@ -11,7 +11,7 @@ local deferred = require("deferred")
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
-local programming = require("shelly.programming")
+local Programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -56,6 +56,7 @@ local function variableOf(id)
   return string.format("Output %d State", id + 1)
 end
 
+--- Create it with no outputs: restore() brings back the saved connections, and a sync matches them to the device's.
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @return ShellyOutputs outputs
@@ -165,7 +166,7 @@ end
 --- @param item ShellyOutput
 --- @param on boolean
 --- @param seconds? number
---- @return Deferred
+--- @return Deferred done
 function Outputs:set(item, on, seconds)
   local params = { id = item.id, on = on }
   if seconds and seconds > 0 then
@@ -177,7 +178,7 @@ end
 --- Switch an output to the other state. While a command is pending, that is the other of the state it gives, sent as
 --- that state: a device that makes a toggle from the state it last told would repeat the pending command.
 --- @param item ShellyOutput
---- @return Deferred
+--- @return Deferred done
 function Outputs:toggle(item)
   local coming = item.pending and item.pending.expected
   if coming ~= nil then
@@ -192,14 +193,14 @@ end
 
 --- What a programming command lists for an output: Output N, with the device's name for it after when it has one.
 --- @param item ShellyOutput
---- @return string
+--- @return string choice
 function Outputs.choiceOf(item)
   local plain = "Output " .. (item.id + 1)
   return item.name == plain and plain or string.format("%s (%s)", plain, item.name)
 end
 
 --- What a programming command lists for the outputs, in order.
---- @return string[]
+--- @return string[] choices
 function Outputs:choices()
   local items = {}
   for _, item in pairs(self.items) do
@@ -217,7 +218,7 @@ end
 
 --- The output a programming command names: by the Output N its choice starts with, so programming outlives a rename.
 --- @param choice any
---- @return ShellyOutput|nil
+--- @return ShellyOutput|nil output
 function Outputs:byChoice(choice)
   local n = tointeger(type(choice) == "string" and choice:match("^Output (%d+)"))
   return n and self.items["switch:" .. (n - 1)] or nil
@@ -283,8 +284,8 @@ function Outputs:_remove(key)
   local id = idOf(key)
   log:info("The Shelly no longer has %s; removing its connection", key)
   bindings:retireBinding(Outputs.BINDINGS_NAMESPACE, key)
-  programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":on")
-  programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":off")
+  Programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":on")
+  Programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":off")
   if id then
     values:delete(variableOf(id))
   end
@@ -313,7 +314,7 @@ function Outputs:sync(config, status)
   -- An event kept for its programming outlives its output's connection, so look again at any no output has now.
   for eventKey, _ in pairs(Select(events:getEvents(), Outputs.EVENTS_NAMESPACE) or {}) do
     if not present[eventKey:match("^(.+):%a+$")] then
-      programming.dropEvent(Outputs.EVENTS_NAMESPACE, eventKey)
+      Programming.dropEvent(Outputs.EVENTS_NAMESPACE, eventKey)
     end
   end
   for key, item in pairs(self.items) do

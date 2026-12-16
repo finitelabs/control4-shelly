@@ -1,7 +1,7 @@
 -- Tests for drivers/shelly/driver.lua's thermostats wiring: a thermostat connection per BLU TRV on a BLU Gateway on
 -- sync, its BTHome device left out of the BLU devices, the device's reports and a lost connection told to it, a
--- Shelly Thermostat's commands sent through BluTrv.Call and a refusal told back, and the thermostat setup that runs
--- when the valves are first known and on Set Up Connected Devices.
+-- Shelly Thermostat's commands sent through BluTrv.Call and a refusal told back, the thermostat setup that runs when
+-- the valves are first known and on Set Up Connected Devices, and both kept through a driver update and a restart.
 --
 -- Run from the driver root:
 --   make test
@@ -11,14 +11,8 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
-
--- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
-local udpOpened = 0
-require("shelly.discovery").openUdp = function()
-  udpOpened = udpOpened + 1
-  return nil
-end
 
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
@@ -50,13 +44,6 @@ function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
 local function socket()
   return sockets[#sockets]
 end
@@ -90,26 +77,35 @@ local function lastTo(id)
   end
 end
 
-local bindings = require("lib.bindings")
-local deferred = require("deferred")
-local companions = require("lib.companions")
-
 -- Companion setups asked for, answered with `result`.
 local setups = {}
 local result = { kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} }
-function companions:setup(needs, options)
-  setups[#setups + 1] = { needs = needs, options = options }
-  return deferred.new():resolve(result)
-end
 function C4:GetDeviceDisplayName()
   return "Kitchen Shelly"
 end
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  -- No UDP, so a search for Shellys never reaches the network.
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+  require("lib.companions").setup = function(_, needs, options)
+    setups[#setups + 1] = { needs = needs, options = options }
+    return require("deferred").new():resolve(result)
+  end
 end)
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local companions = require("lib.companions")
+
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 
 local function trvStatus(over)
@@ -311,5 +307,21 @@ den = bindings:getDynamicBinding("thermostat", "blutrv:200")
 proxied = {}
 s.closedByRemote(s)
 T.eq("the thermostat is told", told(den), "UPDATE_DISCONNECT")
+
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.start))
+  T.eq("takes its Shelly Thermostat's commands before the gateway is reached", type(RFP[den.bindingId]), "function")
+  before = #setups
+  s = socket()
+  s.established(s)
+  s:reply({ id = "shellyblugwg3-02000000a00d", mac = "02000000A00D", gen = 3, app = "BluGwG3", ver = "1.6.0" })
+  s:reply(config)
+  s:reply({ ["blutrv:200"] = trvStatus({ target_C = 18 }) })
+  command, state = told(den)
+  T.eq("which is told the valve's state once it is", command .. " " .. state.targetC, "UPDATE_STATE 18")
+  T.eq("and no setup runs again", #setups, before)
+end
 
 T.finish()

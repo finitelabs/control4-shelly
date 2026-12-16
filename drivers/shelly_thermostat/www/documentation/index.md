@@ -77,6 +77,8 @@ like any other Control4 thermostat.
 
 # <span style="color:#4594D1">Compatibility</span>
 
+Works with Shelly's radiator valves.
+
 | Shellys                             | Supported |
 | ----------------------------------- | --------- |
 | Gen1 TRV                            | ✅        |
@@ -127,8 +129,8 @@ Displays the current status of the driver.
 | Status                   | Meaning                                                                                                                                                      |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `Waiting for thermostat` | The thermostat hasn't heard from its valve yet. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
-| `Connected`              | The **Shelly** driver reaches the valve.                                                                                                                     |
-| `Disconnected`           | The **Shelly** driver can't reach the valve. It shows offline in Navigator.                                                                                  |
+| `Connected`              | The **Shelly** driver reaches the valve, or the gateway of a BLU TRV.                                                                                        |
+| `Disconnected`           | The **Shelly** driver can't reach the valve, or the gateway of a BLU TRV. The thermostat shows offline in Navigator.                                         |
 
 </div>
 
@@ -253,7 +255,7 @@ thermostat, with the variables and commands below as well.
 
 | Variable         | Type   | Description                                                                                      |
 | ---------------- | ------ | ------------------------------------------------------------------------------------------------ |
-| `Connected`      | BOOL   | True while the **Shelly** driver reaches the valve.                                              |
+| `Connected`      | BOOL   | True while the **Shelly** driver reaches the valve, or the gateway of a BLU TRV.                 |
 | `Valve Position` | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown, such as on a valve not yet calibrated. |
 | `Battery Level`  | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it.                           |
 | `Boost Active`   | BOOL   | True while a boost runs, on a Gen1 TRV; False once a BLU TRV is bound in its place.              |

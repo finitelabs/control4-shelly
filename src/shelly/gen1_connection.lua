@@ -117,6 +117,9 @@ local WRITES = {
 --- @field settingsReads integer Readings of /settings sent, and writes it answered.
 --- @field settingsTaken integer The one of those that settings is from, so one sent before it isn't taken.
 --- @field actionsRun Deferred|nil The last time the actions were set on this connection, under way or over.
+--- @field urlObjects boolean|nil Whether the device takes its action URLs as objects, each with a time window; nil until
+---   it shows that it does.
+--- @field awaitingMode string|nil The mode the settings say, while the last reading shows the lights in another one.
 --- @field reloadDue boolean Whether the device restarted and hasn't been read in full since.
 --- @field sent table<integer, ShellyRollerSent> By roller, the driver's last command to it, until a reading after it
 ---   shows the roller at rest.
@@ -156,7 +159,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 --- Create a connection. accepts gets /shelly and says whether the device is the driver's, before any login is sent to
 --- it; it stops the connection to one that isn't.
 --- @param opts table { timerPrefix: string, onStatus, accepts?: fun(shelly: table): boolean, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(mac: string): string|nil, knownMac?: fun(): string|nil, shared?: fun(mac: string): boolean }
---- @return ShellyGen1Connection
+--- @return ShellyGen1Connection connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
   instance.opts = opts
@@ -443,7 +446,8 @@ function Gen1Connection:_wakeKnown()
   end)
 end
 
---- @return boolean
+--- Whether the device was read in full and hasn't been lost since; no connection stays open to it.
+--- @return boolean connected
 function Gen1Connection:isConnected()
   return self.connected == true
 end
@@ -495,13 +499,7 @@ end
 --- @param patch table The fields the call reported.
 --- @return table
 local function patched(entry, patch)
-  local out = {}
-  for k, v in pairs(entry or { id = 0 }) do
-    out[k] = v
-  end
-  for k, v in pairs(patch) do
-    out[k] = v
-  end
+  local out = TableMerge(entry or { id = 0 }, patch)
   out.errors = nil
   return out
 end
@@ -643,11 +641,7 @@ function Gen1Connection:_showCalibrating(key)
   if type(cover) ~= "table" or cover.state == "calibrating" then
     return
   end
-  local now = {}
-  for k, v in pairs(cover) do
-    now[k] = v
-  end
-  now.state = "calibrating"
+  local now = TableMerge(cover, { state = "calibrating" })
   self.status[key] = now
   if self.opts.onChange then
     self.opts.onChange(key, now)
@@ -1013,10 +1007,8 @@ function Gen1Connection:call(method, params)
     end)
   elseif method == "Light.GetStatus" then
     local id = tointeger(Select(params, "id")) or 0
-    -- Its status is taken as any read's is, so a later read starts from what this one saw. It is left alone when
-    -- another reading was on its way as this one was sent, when one has been sent since, or when an action's call
-    -- has come: answered out of order, the older status would be taken last, and its lower uptime and press
-    -- counts would read as a restart and as presses.
+    -- Taken only when no other reading or action's call overlapped it: an older status taken last has a lower uptime
+    -- and press counts, which would read as a restart and as presses.
     local alone = not self.reading
     self.reads = self.reads + 1
     local generation, reads, reports = self.generation, self.reads, self.reports
@@ -1116,19 +1108,12 @@ function Gen1Connection:report(params)
   if next(patches) then
     self.reports = self.reports + 1
   end
-  local keys = {}
-  for key in pairs(patches) do
-    keys[#keys + 1] = key
-  end
+  local keys = TableKeys(patches)
   table.sort(keys)
   for _, key in ipairs(keys) do
     local entry = patched(self.status[key], patches[key])
     self.status[key] = entry
-    local kept = self.patched[key] or {}
-    for k, v in pairs(patches[key]) do
-      kept[k] = v
-    end
-    self.patched[key] = kept
+    self.patched[key] = TableMerge(self.patched[key], patches[key])
     if self.opts.onChange then
       self.opts.onChange(key, entry)
     end
@@ -1251,7 +1236,7 @@ function Gen1Connection:coiot(data, address)
 end
 
 --- What the device's CoIoT peer is, for the installer: multicast when it has none, as the device then multicasts.
---- @return string
+--- @return string text
 function Gen1Connection:coiotPeerText()
   local coiot = Select(self.settings, "coiot") or {}
   if coiot.enabled == false then
@@ -1389,10 +1374,14 @@ local function watched(name)
     or name:match("^roller_") ~= nil
 end
 
---- An action's URLs as { url, int } records. Newer firmware lists each URL as an object with its own time window,
---- int, as "hhmm-hhmm"; older firmware lists plain strings.
---- @param urls table
---- @return table[] records
+--- @class ShellyUrlRecord One URL of an action.
+--- @field url string "" for an empty slot.
+--- @field int string|nil Its time window, as "hhmm-hhmm".
+
+--- An action's URLs as records. Newer firmware lists each URL as an object with its own time window; older firmware
+--- lists plain strings.
+--- @param urls any[]
+--- @return ShellyUrlRecord[] records
 local function urlRecords(urls)
   local out = {}
   for _, u in ipairs(urls) do
@@ -1424,12 +1413,12 @@ end
 --- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
 --- A URL that carries the driver's key is the driver's, from an older address or port, and one a removed Shelly driver
 --- left gives way to it; any other is someone else's, and stays as it is. Each URL keeps its time window.
---- @param shared boolean Whether another driver in the project is set up for the device, so no URL counts as left.
---- @param urls table[] The action's URLs as { url, int } records.
+--- @param urls ShellyUrlRecord[] The action's URLs.
 --- @param url string The driver's URL now.
 --- @param key string The driver's key.
 --- @param fill boolean Whether an empty action gets the driver's URL.
---- @return table[]|nil urls The action's new URLs as records, or nil to leave it.
+--- @param shared boolean Whether another driver in the project is set up for the device, so no URL counts as left.
+--- @return ShellyUrlRecord[]|nil urls The action's new URLs, or nil to leave it.
 --- @return boolean ours Whether it has a URL of the driver's now.
 --- @return boolean taken Whether it calls the other driver.
 local function actionUrls(urls, url, key, fill, shared)
@@ -1458,9 +1447,14 @@ end
 --- @class ShellyGen1ActionSet One action's URLs to set on the device.
 --- @field name string The action's name.
 --- @field index integer The action's index, as a channel's.
---- @field urls table[] The URLs the action gets.
+--- @field urls ShellyUrlRecord[] The URLs the action gets.
 --- @field own string The driver's URL among them.
 --- @field ours boolean Whether the action has an older URL of the driver's until then.
+
+--- @class ShellyActionsResult How setting the actions went.
+--- @field set integer How many were set.
+--- @field problem string|nil Why an action may still lack the driver's URL as it is now. Firmware without action URLs
+---   has none, nor has an empty action the device refuses to set.
 
 --- Whether a set's answer lists the driver's URL in the action. An answer without the actions is taken at its word.
 --- @param answer any The set's answer.
@@ -1499,9 +1493,7 @@ end
 --- @private
 --- Set the actions, after any run under way: the port may change between two, and the older one could write its last.
 --- @param fill? boolean
---- @return Deferred result Resolves with { set: integer, problem: string|nil }, the problem being why an action may
----   still lack the driver's URL as it is now. Firmware without action URLs has none, nor has an empty action the
----   device refuses to set.
+--- @return Deferred<ShellyActionsResult, nil> result
 function Gen1Connection:_setActions(fill)
   local generation = self.generation
   local function run()
@@ -1517,7 +1509,7 @@ end
 
 --- @private
 --- @param fill? boolean
---- @return Deferred result As _setActions.
+--- @return Deferred<ShellyActionsResult, nil> result
 function Gen1Connection:_runActions(fill)
   local url = self.connected and self.opts.actionUrl and self.opts.actionUrl(self.shelly.mac) or nil
   if not url then

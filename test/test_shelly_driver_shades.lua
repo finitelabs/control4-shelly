@@ -11,14 +11,8 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
-
--- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
-local udpOpened = 0
-require("shelly.discovery").openUdp = function()
-  udpOpened = udpOpened + 1
-  return nil
-end
 
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
@@ -50,13 +44,6 @@ function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
 local function socket()
   return sockets[#sockets]
 end
@@ -90,26 +77,35 @@ local function lastTo(id)
   end
 end
 
-local bindings = require("lib.bindings")
-local deferred = require("deferred")
-local companions = require("lib.companions")
-
 -- Companion setups asked for, answered with `result`.
 local setups = {}
 local result = { kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} }
-function companions:setup(needs, options)
-  setups[#setups + 1] = { needs = needs, options = options }
-  return deferred.new():resolve(result)
-end
 function C4:GetDeviceDisplayName()
   return "Kitchen Shelly"
 end
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  -- No UDP, so a search for Shellys never reaches the network.
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+  require("lib.companions").setup = function(_, needs, options)
+    setups[#setups + 1] = { needs = needs, options = options }
+    return require("deferred").new():resolve(result)
+  end
 end)
+local bindings = require("lib.bindings")
+local deferred = require("deferred")
+local companions = require("lib.companions")
+
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 
 local function coverStatus(id, over)
@@ -390,18 +386,17 @@ proxied = {}
 s.closedByRemote(s)
 T.eq("each shade is told", told(lift) .. " " .. told(tilt), "UPDATE_DISCONNECT UPDATE_DISCONNECT")
 
-T.section("a change told before the first full status, after a restart")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a change told before the first full status, after a driver " .. how)
   local early = '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"aenergy":{"total":12.5}}}}'
-  ShimResetEvents()
-  ShimRestartDirector()
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.start))
   bindings = require("lib.bindings")
+  T.eq(
+    "takes its Shelly Shades' commands before the device is reached",
+    { type(RFP[lift.bindingId]), type(RFP[tilt.bindingId]) },
+    { "function", "function" }
+  )
   proxied, before = {}, #setups
   s = socket()
   s.established(s)

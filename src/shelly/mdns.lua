@@ -37,7 +37,6 @@ local MAX_RECORDS = 32
 
 --- @class MdnsService
 --- @field name string The instance name, as the device announces it.
---- @field host string|nil The host name, without .local.
 --- @field ip string The address to connect to.
 --- @field port integer The web port, 80 when the SRV record gives none.
 --- @field txt table<string, string> The TXT record's values by lowercase key, empty when none came.
@@ -60,10 +59,9 @@ end
 
 --- The question for every instance of a service.
 --- @param service string e.g. "_shelly._tcp.local".
---- @param id integer|nil The message id; a one-shot answer repeats it.
 --- @return string query The DNS message to send.
-function Mdns.query(service, id)
-  return u16(id or 0)
+function Mdns.query(service)
+  return u16(0)
     .. u16(0)
     .. u16(1)
     .. u16(0)
@@ -311,7 +309,6 @@ function Mdns.services(answers, service)
       end
       found[#found + 1] = {
         name = sender.instances[instance][1],
-        host = s and s.target.labels[1] or nil,
         ip = ip,
         port = s and s.port and s.port > 0 and s.port or 80,
         txt = sender.txt[instance] or {},

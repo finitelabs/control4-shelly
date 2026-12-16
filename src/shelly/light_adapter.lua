@@ -15,8 +15,9 @@ local LEVEL_STEPS = 100
 local Adapter = {}
 Adapter.__index = Adapter
 
+--- Create an adapter that has no facts of the light until declare() takes them.
 --- @param binding integer The connection to the Shelly driver.
---- @return ShellyLightAdapter
+--- @return ShellyLightAdapter adapter
 function Adapter:new(binding)
   return setmetatable({ binding = binding, info = nil }, self)
 end
@@ -56,7 +57,7 @@ local function colorOf(state)
   local kelvin = tonumber(state.ct)
   if kelvin and kelvin > 0 then
     local x, y = Color.kelvinToXY(kelvin)
-    return x and y and { x = x, y = y, mode = "cct", kelvin = math.floor(kelvin + 0.5) } or nil
+    return x and y and { x = x, y = y, mode = "cct", kelvin = round(kelvin) } or nil
   end
   local rgb = state.rgb
   if type(rgb) == "table" then
@@ -74,7 +75,7 @@ function Adapter:report(state)
   local brightness = tonumber(state.brightness)
   local report = { kind = "push", on = state.on == true }
   if brightness then
-    report.level = math.max(0, math.min(100, brightness)) / 100
+    report.level = InRange(brightness, 0, 100) / 100
   end
   if self.info and (self.info.color or self.info.minK) then
     report.color = colorOf(state)
@@ -84,17 +85,17 @@ end
 
 --- The fields a color goes out in, or nil where the light can't show it.
 --- @param color LightColor
---- @return table|nil
+--- @return table|nil fields
 function Adapter:colorFields(color)
   local info = self.info or {}
   if color.mode == "cct" and info.minK then
     local kelvin = color.kelvin or Color.kelvin(color.x, color.y)
-    return kelvin and { ct = math.floor(kelvin + 0.5) } or nil
+    return kelvin and { ct = round(kelvin) } or nil
   end
   if info.color then
     local r, g, b = Color.xyToRGB(color.x, color.y)
     return {
-      rgb = { math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5) },
+      rgb = { round(r * 255), round(g * 255), round(b * 255) },
     }
   end
   return nil
@@ -102,7 +103,7 @@ end
 
 --- The SET a command goes out as, or nil where it has nothing for the light.
 --- @param cmd LightCommand
---- @return ShellyLightSet|nil
+--- @return ShellyLightSet|nil body
 function Adapter:body(cmd)
   local body = { on = cmd.on }
   local sends = false
@@ -128,8 +129,8 @@ function Adapter:body(cmd)
   return body
 end
 
+--- Send a command to the Shelly driver; one that changes neither level nor color isn't sent.
 --- @param cmd LightCommand
---- @return nil
 function Adapter:send(cmd)
   local body = self:body(cmd)
   if body then

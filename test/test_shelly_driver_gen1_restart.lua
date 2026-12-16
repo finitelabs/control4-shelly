@@ -10,21 +10,11 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local deferred = require("deferred")
-
-require("shelly.discovery").openUdp = function()
-  return nil
-end
 
 -- Every HTTP request, answered by the test as the device.
 local requests = {}
-package.loaded["lib.http"] = {
-  get = function(_, url, headers)
-    local d = deferred.new()
-    requests[#requests + 1] = { url = url, headers = headers, d = d }
-    return d
-  end,
-}
 local function answer(pattern, body)
   for _, r in ipairs(requests) do
     if not r.done and r.url:find(pattern) then
@@ -64,13 +54,28 @@ function FakeSocket:delete(onComplete)
     onComplete()
   end
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
+
+local driver = S.driver("shelly", function()
+  -- Nothing answers what the driver before had asked, and its connections are gone.
+  requests, sockets = {}, {}
+  package.loaded["lib.http"] = {
+    get = function(_, url, headers)
+      local d = deferred.new()
+      requests[#requests + 1] = { url = url, headers = headers, d = d }
+      return d
+    end,
+  }
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+end)
 
 function C4:CreateServer()
   return true
@@ -124,36 +129,35 @@ local STATUS = {
   uptime = 100,
 }
 
-local bindings = require("lib.bindings")
-local persist = require("lib.persist")
--- What the driver kept before it restarted.
-persist:set("ShellyGen", 1)
-persist:set("ShellyReachedHost", "192.0.2.23")
-persist:set("ShellyMac", "02000000b003")
-persist:set("ShellyWebhookSecret", "0123456789abcdef0123456789abcdef", true)
-
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
-
-T.section("a restart with a Gen1 Shelly the driver already knows")
-T.truthy("loads and starts", ok, err)
-T.eq("no Gen2 connection is tried", #sockets, 0)
-T.truthy("Username shown from the start", visible["Username"])
+T.section("a Gen1 Shelly the driver doesn't know yet")
+T.truthy("loads and starts", T.capture(driver.start))
+T.truthy("a Gen2 connection is tried too", #sockets > 0)
+answer("/shelly$", SHELLY)
 answer("/shelly$", SHELLY)
 answer("/settings$", SETTINGS)
 answer("/status$", STATUS)
 T.eq("connected", Properties["Driver Status"], "Connected")
-T.eq("the device was read once, and not asked its generation as well", asked("/shelly$"), 1)
 
-T.section("its light keeps a Gen1 light's fades")
-local strip = bindings:getDynamicBinding("light", "rgbw:0")
-T.truthy("a Shelly Light for the color light", strip)
-local info, state = stateTo(strip and strip.bindingId)
-T.truthy("which is told where the light is", info and state and state.on)
-T.eq("with no shortest fade, as it changes at once", info and info.minFadeMs, nil)
-T.eq("and its 5 s longest fade", info and info.maxFadeMs, 5000)
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how .. " with a Gen1 Shelly the driver already knows")
+  driver.stop(how)
+  visible, proxied = {}, {}
+  T.truthy("loads again", T.capture(driver.start))
+  T.eq("no Gen2 connection is tried", #sockets, 0)
+  T.truthy("Username shown from the start", visible["Username"])
+  answer("/shelly$", SHELLY)
+  answer("/settings$", SETTINGS)
+  answer("/status$", STATUS)
+  T.eq("connected", Properties["Driver Status"], "Connected")
+  T.eq("the device was read once, and not asked its generation as well", asked("/shelly$"), 1)
+
+  T.section("its light keeps a Gen1 light's fades")
+  local strip = require("lib.bindings"):getDynamicBinding("light", "rgbw:0")
+  T.truthy("a Shelly Light for the color light", strip)
+  local info, state = stateTo(strip and strip.bindingId)
+  T.truthy("which is told where the light is", info and state and state.on)
+  T.eq("with no shortest fade, as it changes at once", info and info.minFadeMs, nil)
+  T.eq("and its 5 s longest fade", info and info.maxFadeMs, 5000)
+end
 
 T.finish()

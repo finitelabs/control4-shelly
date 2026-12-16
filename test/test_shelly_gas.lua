@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_local")
+local S = require("shelly_fixtures")
 
 local sent = {}
 function C4:SendToProxy(idBinding, command)
@@ -163,6 +164,7 @@ OBC[link.bindingId](link.bindingId, "CONTACT_SENSOR", true)
 T.eq("as a state", told(), "STATE_CLOSED")
 
 T.section("restore")
+S.freshPersist()
 local again = Gas:new()
 again:restore()
 T.eq("the connection comes back before the device is reached", again.bindingId, link.bindingId)
@@ -176,7 +178,7 @@ local function restarted(before, after)
   old:sync(CONFIG, { ["gas:0"] = before })
   told()
   firedNames()
-  ShimPersistLand()
+  S.freshPersist()
   local new = Gas:new()
   new:restore()
   new:sync(CONFIG, { ["gas:0"] = after })
@@ -215,6 +217,7 @@ do
   local old = Gas:new()
   old:restore()
   old:sync(CONFIG, { ["gas:0"] = reading("mild") })
+  S.freshPersist()
   local new = Gas:new()
   new:restore()
   told()
@@ -253,6 +256,7 @@ T.eq("and fires nothing", firedNames(), "")
 do
   -- Its old leak isn't the next sensor's, even when the driver restarts before that one's first reading.
   Gas:new():sync(CONFIG, {})
+  S.freshPersist()
   local new = Gas:new()
   new:restore()
   new:sync(CONFIG, { ["gas:0"] = reading("none") })

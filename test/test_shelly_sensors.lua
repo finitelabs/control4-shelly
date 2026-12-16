@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_local")
+local S = require("shelly_fixtures")
 
 local sent = {}
 function C4:SendToProxy(idBinding, command, params, message)
@@ -194,7 +195,7 @@ do
   flood:tellsCable()
   T.eq("it stays while the sensor says so", Variables["Flood Cable Unplugged"], "1")
 
-  ShimPersistLand()
+  S.freshPersist()
   local after = Sensors:new()
   after:restore()
   T.eq("through a restart", after.contacts["flood:0"].unplugged, true)
@@ -349,6 +350,7 @@ T.eq("the same level fires nothing", #fired, 0)
 light:changed("illuminance:0", { id = 0, illumination = "dusk" })
 T.eq("a level it doesn't know changes nothing", Variables["Illumination"], "Dark")
 T.eq("and fires nothing", #fired, 0)
+S.freshPersist()
 local relit = Sensors:new()
 relit:restore()
 relit:sync({ ["illuminance:0"] = { id = 0 } }, { ["illuminance:0"] = { id = 0, illumination = "bright" } })
@@ -486,6 +488,7 @@ Sensors:new()
     ["temperature:100"] = { id = 100, tC = 30 },
     ["presencezone:201"] = { id = 201, value = false, num_objects = 0 },
   })
+S.freshPersist()
 local early = Sensors:new()
 early:restore()
 early:changed("temperature:100", { id = 100, tC = 31 })
@@ -515,6 +518,7 @@ Sensors:new():sync(
   } }
 )
 T.truthy("a flood sensor's event is saved", eventOf("flood:0:detected"))
+S.freshPersist()
 local restarted = Sensors:new()
 restarted:restore()
 T.truthy("its contact comes back before the device is reached", restarted.contacts["flood:0"])

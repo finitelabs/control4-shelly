@@ -57,6 +57,7 @@ local function ownName(value)
   return type(value) == "string" and value:match("%S") and value or nil
 end
 
+--- Create it with no shades: restore() brings back the saved connections, and a sync matches them to the device's.
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @return ShellyShades shades
@@ -108,7 +109,7 @@ end
 
 --- What a shade's cover has, for its aspect.
 --- @param item ShellyShadeItem
---- @return ShellyShadeInfo
+--- @return ShellyShadeInfo info
 function Shades.info(item)
   local known = calibrated(item.status)
   local stopped = calibrationStopped(item.status)
@@ -138,13 +139,12 @@ end
 --- @param value any
 --- @return number|nil
 local function level(value)
-  local n = tonumber(value)
-  return n and math.max(0, math.min(100, n)) or nil
+  return InRange(tonumber(value), 0, 100)
 end
 
 --- Where a shade's cover is now, or nil before it has reported.
 --- @param item ShellyShadeItem
---- @return ShellyShadeState|nil
+--- @return ShellyShadeState|nil state
 function Shades.state(item)
   local status = item.status
   if type(status) ~= "table" or type(status.state) ~= "string" then
@@ -212,7 +212,7 @@ function Shades.callFor(item, command)
   if not target then
     return nil, nil
   end
-  target = math.floor(math.max(0, math.min(100, target)) + 0.5)
+  target = round(InRange(target, 0, 100))
   if item.aspect == "tilt" then
     return "Cover.GoToPosition", { id = id, slat_pos = target }
   elseif op == "open" then
@@ -347,7 +347,7 @@ end
 --- control on that is calibrated, since an uncalibrated cover refuses slat moves.
 --- @param config table<string, table>
 --- @param status table<string, table>|nil The device's status by component key.
---- @return { key: string, id: integer, aspect: "lift"|"tilt", name: string }[]
+--- @return { key: string, id: integer, aspect: "lift"|"tilt", name: string }[] found
 function Shades.found(config, status)
   local covers = {}
   for key, cfg in pairs(config or {}) do
@@ -437,19 +437,16 @@ function Shades:lost()
 end
 
 --- The shades' keys in one string, which changes when the device's set of shades does.
---- @return string
+--- @return string signature
 function Shades:signature()
-  local keys = {}
-  for key, _ in pairs(self.items) do
-    keys[#keys + 1] = key
-  end
+  local keys = TableKeys(self.items)
   table.sort(keys)
   return table.concat(keys, ",")
 end
 
 --- A Shelly Shade for each shade, named after this driver and the shade.
 --- @param itemName string This driver's name in the project.
---- @return CompanionNeed[]
+--- @return CompanionNeed[] needs
 function Shades:needs(itemName)
   local list = {}
   for _, item in pairs(self.items) do

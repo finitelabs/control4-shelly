@@ -7,6 +7,7 @@ require("lib.utils")
 
 local Metering = {}
 
+--- The power and energy of components that make one light or cover, added up.
 --- @param ... table|nil The components' statuses to add up.
 --- @return number|nil power Watts; nil where none of them meters.
 --- @return number|nil energy kWh.

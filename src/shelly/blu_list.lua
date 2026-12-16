@@ -27,8 +27,9 @@ BluList.ABORT_SCAN = " --  Abort Scan"
 local HOSTED_MARK = "[X] "
 local FOUND_MARK = "[  ] "
 
+--- Create the picker of a Shelly's BLU devices; it lists nothing before show().
 --- @param blu ShellyBlu
---- @return ShellyBluList
+--- @return ShellyBluList list
 function BluList:new(blu)
   return setmetatable({ blu = blu, found = {}, hosted = {} }, self)
 end

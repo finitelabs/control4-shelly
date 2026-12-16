@@ -10,9 +10,9 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
 local deferred = require("deferred")
-local Discovery = require("shelly.discovery")
 
 local sockets = {}
 local FakeSocket = {}
@@ -45,13 +45,6 @@ end
 function FakeSocket:reply(result)
   self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
 local function socket()
   return sockets[#sockets]
 end
@@ -69,10 +62,19 @@ local network = {
     tlsPort = 443,
   },
 }
-local function search()
-  return deferred.new():resolve(network)
-end
-Discovery.search = search
+
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").search = function()
+    return deferred.new():resolve(network)
+  end
+end)
 
 local lists = {}
 function C4:UpdatePropertyList(name, value)
@@ -105,24 +107,18 @@ local function sync(s, mac)
   s:reply({ wifi = { rssi = -60 } })
 end
 
-local function restart()
-  socket().closedByRemote(socket())
-  ShimResetEvents()
-  ShimRestartDirector()
-  return T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    -- The build loads the driver's modules afresh.
-    require("shelly.discovery").search = search
-    OnDriverInit()
-    ShimLateInit()
-  end)
+--- The driver ends and starts again, each way it can.
+--- @param name string
+--- @param url string What it is to connect to straight away.
+local function reconnects(name, url)
+  for _, how in ipairs(S.STOPS) do
+    driver.stop(how)
+    T.truthy("loads again after a driver " .. how, T.capture(driver.start))
+    T.eq(name, socket().url, url)
+  end
 end
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 
 T.section("picking a found device that takes only encrypted connections")
@@ -139,12 +135,8 @@ T.eq("connects over wss without trying plain", socket().url, "wss://192.0.2.32/r
 sync(socket(), "02000000A032")
 T.eq("and shows the connection is encrypted", Properties["Encrypted Connection"], "Yes")
 
-T.section("after a restart")
-do
-  local restarted, restartErr = restart()
-  T.truthy("loads again", restarted, restartErr)
-  T.eq("connects over wss straight away", socket().url, "wss://192.0.2.32/rpc")
-end
+T.section("after an update or a restart")
+reconnects("connects over wss straight away", "wss://192.0.2.32/rpc")
 
 T.section("a typed address")
 UpdateProperty("IP Address", "192.0.2.30")
@@ -163,11 +155,7 @@ T.eq("then over wss", socket().url, "wss://192.0.2.31/rpc")
 sync(socket())
 T.eq("connects", Properties["Driver Status"], "Connected")
 T.eq("encrypted", Properties["Encrypted Connection"], "Yes")
-do
-  local restarted, restartErr = restart()
-  T.truthy("loads again", restarted, restartErr)
-  T.eq("and after a restart connects over wss straight away", socket().url, "wss://192.0.2.31/rpc")
-end
+reconnects("and the next driver connects over wss straight away", "wss://192.0.2.31/rpc")
 
 T.section("a redirect from another device, then following the driver's")
 UpdateProperty("IP Address", "192.0.2.40")
@@ -199,11 +187,7 @@ socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://19
 socket().closedByRemote(socket())
 sync(socket(), "02000000B060")
 T.eq("the driver keeps its address", Properties["IP Address"], "192.0.2.60")
-do
-  local restarted, restartErr = restart()
-  T.truthy("loads again", restarted, restartErr)
-  T.eq("and after a restart still tries plain: the other unit's port wasn't kept", socket().url, "ws://192.0.2.60/rpc")
-end
+reconnects("and the next driver still tries plain: the other unit's port wasn't kept", "ws://192.0.2.60/rpc")
 
 T.section("following a device known to take encrypted connections to one that takes plain")
 UpdateProperty("IP Address", "192.0.2.50")
@@ -236,11 +220,7 @@ T.eq("then plain once", socket().url, "ws://192.0.2.70/rpc")
 sync(socket(), "02000000A070")
 T.eq("which connects", Properties["Driver Status"], "Connected")
 T.eq("unencrypted", Properties["Encrypted Connection"], "No")
-do
-  local restarted, restartErr = restart()
-  T.truthy("loads again", restarted, restartErr)
-  T.eq("and after a restart connects plain: the port was forgotten", socket().url, "ws://192.0.2.70/rpc")
-end
+reconnects("and the next driver connects plain: the port was forgotten", "ws://192.0.2.70/rpc")
 
 T.section("Encrypted Connection once not connected")
 UpdateProperty("IP Address", "192.0.2.80")

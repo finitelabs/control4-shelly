@@ -8,6 +8,7 @@
 local T = require("testlib")
 
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 -- Tests for drivers/shelly/driver.lua with a battery Shelly: Sleeping instead
 -- of retrying, webhooks set while it is awake and queued while it sleeps, and
@@ -17,10 +18,6 @@ do
   T.section("an H&T Gen3 loads, not yet known to sleep")
   local F = require("c4_fixtures")
   local JSON = require("JSON")
-
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
 
   local sockets = {}
   local FakeSocket = {}
@@ -53,13 +50,6 @@ do
   function FakeSocket:reply(result)
     self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-      sockets[#sockets + 1] = s
-      return s
-    end,
-  }
   local function socket()
     return sockets[#sockets]
   end
@@ -99,6 +89,21 @@ do
   function C4:SetPropertyAttribs(name, attrib)
     hidden[name] = attrib
   end
+
+  local driver = S.driver("shelly", function()
+    -- The controller closes what the driver before had open.
+    listening = {}
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+        sockets[#sockets + 1] = s
+        return s
+      end,
+    }
+    require("shelly.discovery").openUdp = function()
+      return nil
+    end
+  end)
 
   local root = F.repoRoot()
   local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -186,11 +191,7 @@ do
     return sent[handle] and sent[handle]:match("^HTTP/1.1 (%d+)")
   end
 
-  local ok, err = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+  local ok, err = T.capture(driver.start)
   T.truthy("loads and starts", ok, err)
   T.eq("the port is hidden for a device not known to sleep", hidden["Webhook Port"], 1)
   T.eq("no listener yet", #servers, 0)
@@ -364,33 +365,21 @@ do
   T.falsy("then closes the old port", listening[41600])
   T.truthy("and keeps the new", listening[41000])
 
-  T.section("after a restart")
-  do
-    s.closedByRemote(s)
-    ShimResetEvents()
-    ShimRestartDirector()
-    listening = {}
+  for _, how in ipairs(S.STOPS) do
+    T.section("after a driver " .. how)
+    driver.stop(how)
     local before = #servers
-    local restarted, restartErr = T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-    end)
-    T.truthy("loads again", restarted, restartErr)
+    T.truthy("loads again", T.capture(driver.init))
     T.eq("listens before the device is reached", servers[before + 1], 41000)
     T.eq("still answers a webhook", webhook("c=temperature:0&e=change&tC=17"), "200")
     T.eq("whose reading reaches its variable before the device is reached", Variables["Temperature C"], "17")
   end
 
-  T.section("after a restart that finds its port still held a moment")
+  T.section("after an update that finds its port still held a moment")
   do
-    ShimRestartDirector()
-    listening = {}
+    driver.stop("update")
     taken[41000] = true
-    local restarted, restartErr = T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-    end)
-    T.truthy("loads again", restarted, restartErr)
+    T.truthy("loads again", T.capture(driver.init))
     T.truthy("listens on the next port meanwhile", listening[41001])
     T.falsy("not yet on its own", listening[41000])
     ShimFireTimers("ShellyWebhookPortRetry")
@@ -402,19 +391,14 @@ do
     T.eq("and is the driver's again, so the device's webhooks needn't move", Properties["Webhook Port"], "41000")
   end
 
-  T.section("a restart while the webhooks were partly moved to the port used meanwhile")
+  T.section("an update while the webhooks were partly moved to the port used meanwhile")
   do
-    local function restart()
-      ShimRestartDirector()
-      listening = {}
-      local restarted, restartErr = T.capture(function()
-        F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-        OnDriverInit()
-      end)
-      T.truthy("loads again", restarted, restartErr)
+    local function update()
+      driver.stop("update")
+      T.truthy("loads again", T.capture(driver.init))
     end
     taken[41000] = true
-    restart()
+    update()
     ShimLateInit()
     T.truthy("listens on the next port while its own is held", listening[41001])
     s = sync()
@@ -436,8 +420,8 @@ do
     s.closedByRemote(s)
 
     taken[41000] = nil
-    restart()
-    T.truthy("after a restart, listens on its own port, which the other webhook calls", listening[41000])
+    update()
+    T.truthy("after an update, listens on its own port, which the other webhook calls", listening[41000])
     T.eq("answering it", webhook("c=temperature:0&e=change&tC=19", nil, 41000), "200")
     T.eq("and still answers the webhook already moved", webhook("c=temperature:0&e=change&tC=20", nil, 41001), "200")
 
@@ -454,8 +438,8 @@ do
     movedHook.urls = urlsBefore
     T.falsy("then closes the port used meanwhile", listening[41001])
     s.closedByRemote(s)
-    restart()
-    T.truthy("and a later restart listens on its own port alone", listening[41000] and not listening[41001])
+    update()
+    T.truthy("and a later update listens on its own port alone", listening[41000] and not listening[41001])
   end
 
   T.section("a port another service holds")
@@ -594,10 +578,6 @@ do
   local F = require("c4_fixtures")
   local JSON = require("JSON")
 
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
-
   local sockets = {}
   local FakeSocket = {}
   FakeSocket.__index = FakeSocket
@@ -629,13 +609,6 @@ do
   function FakeSocket:reply(result)
     self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      local s = setmetatable({ url = url, sent = {} }, FakeSocket)
-      sockets[#sockets + 1] = s
-      return s
-    end,
-  }
   local function socket()
     return sockets[#sockets]
   end
@@ -671,6 +644,27 @@ do
   function C4:SendToProxy(idBinding, command)
     proxied[#proxied + 1] = { id = idBinding, command = command }
   end
+
+  -- Answers the driver's HTTP requests, where a case has any.
+  local httpGet
+
+  local driver = S.driver("shelly", function()
+    -- The controller closes what the driver before had open.
+    listening = {}
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        local s = setmetatable({ url = url, sent = {} }, FakeSocket)
+        sockets[#sockets + 1] = s
+        return s
+      end,
+    }
+    require("shelly.discovery").openUdp = function()
+      return nil
+    end
+    if httpGet then
+      require("lib.http").get = httpGet
+    end
+  end)
 
   local root = F.repoRoot()
   local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -762,66 +756,53 @@ do
     return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
   end
 
-  local function restart()
-    socket().closedByRemote(socket())
-    ShimResetEvents()
-    ShimRestartDirector()
-    listening = {}
-    return T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-    end)
-  end
-
   local function eventId(name)
     return Select(require("lib.events"):getEvents(), "sensor", name, "eventId")
   end
 
-  local ok, err = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+  local ok, err = T.capture(driver.start)
   T.truthy("loads and starts", ok, err)
   T.eq("sets a webhook for each event it lists", wake(), "ListSupported,List,Create flood.alarm,Create flood.alarm_off")
   T.eq("and shows no cable for one that can't say", Variables["Flood Cable Unplugged"], nil)
 
-  T.section("a flood after a restart, dry before it")
-  do
-    local restarted, restartErr = restart()
-    T.truthy("loads again", restarted, restartErr)
-    local flood = require("lib.bindings"):getDynamicBinding("sensor", "flood:0")
-    local before = #fired
-    T.eq("answers the alarm before the driver has declared its events", webhook("c=flood:0&e=alarm"), "200")
-    T.eq("opens the contact at once", proxied[#proxied].id == flood.bindingId and proxied[#proxied].command, "OPENED")
-    T.eq("and shows it", Variables["Flood Detected"], "1")
-    ShimLateInit()
-    T.eq("fires Flood Detected once they are declared", fired[before + 1], eventId("flood:0:detected"))
-    T.eq("once", #fired, before + 1)
-    STATUS["flood:0"].alarm = true
-    wake()
-    T.eq("and not again at the wake that still reads it", table.concat(fired, ",", before + 2), "1")
-    STATUS["flood:0"].alarm = false
-  end
+  for _, how in ipairs(S.STOPS) do
+    T.section("a flood after a driver " .. how .. ", dry before it")
+    do
+      driver.stop(how)
+      T.truthy("loads again", T.capture(driver.init))
+      local flood = require("lib.bindings"):getDynamicBinding("sensor", "flood:0")
+      local before = #fired
+      T.eq("answers the alarm before the driver has declared its events", webhook("c=flood:0&e=alarm"), "200")
+      T.eq("opens the contact at once", proxied[#proxied].id == flood.bindingId and proxied[#proxied].command, "OPENED")
+      T.eq("and shows it", Variables["Flood Detected"], "1")
+      ShimLateInit()
+      T.eq("fires Flood Detected once they are declared", fired[before + 1], eventId("flood:0:detected"))
+      T.eq("once", #fired, before + 1)
+      STATUS["flood:0"].alarm = true
+      wake()
+      T.eq("and not again at the wake that still reads it", table.concat(fired, ",", before + 2), "1")
+      STATUS["flood:0"].alarm = false
+    end
 
-  T.section("cleared after another restart, wet before it")
-  do
-    local restarted, restartErr = restart()
-    T.truthy("loads again", restarted, restartErr)
-    local before = #fired
-    T.eq("answers the alarm off", webhook("c=flood:0&e=alarm_off"), "200")
-    webhook("c=flood:0&e=alarm")
-    webhook("c=flood:0&e=alarm_off")
-    ShimLateInit()
-    local cleared, detected = eventId("flood:0:cleared"), eventId("flood:0:detected")
-    T.eq(
-      "fires each change it heard, in order",
-      table.concat(fired, ",", before + 1),
-      table.concat({ cleared, detected, cleared }, ",")
-    )
-    webhook("c=flood:0&e=alarm")
-    T.eq("and one after that at once", fired[#fired], detected)
-    webhook("c=flood:0&e=alarm_off")
+    T.section("cleared after another driver " .. how .. ", wet before it")
+    do
+      driver.stop(how)
+      T.truthy("loads again", T.capture(driver.init))
+      local before = #fired
+      T.eq("answers the alarm off", webhook("c=flood:0&e=alarm_off"), "200")
+      webhook("c=flood:0&e=alarm")
+      webhook("c=flood:0&e=alarm_off")
+      ShimLateInit()
+      local cleared, detected = eventId("flood:0:cleared"), eventId("flood:0:detected")
+      T.eq(
+        "fires each change it heard, in order",
+        table.concat(fired, ",", before + 1),
+        table.concat({ cleared, detected, cleared }, ",")
+      )
+      webhook("c=flood:0&e=alarm")
+      T.eq("and one after that at once", fired[#fired], detected)
+      webhook("c=flood:0&e=alarm_off")
+    end
   end
 
   T.section("a flood sensor with a cable")
@@ -884,12 +865,11 @@ do
 
   T.section("a Gen1 Shelly at its address while it sleeps")
   do
-    local http, persist = require("lib.http"), require("lib.persist")
-    local get, asked = http.get, {}
+    local asked = {}
     function C4:UpdateProperty(name, value)
       Properties[name] = value
     end
-    function http.get(_, url)
+    httpGet = function(_, url)
       local d = require("deferred").new()
       asked[#asked + 1] = { url = url, d = d }
       return d
@@ -935,9 +915,9 @@ do
         },
       }) do
         local name = string.format("%s over %s: ", back[1], url:match("^%a+"))
-        restart()
-        persist:set("ShellyTlsPort", port or nil)
-        ShimLateInit()
+        require("lib.persist"):set("ShellyTlsPort", port or nil)
+        driver.stop("restart")
+        T.truthy(name .. "loads again", T.capture(driver.start))
         answer(true)
         T.eq(
           name .. "the Gen1 Shelly is named",
@@ -952,7 +932,6 @@ do
         T.eq(name .. "and read while it is awake", Properties["Driver Status"], "Connected")
       end
     end
-    http.get = get
   end
 end
 

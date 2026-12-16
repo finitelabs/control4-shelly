@@ -256,7 +256,7 @@
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>For a Shelly that can run Zigbee. While it does, it hosts no BLU devices.</description>
+        <description>Whether the Shelly runs Zigbee; while it does, it hosts no BLU devices.</description>
       </property>
       <property>
         <name>CoIoT Peer</name>
@@ -286,7 +286,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts above which output 1 counts as in use; 0 uses the Idle level.</description>
+        <description>Watts above which output 1 counts as in use; 0 uses 'Output 1 Idle Level'.</description>
       </property>
       <property>
         <name>Output 1 Idle Level</name>
@@ -294,7 +294,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts below which output 1 counts as idle; 0 uses the In Use level.</description>
+        <description>Watts below which output 1 counts as idle; 0 uses 'Output 1 In Use Level'.</description>
       </property>
       <property>
         <name>Output 2 In Use Level</name>
@@ -302,7 +302,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts above which output 2 counts as in use; 0 uses the Idle level.</description>
+        <description>Watts above which output 2 counts as in use; 0 uses 'Output 2 Idle Level'.</description>
       </property>
       <property>
         <name>Output 2 Idle Level</name>
@@ -310,7 +310,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts below which output 2 counts as idle; 0 uses the In Use level.</description>
+        <description>Watts below which output 2 counts as idle; 0 uses 'Output 2 In Use Level'.</description>
       </property>
       <property>
         <name>Output 3 In Use Level</name>
@@ -318,7 +318,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts above which output 3 counts as in use; 0 uses the Idle level.</description>
+        <description>Watts above which output 3 counts as in use; 0 uses 'Output 3 Idle Level'.</description>
       </property>
       <property>
         <name>Output 3 Idle Level</name>
@@ -326,7 +326,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts below which output 3 counts as idle; 0 uses the In Use level.</description>
+        <description>Watts below which output 3 counts as idle; 0 uses 'Output 3 In Use Level'.</description>
       </property>
       <property>
         <name>Output 4 In Use Level</name>
@@ -334,7 +334,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts above which output 4 counts as in use; 0 uses the Idle level.</description>
+        <description>Watts above which output 4 counts as in use; 0 uses 'Output 4 Idle Level'.</description>
       </property>
       <property>
         <name>Output 4 Idle Level</name>
@@ -342,7 +342,7 @@
         <minimum>0</minimum>
         <maximum>4000</maximum>
         <default>0</default>
-        <description>Watts below which output 4 counts as idle; 0 uses the In Use level.</description>
+        <description>Watts below which output 4 counts as idle; 0 uses 'Output 4 In Use Level'.</description>
       </property>
     </properties>
     <actions>

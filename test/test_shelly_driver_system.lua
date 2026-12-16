@@ -6,6 +6,8 @@
 --   ./test/run_test.sh test_shelly_driver_system.lua
 
 local T = require("testlib")
+local freshController = require("fresh_controller")
+local S = require("shelly_fixtures")
 
 require("c4_local")
 
@@ -550,7 +552,7 @@ end
 -- going switch, cover, switch, and an input's type going button, switch, button. Each connection that comes back
 -- keeps its id and the links made to it in Composer.
 do
-  require("fresh_controller")()
+  freshController()
   T.section("a 2PM Gen4 for the configuration changes loads")
   local F = require("c4_fixtures")
   local JSON = require("JSON")
@@ -716,6 +718,8 @@ do
   changeTo(switchMode)
   T.eq("the button link is gone", idOf("button", "input:0"), nil)
   T.truthy("a contact takes its place", idOf("contact", "input:0"))
+  -- What is kept of the link is in storage, so a restart before it comes back doesn't lose it.
+  S.freshPersist()
   switchMode["input:0"].type = "button"
   changeTo(switchMode)
   T.eq("the button link keeps its id", idOf("button", "input:0"), link)

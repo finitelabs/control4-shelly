@@ -14,7 +14,7 @@
 local log = require("lib.logging")
 local constants = require("constants")
 local events = require("lib.events")
-local programming = require("shelly.programming")
+local Programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -128,6 +128,7 @@ end
 --- The group the levels show under, hidden while none shows.
 Power.LABEL = "Power"
 
+--- The names of an output's two level properties in Composer.
 --- @param n integer
 --- @return string inUse
 --- @return string idle
@@ -165,6 +166,7 @@ local function levels(n)
   return inUse, idle
 end
 
+--- Create it with no meters; a sync finds the outputs that meter.
 --- @param ready (fun(): boolean)|nil Whether the driver has finished starting; events fire only once it has.
 --- @return ShellyPower power
 function Power:new(ready)
@@ -293,7 +295,7 @@ function Power:sync(config, status)
   for key, _ in pairs(Select(events:getEvents(), Power.EVENTS_NAMESPACE) or {}) do
     local component = key:match("^(.+):[a-z_]+$")
     if not live[component] then
-      programming.dropEvent(Power.EVENTS_NAMESPACE, key)
+      Programming.dropEvent(Power.EVENTS_NAMESPACE, key)
     end
   end
   local any = false

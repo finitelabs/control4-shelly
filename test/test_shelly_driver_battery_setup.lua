@@ -126,9 +126,11 @@ for _, case in ipairs({
   net.run(60)
   T.eq("asleep again", Properties["Driver Status"], "Sleeping")
   T.eq("and no longer asked", asks(net), false)
-  net.restart()
-  net.run(20)
-  T.eq("nor after a restart", asks(net), false)
+  for _, how in ipairs(S.STOPS) do
+    net.restart(how)
+    net.run(20)
+    T.eq("nor after a driver " .. how, asks(net), false)
+  end
 
   T.section("a later wake that ends before a new port is set")
   net.pick("Webhook Port", "41500")
@@ -169,13 +171,13 @@ do
   net.stop()
 end
 
-T.section("a first wake cut short, then a driver restart")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a first wake cut short, then a driver " .. how)
   local a = S.ht(IP, MAC, 20)
   local net = S.start({ a }, { ip = IP })
   a.sleepsAt = "^Webhook%.List$"
   net.wake(a, 5)
-  net.restart()
+  net.restart(how)
   net.run(60)
   net.wake(a, 4)
   T.eq("the next wake is caught", calls(a), 1)

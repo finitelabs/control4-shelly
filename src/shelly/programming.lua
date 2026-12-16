@@ -12,7 +12,7 @@ local Programming = {}
 --- Whether programming may hang off an event. Only an answer that shows none (no items, or a root with no lines)
 --- reads as unused; any other is kept.
 --- @param eventId integer
---- @return boolean
+--- @return boolean used
 function Programming.uses(eventId)
   local ok, answer = pcall(C4.GetCodeItems, C4, C4:GetDeviceID(), eventId)
   local items = ok and type(answer) == "table" and answer.codeitems

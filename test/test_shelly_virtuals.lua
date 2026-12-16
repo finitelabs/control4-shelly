@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_local")
+local S = require("shelly_fixtures")
 local deferred = require("deferred")
 
 local fired = {}
@@ -215,6 +216,7 @@ T.eq("a button gone loses its events", eventOf("button:203:single"), nil)
 T.eq("and leaves the command's list", #virtuals:buttonNames(), 0)
 
 T.section("after a restart")
+S.freshPersist()
 local again = Virtuals:new(call)
 again:sync({})
 T.eq("a saved variable no component gives goes", Variables["Virtual Front gate"], nil)
@@ -223,6 +225,7 @@ T.eq("and a saved event", eventOf("boolean:200:changed"), nil)
 T.section("a saved variable written before the device answers")
 do
   values:update("Virtual Heater", true, "BOOL", true)
+  S.freshPersist()
   local v = Virtuals:new(call)
   v:restore()
   calls = {}
@@ -282,6 +285,7 @@ do
   v:sync(both)
   local plain, suffixed = values:getValue("Virtual Fan").id, values:getValue("Virtual Fan 360").id
   fired = {}
+  S.freshPersist()
   v = Virtuals:new(call)
   v:restore()
   v:sync(both)
@@ -302,6 +306,7 @@ do
 
   v:sync({ both[1] })
   T.eq("a name whose holder is gone is free", Variables["Virtual Fan"], "0")
+  S.freshPersist()
   v = Virtuals:new(call)
   v:restore()
   v:sync(both)

@@ -14,7 +14,6 @@
 require("lib.utils")
 require("drivers-common-public.global.timer")
 
-local deferred = require("deferred")
 local log = require("lib.logging")
 --#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
@@ -48,6 +47,15 @@ local REACHED_PERSIST_KEY = "ShellyReachedHost"
 --- @field firstUntil number|nil When asking fast for first contact ends, in ms; nil once the device was reached.
 --- @field reached boolean Whether the driver has reached the device at this address.
 --- @field lastStatus string|nil The last status of the connection in use.
+--- @field opts table The connections, callbacks and settings the link was created with.
+--- @field probe fun(host: string, timeout: number): Deferred Asks the device its generation, with its /shelly.
+--- @field probeDelay integer Seconds before it is next asked, once the fast asking is over.
+--- @field probing integer Counts the times it was asked, so an answer to an earlier one is ignored.
+--- @field failures integer Failed connects in a row of the connection in use.
+--- @field _host string The address last configured, or "" for none.
+--- @field _password string The device password, or "" for none.
+--- @field _username string A Gen1 device's login name, or "" for the default.
+--- @field _tlsPort integer|nil The port of a Gen2+ unit that takes only encrypted connections.
 local Link = {}
 
 Link.STATUS = STATUS
@@ -67,7 +75,7 @@ end
 
 --- accepts gets a /shelly answer and says whether the device is the driver's; it stops the link to one that isn't.
 --- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(shelly: table): boolean, calls?: fun(): boolean, onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
---- @return ShellyLink
+--- @return ShellyLink link
 function Link:new(opts)
   local instance = {
     gen2 = opts.gen2,
@@ -360,7 +368,8 @@ function methods:refresh()
   self.active:refresh()
 end
 
---- @return boolean
+--- Whether the connection in use, of either generation, is connected.
+--- @return boolean connected
 function methods:isConnected()
   return self.active:isConnected()
 end
@@ -370,9 +379,6 @@ end
 --- @param params? table The method's params.
 --- @return Deferred result Resolves with the result, rejects with an RpcError; code -1 while there is no connection.
 function methods:call(method, params)
-  if not self.active then
-    return deferred.new():reject({ code = -1, message = "not connected" })
-  end
   return self.active:call(method, params)
 end
 

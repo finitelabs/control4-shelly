@@ -41,6 +41,8 @@ require("lib.utils")
 --- @field reading boolean|nil Whether the method list is being asked for.
 --- @field replace fun(key: string, status: table) Replaces a component's whole status.
 --- @field fades boolean Whether the device's lights take a fade time.
+--- @field minFadeMs integer The shortest fade the device takes; 0 when it changes at once.
+--- @field maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
 --- @field generation integer Counts lost connections, so an answer from an older one is dropped.
 local Lights = {}
 Lights.__index = Lights
@@ -145,6 +147,7 @@ end
 --- The shortest fade a Gen2 or later light takes; it refuses a shorter one, 0 included.
 Lights.MIN_FADE_MS = 500
 
+--- Create it with no lights: restore() brings back the saved connections, and a sync matches them to the device's.
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @param replace? fun(key: string, status: table) Replaces a component's whole status, as a full status report
@@ -210,12 +213,13 @@ function Lights.calibration(item, methods)
   return true, not (uncalibrated or calibrating), calibrating
 end
 
+--- What a light is and can do, as its Shelly Light is told.
 --- @param item ShellyLightItem
 --- @param maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
 --- @param minFadeMs integer The shortest fade the device takes; 0 when it changes at once.
 --- @param methods table<string, boolean>|nil The device's RPC methods, once read.
 --- @param fades boolean Whether the device takes a fade time.
---- @return ShellyLightInfo
+--- @return ShellyLightInfo info
 function Lights.info(item, maxFadeMs, minFadeMs, methods, fades)
   local minK, maxK = whiteRange(item)
   local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
@@ -241,14 +245,7 @@ local function settled(status)
   if type(target) ~= "table" then
     return status
   end
-  local out = {}
-  for k, v in pairs(status) do
-    out[k] = v
-  end
-  for k, v in pairs(target) do
-    out[k] = v
-  end
-  return out
+  return TableMerge(status, target)
 end
 
 --- @param status table
@@ -264,7 +261,7 @@ local function rgbOf(status)
     if not c then
       return nil
     end
-    out[i] = math.max(0, math.min(255, math.floor(c + 0.5)))
+    out[i] = InRange(round(c), 0, 255)
   end
   return out
 end
@@ -294,7 +291,7 @@ end
 
 --- Where a light is now, or nil before its components have reported.
 --- @param item ShellyLightItem
---- @return ShellyLightState|nil
+--- @return ShellyLightState|nil state
 function Lights.state(item)
   local colorKey, whiteKey, mainKey = partsOf(item)
   if mainKey then
@@ -372,7 +369,7 @@ end
 --- @param brightness number|nil
 --- @return integer|nil
 local function levelOf(brightness)
-  return brightness and math.max(1, math.min(100, math.floor(brightness + 0.5))) or nil
+  return brightness and InRange(round(brightness), 1, 100) or nil
 end
 
 --- The level the other part of a joined light shows, for the part about to be lit: where its status says it will
@@ -551,14 +548,14 @@ end
 --- The calls that put a light where a SET asks.
 --- @param item ShellyLightItem
 --- @param set ShellyLightSet
---- @return { method: string, params: table }[]
+--- @return { method: string, params: table }[] calls
 function Lights:calls(item, set)
   local on = set.on == true
   local rgb = validRgb(set.rgb)
   local ct = tointeger(set.ct)
   local minK, maxK = whiteRange(item)
   if ct and minK and maxK then
-    ct = math.max(minK, math.min(maxK, ct))
+    ct = InRange(ct, minK, maxK)
   end
   local colorKey, whiteKey, mainKey = partsOf(item)
   local out = {}
@@ -606,9 +603,7 @@ function Lights:calls(item, set)
   local lit, other, otherKind = white and whiteKey or colorKey, white and colorKey or whiteKey, white and "rgb" or "cct"
   local level
   if on then
-    -- The level the light is going to, wherever it is known best: the SET's, the one still fading on the part being
-    -- lit, the one still fading on the part going dark, and, for a part that is dark, the level the light shows on
-    -- the other part and not the one the dark part last had.
+    -- A dark part is lit at the level the light shows on its other part, not at the one the dark part last had.
     level = levelOf(set.brightness)
       or running(item, lit, "brightness", on)
       or running(item, other, "brightness", on)
@@ -793,7 +788,7 @@ local function keyKind(key)
 end
 
 --- The lights' components whose own buttons drive them on the device: an input mode other than detached.
---- @return { key: string, mode: string }[]
+--- @return { key: string, mode: string }[] attached
 function Lights:attached()
   local list = {}
   for part, item in pairs(self.parts) do
@@ -809,7 +804,7 @@ function Lights:attached()
 end
 
 --- The components the driver detached that are still detached, with the input mode each had before.
---- @return { key: string, mode: string }[]
+--- @return { key: string, mode: string }[] detached
 function Lights:detachedByDriver()
   local list = {}
   for part, mode in pairs(persist:get(INPUT_MODES_PERSIST_KEY) or {}) do
@@ -883,7 +878,7 @@ end
 
 --- The lights a device's components make, numbered from 1 in kind order.
 --- @param config table<string, table>
---- @return { key: string, kind: ShellyLightKind, id: integer, name: string|nil }[]
+--- @return { key: string, kind: ShellyLightKind, id: integer, name: string|nil }[] found
 function Lights.found(config)
   local list = {}
   local seen = {}
@@ -1006,19 +1001,16 @@ function Lights:lost()
 end
 
 --- The lights' keys in one string, which changes when the device's set of lights does.
---- @return string
+--- @return string signature
 function Lights:signature()
-  local keys = {}
-  for key, _ in pairs(self.items) do
-    keys[#keys + 1] = key
-  end
+  local keys = TableKeys(self.items)
   table.sort(keys)
   return table.concat(keys, ",")
 end
 
 --- A Shelly Light for each light, named after this driver and the light.
 --- @param itemName string This driver's name in the project.
---- @return CompanionNeed[]
+--- @return CompanionNeed[] needs
 function Lights:needs(itemName)
   local list = {}
   for _, item in pairs(self.items) do

@@ -66,6 +66,12 @@
 --- @field idx integer The button's idx.
 --- @field packet integer|nil The packet id the Shelly's own event names; nil when it names none.
 
+--- @class BluKey
+--- @field addr string
+--- @field key string|nil 32 hex digits; nil to forget the key.
+--- @field keyId string|nil Which typed key it is.
+--- @field device integer The Shelly BLU that sends it.
+
 require("drivers-common-public.global.lib")
 require("lib.utils")
 
@@ -138,6 +144,7 @@ function BluProtocol.keyOf(text)
   return #key == 32 and key:match("^%x+$") or nil
 end
 
+--- Send a message to a Shelly driver or a Shelly BLU by its device id, bound to it or not.
 --- @param device integer
 --- @param command string
 --- @param body table
@@ -150,6 +157,7 @@ function BluProtocol.send(device, command, body, secret)
   end
 end
 
+--- The table a message carries, from the parameters it arrived with.
 --- @param params table|nil
 --- @return table|nil body
 function BluProtocol.read(params)
@@ -159,7 +167,7 @@ end
 
 --- The lowest-id Shelly BLU whose address is addr, or nil.
 --- @param addr string
---- @return integer|nil
+--- @return integer|nil id
 function BluProtocol.find(addr)
   local lowest
   for id in pairs(C4:GetDevicesByC4iName(BluProtocol.FILE) or {}) do

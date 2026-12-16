@@ -9,6 +9,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 local bindings = require("lib.bindings")
 local deferred = require("deferred")
@@ -346,6 +347,7 @@ T.eq(
 T.section("a restart")
 local liftId, tiltId = lift.bindingId, tilt.bindingId
 RFP[liftId], RFP[tiltId] = nil, nil
+S.freshPersist()
 shades = newShades()
 shades:restore()
 T.eq("the shades come back from the saved connections", shades:signature(), "cover:0,cover:0:tilt")

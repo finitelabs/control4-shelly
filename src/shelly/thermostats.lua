@@ -80,6 +80,7 @@ local function ownName(value)
   return type(value) == "string" and value:match("%S") and value or nil
 end
 
+--- Create it with no valves: restore() brings back the saved connections, and a sync matches them to the device's.
 --- @param call fun(method: string, params: table): Deferred Sends a call to the device.
 --- @param connected? fun(): boolean Whether the device is connected; always, when not given.
 --- @param put? fun(key: string, status: table) Puts a valve's status, as read, in the device's, so the next report,
@@ -100,7 +101,7 @@ end
 
 --- What a valve takes.
 --- @param item ShellyThermostatItem
---- @return ShellyThermostatInfo
+--- @return ShellyThermostatInfo info
 function Thermostats.info(item)
   local limits = Thermostats.LIMITS[item.kind]
   return { minC = limits.minC, maxC = limits.maxC, boostKnown = item.kind == "trv" }
@@ -122,7 +123,7 @@ end
 
 --- A valve's readings now, or nil before it has reported.
 --- @param item ShellyThermostatItem
---- @return ShellyThermostatState|nil
+--- @return ShellyThermostatState|nil state
 function Thermostats.state(item)
   local status = item.status
   if type(status) ~= "table" then
@@ -139,9 +140,8 @@ function Thermostats.state(item)
   if unheard and unheard > Thermostats.STALE_S then
     errors[#errors + 1] = "not_heard"
   end
-  -- A gateway on older firmware (1.4.99) leaves the valve's readings, and connected, out of its full status; 2.0 has
-  -- them, unset only until the valve first reports. A change alone, which can come before the full status, carries
-  -- no paired, so it is never taken for older firmware.
+  -- A gateway on older firmware (1.4.99) leaves the valve's readings, and connected, out of its full status. Only that
+  -- status has paired, so a change that comes before it is never taken for older firmware.
   local readings = status.current_C ~= nil or status.target_C ~= nil
   if item.kind == "blutrv" and status.paired ~= nil and status.connected == nil and not readings then
     errors[#errors + 1] = "gateway_firmware_too_old"
@@ -158,7 +158,7 @@ function Thermostats.state(item)
     currentC = finite(status.current_C),
     targetC = finite(status.target_C),
     valve = valve and valve >= 0 and math.min(100, valve) or nil,
-    battery = battery and math.max(0, math.min(100, battery)) or nil,
+    battery = InRange(battery, 0, 100),
     boosting = boosting,
     errors = errors,
   }
@@ -214,11 +214,11 @@ function Thermostats.trvCall(item, command)
       return nil, nil
     end
     local limits = Thermostats.LIMITS[item.kind]
-    target = math.max(limits.minC, math.min(limits.maxC, math.floor(target * 10 + 0.5) / 10))
+    target = InRange(round(target, 1), limits.minC, limits.maxC)
     return "TRV.SetTarget", { id = 0, target_C = target }
   elseif op == "boost" then
     local minutes = tonumber(command.minutes)
-    local seconds = minutes and minutes > 0 and math.floor(minutes * 60 + 0.5) or nil
+    local seconds = minutes and minutes > 0 and round(minutes * 60) or nil
     return "TRV.SetBoost", { id = 0, duration = seconds }
   elseif op == "stop_boost" then
     return "TRV.ClearBoost", { id = 0 }
@@ -461,7 +461,7 @@ end
 
 --- The valves a device has, numbered from 1 in key order.
 --- @param config table<string, table>
---- @return { key: string, name: string }[]
+--- @return { key: string, name: string }[] found
 function Thermostats.found(config)
   local valves = {}
   for key, cfg in pairs(config or {}) do
@@ -485,7 +485,7 @@ end
 
 --- The BTHome devices that are a BLU TRV's own, which the gateway shows beside its blutrv component.
 --- @param config table<string, table>|nil
---- @return table<string, boolean>
+--- @return table<string, boolean> devices
 function Thermostats.trvDevices(config)
   local out = {}
   for key, cfg in pairs(type(config) == "table" and config or {}) do
@@ -593,19 +593,16 @@ function Thermostats:lost()
 end
 
 --- The thermostats' keys in one string, which changes when the device's set of valves does.
---- @return string
+--- @return string signature
 function Thermostats:signature()
-  local keys = {}
-  for key, _ in pairs(self.items) do
-    keys[#keys + 1] = key
-  end
+  local keys = TableKeys(self.items)
   table.sort(keys)
   return table.concat(keys, ",")
 end
 
 --- A Shelly Thermostat for each valve, named after this driver and the valve.
 --- @param itemName string This driver's name in the project.
---- @return CompanionNeed[]
+--- @return CompanionNeed[] needs
 function Thermostats:needs(itemName)
   local list = {}
   for _, item in pairs(self.items) do

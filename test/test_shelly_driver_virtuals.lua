@@ -10,11 +10,8 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
-
-require("shelly.discovery").openUdp = function()
-  return nil
-end
 
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
@@ -65,13 +62,19 @@ function FakeSocket:since(index, method)
   end
   return out
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
+
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+end)
 
 local fired = {}
 function C4:FireEventByID(id)
@@ -93,19 +96,15 @@ Properties["IP Address"] = "192.0.2.20"
 Properties["Log Level"] = "6 - Ultra"
 Properties["Log Mode"] = "Print"
 
-local events = require("lib.events")
 local function eventId(namespace, key)
-  return Select(events:getEvents(), namespace, key, "eventId")
+  return Select(require("lib.events"):getEvents(), namespace, key, "eventId")
 end
 
 -- A virtual component's variable saved by an earlier run.
 require("lib.values"):update("Virtual Heater", true, "BOOL", true)
+driver.stop("restart")
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 
 T.section("a saved virtual variable before the device is read")
@@ -230,17 +229,11 @@ for block in xml:match("<commands>(.-)</commands>"):gmatch("<command>(.-)</comma
   T.eq(name .. " has a handler", type(EC[(name:gsub("%s+", "_"))]), "function")
 end
 
-T.section("a driver restart while the Shelly can't be reached")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how .. " while the Shelly can't be reached")
   local socketsBefore = #sockets
-  local ok, err = T.capture(function()
-    OnDriverDestroyed()
-    ShimRestartDirector()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("loads again", ok, err)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.start))
   T.eq("with no status read yet", #sockets > socketsBefore and #sockets[#sockets].sent, 0)
   T.eq(
     "Execute Action still lists muting the smoke alarm",

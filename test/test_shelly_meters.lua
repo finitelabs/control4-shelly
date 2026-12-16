@@ -9,6 +9,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 local Meters = require("shelly.meters")
 local values = require("lib.values")
@@ -140,6 +141,7 @@ T.eq("and the channels go", shown("Channel 1 Power"), nil)
 
 T.section("after a restart")
 do
+  S.freshPersist()
   local restarted = Meters:new()
   restarted:sync({}, { ["em1:0"] = em1(0, 5.0) })
   T.eq("a saved meter the device no longer has goes", shown("Meter 2 Total Power"), nil)
@@ -195,6 +197,7 @@ do
   noEnergy.aenergy = nil
   pm:changed("pm1:0", noEnergy)
   T.eq("a status with no energy keeps its variable", shown("Channel 1 Energy"), "12.5")
+  S.freshPersist()
   Meters:new():sync({}, {})
   T.eq("after a restart without it, its power goes", shown("Channel 1 Power"), nil)
   T.eq("and its energy", shown("Channel 1 Energy"), nil)
@@ -211,6 +214,7 @@ do
   T.eq("one with no reading keeps its variable", shown("Analog 1 Voltage"), "3.3")
   analog:sync({}, { ["voltmeter:100"] = { id = 100, voltage = 1 }, ["voltmeter:101"] = { id = 101, voltage = 2 } })
   T.eq("the second is 2", shown("Analog 2 Voltage"), "2")
+  S.freshPersist()
   Meters:new():sync({}, {})
   T.eq("after a restart without it, it goes", shown("Analog 2 Voltage"), nil)
 end
@@ -237,6 +241,7 @@ do
     deleted[#deleted + 1] = name
     return delete(self, name)
   end
+  S.freshPersist()
   Meters:new():sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
   T.eq("a restart with scaling set deletes nothing", #deleted, 0)
   T.eq("and shows the new value", shown("Analog 1 Value"), "34")
@@ -248,6 +253,7 @@ do
   T.eq("scaling cleared on the device, it goes", shown("Analog 1 Value"), nil)
   T.eq("and the voltage stays", shown("Analog 1 Voltage"), "3.4")
   analog:sync(scaled, { ["voltmeter:100"] = { id = 100, voltage = 3.4, xvoltage = 34 } })
+  S.freshPersist()
   Meters:new():sync({}, {})
   T.eq("after a restart without the input, it goes", shown("Analog 1 Value"), nil)
 end

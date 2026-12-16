@@ -9,6 +9,7 @@
 -- calling them. A report that names the driver's device is its own wherever it
 -- comes from, so a device that moved to a new address is followed there.
 
+require("lib.utils")
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
 
@@ -107,6 +108,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 local Battery = {}
 Battery.__index = Battery
 
+--- Create it as for a device that doesn't sleep; restore() and the first sync say whether it does.
 --- @param opts ShellyBatteryOpts
 --- @return ShellyBattery battery
 function Battery:new(opts)
@@ -182,8 +184,9 @@ function Battery:key()
   return key
 end
 
---- @return integer[] ports The ports the device's webhooks may still call until they are all set. The driver's own is
----   among them when it fell back on one.
+--- The ports the device's webhooks may still call until they are all set. The driver's own is among them when it fell
+--- back on one.
+--- @return integer[] ports
 function Battery:oldPorts()
   local ports = persist:get(OLD_PORTS_PERSIST_KEY, {})
   return type(ports) == "table" and ports or {}
@@ -299,7 +302,8 @@ function Battery:_keepOld(port)
   self:_setOldPorts(old)
 end
 
---- @return string base The listener's URL, as http://192.0.2.1:41234.
+--- What the webhooks' URLs start with, as http://192.0.2.1:41234: the port listened on, or the one wanted while none is.
+--- @return string base
 function Battery:base()
   local port = self.listener.port ~= 0 and self.listener.port or self:port()
   return string.format("http://%s:%d", tostring(self.opts.controllerAddress()), port)
@@ -575,7 +579,7 @@ function Battery:changed(key)
 end
 
 --- A setting changed on the device, such as its profile, which clears its webhooks.
---- @param event table The NotifyEvent event.
+--- @param event ShellyNotifyEvent
 function Battery:event(event)
   if self.battery and event.event == "config_changed" then
     self:_request()
@@ -758,8 +762,8 @@ end
 --- The installer set the port.
 --- @param value string
 function Battery:setPort(value)
-  local port = math.floor(tonumber(value) or 0)
-  if port < 1024 or port > 65535 then
+  local port = toport(value)
+  if not port or port < 1024 then
     if self.battery then
       UpdateProperty(PORT_PROPERTY, tostring(self:port()))
     end

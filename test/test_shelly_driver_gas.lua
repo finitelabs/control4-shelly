@@ -9,22 +9,11 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
-local JSON = require("JSON")
+local S = require("shelly_fixtures")
 local deferred = require("deferred")
-
-require("shelly.discovery").openUdp = function()
-  return nil
-end
 
 -- Every HTTP request, answered by the test as the device.
 local requests = {}
-package.loaded["lib.http"] = {
-  get = function(_, url, headers)
-    local d = deferred.new()
-    requests[#requests + 1] = { url = url, headers = headers, d = d }
-    return d
-  end,
-}
 local function answer(pattern, body, code)
   for _, r in ipairs(requests) do
     if not r.done and r.url:find(pattern) then
@@ -67,13 +56,28 @@ function FakeSocket:delete(onComplete)
     onComplete()
   end
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
+
+local driver = S.driver("shelly", function()
+  -- Nothing answers what the driver before had asked.
+  requests = {}
+  package.loaded["lib.http"] = {
+    get = function(_, url, headers)
+      local d = deferred.new()
+      requests[#requests + 1] = { url = url, headers = headers, d = d }
+      return d
+    end,
+  }
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+end)
 
 local servers, destroyed = {}, {}
 function C4:CreateServer(port, _, udp, identifier)
@@ -139,11 +143,7 @@ local bindings = require("lib.bindings")
 local persist = require("lib.persist")
 persist:set("ShellyWebhookSecret", "0123456789abcdef0123456789abcdef", true)
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 
 T.section("a Gen1 Gas")
 T.truthy("loads and starts", ok, err)
@@ -214,25 +214,19 @@ T.eq(
 T.eq("Open Gas Valve sends nothing", sends("Open Gas Valve", "/settings/valve/"), nil)
 T.eq("nor does Close Gas Valve", sends("Close Gas Valve", "/settings/valve/"), nil)
 
-T.section("a leak that begins while the driver is down")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a leak that begins during a driver " .. how)
   ExecuteCommand("Execute Action", { Action = "Mute Gas Alarm" })
   answer("/mute", { ok = true })
   answer("/status$", status("none"))
   T.eq("no leak before it stops", lastTo(gas.bindingId), "CLOSED")
-  ShimResetEvents()
-  ShimRestartDirector()
-  requests, proxied = {}, {}
+  driver.stop(how)
+  proxied = {}
   local fired = {}
   function C4:FireEventByID(id)
     fired[#fired + 1] = Select(ShimEvents(), id, "name")
   end
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("the driver starts again", restarted, restartErr)
+  T.truthy("the driver starts again", T.capture(driver.start))
   answer("/shelly$", SHELLY)
   answer("/settings$", SETTINGS)
   answer("/status$", status("heavy"))

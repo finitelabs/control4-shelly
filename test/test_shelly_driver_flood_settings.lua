@@ -13,26 +13,9 @@ local T = require("testlib")
 require("c4_local")
 
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
 local deferred = require("deferred")
-
--- Found on the network: another Flood Gen4, to pick from Device.
-require("shelly.discovery").openUdp = function()
-  return nil
-end
-require("shelly.discovery").search = function()
-  return deferred.new():resolve({
-    {
-      key = "02000000a030",
-      id = "shellyfloodsg4-02000000a030",
-      mac = "02000000a030",
-      ip = "192.0.2.30",
-      port = 80,
-      gen = 4,
-      app = "FloodSensorG4",
-    },
-  })
-end
 
 local sockets = {}
 local FakeSocket = {}
@@ -58,13 +41,6 @@ function FakeSocket:delete(onComplete)
     onComplete()
   end
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {} }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
 local function socket()
   return sockets[#sockets]
 end
@@ -100,6 +76,35 @@ end
 function C4:UpdatePropertyList(name, list)
   lists[name] = list
 end
+
+local driver = S.driver("shelly", function()
+  -- The controller closes what the driver before had open.
+  listening = {}
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {} }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+  -- Found on the network: another Flood Gen4, to pick from Device.
+  require("shelly.discovery").search = function()
+    return deferred.new():resolve({
+      {
+        key = "02000000a030",
+        id = "shellyfloodsg4-02000000a030",
+        mac = "02000000a030",
+        ip = "192.0.2.30",
+        port = 80,
+        gen = 4,
+        app = "FloodSensorG4",
+      },
+    })
+  end
+end)
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
@@ -238,11 +243,7 @@ end
 
 local flood = floodDevice("02000000A007", "rain", 0)
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 
 T.section("before the driver has read its Shelly")
@@ -299,18 +300,17 @@ T.eq("the mode picked shows", Properties[MODE], "Flood: Intense")
 T.eq("and the time typed", Properties[HOLD], "30")
 T.eq("while the Shelly keeps its own", flood.config["flood:0"].alarm_mode, "normal")
 
-T.section("a driver restart while they wait")
-do
-  ShimResetEvents()
-  ShimRestartDirector()
-  listening = {}
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    lists = {}
-    ShimLateInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how .. " while they wait")
+  driver.stop(how)
+  T.truthy(
+    "loads again",
+    T.capture(function()
+      driver.init()
+      lists = {}
+      ShimLateInit()
+    end)
+  )
   T.eq(
     "Flood Alarm Mode's list goes out again at late init",
     lists[MODE],
