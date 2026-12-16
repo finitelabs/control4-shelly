@@ -415,6 +415,49 @@ do
   T.eq("not connected", closed and closed.code, -1)
 end
 
+T.section("a switch is told as read after its latest command, changed or not")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  --- @return string told What was told of the switches since last asked, in order.
+  local function told()
+    local out = {}
+    for _, c in ipairs(h.changes) do
+      out[#out + 1] = c.key .. (c.value.output and " on" or " off")
+    end
+    h.changes = {}
+    return table.concat(out, ",")
+  end
+  h.conn:call("Switch.Set", { id = 0, on = false })
+  h.answer({ ison = false })
+  h.answer(status(false))
+  T.eq("by the reading after its answer", told(), "switch:0 off")
+  h.conn:read()
+  h.answer(status(false))
+  T.eq("once", told(), "")
+  h.conn:read()
+  h.conn:call("Switch.Set", { id = 0, on = false })
+  h.answer(status(false))
+  T.eq("not by one sent before it", told(), "")
+  h.answer({ ison = false })
+  h.conn:call("Switch.Toggle", { id = 0 })
+  h.conn:call("Switch.Set", { id = 0, on = false })
+  h.answer(status(false))
+  T.eq("nor by one after it, while a later one is on its way", told(), "")
+  h.answer({ ison = true })
+  h.conn:read()
+  h.answer({ ison = false })
+  h.answer(status(false))
+  T.eq("nor by one sent before the latest was answered", told(), "")
+  h.answer(status(false))
+  T.eq("but by the one after", told(), "switch:0 off")
+  h.conn:call("Switch.Set", { id = 0, on = true })
+  h.answer(nil, 500)
+  h.conn:read()
+  h.answer(status(false))
+  T.eq("and not after a refused one", told(), "")
+end
+
 T.section("a mode change takes the new settings before reading the status")
 do
   local h = newHarness()

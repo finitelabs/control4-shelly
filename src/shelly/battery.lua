@@ -9,6 +9,7 @@
 -- calling them. A report that names the driver's device is its own wherever it
 -- comes from, so a device that moved to a new address is followed there.
 
+require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
 
 local log = require("lib.logging")
@@ -75,6 +76,8 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field follow fun(address: string) Called when the device reports from another address.
 --- @field onFailure fun() Called when failure changes.
 --- @field onNoRoom fun() Called when whether the device had room for every webhook changes.
+--- @field onSupported fun(events: table<string, any>) Called with the events the device lists, as flood.alarm, when it
+---   was asked for them.
 --- @field onUnknown fun(path: string, address: string) Called for a call that doesn't tell whether it is the device's.
 --- @field otherPath? string The path of the calls the device makes that aren't a webhook's.
 --- @field onOther? fun(params: table, address: string) Takes one of those calls.
@@ -626,12 +629,12 @@ function Battery:setUp()
     end)
     return
   end
-  conn
-    :call("Webhook.List")
-    :next(function(list)
+  --- @param supported table<string, any>|nil The events the device lists; nil when that isn't known.
+  local function set(supported)
+    return conn:call("Webhook.List"):next(function(list)
       local key = self:key()
       local mac = Discovery.macOf(Select(conn.info, "mac"))
-      local wanted = Wake.wanted(conn.status, self.owner, self:base(), key, mac)
+      local wanted = Wake.wanted(conn.status, self.owner, self:base(), key, mac, supported)
       local plan = Wake.plan(list and list.hooks, wanted, self.owner, key)
       for _, want in ipairs(plan.skipped) do
         log:warn("No room on the Shelly for the webhook %s", want.name)
@@ -665,10 +668,26 @@ function Battery:setUp()
       end
       return step(1)
     end)
-    :next(nil, function(err)
-      log:warn("Could not set the Shelly's webhooks, trying at its next wake: %s", tostring(err and err.message))
-      done(false)
+  end
+  local setting
+  if Wake.needsSupported(conn.status) then
+    setting = conn:call("Webhook.ListSupported"):next(function(answer)
+      local supported = type(Select(answer, "types")) == "table" and answer.types or nil
+      if supported then
+        self.opts.onSupported(supported)
+      end
+      return set(supported)
+    end, function(err)
+      log:debug("Could not read which events the Shelly reports: %s", tostring(Select(err, "message")))
+      return set(nil)
     end)
+  else
+    setting = set(nil)
+  end
+  setting:next(nil, function(err)
+    log:warn("Could not set the Shelly's webhooks, trying at its next wake: %s", tostring(err and err.message))
+    done(false)
+  end)
 end
 
 --- Whether a request carries the driver's key, so comes from a webhook it set.

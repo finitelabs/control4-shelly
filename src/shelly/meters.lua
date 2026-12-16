@@ -10,6 +10,8 @@
 ---   Channel N Power Factor and Channel N Frequency, where N is its id plus 1, and Channel N Reactive Power (var) on a
 ---   meter that reports it.
 --- - em1data:N, that channel's energy in kWh: Channel N Energy and Channel N Returned Energy.
+--- - pm1:N, the meter of a device that only measures one circuit: Channel N Power, Channel N Voltage, Channel N Current,
+---   Channel N Power Factor where it reports it, Channel N Frequency, Channel N Energy and Channel N Returned Energy.
 --- - voltmeter:N, an analog input's voltage: Analog N Voltage (V), where N counts add-on inputs from 100 as 1, plus
 ---   Analog N Value with the device's own scaling of it where one is set on it.
 ---
@@ -44,6 +46,17 @@ local INSTANT = {
   { field = "reactive_power", suffix = "Reactive Power", format = "%.1f" },
 }
 
+--- A pm1 meter's readings. Its energy is in the same component, as an output's is.
+local PM1 = {
+  { field = "apower", suffix = "Power", format = "%.1f" },
+  { field = "voltage", suffix = "Voltage", format = "%.1f" },
+  { field = "current", suffix = "Current", format = "%.3f" },
+  { field = "pf", suffix = "Power Factor", format = "%.2f" },
+  { field = "freq", suffix = "Frequency", format = "%.1f" },
+  { field = "aenergy", part = "total", suffix = "Energy", scale = 1000 },
+  { field = "ret_aenergy", part = "total", suffix = "Returned Energy", scale = 1000 },
+}
+
 --- A three-phase meter's totals and neutral.
 local EM_TOTALS = {
   { field = "n_current", suffix = "Neutral Current", format = "%.3f" },
@@ -67,7 +80,8 @@ local function channelPrefix(id)
   return string.format("Channel %d ", id + 1)
 end
 
---- Each metering kind: every variable it can give, as { name, field, format, scale }.
+--- Each metering kind: every variable it can give, as { name, field, part, format, scale }, where part is the reading's
+--- key within a field that is a table.
 local KINDS = {
   em = function(id)
     local prefix, list = meterPrefix(id), {}
@@ -110,6 +124,19 @@ local KINDS = {
       { name = prefix .. "Returned Energy", field = "total_act_ret_energy", scale = 1000 },
     }
   end,
+  pm1 = function(id)
+    local prefix, list = channelPrefix(id), {}
+    for _, reading in ipairs(PM1) do
+      list[#list + 1] = {
+        name = prefix .. reading.suffix,
+        field = reading.field,
+        part = reading.part,
+        format = reading.format,
+        scale = reading.scale,
+      }
+    end
+    return list
+  end,
   voltmeter = function(id)
     local n = id >= 100 and id - 99 or id + 1
     return {
@@ -145,7 +172,11 @@ end
 --- @param status table
 --- @return number|nil
 local function read(variable, status)
-  local value = tofinite(status[variable.field])
+  local value = status[variable.field]
+  if variable.part then
+    value = Select(value, variable.part)
+  end
+  value = tofinite(value)
   if not value or variable.scaled then
     return value
   end

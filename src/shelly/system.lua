@@ -18,7 +18,7 @@ require("lib.utils")
 --- @field channel string "stable" or "beta": the channel Update Firmware takes.
 --- @field version string|nil The device's version; nil until read.
 --- @field available table|nil What the device offers, { stable = { version }, beta = { version } }; nil until read.
---- @field announced string|nil The offer last seen; nil until the first read, which is taken in silence.
+--- @field announced string|nil The last version offered, kept while none is; nil until there is one.
 --- @field seeded boolean Whether that first read has happened.
 --- @field starting boolean Whether an Update Firmware is between its check and the update request.
 --- @field updatingTo string|nil The version an update the driver started is going to.
@@ -202,7 +202,8 @@ function System:_show()
   end
 end
 
---- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told.
+--- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told. None
+--- offered isn't news: a device that just started offers nothing until it has checked, then the same version again.
 --- @param available table|nil
 function System:_offer(available)
   self.available = type(available) == "table" and available or {}
@@ -210,12 +211,10 @@ function System:_offer(available)
   if not self.seeded then
     self.seeded = true
     self.announced = v
-  elseif v ~= self.announced then
+  elseif v and v ~= self.announced then
     self.announced = v
-    if v then
-      log:print("Firmware %s is available for this Shelly", v)
-      self.onUpdateAvailable(v)
-    end
+    log:print("Firmware %s is available for this Shelly", v)
+    self.onUpdateAvailable(v)
   end
   self:_show()
 end
@@ -224,7 +223,7 @@ end
 function System:setChannel(channel)
   self.channel = channel == "Beta" and "beta" or "stable"
   -- A channel change isn't news from the device.
-  self.announced = self:offered()
+  self.announced = self:offered() or self.announced
   self:_show()
 end
 
@@ -473,6 +472,12 @@ function System:_syncMode(info, connected)
         return
       end
       log:warn("Could not list the Shelly's modes: %s", messageOf(err))
+      if self.modeNames and self:modeOf(self:modeLabel()) then
+        UpdateProperty(System.DEVICE_MODE, self:modeLabel())
+        return
+      end
+      -- A list without this mode is another device's; with none, the next read asks again.
+      self.modeNames = nil
       PropertyList.show(System.DEVICE_MODE, { System.labelOf(mode) }, System.labelOf(mode))
     end)
   else

@@ -7,16 +7,7 @@
 --   ./test/run_test.sh test_shelly_power.lua
 
 local T = require("testlib")
-require("c4_shim")
-
--- Programming by event id; the controller answers an event with none with no code items.
-local programmed = {}
-function C4:GetCodeItems(_, eventId)
-  if programmed[eventId] then
-    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
-  end
-  return { codeitems = {} }
-end
+require("c4_local")
 
 local fired = {}
 function C4:FireEventByID(id)
@@ -226,6 +217,31 @@ power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 5 }), ["switch:1"
 T.eq("learns the state again without an event", #fired, 0)
 T.eq("and sets it", Variables["Output 1 In Use"], "0")
 
+T.section("in use stored before its event")
+do
+  -- The driver holds readings back from storage, and a power cut mustn't bring an old state back after its event ran.
+  local persist = require("lib.persist")
+  values:setWriteBehind(60000)
+  setLevels(1, 100, 10)
+  local held = Power:new()
+  persist:defer(held.sync, held, config2pm(), { ["switch:0"] = metered(0, { apower = 0 }) })
+  ShimPersistLand()
+  local atEvent
+  local fireEvent = C4.FireEventByID
+  function C4:FireEventByID(id)
+    ShimPersistLand()
+    atEvent = Select(Deserialize(PersistGetValue("Values")), "Output 1 In Use", "value")
+    fireEvent(self, id)
+  end
+  persist:defer(held.changed, held, "switch:0", metered(0, { apower = 500 }))
+  T.eq("in use is stored when In Use fires", atEvent, true)
+  persist:defer(held.changed, held, "switch:0", metered(0, { apower = 5 }))
+  T.eq("and idle when Idle does", atEvent, false)
+  C4.FireEventByID = fireEvent
+  persist:flush()
+  values:setWriteBehind(nil)
+end
+
 T.section("between the levels")
 setLevels(1, 100, 10)
 local washer = Power:new()
@@ -254,6 +270,26 @@ T.eq("raising Idle above the reading makes it idle", Variables["Output 1 In Use"
 T.eq("without an event", #fired, 0)
 setLevels(1, 100, 10)
 
+T.section("a restart between the levels")
+washer:changed("switch:0", metered(0, { apower = 500 }))
+washer:changed("switch:0", metered(0, { apower = 50 }))
+fired = {}
+local restarted = Power:new()
+restarted:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 50 }) })
+T.eq("keeps an output that was in use so", Variables["Output 1 In Use"], "1")
+T.eq("without an event", #fired, 0)
+restarted:changed("switch:0", metered(0, { apower = 2 }))
+T.truthy("so the drop below Idle still fires Idle", firedOnly("switch:0:idle"))
+restarted = Power:new()
+restarted:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 50 }) })
+T.eq("and one that was idle stays idle", Variables["Output 1 In Use"], "0")
+restarted:changed("switch:0", metered(0, { apower = 500 }))
+fired = {}
+restarted = Power:new()
+restarted:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 5 }) })
+T.eq("one that finished meanwhile is idle", Variables["Output 1 In Use"], "0")
+T.eq("also without an event", #fired, 0)
+
 T.section("an output past the levels")
 setLevels(1, 100, 10)
 setLevels(5, 100, 10)
@@ -278,6 +314,29 @@ T.eq("and a sync after deletes nothing again", #deletes, 0)
 T.truthy("the other keeps its", Variables["Output 1 Power"] and eventOf("switch:0:in_use"))
 power:changed("switch:1", metered(1, { apower = 9 }))
 T.eq("a later status with power is not taken until a sync", Variables["Output 2 Power"], nil)
+
+T.section("a meter that can't read for now")
+do
+  -- As a Gen1 output's status reads while its meter says its reading isn't valid.
+  local noReading = { id = 0, output = true, metered = true }
+  setLevels(1, 100, 10)
+  local relay = Power:new()
+  relay:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 500, aenergy = { total = 2000 } }) })
+  relay:sync(config2pm(), { ["switch:0"] = noReading })
+  T.eq("keeps its power", tonumber(Variables["Output 1 Power"]), 500)
+  T.eq("and its energy", tonumber(Variables["Output 1 Energy"]), 2)
+  T.eq("and its In Use state", Variables["Output 1 In Use"], "1")
+  T.truthy("and its events", eventOf("switch:0:in_use") and eventOf("switch:0:idle"))
+  T.eq("and its levels", attribs["Output 1 In Use Level"], constants.SHOW_PROPERTY)
+  fired = {}
+  relay:changed("switch:0", metered(0, { apower = 2 }))
+  T.eq("takes its next reading", tonumber(Variables["Output 1 Power"]), 2)
+  T.truthy("and fires Idle from it", firedOnly("switch:0:idle"))
+  Power:new():sync(config2pm(), { ["switch:0"] = noReading })
+  T.eq("and keeps them through a restart", tonumber(Variables["Output 1 Power"]), 2)
+  Power:new():sync(config2pm(), { ["switch:0"] = { id = 0, output = true } })
+  T.eq("until the meter itself is gone", Variables["Output 1 Power"], nil)
+end
 
 T.section("across a restart")
 require("lib.values"):update("Output 2 State", true, "BOOL")

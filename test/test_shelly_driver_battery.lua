@@ -660,9 +660,12 @@ do
   function C4:GetControllerNetworkAddress()
     return "192.0.2.1"
   end
+  -- A dynamic event runs its programming only once the driver has declared it; those in driver.xml are below 10.
   local fired = {}
   function C4:FireEventByID(id)
-    fired[#fired + 1] = id
+    if id < 10 or ShimEvents()[id] then
+      fired[#fired + 1] = id
+    end
   end
   local proxied = {}
   function C4:SendToProxy(idBinding, command)
@@ -686,28 +689,60 @@ do
     wifi = { rssi = -60, sta_ip = "192.0.2.17" },
   }
 
+  --- The events the device lists; it refuses a webhook for any other.
+  local supported = { ["flood.alarm"] = {}, ["flood.alarm_off"] = {} }
+  local lists = true
+  --- The webhooks it keeps from one wake to the next, by id, once it keeps any.
+  local hooks
+  local nextId = 0
+
   --- The port, MAC and key in the URLs of the webhooks the driver set.
   local hookPort, hookMac, hookKey
 
+  --- Answer what the driver asks of the device's webhooks.
+  --- @return string hooks Each call, with the event it is for.
+  local function answerHooks()
+    local s = socket()
+    local calls = {}
+    while s:last().method and s:last().method:match("^Webhook%.") and not s:last().answered do
+      local call = s:last()
+      call.answered = true
+      local event, url = Select(call, "params", "event"), Select(call, "params", "urls", 1)
+      calls[#calls + 1] = call.method:match("%a+$") .. (event and (" " .. event) or "")
+      if url then
+        hookPort = tonumber(url:match(":(%d+)/shelly"))
+        hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
+      end
+      nextId = nextId + 1
+      if event and not supported[event] or call.method == "Webhook.ListSupported" and not lists then
+        s.message(s, JSON:encode({ id = call.id, src = "dev", error = { code = -103, message = "Refused" } }))
+      elseif call.method == "Webhook.ListSupported" then
+        s:reply({ types = supported })
+      elseif call.method == "Webhook.List" then
+        local list = {}
+        for _, hook in pairs(hooks or {}) do
+          list[#list + 1] = hook
+        end
+        s:reply({ hooks = list, rev = 1 })
+      else
+        if hooks then
+          local id = call.params.id or nextId
+          hooks[id] = call.method ~= "Webhook.Delete" and TableMerge(hooks[id] or { id = id }, call.params) or nil
+        end
+        s:reply({ id = nextId, rev = 2 })
+      end
+    end
+    return table.concat(calls, ",")
+  end
+
+  --- @return string hooks What the driver asked of the device's webhooks at a wake.
   local function wake()
     local s = socket()
     s.established(s)
     s:reply(INFO)
     s:reply(CONFIG)
     s:reply(STATUS)
-    local nextId = 0
-    while s:last().method and s:last().method:match("^Webhook%.") and not s:last().answered do
-      local call = s:last()
-      call.answered = true
-      local url = call.params and call.params.urls and call.params.urls[1]
-      if url then
-        hookPort = tonumber(url:match(":(%d+)/shelly"))
-        hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
-      end
-      nextId = nextId + 1
-      s:reply(call.method == "Webhook.List" and { hooks = {}, rev = 1 } or { id = nextId, rev = 2 })
-    end
-    return s
+    return answerHooks()
   end
 
   local nextHandle = 0
@@ -748,8 +783,8 @@ do
     ShimLateInit()
   end)
   T.truthy("loads and starts", ok, err)
-  wake()
-  T.truthy("sets the webhooks", hookKey)
+  T.eq("sets a webhook for each event it lists", wake(), "ListSupported,List,Create flood.alarm,Create flood.alarm_off")
+  T.eq("and shows no cable for one that can't say", Variables["Flood Cable Unplugged"], nil)
 
   T.section("a flood after a restart, dry before it")
   do
@@ -757,10 +792,16 @@ do
     T.truthy("loads again", restarted, restartErr)
     local flood = require("lib.bindings"):getDynamicBinding("sensor", "flood:0")
     local before = #fired
-    T.eq("answers the alarm", webhook("c=flood:0&e=alarm"), "200")
-    T.eq("fires Flood Detected", fired[before + 1], eventId("flood:0:detected"))
+    T.eq("answers the alarm before the driver has declared its events", webhook("c=flood:0&e=alarm"), "200")
+    T.eq("opens the contact at once", proxied[#proxied].id == flood.bindingId and proxied[#proxied].command, "OPENED")
+    T.eq("and shows it", Variables["Flood Detected"], "1")
+    ShimLateInit()
+    T.eq("fires Flood Detected once they are declared", fired[before + 1], eventId("flood:0:detected"))
     T.eq("once", #fired, before + 1)
-    T.eq("and opens the contact", proxied[#proxied].id == flood.bindingId and proxied[#proxied].command, "OPENED")
+    STATUS["flood:0"].alarm = true
+    wake()
+    T.eq("and not again at the wake that still reads it", table.concat(fired, ",", before + 2), "1")
+    STATUS["flood:0"].alarm = false
   end
 
   T.section("cleared after another restart, wet before it")
@@ -769,7 +810,76 @@ do
     T.truthy("loads again", restarted, restartErr)
     local before = #fired
     T.eq("answers the alarm off", webhook("c=flood:0&e=alarm_off"), "200")
-    T.eq("fires Flood Cleared", fired[before + 1], eventId("flood:0:cleared"))
+    webhook("c=flood:0&e=alarm")
+    webhook("c=flood:0&e=alarm_off")
+    ShimLateInit()
+    local cleared, detected = eventId("flood:0:cleared"), eventId("flood:0:detected")
+    T.eq(
+      "fires each change it heard, in order",
+      table.concat(fired, ",", before + 1),
+      table.concat({ cleared, detected, cleared }, ",")
+    )
+    webhook("c=flood:0&e=alarm")
+    T.eq("and one after that at once", fired[#fired], detected)
+    webhook("c=flood:0&e=alarm_off")
+  end
+
+  T.section("a flood sensor with a cable")
+  do
+    supported["flood.cable_unplugged"] = {}
+    T.eq(
+      "sets a webhook for its cable too",
+      wake(),
+      "ListSupported,List,Create flood.alarm,Create flood.alarm_off,Create flood.cable_unplugged"
+    )
+    T.eq("and shows it plugged in", Variables["Flood Cable Unplugged"], "0")
+    socket().closedByRemote(socket())
+    T.eq("answers its report of the cable pulled while it sleeps", webhook("c=flood:0&e=cable_unplugged"), "200")
+    T.eq("which shows", Variables["Flood Cable Unplugged"], "1")
+    T.eq("and leaves Flood Detected", Variables["Flood Detected"], "0")
+    STATUS["flood:0"].errors = { "cable_unplugged" }
+    wake()
+    T.eq("still out at that wake", Variables["Flood Cable Unplugged"], "1")
+    socket().closedByRemote(socket())
+    STATUS["flood:0"].errors = nil
+    webhook("c=flood:0&e=alarm_off")
+    T.eq("a report of the water alone doesn't clear it", Variables["Flood Cable Unplugged"], "1")
+    wake()
+    T.eq("a wake with it back does", Variables["Flood Cable Unplugged"], "0")
+    socket().closedByRemote(socket())
+    webhook("c=flood:0&e=alarm_off")
+    lists = false
+    T.eq(
+      "a Shelly that refuses to list its events gets those every one has",
+      wake(),
+      "ListSupported,List,Create flood.alarm,Create flood.alarm_off"
+    )
+  end
+
+  T.section("a flood sensor with a cable that refuses once to list its events")
+  do
+    --- @return string events The events of the webhooks the Shelly keeps that call a port.
+    local function calling(port)
+      local events = {}
+      for _, hook in pairs(hooks) do
+        if hook.urls[1]:find(":" .. port .. "/", 1, true) then
+          events[#events + 1] = hook.event
+        end
+      end
+      table.sort(events)
+      return table.concat(events, ",")
+    end
+    local all = "flood.alarm,flood.alarm_off,flood.cable_unplugged"
+    hooks, lists = {}, true
+    wake()
+    T.eq("has its three webhooks", calling(hookPort), all)
+    lists = false
+    T.eq("keeps them as they are at that wake", wake(), "ListSupported,List")
+    T.eq("its cable's too", calling(hookPort), all)
+    local moved = hookPort + 1
+    OPC.Webhook_Port(tostring(moved))
+    answerHooks()
+    T.eq("and all three follow a new port", calling(moved), all)
   end
 
   T.section("a Gen1 Shelly at its address while it sleeps")

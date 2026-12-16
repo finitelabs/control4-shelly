@@ -488,15 +488,19 @@ end
 --- @param i integer From 1.
 --- @return number|nil watts
 --- @return number|nil wh
+--- @return boolean has Whether the channel has a meter, though it may say its reading isn't valid.
 local function metered(status, shelly, i)
   local count = tonumber(shelly.num_meters) or #list(status.meters)
   local meter = Select(status, "meters", i)
-  if i > count or type(meter) ~= "table" or meter.is_valid == false then
-    return nil, nil
+  if i > count or type(meter) ~= "table" then
+    return nil, nil, false
+  end
+  if meter.is_valid == false then
+    return nil, nil, true
   end
   local total = tonumber(meter.total)
   -- Gen1 counts watt-minutes.
-  return tonumber(meter.power), total and total / 60 or nil
+  return tonumber(meter.power), total and total / 60 or nil, true
 end
 
 --- A roller's state, as a Gen2 cover's: moving says which way, and stopped says where when it knows.
@@ -645,7 +649,7 @@ function Gen1.sensors(status, settings, shelly)
   end
   if type(status.lux) == "table" then
     local lux = tonumber(status.lux.value)
-    out["illuminance:0"] = checked(status.lux, lux and { lux = lux })
+    out["illuminance:0"] = checked(status.lux, lux and { lux = lux, illumination = status.lux.illumination })
   end
   local sensor = status.sensor
   if type(sensor) == "table" then
@@ -845,13 +849,14 @@ function Gen1.status(status, settings, shelly)
   else
     for i, relay in ipairs(list(status.relays)) do
       if type(relay) == "table" then
-        local watts, wh = metered(status, shelly, i)
+        local watts, wh, has = metered(status, shelly, i)
         out["switch:" .. (i - 1)] = {
           id = i - 1,
           output = relay.ison == true,
           source = relay.source,
           apower = watts,
           aenergy = wh and { total = wh } or nil,
+          metered = has or nil,
         }
       end
     end

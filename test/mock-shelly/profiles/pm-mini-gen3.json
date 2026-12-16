@@ -1,0 +1,13 @@
+{
+  "name": "Mock PM Mini Gen3",
+  "gen": 3,
+  "model": "S3PM-001PCEU16",
+  "app": "MiniPMG3",
+  "id_prefix": "shellypmminig3",
+  "mac": "02000000A00E",
+  "ip": "192.0.2.29",
+  "components": {
+    "pm1:0": {},
+    "ble": {}
+  }
+}

@@ -160,6 +160,46 @@ do
   T.eq("and one that doesn't report it has none", shown("Channel 2 Reactive Power"), nil)
 end
 
+T.section("a power meter with no output")
+do
+  -- As Shelly's API gives a PM1 component: the energy totals nested, as an output's are.
+  local function pm1(over)
+    local status = {
+      id = 0,
+      voltage = 230.14,
+      current = 4.3478,
+      apower = 1000.24,
+      freq = 50.02,
+      aenergy = { total = 12000.4, by_minute = { 0, 0, 0 }, minute_ts = 0 },
+      ret_aenergy = { total = 250.0, by_minute = { 0, 0, 0 }, minute_ts = 0 },
+    }
+    for k, v in pairs(over or {}) do
+      status[k] = v
+    end
+    return status
+  end
+  local pm = Meters:new()
+  pm:sync({}, { ["pm1:0"] = pm1() })
+  T.eq("power", shown("Channel 1 Power"), "1000.2")
+  T.eq("voltage", shown("Channel 1 Voltage"), "230.1")
+  T.eq("current", shown("Channel 1 Current"), "4.348")
+  T.eq("frequency", shown("Channel 1 Frequency"), "50")
+  T.eq("energy in kWh", shown("Channel 1 Energy"), "12")
+  T.eq("returned energy in kWh", shown("Channel 1 Returned Energy"), "0.25")
+  T.eq("no power factor where it gives none", shown("Channel 1 Power Factor"), nil)
+  pm:changed("pm1:0", pm1({ apower = 1500, pf = 0.957, aenergy = { total = 12500 } }))
+  T.eq("a new power", shown("Channel 1 Power"), "1500")
+  T.eq("a power factor once it gives one", shown("Channel 1 Power Factor"), "0.96")
+  T.eq("and new energy", shown("Channel 1 Energy"), "12.5")
+  local noEnergy = pm1()
+  noEnergy.aenergy = nil
+  pm:changed("pm1:0", noEnergy)
+  T.eq("a status with no energy keeps its variable", shown("Channel 1 Energy"), "12.5")
+  Meters:new():sync({}, {})
+  T.eq("after a restart without it, its power goes", shown("Channel 1 Power"), nil)
+  T.eq("and its energy", shown("Channel 1 Energy"), nil)
+end
+
 T.section("an analog input's voltage")
 do
   local analog = Meters:new()

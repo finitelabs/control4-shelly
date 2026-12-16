@@ -1,18 +1,20 @@
 --- The Shelly's gas sensor (gas:0) and its valve (valve:0):
 ---
---- - a Gas CONTACT_SENSOR connection, Opened while the sensor says there is a mild or heavy leak;
+--- - a Gas CONTACT_SENSOR connection, Opened from a mild or heavy leak until the sensor says there is none;
 --- - Gas Alarm (none, mild, heavy, test or unknown), Gas Concentration (ppm, kept as it was while the device gives none),
 ---   Gas Sensor (warmup, normal, fault or unknown) and Gas Self Test (not_completed, completed, running or pending)
 ---   variables, and Gas Valve (closed, opened, closing, opening, checking, failure, not_connected or unknown) where the
 ---   device reports a valve;
 --- - Gas Detected, Gas Heavy Leak, Gas Cleared, Gas Self-Test Passed and Gas Sensor Fault events, fired on a change the
----   driver sees. The first state after the driver loads is no change, so it fires nothing.
+---   driver sees. What the sensor last said is kept across a restart, so a leak that began or ended meanwhile fires.
+---   Only a sensor's first state, with none kept, is no change, so it fires nothing.
 ---
 --- The valve is opened and closed, the self-test started and the alarm muted with the driver's Execute Action command.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local persist = require("lib.persist")
 local programming = require("shelly.programming")
 local values = require("lib.values")
 
@@ -22,7 +24,7 @@ require("lib.utils")
 --- @class ShellyGas
 --- @field bindingId integer|nil The Gas connection.
 --- @field detected boolean|nil Whether a leak shows, as last told; nil until the device says.
---- @field alarm string|nil The alarm state last seen.
+--- @field alarm string|nil The last alarm state that says whether there is a leak, or the first one until one does.
 --- @field sensor string|nil The sensor state last seen.
 --- @field selfTest string|nil The self-test state last seen.
 --- @field present boolean Whether the device has a gas sensor, as last synced.
@@ -34,7 +36,13 @@ Gas.NAMESPACE = "gas"
 Gas.KEY = "gas:0"
 Gas.VALVE_KEY = "valve:0"
 
+--- Persist key for what the sensor last said: detected, alarm, sensor and selfTest.
+local STATE_PERSIST_KEY = "ShellyGas"
+
 local LEAKS = { mild = true, heavy = true }
+
+--- Alarm states that say nothing of a leak, so the contact and the events keep to the state before them.
+local SILENT = { unknown = true, test = true }
 
 --- Each event: its key, name and what its description says.
 local EVENTS = {
@@ -77,10 +85,12 @@ function Gas:_add()
   end
 end
 
---- Keep the Gas connection from before, until the device is reached.
+--- Keep the Gas connection from before, with what the sensor last said, until the device is reached.
 function Gas:restore()
   if bindings:getDynamicBinding(Gas.NAMESPACE, Gas.KEY) then
     self.present = true
+    local kept = persist:get(STATE_PERSIST_KEY, {})
+    self.detected, self.alarm, self.sensor, self.selfTest = kept.detected, kept.alarm, kept.sensor, kept.selfTest
     self:_add()
   end
 end
@@ -109,9 +119,10 @@ function Gas:_report(status)
     values:update("Gas Concentration", ppm, "NUMBER")
   end
 
-  local before, beforeSensor, beforeTest = self.alarm, self.sensor, self.selfTest
+  local before, beforeSensor, beforeTest, beforeDetected = self.alarm, self.sensor, self.selfTest, self.detected
   local first = before == nil
-  if type(alarm) == "string" then
+  local says = type(alarm) == "string" and not SILENT[alarm]
+  if says or first and type(alarm) == "string" then
     self.alarm = alarm
   end
   if type(sensor) == "string" then
@@ -120,12 +131,22 @@ function Gas:_report(status)
   if type(status.self_test_state) == "string" then
     self.selfTest = status.self_test_state
   end
-  -- unknown says nothing of a leak, so the contact keeps what it showed.
   local detected = LEAKS[alarm] == true
-  if type(alarm) == "string" and alarm ~= "unknown" and detected ~= self.detected then
+  if says and detected ~= self.detected then
     local firstTell = self.detected == nil
     self.detected = detected
     self:_tell(detected, firstTell)
+  end
+  if
+    self.alarm ~= before
+    or self.sensor ~= beforeSensor
+    or self.selfTest ~= beforeTest
+    or self.detected ~= beforeDetected
+  then
+    persist:set(
+      STATE_PERSIST_KEY,
+      { detected = self.detected, alarm = self.alarm, sensor = self.sensor, selfTest = self.selfTest }
+    )
   end
   if not first and alarm ~= before then
     if LEAKS[alarm] and not LEAKS[before] then
@@ -194,6 +215,9 @@ function Gas:sync(config, status)
       bindings:retireBinding(Gas.NAMESPACE, Gas.KEY)
     end
     self.bindingId, self.detected, self.alarm, self.sensor, self.selfTest = nil, nil, nil, nil, nil
+    if persist:get(STATE_PERSIST_KEY) ~= nil then
+      persist:delete(STATE_PERSIST_KEY)
+    end
 
     for key, _ in pairs(Select(events:getEvents(), Gas.NAMESPACE) or {}) do
       programming.dropEvent(Gas.NAMESPACE, key)

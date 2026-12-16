@@ -98,7 +98,7 @@ do
 
   local dw = Gen1.status(DW2.status, DW2.settings, {})
   T.eq("a Door/Window 2's contact", dw["window:0"], { id = 0, open = false })
-  T.eq("its light", dw["illuminance:0"], { id = 0, lux = 120 })
+  T.eq("its light", dw["illuminance:0"], { id = 0, lux = 120, illumination = "twilight" })
   T.eq("its temperature", Select(dw, "temperature:0", "tC"), 24.3)
 
   local button = Gen1.status(BUTTON.status, BUTTON.settings, BUTTON.shelly)

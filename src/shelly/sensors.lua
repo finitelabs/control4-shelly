@@ -3,7 +3,8 @@
 --- - temperature:N: a TEMPERATURE_VALUE connection and Temperature C and Temperature F variables.
 --- - humidity:N: a HUMIDITY_VALUE connection and a Humidity variable.
 --- - flood:N: a CONTACT_SENSOR connection, Opened while it detects water, Flood Detected and Flood Cleared events, and
----   a Flood Detected variable, true while it does.
+---   a Flood Detected variable, true while it does. One that can say its sensing cable is unplugged, and so can't
+---   detect water, has a Flood Cable Unplugged variable, true while it is.
 --- - smoke:N: a CONTACT_SENSOR connection, Opened while it detects smoke, Smoke Detected and Smoke Cleared events, a
 ---   Smoke Detected variable, true while it does, and a Smoke Muted variable, true while its alarm is muted.
 --- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
@@ -55,6 +56,7 @@ require("lib.utils")
 --- @field number integer|nil Its number among its kind, from 1; nil until a sync numbers it.
 --- @field bindingId integer|nil Its CONTACT_SENSOR connection.
 --- @field detected boolean|nil Whether it detects water or someone, as last shown; nil until the device says.
+--- @field unplugged boolean|nil Whether a flood sensor says its cable is unplugged; nil for one not known to say so.
 
 --- @class ShellySensors
 --- @field measurements table<string, ShellyMeasurement> The temperature and humidity sensors, by component key.
@@ -64,6 +66,8 @@ require("lib.utils")
 ---   component key.
 --- @field battery number|nil The battery's last percent.
 --- @field batteryLow boolean|nil Whether the battery counts as low; nil until its first reading.
+--- @field synced boolean Whether a sync has read the device since the driver started. Before it, a status holds only
+---   what a webhook brought, so an error it doesn't have may still stand.
 local Sensors = {}
 Sensors.__index = Sensors
 
@@ -81,6 +85,9 @@ local BATTERY_KEY = "devicepower:0"
 --- Persist key for each sensor's number and last state.
 local STATE_PERSIST_KEY = "ShellySensors"
 local BATTERY_LOW_EVENT = "battery:low"
+
+--- The error a flood sensor reports while its sensing cable is out.
+local CABLE_UNPLUGGED = "cable_unplugged"
 
 -- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
 local ASKED_WITH_BIND_MS = ONE_SECOND
@@ -193,6 +200,8 @@ local OWNED = {
   "^Smoke %d+ Muted$",
   "^Flood Detected$",
   "^Flood %d+ Detected$",
+  "^Flood Cable Unplugged$",
+  "^Flood %d+ Cable Unplugged$",
   "^Smoke Detected$",
   "^Smoke %d+ Detected$",
   "^Motion Detected$",
@@ -264,6 +273,12 @@ local function stateVariable(kind, number)
   return spec.state and (numbered(spec.name, number, false) .. " " .. spec.state) or nil
 end
 
+--- @param number integer
+--- @return string
+local function cableUnplugged(number)
+  return numbered("Flood", number, false) .. " Cable Unplugged"
+end
+
 --- @return ShellySensors sensors
 function Sensors:new()
   local instance = setmetatable({}, self)
@@ -273,6 +288,7 @@ function Sensors:new()
   instance.illumination = {}
   instance.battery = nil
   instance.batteryLow = nil
+  instance.synced = false
   return instance
 end
 
@@ -369,7 +385,7 @@ function Sensors:_save()
   end
   for key, item in pairs(self.contacts) do
     if item.number then
-      state.contacts[key] = { number = item.number, detected = item.detected }
+      state.contacts[key] = { number = item.number, detected = item.detected, unplugged = item.unplugged }
     end
   end
   for key, number in pairs(self.readings) do
@@ -408,6 +424,9 @@ function Sensors:restore()
       local item = self:_addContact(key, binding.displayName, tointeger(entry.number))
       if item and type(entry.detected) == "boolean" then
         item.detected = entry.detected
+      end
+      if item and type(entry.unplugged) == "boolean" then
+        item.unplugged = entry.unplugged
       end
     end
   end
@@ -487,6 +506,44 @@ function Sensors:_reportContact(item, status)
   end
 end
 
+--- Show whether a flood sensor says its cable is unplugged. Its contact and Flood Detected stay as they were.
+--- @param item ShellySensorContact
+--- @param status table|nil
+function Sensors:_reportCable(item, status)
+  if item.kind ~= "flood" or type(status) ~= "table" then
+    return
+  end
+  local errors = type(status.errors) == "table" and status.errors or nil
+  if not errors and not self.synced then
+    return
+  end
+  local unplugged = false
+  for _, err in pairs(errors or {}) do
+    unplugged = unplugged or err == CABLE_UNPLUGGED
+  end
+  if not unplugged and item.unplugged == nil then
+    return
+  end
+  if unplugged and not item.unplugged then
+    log:warn("%s: its cable is unplugged, so it can't detect water", item.name)
+  elseif item.unplugged and not unplugged then
+    log:info("%s: its cable is plugged in again", item.name)
+  end
+  item.unplugged = unplugged
+  values:update(cableUnplugged(item.number), unplugged, "BOOL")
+end
+
+--- The device says when a flood sensor's cable is unplugged, so show that before it ever is.
+function Sensors:tellsCable()
+  for _, item in pairs(self.contacts) do
+    if item.kind == "flood" and item.number and item.unplugged == nil then
+      item.unplugged = false
+      values:update(cableUnplugged(item.number), false, "BOOL")
+      self:_save()
+    end
+  end
+end
+
 --- @param number integer
 --- @param status table|nil
 local function reportIlluminance(number, status)
@@ -554,6 +611,7 @@ end
 function Sensors:sync(config, status)
   config = type(config) == "table" and config or {}
   status = type(status) == "table" and status or {}
+  self.synced = true
   local byKind = {}
   local seen = {}
   for key, _ in pairs(config) do
@@ -609,6 +667,10 @@ function Sensors:sync(config, status)
         end
         if item then
           self:_reportContact(item, status[key])
+          self:_reportCable(item, status[key])
+          if item.unplugged ~= nil then
+            liveVariables[cableUnplugged(number)] = true
+          end
         end
       elseif kind == "illuminance" then
         -- Kept while the sensor is, though a status may come without a reading.
@@ -721,9 +783,10 @@ function Sensors:changed(key, status)
   end
   local contact = self.contacts[key]
   if contact and contact.number then
-    local before = contact.detected
+    local before, unplugged = contact.detected, contact.unplugged
     self:_reportContact(contact, status)
-    if contact.detected ~= before then
+    self:_reportCable(contact, status)
+    if contact.detected ~= before or contact.unplugged ~= unplugged then
       self:_save()
     end
   end

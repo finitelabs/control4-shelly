@@ -7,6 +7,7 @@ local T = require("testlib")
 return function()
   T.unload(
     "^c4_shim$",
+    "^c4_local$",
     "^c4_fixtures$",
     "^constants$",
     "^deferred$",
@@ -15,5 +16,5 @@ return function()
     "^shelly%.",
     "^drivers%-common%-public%."
   )
-  require("c4_shim")
+  require("c4_local")
 end

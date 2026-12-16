@@ -214,6 +214,32 @@ T.eq(
 T.eq("Open Gas Valve sends nothing", sends("Open Gas Valve", "/settings/valve/"), nil)
 T.eq("nor does Close Gas Valve", sends("Close Gas Valve", "/settings/valve/"), nil)
 
+T.section("a leak that begins while the driver is down")
+do
+  ExecuteCommand("Execute Action", { Action = "Mute Gas Alarm" })
+  answer("/mute", { ok = true })
+  answer("/status$", status("none"))
+  T.eq("no leak before it stops", lastTo(gas.bindingId), "CLOSED")
+  ShimResetEvents()
+  ShimRestartDirector()
+  requests, proxied = {}, {}
+  local fired = {}
+  function C4:FireEventByID(id)
+    fired[#fired + 1] = Select(ShimEvents(), id, "name")
+  end
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("the driver starts again", restarted, restartErr)
+  answer("/shelly$", SHELLY)
+  answer("/settings$", SETTINGS)
+  answer("/status$", status("heavy"))
+  T.eq("the leak opens the Gas contact", lastTo(gas.bindingId), "OPENED")
+  T.eq("and fires its events", table.concat(fired, ","), "Gas Detected,Gas Heavy Leak")
+end
+
 T.section("every command in driver.xml")
 local commands = 0
 for block in xml:match("<commands>(.-)</commands>"):gmatch("<command>(.-)</command>") do

@@ -1,4 +1,5 @@
---- Power metering for the Shelly's outputs (switch:0 is Output 1), for each one whose status reports apower:
+--- Power metering for the Shelly's outputs (switch:0 is Output 1), for each one whose status reports apower, or says it
+--- has a meter that can't read now:
 ---
 --- - Output N Power (W), Output N Voltage (V), Output N Current (A) and Output N Energy (kWh) variables, plus
 ---   Output N Returned Energy (kWh) on a device that reports returned energy. Each is set only when its rounded value
@@ -8,6 +9,7 @@
 ---   both levels are 0.
 ---
 --- An output that doesn't meter power gets none of these, and an output that stops metering, or goes away, loses them.
+--- One whose meter can't read keeps them as they were.
 
 local log = require("lib.logging")
 local constants = require("constants")
@@ -22,7 +24,8 @@ require("lib.utils")
 --- @field key string Its component key, switch:N.
 --- @field number integer Its output number, N+1.
 --- @field name string Its events' name: the device's, or Output N+1.
---- @field inUse boolean|nil Whether the output is in use, as last decided; nil until its first reading with a level set.
+--- @field inUse boolean|nil Whether the output is in use, as last decided; nil until its first reading with a level set,
+---   which starts from the saved In Use variable.
 --- @field watts number|nil Its last power reading, to decide again from when a level changes.
 
 --- @class ShellyPower
@@ -99,16 +102,27 @@ local function deleteIfSet(name)
   end
 end
 
+--- Set an output's In Use variable, stored at once though the readings may wait, so a power cut can't bring back a state
+--- its event has already left.
+--- @param number integer
+--- @param inUse boolean
+local function showInUse(number, inUse)
+  if values:update(variableName(number, IN_USE), inUse, "BOOL") then
+    values:flush()
+  end
+end
+
 --- @param key string
 --- @return integer|nil id
 local function idOf(key)
   return tointeger(type(key) == "string" and key:match("^switch:(%d+)$"))
 end
 
+--- Whether an output has a meter: its status has a power reading, or a Gen1 one says so while its meter can't read.
 --- @param status any
 --- @return boolean
 local function meters(status)
-  return type(status) == "table" and tonumber(status.apower) ~= nil
+  return type(status) == "table" and (tonumber(status.apower) ~= nil or status.metered == true)
 end
 
 --- The group the levels show under, hidden while none shows.
@@ -187,8 +201,9 @@ function Power:_report(item, status, quiet)
   self:_applyLevels(item, watts, quiet)
 end
 
---- Decide whether the output is in use from a power reading, firing In Use or Idle when that changes. The first decision,
---- and a quiet one, only set the state; either way a reading between the levels keeps the state it had.
+--- Decide whether the output is in use from a power reading, firing In Use or Idle when that changes. The first decision
+--- since the driver loaded, and a quiet one, only set the state; either way a reading between the levels keeps the state
+--- it had, from before the load too.
 --- @param item ShellyMeter
 --- @param watts number|nil
 --- @param quiet boolean|nil
@@ -204,9 +219,9 @@ function Power:_applyLevels(item, watts, quiet)
   end
   local was = item.inUse
   if was == nil then
-    item.inUse = watts > inUse
-    values:update(variableName(item.number, IN_USE), item.inUse, "BOOL")
-    return
+    local saved = values:getValue(variableName(item.number, IN_USE))
+    was = saved ~= nil and not saved.deleted and saved.value == true
+    quiet = true
   end
   local now
   if was then
@@ -214,11 +229,14 @@ function Power:_applyLevels(item, watts, quiet)
   else
     now = watts > inUse
   end
-  if now == was then
+  if now == item.inUse then
     return
   end
   item.inUse = now
-  values:update(variableName(item.number, IN_USE), now, "BOOL")
+  showInUse(item.number, now)
+  if now == was then
+    return
+  end
   log:info("%s: %s at %.1f W", item.name, now and "in use" or "idle", watts)
   if not quiet and self.ready() then
     events:fire(Power.EVENTS_NAMESPACE, item.key .. (now and ":in_use" or ":idle"))
@@ -286,9 +304,11 @@ function Power:sync(config, status)
   C4:SetPropertyAttribs(Power.LABEL, any and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
   for key, item in pairs(live) do
     -- A saved reading the output no longer gives, such as returned energy after a firmware change, goes too
-    for _, reading in ipairs(READINGS) do
-      if not reading.field(status[key]) then
-        deleteIfSet(variableName(item.number, reading.suffix))
+    if tonumber(status[key].apower) then
+      for _, reading in ipairs(READINGS) do
+        if not reading.field(status[key]) then
+          deleteIfSet(variableName(item.number, reading.suffix))
+        end
       end
     end
     self:_report(item, status[key], true)

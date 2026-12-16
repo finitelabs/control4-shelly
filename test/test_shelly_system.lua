@@ -55,7 +55,32 @@ system:sync({ ver = "1.6.0" }, {}, { sys = { available_updates = { stable = { ve
 T.eq("not again after a reconnect", #announced, 1)
 system:changed("sys", { available_updates = {} })
 system:changed("sys", { available_updates = { stable = { version = "1.7.0" } } })
-T.eq("but again once withdrawn and offered again", #announced, 2)
+T.eq("nor once withdrawn and offered again", #announced, 1)
+
+T.section("an offer across a restart of the Shelly")
+system = fresh()
+local function offering(uptime, available)
+  return { sys = { uptime = uptime, available_updates = available } }
+end
+system:sync({ ver = "1.6.0" }, {}, offering(900, {}), true)
+system:changed(
+  "sys",
+  { uptime = 950, available_updates = { stable = { version = "1.7.0" }, beta = { version = "1.8.0-beta1" } } }
+)
+T.eq("told once", announced, { "1.7.0" })
+-- A Shelly that just started offers nothing until it has checked for firmware itself.
+system:sync({ ver = "1.6.0" }, {}, offering(26, {}), true)
+T.eq("none shows while it offers none", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
+system:changed("sys", { uptime = 200, available_updates = { stable = { version = "1.7.0" } } })
+T.eq("the same version after it isn't told again", #announced, 1)
+T.eq("though it shows", shown[System.FIRMWARE_UPDATE], "1.7.0 available")
+system:sync({ ver = "1.6.0" }, {}, offering(26, {}), true)
+system:setChannel("Beta")
+system:setChannel("Stable")
+system:changed("sys", { uptime = 200, available_updates = { stable = { version = "1.7.0" } } })
+T.eq("nor when Firmware Channel was picked while it offered none", #announced, 1)
+system:changed("sys", { uptime = 300, available_updates = { stable = { version = "1.7.1" } } })
+T.eq("a newer one is", announced, { "1.7.0", "1.7.1" })
 
 T.section("events")
 T.eq("another component's event isn't an update's", system:event({ component = "input:0", event = "ota_begin" }), false)
@@ -244,6 +269,35 @@ system:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
 calls = {}
 T.eq("its own mode is no change", system:setMode("Switches"), nil)
 T.eq("and sends nothing", #calls, 0)
+
+T.section("a mode list the device can't give")
+do
+  local asked, refuse, listed = 0, false, nil
+  local updatePropertyList = C4.UpdatePropertyList
+  function C4:UpdatePropertyList(_, list)
+    listed = list
+  end
+  local m = System:new(function()
+    asked = asked + 1
+    if refuse then
+      return deferred.new():reject({ code = 429, message = "busy" })
+    end
+    return deferred.new():resolve({ profiles = { switch = {}, cover = {} } })
+  end, function() end)
+  m:sync({ ver = "1.6.0", profile = "switch" }, {}, {}, true)
+  refuse = true
+  m:sync({ ver = "1.6.0", profile = "cover" }, {}, {}, true)
+  T.eq("leaves the one it gave before", listed, "Cover,Switches")
+  T.eq("at the mode it's in now", shown[System.DEVICE_MODE], "Cover")
+  T.eq("whose others can still be picked", m:modeOf("Switches"), "switch")
+  m:sync({ ver = "1.6.0", profile = "triphase" }, {}, {}, true)
+  T.eq("a mode that list doesn't have shows alone", listed, "Three-Phase Meter")
+  T.eq("as the mode it's in", shown[System.DEVICE_MODE], "Three-Phase Meter")
+  asked = 0
+  m:sync({ ver = "1.6.0", profile = "triphase" }, {}, {}, false)
+  T.eq("and the next read asks for the list again", asked, 1)
+  C4.UpdatePropertyList = updatePropertyList
+end
 
 T.section("mode labels")
 T.eq("a Pro RGBWW's five lights", System.labelOf("light"), "Dimmed Lights")

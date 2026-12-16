@@ -214,11 +214,29 @@ answer("coiot_peer", peered)
 T.eq("CoIoT Peer says a restart is needed", Properties["CoIoT Peer"], "192.0.2.1:" .. udp.port .. ", after a restart")
 
 T.section("commands")
-ExecuteCommand("Turn_Output_On", { Output = "1" })
+ExecuteCommand("Turn_Output_On", { Output = "Output 1" })
 local cmd = answer("/relay/", { ison = true })
 T.eq("a Gen1 request", cmd.url, "http://192.0.2.21/relay/0?turn=on")
 answer("/status$", status(true))
 T.eq("the new state reaches its relay", lastTo(relay0.bindingId), "CLOSED")
+
+T.section("a change at the wall right after two commands that end where they began")
+do
+  ExecuteCommand("Turn_Output_Off", { Output = "Output 1" })
+  ExecuteCommand("Turn_Output_On", { Output = "Output 1" })
+  answer("/relay/", { ison = false })
+  answer("/relay/", { ison = true })
+  answer("/status$", status(true))
+  T.eq("the relay ends on", lastTo(relay0.bindingId), "CLOSED")
+  T.falsy("and is read no more", waiting("/status$"))
+  OnServerDataIn(1, '\80\30\0\9\255{"G":[[0,1101,0]]}', "192.0.2.21", "5683", "shelly-coiot")
+  answer("/status$", status(false))
+  T.eq("the wall's off shows at once", lastTo(relay0.bindingId), "OPENED")
+  ExecuteCommand("Toggle_Output", { Output = "Output 1" })
+  T.contains("and Toggle Output changes it", answer("/relay/", { ison = true }).url, "turn=toggle")
+  answer("/status$", status(true))
+  T.eq("to on", lastTo(relay0.bindingId), "CLOSED")
+end
 
 T.section("CoIoT")
 OnServerDataIn(1, '\80\30\0\0\255{"G":[[0,1101,1]]}', "192.0.2.21", "5683", "shelly-coiot")
@@ -381,7 +399,7 @@ do
       "one that refuses the login of a command",
       LOCKED,
       function()
-        ExecuteCommand("Turn_Output_On", { Output = "1" })
+        ExecuteCommand("Turn_Output_On", { Output = "Output 1" })
         answer("/relay/", nil, 401)
         table.remove(requests, 1)
       end,
@@ -413,7 +431,7 @@ do
     )
     T.eq(name .. "Disconnected fires, as the driver's own was connected", fired, { 2 })
     T.eq(name .. "its settings are neither read nor changed", setAnything(), nil)
-    ExecuteCommand("Turn_Output_On", { Output = "1" })
+    ExecuteCommand("Turn_Output_On", { Output = "Output 1" })
     T.eq(name .. "and its output isn't switched", setAnything(), nil)
     T.eq(name .. "the driver's is looked for at once", searches, before + 1)
     found =

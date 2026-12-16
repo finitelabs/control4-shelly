@@ -7,19 +7,22 @@
 --   ./test/run_test.sh test_shelly_virtuals.lua
 
 local T = require("testlib")
-require("c4_shim")
+require("c4_local")
 local deferred = require("deferred")
 
-local programmed = {}
-function C4:GetCodeItems(_, eventId)
-  if programmed[eventId] then
-    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
-  end
-  return { codeitems = {} }
-end
 local fired = {}
 function C4:FireEventByID(id)
   fired[#fired + 1] = id
+end
+
+-- Director tells a driver of a change it made to its own variable as it does of programming's, which the shim doesn't.
+local setVariable = C4.SetVariable
+function C4:SetVariable(name, value)
+  setVariable(self, name, value)
+  local changed = OVC[(tostring(name):gsub(" ", "_"))]
+  if changed then
+    changed(value)
+  end
 end
 
 local events = require("lib.events")
@@ -141,10 +144,11 @@ calls = {}
 program("Virtual Mode", "night")
 T.eq("an enum sets with Enum.Set", Select(calls, 1, "method"), "Enum.Set")
 T.eq("to the option", Select(calls, 1, "params", "value"), "night")
+virtuals:changed("enum:202", { value = "night" })
 calls = {}
 program("Virtual Mode", "party")
 T.eq("a value that isn't an option isn't sent", #calls, 0)
-T.eq("and goes back", Variables["Virtual Mode"], "home")
+T.eq("and goes back", Variables["Virtual Mode"], "night")
 program("Virtual Mode", "")
 T.eq("an empty enum clears it, sent as null", Select(calls, 1, "params", "value"), require("shelly.rpc").NULL)
 calls = {}
@@ -199,7 +203,7 @@ T.eq("of two names that come out the same, the lower id keeps it", Variables["Vi
 T.eq("and the other ends in its id", Variables["Virtual Front gate 205"], "0")
 
 local textEvent = Select(eventOf("text:201:changed"), "eventId")
-programmed[textEvent] = true
+ShimProgramEvent(textEvent, { "Turn on Kitchen Light" })
 local kept = components()[1]
 kept.config.name = "Front gate"
 kept.status.value = true
@@ -246,6 +250,7 @@ do
   calls = {}
   program("Virtual Pump", "7")
   T.eq("the name still sets its holder", Select(calls, 1, "params", "id"), 301)
+  calls[1].d:reject({ code = -103, message = "Invalid argument" })
 
   v:sync({
     { key = "boolean:300", config = { id = 300, name = "Pump" }, status = { value = true } },
@@ -266,6 +271,44 @@ do
   T.eq("and the next its type and id", Variables["Virtual A Text 320"], "x")
 end
 
+T.section("a name two components share, through a restart")
+do
+  local both = {
+    { key = "boolean:360", config = { id = 360, name = "Fan" }, status = { value = false } },
+    { key = "boolean:361", config = { id = 361, name = "Fan" }, status = { value = true } },
+  }
+  local v = Virtuals:new(call)
+  v:sync({ both[2] })
+  v:sync(both)
+  local plain, suffixed = values:getValue("Virtual Fan").id, values:getValue("Virtual Fan 360").id
+  fired = {}
+  v = Virtuals:new(call)
+  v:restore()
+  v:sync(both)
+  T.eq("the one that held the plain name keeps it", Variables["Virtual Fan"], "1")
+  T.eq("and the other the name with its id", Variables["Virtual Fan 360"], "0")
+  T.eq("each as the variable programming has", {
+    values:getValue("Virtual Fan").id,
+    values:getValue("Virtual Fan 360").id,
+  }, { plain, suffixed })
+  T.eq("the first values after it fire nothing", #fired, 0)
+  calls = {}
+  program("Virtual Fan", "0")
+  program("Virtual Fan 360", "1")
+  T.eq("a set still reaches the same component", Select(calls, 1, "params", "id"), 361)
+  T.eq("and the other's its own", Select(calls, 2, "params", "id"), 360)
+  calls[1].d:reject({ code = -103, message = "Invalid argument" })
+  calls[2].d:reject({ code = -103, message = "Invalid argument" })
+
+  v:sync({ both[1] })
+  T.eq("a name whose holder is gone is free", Variables["Virtual Fan"], "0")
+  v = Virtuals:new(call)
+  v:restore()
+  v:sync(both)
+  T.eq("and is the new holder's after a restart", Variables["Virtual Fan 361"], "1")
+  v:sync({})
+end
+
 T.section("a saved variable of another type")
 do
   values:update("Virtual Door", 4, "NUMBER")
@@ -273,6 +316,124 @@ do
   v:sync({ { key = "boolean:340", config = { id = 340, name = "Door" }, status = { value = true } } })
   T.eq("is made again as the component's type", typeOf("Virtual Door"), "4")
   T.eq("with its value", Variables["Virtual Door"], "1")
+end
+
+T.section("a set before the one before it is reported")
+do
+  local v = Virtuals:new(call)
+  local function read(gate, level, scene)
+    return {
+      { key = "boolean:400", config = { id = 400, name = "Pulse" }, status = { value = gate } },
+      { key = "number:401", config = { id = 401, name = "Level" }, status = { value = level } },
+      {
+        key = "enum:402",
+        config = { id = 402, name = "Scene", options = { "day", "night" } },
+        status = { value = scene },
+      },
+    }
+  end
+  local function waiting(key)
+    return Timer["ShellyVirtualPending" .. key] ~= nil
+  end
+  local function sentValues()
+    local list = {}
+    for i, c in ipairs(calls) do
+      list[i] = tostring(c.params.value)
+    end
+    return table.concat(list, ",")
+  end
+  v:sync(read(false, 3, nil))
+
+  calls, fired = {}, {}
+  program("Virtual Pulse", "1")
+  program("Virtual Pulse", "0")
+  T.eq("on then off sends both", sentValues(), "true,false")
+  v:changed("boolean:400", { value = true })
+  T.eq("the report of the first leaves the variable at the last", Variables["Virtual Pulse"], "0")
+  v:changed("boolean:400", { value = false })
+  T.eq("as the device ends", Variables["Virtual Pulse"], "0")
+  T.eq("each report fires Changed", #fired, 2)
+  T.eq("and none is sent back", #calls, 2)
+  T.falsy("nothing is waited on after it", waiting("boolean:400"))
+
+  calls = {}
+  program("Virtual Pulse", "1")
+  program("Virtual Pulse", "0")
+  v:changed("boolean:400", { value = true })
+  program("Virtual Pulse", "1")
+  T.eq("a third set after the first report is sent too", sentValues(), "true,false,true")
+  v:changed("boolean:400", { value = false })
+  v:changed("boolean:400", { value = true })
+  T.eq("and stands", Variables["Virtual Pulse"], "1")
+  T.eq("with nothing more sent", #calls, 3)
+
+  calls = {}
+  program("Virtual Level", "5")
+  program("Virtual Level", "3")
+  T.eq("a number there and back sends both", sentValues(), "5,3")
+  program("Virtual Level", "3")
+  T.eq("the same again isn't sent", #calls, 2)
+  v:changed("number:401", { value = 5 })
+  v:changed("number:401", { value = 3 })
+  T.eq("and ends where it was set", Variables["Virtual Level"], "3")
+
+  calls = {}
+  program("Virtual Level", "8")
+  v:changed("number:401", { value = 3, last_update_ts = 9 })
+  T.eq("a report of the old value while a set is out leaves the variable", Variables["Virtual Level"], "8")
+  v:sync(read(true, 3, nil))
+  T.eq("as does reading the components", Variables["Virtual Level"], "8")
+  T.eq("and neither sends the old value", sentValues(), "8")
+  program("Virtual Level", "lots")
+  T.eq("a value that can't be sent goes back to the one that was", Variables["Virtual Level"], "8")
+  T.eq("without sending it again", #calls, 1)
+  v:changed("number:401", { value = 8 })
+  T.falsy("the device's report ends the wait", waiting("number:401"))
+
+  calls = {}
+  program("Virtual Level", "20")
+  program("Virtual Level", "30")
+  calls[1].d:reject({ code = -103, message = "Invalid argument" })
+  T.eq("a refusal of an older set leaves a newer one", Variables["Virtual Level"], "30")
+  calls[2].d:reject({ code = -103, message = "Invalid argument" })
+  T.eq("and the newer's goes back to the device's value", Variables["Virtual Level"], "8")
+  T.eq("without sending it", #calls, 2)
+  T.falsy("and ends the wait", waiting("number:401"))
+
+  calls = {}
+  program("Virtual Level", "9")
+  calls[1].d:resolve(nil)
+  T.eq("an answer isn't the report", Variables["Virtual Level"], "9")
+  ShimFireTimers("ShellyVirtualPendingnumber:401")
+  T.eq("with no report the variable goes back to the device's value", Variables["Virtual Level"], "8")
+  T.eq("without sending it", #calls, 1)
+
+  calls = {}
+  program("Virtual Scene", "night")
+  program("Virtual Scene", "")
+  T.eq("an enum set then cleared sends both", #calls, 2)
+  T.eq("the last as null", Select(calls, 2, "params", "value"), require("shelly.rpc").NULL)
+  program("Virtual Scene", "")
+  T.eq("clearing it again isn't sent", #calls, 2)
+  v:changed("enum:402", { value = "night" })
+  T.eq("the first's report leaves it empty", Variables["Virtual Scene"], "")
+  v:changed("enum:402", {})
+  T.falsy("and the clearing's ends the wait", waiting("enum:402"))
+  program("Virtual Scene", "day")
+  program("Virtual Scene", "party")
+  T.eq("a value not among its options goes back to the one being set", Variables["Virtual Scene"], "day")
+
+  local renamed = read(true, 8, nil)
+  renamed[3].config.name = "Scenes"
+  v:sync(renamed)
+  T.eq("a rename while a set is out shows the value set", Variables["Virtual Scenes"], "day")
+
+  calls = {}
+  program("Virtual Level", "50")
+  v:sync({})
+  T.falsy("a component gone ends its wait", waiting("number:401"))
+  calls[1].d:reject({ code = -105, message = "not found" })
+  T.eq("and its refusal brings no variable back", Variables["Virtual Level"], nil)
 end
 
 T.finish()

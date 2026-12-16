@@ -167,6 +167,22 @@ do
     T.eq("no energy", status["switch:0"].aenergy, nil)
   end
 
+  T.section("a meter that can't read")
+  do
+    local raw = relayStatus()
+    raw.meters[1] = { power = 0, total = 0, is_valid = false }
+    local shelly = { type = "SHSW-25", num_meters = 2 }
+    local status = Gen1.status(raw, relaySettings(), shelly)
+    T.eq("no power", status["switch:0"].apower, nil)
+    T.eq("no energy", status["switch:0"].aenergy, nil)
+    T.eq("but the output still has its meter", status["switch:0"].metered, true)
+    T.eq("as one that reads does", status["switch:1"].metered, true)
+    shelly.num_meters = 1
+    T.eq("an output past the last meter has none", Gen1.status(raw, relaySettings(), shelly)["switch:1"].metered, nil)
+    shelly.num_meters = 0
+    T.eq("nor any on a device without", Gen1.status(raw, relaySettings(), shelly)["switch:0"].metered, nil)
+  end
+
   T.section("roller mode")
   do
     local settings = relaySettings("roller")
@@ -1073,7 +1089,7 @@ do
     }
     local status = Gen1.status(raw, settings, shelly)
     T.eq("open", status["window:0"], { id = 0, open = true })
-    T.eq("its light", status["illuminance:0"], { id = 0, lux = 80 })
+    T.eq("its light", status["illuminance:0"], { id = 0, lux = 80, illumination = "dark" })
     T.eq("no temperature", status["temperature:0"], nil)
     T.eq("its battery", status["devicepower:0"].battery.percent, 90)
     T.eq(
