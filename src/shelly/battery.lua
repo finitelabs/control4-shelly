@@ -43,7 +43,8 @@ local CALLS_PERSIST_KEY = "ShellyCallsDriver"
 --- Persist key for the driver's webhook key.
 local SECRET_PERSIST_KEY = "ShellyWebhookSecret"
 
---- Persist key for whether the device had no room for one of the driver's webhooks when they were last set.
+--- Persist key for whether the device had no room for one of the driver's webhooks or action URLs when they were last
+--- set.
 local NO_ROOM_PERSIST_KEY = "ShellyWebhookNoRoom"
 
 --- Persist key for when the device was last heard from, as os.time().
@@ -77,7 +78,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field shared fun(mac: string|nil): boolean Whether another driver in the project is set up for the device.
 --- @field follow fun(address: string) Called when the device reports from another address.
 --- @field onFailure fun() Called when failure changes.
---- @field onNoRoom fun() Called when whether the device had room for every webhook changes.
+--- @field onNoRoom fun() Called when whether the device had room for every webhook or action URL changes.
 --- @field onSupported fun(events: table<string, any>) Called with the events the device lists, as flood.alarm, when it
 ---   was asked for them.
 --- @field onUnknown fun(path: string, address: string) Called for a call that doesn't tell whether it is the device's.
@@ -94,8 +95,8 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field called boolean Whether a Gen1 device called one of its action URLs since that began.
 --- @field calls boolean Whether the device's webhooks were ever all set, so its next wake is heard; kept across restarts.
 --- @field failure string|nil What Driver Status shows while no port could be opened.
---- @field noRoom boolean Whether the device had no room for one of the driver's webhooks when they were last set; kept
----   across restarts, as the device may sleep through several.
+--- @field noRoom boolean Whether the device had no room for one of the driver's webhooks or action URLs when they were
+---   last set; kept across restarts, as the device may sleep through several.
 --- @field lastHeard integer|nil When the device was last heard from, as os.time(); kept across restarts.
 --- @field reclaim integer|nil The port the device calls, taken back once free after the driver started without it; kept
 ---   across restarts, as the device may sleep through several.
@@ -622,9 +623,17 @@ function Battery:setUp()
   end
   local own = conn.setUpReports and conn:setUpReports()
   if own then
-    own:next(function()
+    --- @param blocked boolean|nil nil when the device's actions weren't read.
+    local function room(blocked)
+      if blocked ~= nil then
+        self:_setNoRoom(blocked)
+      end
+    end
+    own:next(function(result)
+      room(result.blocked)
       done(true)
     end, function(err)
+      room(Select(err, "blocked"))
       log:warn("Could not set the Shelly's action URLs, trying at its next wake: %s", tostring(err and err.message))
       done(false)
       if self.called or self.requests ~= asked then

@@ -48,7 +48,7 @@ and BLU devices.
 
 - Relays, inputs and buttons as Control4 connections, with events and variables
 - Power, energy and three-phase metering
-- Sensor readings, and battery Shellys that report each time they wake
+- Sensor readings, and battery Shellys that sleep between reports
 - The device's virtual components as variables Control4 programming can set
 - Firmware checks and updates, device modes and restarts from Composer, with
   update and restart commands for Control4 programming

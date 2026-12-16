@@ -33,7 +33,8 @@ do
   T.eq("the new driver is set up, and the Shelly asleep", Properties["Driver Status"], "Sleeping")
   T.eq("its URL takes the old one's place", #urls(a, "report_url"), 1)
   T.contains("in each action", urls(a, "flood_detected_url")[1], "http://192.0.2.1:40456/gen1?")
-  T.eq("an installer's and another controller's stay", urls(a, "flood_gone_url"), {
+  T.contains("ahead of any others", urls(a, "flood_gone_url")[1], "http://192.0.2.1:40456/gen1?")
+  T.eq("an installer's and another controller's stay", { unpack(urls(a, "flood_gone_url"), 2) }, {
     "http://installer/siren",
     elsewhere,
   })
@@ -102,6 +103,14 @@ do
   net.stop()
 end
 
+--- A Gen1 Flood whose alarm calls another system too.
+--- @return FakeShelly
+local function besideSiren(...)
+  local device = S.gen1Flood(...)
+  device.actions.flood_detected_url[1] = { index = 0, enabled = true, urls = { "http://installer/siren" } }
+  return device
+end
+
 T.section("a second driver given a Shelly that another one in the project is set up for")
 for _, case in ipairs({
   { "a Gen4 Flood", S.flood, 60 },
@@ -109,6 +118,7 @@ for _, case in ipairs({
   { "a Gen1 Flood", S.gen1Flood, 60 },
   { "a Gen1 Flood, refreshed before it shows sleeping", S.gen1Flood, 2 },
   { "a Gen1 Flood, not refreshed", S.gen1Flood, 60, true },
+  { "a Gen1 Flood that calls another system too", besideSiren, 60 },
 }) do
   local name, a = case[1], case[2]("192.0.2.17", "02000000A007")
   --- The ids of the drivers the Shelly calls on an alarm.

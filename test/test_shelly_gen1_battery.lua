@@ -450,8 +450,8 @@ do
   })
   h.answer("/status$", FLOOD.status)
   local done
-  h.conn:setUpReports():next(function(n)
-    done = n
+  h.conn:setUpReports():next(function(result)
+    done = result.set
   end)
   h.answer("/settings/actions$", {
     actions = {
@@ -470,15 +470,20 @@ do
     set[#set + 1] = w[1]
     h.answer("/settings/actions%?", {})
   end
-  T.eq("two set", done, 2)
-  T.contains("the driver's own, moved", set[1], "name=flood_gone_url")
+  T.eq("three set", done, 3)
+  T.contains(
+    "the driver's URL ahead of the installer's siren, which stays",
+    set[1],
+    "name=flood_detected_url&enabled=true&urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc%26u%3DF%26a%3D"
+      .. "flood_detected_url&urls[]=http%3A%2F%2Finstaller%2Fsiren"
+  )
+  T.contains("the driver's own, moved", set[2], "name=flood_gone_url")
   T.contains(
     "named, in the device's scale",
-    set[1],
+    set[2],
     "urls[]=http%3A%2F%2F192.0.2.1%3A40001%2Fgen1%3Fk%3Dabc%26u%3DF%26a%3Dflood_gone_url"
   )
-  T.contains("the report, which was empty", set[2], "name=report_url")
-  T.excludes("the installer's siren left alone", table.concat(set, " "), "flood_detected")
+  T.contains("the report, which was empty", set[3], "name=report_url")
   T.excludes("an action the driver doesn't read left alone", table.concat(set, " "), "temp_over")
   T.truthy(
     "the key still first in the query, before the readings the device adds",

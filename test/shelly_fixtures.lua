@@ -146,6 +146,7 @@ local STEP_MS = 100
 --- @field sleepsAt string|nil A pattern: asked a call or path like it, the Shelly falls asleep instead of answering.
 --- @field sleepsAfter integer|nil How many such it answers first.
 --- @field refuses string|nil A pattern: a path like it gets an error from a Gen1 Shelly.
+--- @field ignores string|nil A pattern: an action set by a path like it stays as it is, though the answer is no error.
 --- @field encrypted boolean|nil It takes only encrypted connections: each plain one is redirected to HTTPS.
 --- @field onAsked (fun(target: string))|nil Called as a Gen1 Shelly is asked a path, before it answers.
 
@@ -463,7 +464,7 @@ function S.start(devices, opts)
       return device.settings
     elseif path == "/settings/actions" then
       local name, index = query:match("name=([%w_]+)"), tonumber(query:match("index=(%d+)"))
-      if name then
+      if name and not (device.ignores and target:find(device.ignores)) then
         for _, entry in ipairs(device.actions[name]) do
           if entry.index == index then
             entry.enabled, entry.urls = true, {}

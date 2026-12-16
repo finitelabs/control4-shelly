@@ -4,20 +4,20 @@
 --
 -- A Gen1 device keeps no connection open. The driver hears of changes three
 -- ways, and reads /status again on each:
---   * CoIoT: the device sends a datagram to its peer on every change. The
---     driver sets itself as the peer when none is set; the device takes a new
---     peer when it next restarts.
+--   * CoIoT: the device sends a datagram to its peer on every change, or
+--     multicasts it when it has none. The driver sets itself as the peer only
+--     when asked to; the device takes a new peer when it next restarts.
 --   * Action URLs: when no CoIoT datagram arrives, the driver puts its own URL
 --     in each button and output action that has none. An action an installer
 --     set is left as it is.
 --   * A poll, as a safety net, and every second while a cover moves.
 --
 -- A battery device sleeps, and answers only while awake. The driver sets its
--- own URL, which names the action, in each action the device reports on, and
--- takes what each call brings: the readings the device adds to the report
--- URL's query, the state an open or close action stands for, a press. A call
--- also reads the device while it is still awake. A read that finds it asleep
--- shows Sleeping, and the driver waits for its next call.
+-- own URL, which names the action, in each action the device reports on, beside
+-- anyone else's, and takes what each call brings: the readings the device adds
+-- to the report URL's query, the state an open or close action stands for, a
+-- press. A call also reads the device while it is still awake. A read that finds
+-- it asleep shows Sleeping, and the driver waits for its next call.
 
 require("lib.utils")
 require("drivers-common-public.global.lib")
@@ -143,8 +143,10 @@ Gen1Connection.OTA_CHECK_MS = 5 * ONE_SECOND
 --- Reads of /status in a row that may fail before the device counts as lost; one Wi-Fi hiccup isn't.
 Gen1Connection.READ_FAILURES = 3
 
---- How long to wait for a CoIoT datagram before setting action URLs.
+--- How long to wait for a CoIoT datagram before setting action URLs, and at most before trying again when one of them
+--- couldn't be set: twice as long each time, as the device may refuse it for good.
 Gen1Connection.COIOT_WAIT_MS = 2 * ONE_MINUTE
+Gen1Connection.ACTIONS_RETRY_CAP_MS = ONE_HOUR
 
 --- Status text for a Gen1 model the driver doesn't connect to.
 Gen1Connection.UNSUPPORTED = "This Gen1 Shelly (%s) isn't supported"
@@ -433,7 +435,15 @@ function Gen1Connection:_wakeKnown()
       self:connect()
       return
     end
-    self:_connected(shelly, settings, raw)
+    local fw = Select(raw, "update", "old_version")
+    local running = Gen1.version(fw)
+    local updated = running ~= nil and running ~= Gen1.version(shelly.fw)
+    self:_connected(updated and TableMerge(shelly, { fw = fw }) or shelly, settings, raw)
+    if updated then
+      -- Its firmware was updated since /shelly and /settings were read. What it just told is shown before they are read
+      -- again, as it may soon sleep.
+      self:reloadAll()
+    end
   end, function(err)
     if generation ~= self.generation then
       return
@@ -648,6 +658,19 @@ function Gen1Connection:_showCalibrating(key)
   end
 end
 
+--- @private
+--- Read /status. An answer without one fails, as from a device that isn't a Shelly and has its address now: a page, or
+--- JSON without the MAC that the last reading had.
+--- @return Deferred
+function Gen1Connection:_readStatus()
+  return self:_get("/status"):next(function(raw)
+    if next(raw) == nil or macKey(raw.mac) == "" and macKey(Select(self.raw, "mac")) ~= "" then
+      return deferred.new():reject({ code = 0, message = "no status in its answer" })
+    end
+    return raw
+  end)
+end
+
 --- Read /status now; a read asked for while one runs runs once it ends.
 function Gen1Connection:read()
   if not self.connected then
@@ -661,7 +684,7 @@ function Gen1Connection:read()
   self.reads = self.reads + 1
   CancelTimer(self:_timer("Poll"))
   local generation, read, reports = self.generation, self.reads, self.reports
-  self:_get("/status"):next(function(raw)
+  self:_readStatus():next(function(raw)
     if generation ~= self.generation then
       return
     end
@@ -824,9 +847,10 @@ function Gen1Connection:reloadAll(restarted)
     end)
 end
 
---- Read the device in full again: its settings, then its status in the mode they say.
+--- Read the device in full again: its settings, then its status in the mode they say. One that sleeps is connected to
+--- afresh, as it counts as connected until a poll finds it asleep.
 function Gen1Connection:refresh()
-  if not self.connected then
+  if not self.connected or self.sleepy then
     self.held = false
     self:connect()
     return
@@ -1140,14 +1164,14 @@ end
 
 --- Set the driver's URL in each action a sleeping device reports on, while it is awake. On a device that doesn't sleep,
 --- only those that have it already.
---- @return Deferred done Resolves with the number of actions set; rejects with { message } when one of them may still
----   call an older URL of the driver's, or wasn't reached before the device slept.
+--- @return Deferred<ShellyActionsResult, table> done Rejects with { message, blocked } when one of them may still call an
+---   older URL of the driver's, or wasn't reached before the device slept.
 function Gen1Connection:setUpReports()
   return self:_setActions(self.sleepy):next(function(result)
     if result.problem then
-      return deferred.new():reject({ message = result.problem })
+      return deferred.new():reject({ message = result.problem, blocked = result.blocked })
     end
-    return result.set
+    return result
   end)
 end
 
@@ -1257,7 +1281,6 @@ end
 --- Move the driver's own CoIoT peer to the listener's port now, then wait for a datagram before setting action URLs.
 --- An empty peer means the device multicasts, which other systems may rely on, so it and any other host's peer stay.
 function Gen1Connection:_setUpCoiot()
-  local generation = self.generation
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
   local coiot = Select(self.settings, "coiot") or {}
   local current = tostring(coiot.peer or "")
@@ -1271,10 +1294,26 @@ function Gen1Connection:_setUpCoiot()
     log:info("The Shelly sends CoIoT to %s, not this controller; leaving it", current ~= "" and current or "multicast")
   end
   self:_showPeer()
-  SetTimer(self:_timer("CoIoT"), Gen1Connection.COIOT_WAIT_MS, function()
-    if generation == self.generation and not self.coiotHeard then
-      self:setUpActions(true)
+  self:_fillActionsIn(Gen1Connection.COIOT_WAIT_MS)
+end
+
+--- @private
+--- Set action URLs a while from now, unless a CoIoT datagram comes first, and again later while one couldn't be set.
+--- @param wait integer In ms.
+function Gen1Connection:_fillActionsIn(wait)
+  local generation = self.generation
+  local function due()
+    return generation == self.generation and not self.coiotHeard
+  end
+  SetTimer(self:_timer("CoIoT"), wait, function()
+    if not due() then
+      return
     end
+    self:_setActions(true):next(function(result)
+      if result.problem and due() then
+        self:_fillActionsIn(math.min(wait * 2, Gen1Connection.ACTIONS_RETRY_CAP_MS))
+      end
+    end)
   end)
 end
 
@@ -1410,20 +1449,26 @@ local function urlObjects(actions)
   return false
 end
 
+--- URLs one action takes.
+local ACTION_URLS = 5
+
 --- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
 --- A URL that carries the driver's key is the driver's, from an older address or port, and one a removed Shelly driver
---- left gives way to it; any other is someone else's, and stays as it is. Each URL keeps its time window.
---- @param urls ShellyUrlRecord[] The action's URLs.
+--- left gives way to it; any other is someone else's, and stays as it is. Each URL keeps its time window. An action
+--- switched off with someone else's URL in it stays off.
+--- @param entry table The action, as /settings/actions lists it.
 --- @param url string The driver's URL now.
 --- @param key string The driver's key.
---- @param fill boolean Whether an empty action gets the driver's URL.
+--- @param fill boolean Whether an empty action gets the driver's URL, and one with no other's is switched on.
 --- @param shared boolean Whether another driver in the project is set up for the device, so no URL counts as left.
+--- @param beside boolean Whether the driver's URL also goes in beside someone else's, but for another driver's.
 --- @return ShellyUrlRecord[]|nil urls The action's new URLs, or nil to leave it.
 --- @return boolean ours Whether it has a URL of the driver's now.
 --- @return boolean taken Whether it calls the other driver.
-local function actionUrls(urls, url, key, fill, shared)
-  local kept, ours, stale, taken, empty = {}, false, false, false, nil
-  for _, u in ipairs(urls) do
+--- @return string|nil blocked Why the driver's URL can't be put beside the others.
+local function actionUrls(entry, url, key, fill, shared, beside)
+  local kept, ours, stale, others, taken, empty = {}, false, false, 0, false, nil
+  for _, u in ipairs(urlRecords(type(entry.urls) == "table" and entry.urls or {})) do
     if Wake.carries(u.url, key) or not shared and Wake.leftover(u.url, url) then
       stale = stale or u.url ~= url
       if not ours then
@@ -1432,16 +1477,27 @@ local function actionUrls(urls, url, key, fill, shared)
       ours = true
     elseif not IsEmpty(u.url) then
       kept[#kept + 1] = u
+      others = others + 1
       taken = taken or Wake.leftover(u.url, url)
     else
       empty = empty or u
     end
   end
-  if ours then
-    return stale and kept or nil, true, taken
+  beside = beside and not taken
+  local off = entry.enabled == false
+  if off and others > 0 then
+    return nil, ours, taken, beside and "it is switched off, with another system's URL in it" or nil
   end
-  -- An empty slot's time window carries over to the driver's URL.
-  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil, false, taken
+  if ours then
+    return (stale or off and fill) and kept or nil, true, taken
+  end
+  if others == 0 and fill or others > 0 and beside and others < ACTION_URLS then
+    -- First, in case the device calls them in turn: one ahead of it that doesn't answer could outlast the wake. An
+    -- empty slot's time window carries over to it.
+    table.insert(kept, 1, { url = url, int = empty and empty.int })
+    return kept, false, taken
+  end
+  return nil, false, taken, others > 0 and beside and "it holds as many URLs as it takes" or nil
 end
 
 --- @class ShellyGen1ActionSet One action's URLs to set on the device.
@@ -1453,6 +1509,8 @@ end
 
 --- @class ShellyActionsResult How setting the actions went.
 --- @field set integer How many were set.
+--- @field blocked boolean|nil Whether the driver's URL can't go in an action a sleeping device reports on, which holds
+---   someone else's; nil when that isn't known, as when the actions weren't read or a write got no answer.
 --- @field problem string|nil Why an action may still lack the driver's URL as it is now. Firmware without action URLs
 ---   has none, nor has an empty action the device refuses to set.
 
@@ -1481,7 +1539,8 @@ end
 local ENDED = "the connection ended before they were all set"
 
 --- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
---- URL now, as well as one a removed Shelly driver left. An action with anyone else's URL keeps it as it is.
+--- URL now, as well as one a removed Shelly driver left. An action keeps anyone else's URL as it is, and only one a
+--- sleeping device reports on gets the driver's beside it.
 --- @param fill? boolean Whether empty actions get the driver's URL, as when no CoIoT arrives.
 --- @return Deferred done Resolves with the number of actions set.
 function Gen1Connection:setUpActions(fill)
@@ -1529,7 +1588,7 @@ function Gen1Connection:_runActions(fill)
   local generation = self.generation
   local unit = Select(self.settings, "sensors", "temperature_unit") == "F" and "F" or "C"
   return self:_get("/settings/actions"):next(function(body)
-    local due, problem = {}, nil
+    local due, problem, blocked = {}, nil, false
     local shared = self.opts.shared ~= nil and self.opts.shared(Select(self.info, "mac"))
     local actions = Select(body, "actions") or {}
     if urlObjects(actions) then
@@ -1539,13 +1598,17 @@ function Gen1Connection:_runActions(fill)
       if type(name) == "string" and watched(name) and type(entries) == "table" then
         -- A sleeping device's URL names its action, so a call tells what happened while the device can't be read;
         -- the device adds its readings after it.
-        local own = url
-        if self.sleepy and Gen1.REPORT_ACTIONS[name] then
+        local own, reports = url, self.sleepy and Gen1.REPORT_ACTIONS[name]
+        if reports then
           own = url .. "&u=" .. unit .. "&a=" .. name
         end
         for _, entry in ipairs(entries) do
-          local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local new, ours, taken = actionUrls(urlRecords(urls), own, key, fill == true, shared)
+          entry = type(entry) == "table" and entry or {}
+          local new, ours, taken, why = actionUrls(entry, own, key, fill == true, shared, reports == true)
+          if why then
+            log:warn("The Shelly's %s doesn't call the driver: %s", name, why)
+            blocked = true
+          end
           if taken and self.sleepy then
             -- Asked again at each wake: once that driver has another Shelly, this one's calls would reach no one.
             problem = "another Shelly driver in the project has its " .. name
@@ -1568,7 +1631,10 @@ function Gen1Connection:_runActions(fill)
           log:print("Set %d of the Shelly's action URLs to tell the driver of changes", set)
         end
         -- With none left too: the driver may have another Shelly since.
-        return { set = set, problem = problem or ended and ENDED or nil }
+        if ended then
+          return { set = set, problem = problem or ENDED }
+        end
+        return { set = set, problem = problem, blocked = blocked }
       end
       local function write(objects)
         local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
@@ -1582,21 +1648,31 @@ function Gen1Connection:_runActions(fill)
         end
         return self:_get(Gen1.url("/settings/actions", query))
       end
+      --- The device refused the action's URLs, or didn't keep them.
+      local function refused()
+        if a.ours then
+          problem = a.name .. " isn't set"
+        elseif #a.urls > 1 then
+          blocked = true
+        end
+      end
       local function failed(err)
         log:warn("Could not set the Shelly's %s: %s", a.name, tostring(Select(err, "message")))
         -- An answer with a status is a refusal.
         local silent = Select(err, "code") == 0
-        if a.ours or silent then
+        if silent then
           problem = a.name .. " isn't set"
+          -- Not known for this one, as the device may have fallen asleep; another may be blocked all the same.
+          blocked = blocked or nil
+        else
+          refused()
         end
         -- A device that fell asleep would let each of the others time out in turn.
         return nextOne(silent and self.sleepy and #due + 1 or i + 1)
       end
       local function missing()
         log:warn("The Shelly didn't keep the driver's URL in its %s", a.name)
-        if a.ours then
-          problem = a.name .. " isn't set"
-        end
+        refused()
         return nextOne(i + 1)
       end
       local objects = self.urlObjects == true
