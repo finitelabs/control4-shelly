@@ -255,6 +255,19 @@ for _, case in ipairs({
     T.eq("a " .. property .. " given after it doesn't keep the next wake from setting it up", calls(a), case[3])
     net.run(60)
   end
+
+  ExecuteCommand("Refresh_Device", {})
+  net.run(300)
+  net.pick("Password", "newer")
+  net.run(600)
+  sent = net.sent
+  net.run(3600)
+  T.eq("one that slept through it all isn't asked in the next hour", net.sent - sent, 0)
+  net.restart("restart")
+  net.run(600)
+  sent = net.sent
+  net.run(3600)
+  T.eq("nor after a Director restart", net.sent - sent, 0)
   net.stop()
 end
 

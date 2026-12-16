@@ -332,14 +332,14 @@ function methods:configure(host, password, tlsPort, gen, username, ask)
   if IsEmpty(self._host) then
     return
   end
-  if gen ~= 1 and gen ~= 2 then
+  if gen == nil then
     self.gen = nil
   end
   if not self.reached then
     self:_firstContactNow()
   elseif asking and refreshUntil then
     self:_firstContactNow(refreshUntil)
-  elseif self.gen == nil or (ask and gen ~= 1) then
+  elseif gen ~= 1 and (ask or gen ~= 2) then
     -- The Gen1 connection asks on its own, before anything else.
     self:_probe("unknown")
   end
