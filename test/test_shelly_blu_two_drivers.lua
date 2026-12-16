@@ -12,25 +12,33 @@ local Project = require("shelly_project")
 
 local HALL, GARAGE = 500, 502
 
---- A powered Shelly that has the first few of the BLU devices.
+--- The address of a BLU device.
+--- @param i integer
+--- @return string
+local function addr(i)
+  return string.format("7c:c6:b6:00:00:%02x", i)
+end
+
+--- A powered Shelly that has the first few of the BLU devices, or the ones from another on.
 --- @param ip string
 --- @param mac string
---- @param count integer
+--- @param count integer The last one it has.
+--- @param first? integer
 --- @return FakeShelly
-local function shelly(ip, mac, count)
+local function shelly(ip, mac, count, first)
   local device = S.plus1(ip, mac)
   device.config.bthome, device.status.bthome = {}, {}
   local components = {}
-  for i = 1, count do
-    components[i] = {
+  for i = first or 1, count do
+    components[#components + 1] = {
       key = "bthomedevice:" .. 199 + i,
-      config = { id = 199 + i, addr = "7c:c6:b6:00:00:0" .. i, name = "BLU " .. i },
+      config = { id = 199 + i, addr = addr(i), name = "BLU " .. i },
       status = { id = 199 + i, rssi = -60, battery = 90, packet_id = 1, last_updated_ts = 1797000000 },
     }
   end
   device.answers = {
     ["Shelly.GetComponents"] = function()
-      return { components = components, total = count, offset = 0, cfg_rev = 1 }
+      return { components = components, total = #components, offset = 0, cfg_rev = 1 }
     end,
     ["BTHomeDevice.GetKnownObjects"] = function()
       return { objects = {} }
@@ -42,8 +50,8 @@ end
 local function hall(count)
   return shelly("192.0.2.21", "020000000021", count)
 end
-local function garage(count)
-  return shelly("192.0.2.22", "020000000022", count)
+local function garage(count, first)
+  return shelly("192.0.2.22", "020000000022", count, first)
 end
 
 --- What each device's one Shelly BLU shows.
@@ -52,7 +60,7 @@ end
 local function oneEach(count)
   local out = {}
   for i = 1, count do
-    out[i] = "7c:c6:b6:00:00:0" .. i .. " bound: Online"
+    out[i] = addr(i) .. " bound: Online"
   end
   return out
 end
@@ -111,6 +119,16 @@ do
   project:shelly(GARAGE, "Garage", garage(2))
   project:run(60000)
   T.eq("the second driver adds only the other one's", blus(project), oneEach(2))
+  project:stop()
+end
+
+T.section("a list so long that the other driver's claim has ended when this one comes to the device")
+do
+  local project = Project.new()
+  project:shelly(HALL, "Hall", hall(14))
+  project:shelly(GARAGE, "Garage", garage(14, 11))
+  project:run(200000)
+  T.eq("each device gets one Shelly BLU", blus(project), oneEach(14))
   project:stop()
 end
 
