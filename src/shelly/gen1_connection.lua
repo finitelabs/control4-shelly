@@ -1431,8 +1431,9 @@ end
 --- @param fill boolean Whether an empty action gets the driver's URL.
 --- @return table[]|nil urls The action's new URLs as records, or nil to leave it.
 --- @return boolean ours Whether it has a URL of the driver's now.
+--- @return boolean taken Whether it calls the other driver.
 local function actionUrls(urls, url, key, fill, shared)
-  local kept, ours, stale, empty = {}, false, false, nil
+  local kept, ours, stale, taken, empty = {}, false, false, false, nil
   for _, u in ipairs(urls) do
     if Wake.carries(u.url, key) or not shared and Wake.leftover(u.url, url) then
       stale = stale or u.url ~= url
@@ -1442,15 +1443,16 @@ local function actionUrls(urls, url, key, fill, shared)
       ours = true
     elseif not IsEmpty(u.url) then
       kept[#kept + 1] = u
+      taken = taken or Wake.leftover(u.url, url)
     else
       empty = empty or u
     end
   end
   if ours then
-    return stale and kept or nil, true
+    return stale and kept or nil, true, taken
   end
   -- An empty slot's time window carries over to the driver's URL.
-  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil, false
+  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil, false, taken
 end
 
 --- @class ShellyGen1ActionSet One action's URLs to set on the device.
@@ -1535,7 +1537,7 @@ function Gen1Connection:_runActions(fill)
   local generation = self.generation
   local unit = Select(self.settings, "sensors", "temperature_unit") == "F" and "F" or "C"
   return self:_get("/settings/actions"):next(function(body)
-    local due = {}
+    local due, problem = {}, nil
     local shared = self.opts.shared ~= nil and self.opts.shared(Select(self.info, "mac"))
     local actions = Select(body, "actions") or {}
     if urlObjects(actions) then
@@ -1551,7 +1553,11 @@ function Gen1Connection:_runActions(fill)
         end
         for _, entry in ipairs(entries) do
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local new, ours = actionUrls(urlRecords(urls), own, key, fill == true, shared)
+          local new, ours, taken = actionUrls(urlRecords(urls), own, key, fill == true, shared)
+          if taken and self.sleepy then
+            -- Asked again at each wake: once that driver has another Shelly, this one's calls would reach no one.
+            problem = "another Shelly driver in the project has its " .. name
+          end
           if new then
             due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new, own = own, ours = ours }
           end
@@ -1561,7 +1567,7 @@ function Gen1Connection:_runActions(fill)
     table.sort(due, function(a, b)
       return a.name < b.name or (a.name == b.name and a.index < b.index)
     end)
-    local set, problem = 0, nil
+    local set = 0
     local function nextOne(i)
       local a = due[i]
       local ended = generation ~= self.generation
