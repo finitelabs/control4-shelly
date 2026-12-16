@@ -717,4 +717,41 @@ do
   net.stop()
 end
 
+T.section("a Smoke, which calls only for a fire, set to report at each wake")
+do
+  local a = S.gen1Flood("192.0.2.62", "02000000B032")
+  a.shelly.type, a.status.flood, a.status.smoke = "SHSM-01", nil, false
+  a.actions = {
+    fire_detected_url = { { index = 0, enabled = false, urls = {} } },
+    fire_gone_url = { { index = 0, enabled = false, urls = {} } },
+  }
+  local net = S.start({ a }, { ip = a.ip })
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("its battery as it was set up", Variables["Battery"], "71")
+  local low = net.event("sensor", "battery:low")
+  a.status.bat.value = 12
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("a wake with no fire isn't noticed", Variables["Battery"], "71")
+
+  net.pick("Device Specific Actions", "Gen1: Use This Controller for Updates")
+  net.run(60)
+  ExecuteCommand("Refresh_Device", {})
+  net.run(500)
+  a.calls = {}
+  net.wake(a, 3)
+  T.eq("picked, then Refresh Device, then woken 8 minutes later", a.settings.coiot.peer, "192.0.2.1:45345")
+  T.contains("it is restarted to use it", table.concat(a.calls, " "), "/reboot")
+  T.eq("shown", Properties["CoIoT Peer"], "192.0.2.1:45345")
+  T.eq("its battery read", { Variables["Battery"], net.count(low) }, { "12", 1 })
+  net.run(12 * 3600)
+  a.status.bat.value, a.awake = 9, true
+  T.eq("each wake after that is heard", net.coiot(a), true)
+  net.run(3)
+  net.sleep(a)
+  T.eq("and its battery read", Variables["Battery"], "9")
+  net.stop()
+end
+
 T.finish()
