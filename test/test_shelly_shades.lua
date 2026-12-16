@@ -140,6 +140,7 @@ T.eq("a calibrated cover reports and takes a level", info, {
   go = true,
   stop = true,
   ends = true,
+  motion = true,
   calibrated = true,
 })
 T.eq("at its position, still", state, { level = 40, moving = "stopped" })
@@ -198,7 +199,13 @@ info, state = toldTo(lift.bindingId)
 T.eq("takes and reports no level", info.position == false and info.go == false, true)
 T.eq("but still takes its ends and a stop", info.ends == true and info.stop == true, true)
 T.eq("and is not calibrated", info.calibrated, false)
-T.eq("part way, it has no level", state, { moving = "stopped" })
+T.eq("part way, it has no level", state, { moving = "stopped", partWay = true })
+shades:changed(
+  "cover:0",
+  coverStatus({ state = "stopped", current_pos = nil, pos_control = false, ends_unknown = true })
+)
+_, state = toldTo(lift.bindingId)
+T.eq("one that doesn't tell its ends apart isn't said to be part way", state, { moving = "stopped" })
 shades:changed("cover:0", coverStatus({ state = "closed", current_pos = nil, pos_control = false }))
 _, state = toldTo(lift.bindingId)
 T.eq("at the closed end it is closed", state, { level = 0, moving = "stopped" })

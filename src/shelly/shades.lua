@@ -128,6 +128,7 @@ function Shades.info(item)
     go = known,
     stop = true,
     ends = true,
+    motion = true,
     calibrated = known,
     calibrationStopped = stopped,
   }
@@ -161,14 +162,16 @@ function Shades.state(item)
   elseif state ~= "calibrating" then
     moving = "stopped"
   end
-  if state == "calibrating" then
-    return { moving = moving }
+  local out = { moving = moving }
+  if state ~= "calibrating" and calibrated(status) then
+    out.level, out.target = level(status.current_pos), level(status.target_pos)
+  elseif state == "open" or state == "closed" then
+    -- A cover with no position still knows when it stops at an end.
+    out.level = state == "open" and 100 or 0
+  elseif state == "stopped" and not status.ends_unknown then
+    out.partWay = true
   end
-  if calibrated(status) then
-    return { level = level(status.current_pos), target = level(status.target_pos), moving = moving }
-  end
-  -- A cover with no position still knows when it stops at an end.
-  return { level = state == "open" and 100 or state == "closed" and 0 or nil, moving = moving }
+  return out
 end
 
 --- Tell a shade's Shelly Shade where its cover is, or that it can't be reached. A connected cover that hasn't
