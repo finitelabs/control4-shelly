@@ -66,4 +66,50 @@ do
   net.stop()
 end
 
+--- A web server that answers any path with a page.
+--- @return FakeShelly
+local function webServer(ip)
+  return S.gen1({ ip = ip, awake = true, shelly = {}, settings = { coiot = {} }, status = {} })
+end
+
+for _, how in ipairs({ "", "restart" }) do
+  T.section(
+    "the Shelly moved, and a web server took its address" .. (how ~= "" and ", before a Director restart" or "")
+  )
+  local a, other = S.shelly1(IP, MAC), webServer(IP)
+  local net = S.start({ a }, { ip = IP })
+  net.run(5)
+  local function move()
+    a.ip = "192.0.2.60"
+    a.status.wifi_sta.ip = a.ip
+    net.devices[2], net.found = other, { S.found(a) }
+  end
+  if how ~= "" then
+    net.restart(how, move)
+  else
+    move()
+  end
+  net.run(180)
+  T.eq("the driver finds it", Properties["IP Address"], a.ip)
+  T.eq("and connects", Properties["Driver Status"], "Connected")
+  net.stop()
+end
+
+T.section("a web server at the address, and the Shelly not found")
+do
+  local a, other = S.shelly1(IP, MAC), webServer(IP)
+  local net = S.start({ a }, { ip = IP })
+  net.run(5)
+  a.awake, net.devices[2] = false, other
+  net.run(3600)
+  T.contains("shows the Shelly offline", Properties["Driver Status"], "Offline, retrying in ")
+  other.calls = {}
+  net.run(3600)
+  T.truthy("and asks at the address now and then", #other.calls <= 12)
+  other.awake, a.awake = false, true
+  net.run(301)
+  T.eq("so it connects once the Shelly is back there", Properties["Driver Status"], "Connected")
+  net.stop()
+end
+
 T.finish()

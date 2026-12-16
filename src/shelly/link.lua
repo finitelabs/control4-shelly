@@ -194,6 +194,10 @@ function methods:_probe(why)
       wait = self.probeDelay
       self.probeDelay = math.min(self.probeDelay * 2, PROBE_CAP_S)
     end
+    if why == "refused" then
+      -- Nothing else tells that the device isn't there: no connection is trying.
+      self.opts.onStatus(string.format(STATUS.OFFLINE, wait), false)
+    end
     SetTimer(self.opts.timerPrefix .. "Probe", wait * ONE_SECOND, function()
       self:_probe(why)
     end)

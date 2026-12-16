@@ -669,55 +669,64 @@ function Gen1Connection:read()
   self.reads = self.reads + 1
   CancelTimer(self:_timer("Poll"))
   local generation, read, reports = self.generation, self.reads, self.reports
-  self:_get("/status"):next(function(raw)
-    if generation ~= self.generation then
-      return
-    end
-    self.reading = false
-    self.readFailures = 0
-    self.calibratingUntil = nil
-    if reports ~= self.reports then
-      -- An action's call came after this read was sent, so the read may show the state from before it.
-      log:trace("Discarding a /status read sent before an action's call")
-      self.readAgain = true
-    else
-      self:_take(raw, read)
+  self
+    :_get("/status")
+    :next(function(raw)
+      if next(raw) == nil then
+        -- As a page is, from a device that isn't a Shelly and has its address now.
+        return deferred.new():reject({ code = 0, message = "no status in its answer" })
+      end
+      return raw
+    end)
+    :next(function(raw)
       if generation ~= self.generation then
         return
       end
-    end
-    if self.opts.onHeard then
-      self.opts.onHeard()
-    end
-    if self.readAgain then
-      self.readAgain = false
-      self:read()
-    else
-      self:_schedulePoll()
-    end
-  end, function(err)
-    if generation ~= self.generation then
-      return
-    end
-    if Select(err, "code") == 401 then
-      self:connect()
-      return
-    end
-    if self:_calibrating() then
-      log:debug("%s doesn't answer while a cover calibrates: %s", self.host, tostring(err.message))
-      self.reading, self.readAgain = false, false
-      self:_schedulePoll()
-      return
-    end
-    self.readFailures = self.readFailures + 1
-    if not self.sleepy and self.readFailures < Gen1Connection.READ_FAILURES then
-      log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
-      self.reading, self.readAgain = false, false
-      self:_schedulePoll()
-      return
-    end
-    self:_failed(err)
-  end)
+      self.reading = false
+      self.readFailures = 0
+      self.calibratingUntil = nil
+      if reports ~= self.reports then
+        -- An action's call came after this read was sent, so the read may show the state from before it.
+        log:trace("Discarding a /status read sent before an action's call")
+        self.readAgain = true
+      else
+        self:_take(raw, read)
+        if generation ~= self.generation then
+          return
+        end
+      end
+      if self.opts.onHeard then
+        self.opts.onHeard()
+      end
+      if self.readAgain then
+        self.readAgain = false
+        self:read()
+      else
+        self:_schedulePoll()
+      end
+    end, function(err)
+      if generation ~= self.generation then
+        return
+      end
+      if Select(err, "code") == 401 then
+        self:connect()
+        return
+      end
+      if self:_calibrating() then
+        log:debug("%s doesn't answer while a cover calibrates: %s", self.host, tostring(err.message))
+        self.reading, self.readAgain = false, false
+        self:_schedulePoll()
+        return
+      end
+      self.readFailures = self.readFailures + 1
+      if not self.sleepy and self.readFailures < Gen1Connection.READ_FAILURES then
+        log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
+        self.reading, self.readAgain = false, false
+        self:_schedulePoll()
+        return
+      end
+      self:_failed(err)
+    end)
 end
 
 --- @private
