@@ -342,8 +342,8 @@ local function keepGen(gen)
 end
 
 --- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for, whether
---- it had no room for one of the driver's webhooks, and whether a flood setting waits for its next wake. A sleeping
---- device the driver can't listen for shows that instead.
+--- it had no room for one of the driver's webhooks or action URLs, and whether a flood setting waits for its next wake.
+--- A sleeping device the driver can't listen for shows that instead.
 --- @param text string|nil Online, or the license's state; nil keeps the last.
 local function showDriverStatus(text)
   gDriverStatus = text or gDriverStatus
@@ -366,7 +366,8 @@ local function showDriverStatus(text)
     notes[#notes + 1] = string.format("restart needed (%s to apply)", how)
   end
   if reached and driver.battery.noRoom then
-    notes[#notes + 1] = "no room on the Shelly for a webhook"
+    notes[#notes + 1] = persist:get(GEN_PERSIST_KEY) == 1 and "an action on the Shelly is full or switched off"
+      or "no room on the Shelly for a webhook"
   end
   if shown == Connection.STATUS.SLEEPING and floodSettings:waiting() then
     notes[#notes + 1] = "flood settings wait for the next wake"

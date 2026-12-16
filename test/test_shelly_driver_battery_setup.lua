@@ -244,6 +244,109 @@ for _, case in ipairs({
   net.stop()
 end
 
+--- Another system's URL.
+local SIREN = "http://192.0.2.200:8123/flood"
+
+--- A sleeping Gen1 Flood's alarm, which it tells every URL of its action.
+--- @return string|nil code The driver's answer.
+local function alarm(net, device)
+  device.awake, device.status.flood = true, true
+  local code = net.report(device, "flood_detected_url", "temp=20.00&flood=1")
+  net.run(3)
+  net.sleep(device)
+  return code
+end
+
+T.section("a Gen1 Flood whose actions another system has its URL in")
+do
+  local a = S.gen1Flood(IP, MAC)
+  for _, entries in pairs(a.actions) do
+    entries[1].enabled, entries[1].urls = true, { SIREN }
+  end
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("set up, and asleep", Properties["Driver Status"], "Sleeping")
+  for name, entries in pairs(a.actions) do
+    T.contains(name .. " calls the driver first", entries[1].urls[1], ":" .. OWN .. "/gen1?")
+    T.eq("then the other", { unpack(entries[1].urls, 2) }, { SIREN })
+  end
+  T.eq("its alarm is answered", alarm(net, a), "200")
+  T.eq("and told", net.told("sensor", "flood:0"), "OPENED")
+  T.eq("its actions stay as they are", #a.actions.flood_detected_url[1].urls, 2)
+  net.stop()
+end
+
+for _, case in ipairs({
+  {
+    "full",
+    true,
+    { SIREN .. 1, SIREN .. 2, SIREN .. 3, SIREN .. 4, SIREN .. 5 },
+    "it holds as many URLs as it takes",
+  },
+  { "switched off", false, { SIREN }, "it is switched off" },
+  { "one it won't change", true, { SIREN }, "Could not set the Shelly's flood_detected_url" },
+}) do
+  local name, enabled, urls, why = unpack(case)
+  T.section("a Gen1 Flood with an action the driver can't put its URL in: " .. name)
+  local a = S.gen1Flood(IP, MAC)
+  local action = a.actions.flood_detected_url[1]
+  action.enabled, action.urls = enabled, TableDeepCopy(urls)
+  a.refuses = name == "one it won't change" and "name=flood_detected_url" or nil
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  T.eq("says so", Properties["Driver Status"], "Connected: an action on the Shelly is full or switched off")
+  net.run(60)
+  T.eq("asleep too", Properties["Driver Status"], "Sleeping: an action on the Shelly is full or switched off")
+  T.eq("the action is as it was", { action.enabled, action.urls }, { enabled, urls })
+  T.contains("the log names it", table.concat(net.printed, "\n"), "flood_detected_url")
+  T.contains("and says why", table.concat(net.printed, "\n"), why)
+  T.eq("the others call the driver", calls(a), #urls + 2)
+  T.eq("so it isn't asked again and again", asks(net), false)
+  net.restart("restart")
+  net.run(30)
+  T.contains("still so after a restart", Properties["Driver Status"], "an action on the Shelly")
+
+  action.enabled, action.urls, a.refuses = true, { SIREN }, nil
+  ExecuteCommand("Refresh_Device", {})
+  net.run(60)
+  net.wake(a, 3)
+  T.eq("put right, then Refresh Device and a wake: the note goes", Properties["Driver Status"], "Connected")
+  net.run(60)
+  T.eq("and its alarm is answered", alarm(net, a), "200")
+  net.stop()
+end
+
+T.section("a Gen1 Flood's action switched off")
+do
+  local a = S.gen1Flood(IP, MAC)
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  net.run(60)
+  local detected, gone = a.actions.flood_detected_url[1], a.actions.flood_gone_url[1]
+  detected.enabled, gone.enabled = false, false
+  gone.urls[2] = SIREN
+  local kept = TableDeepCopy(gone.urls)
+  a.awake = true
+  net.report(a, "report_url", "temp=20.00")
+  net.run(3)
+  net.sleep(a)
+  T.eq("with only the driver's URL in it, it is switched on again", detected.enabled, true)
+  T.eq("with its one URL", #detected.urls, 1)
+  T.eq("with another system's too, it stays off", gone, { index = 0, enabled = false, urls = kept })
+  net.run(60)
+  T.eq("which shows", Properties["Driver Status"], "Sleeping: an action on the Shelly is full or switched off")
+
+  net.pick("Webhook Port", "41500")
+  a.awake = true
+  net.report(a, "report_url", "temp=20.00")
+  net.run(3)
+  net.sleep(a)
+  T.contains("a new port goes in the first", detected.urls[1], ":41500/")
+  T.eq("and the other isn't touched", gone, { index = 0, enabled = false, urls = kept })
+  net.stop()
+end
+
 T.section("a Shelly with no room for the driver's webhooks, given room while it is still awake")
 do
   local a = S.flood(IP, MAC)

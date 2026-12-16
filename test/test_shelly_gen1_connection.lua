@@ -957,8 +957,8 @@ do
     first = n
   end)
   opts.actionUrl = "http://192.0.2.1:40002/gen1?k=abc"
-  h.conn:setUpReports():next(function(n)
-    second = n
+  h.conn:setUpReports():next(function(result)
+    second = result.set
   end)
   T.eq("wait for the ones before", #h.waiting(), 1)
   h.answer({ actions = { out_on_url = { { index = 0, enabled = false, urls = {} } } } })
