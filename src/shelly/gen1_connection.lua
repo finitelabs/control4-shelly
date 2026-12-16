@@ -433,6 +433,12 @@ function Gen1Connection:_wakeKnown()
       self:connect()
       return
     end
+    local running = Gen1.version(Select(raw, "update", "old_version"))
+    if running and running ~= Gen1.version(shelly.fw) then
+      -- Its firmware was updated since /shelly was read.
+      self:connect()
+      return
+    end
     self:_connected(shelly, settings, raw)
   end, function(err)
     if generation ~= self.generation then

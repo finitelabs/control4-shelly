@@ -687,4 +687,34 @@ do
   end
 end
 
+T.section("firmware updated while the driver knows the device")
+do
+  local a = S.gen1Flood("192.0.2.41", "02000000B011")
+  local NEW = a.shelly.fw
+  local OLD = "20210429-105003/v1.10.4-g3f94cd7"
+  a.shelly.fw = OLD
+  a.status.update = { status = "pending", has_update = true, new_version = NEW, old_version = OLD }
+  local net = S.start({ a }, { ip = a.ip })
+  --- A wake the device tells, and the paths the driver asks in it.
+  local function wake()
+    net.run(60)
+    a.calls, a.awake = {}, true
+    net.report(a, "report_url", "temp=20.00&flood=0")
+    net.run(5)
+    net.sleep(a)
+    return table.concat(a.calls, " ")
+  end
+  net.wake(a, 5)
+  T.eq("the one it had", Properties["Firmware"], "1.10.4")
+  T.eq("and the one offered", Properties["Firmware Update"], "1.14.0 available")
+  T.excludes("a wake before it is updated reads only its status", wake(), "/shelly")
+  a.shelly.fw = NEW
+  a.status.update = { status = "idle", has_update = false, new_version = NEW, old_version = NEW }
+  wake()
+  T.eq("its next wake shows the new one", Properties["Firmware"], "1.14.0")
+  T.eq("with no update left", Properties["Firmware Update"], "Up to date")
+  T.excludes("and the one after reads only its status again", wake(), "/shelly")
+  net.stop()
+end
+
 T.finish()
