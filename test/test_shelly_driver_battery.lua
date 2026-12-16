@@ -132,8 +132,8 @@ do
     return s
   end
 
-  --- The port the device's webhooks call and the key they carry: those in the URLs the driver set last.
-  local hookPort, hookKey
+  --- The port the device's webhooks call and the MAC and key they carry: those in the URLs the driver set last.
+  local hookPort, hookMac, hookKey
 
   --- Answer the webhook calls on a socket from a list of hooks, the way a device does.
   local function answerHooks(s, hooks)
@@ -145,7 +145,9 @@ do
       calls[#calls + 1] = call
       local url = call.params and call.params.urls and call.params.urls[1]
       hookPort = url and tonumber(url:match(":(%d+)/shelly")) or hookPort
-      hookKey = url and url:match("[?&]k=(%x+)") or hookKey
+      if url then
+        hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
+      end
       if call.method == "Webhook.List" then
         s:reply({ hooks = hooks, rev = 1 })
       elseif call.method == "Webhook.Create" then
@@ -166,7 +168,7 @@ do
     return table.concat(names, ",")
   end
 
-  --- A webhook from the device, on the port its webhooks call and with their key unless the query has one; nil when
+  --- A webhook from the device, on the port its webhooks call and with their MAC and key unless the query has a key; nil when
   --- nothing listens there.
   local nextHandle = 1000
   local function webhook(query, address, port)
@@ -177,7 +179,7 @@ do
     nextHandle = nextHandle + 1
     local handle = nextHandle
     if not query:find("k=", 1, true) then
-      query = query .. "&k=" .. hookKey
+      query = query .. "&m=" .. hookMac .. "&k=" .. hookKey
     end
     local request = "GET /shelly?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
     OnServerDataIn(handle, request, address or "192.0.2.16", tostring(port))
@@ -208,7 +210,10 @@ do
   T.eq(
     "points at the controller",
     calls[3].params.urls[1],
-    "http://192.0.2.1:" .. servers[1] .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}&k=" .. hookKey
+    "http://192.0.2.1:"
+      .. servers[1]
+      .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}&m=02000000a006&k="
+      .. hookKey
   )
   T.eq("with the driver's own key", #hookKey, 32)
   T.eq(
@@ -681,8 +686,8 @@ do
     wifi = { rssi = -60, sta_ip = "192.0.2.17" },
   }
 
-  --- The port and key in the URLs of the webhooks the driver set.
-  local hookPort, hookKey
+  --- The port, MAC and key in the URLs of the webhooks the driver set.
+  local hookPort, hookMac, hookKey
 
   local function wake()
     local s = socket()
@@ -696,7 +701,8 @@ do
       call.answered = true
       local url = call.params and call.params.urls and call.params.urls[1]
       if url then
-        hookPort, hookKey = tonumber(url:match(":(%d+)/shelly")), url:match("[?&]k=(%x+)")
+        hookPort = tonumber(url:match(":(%d+)/shelly"))
+        hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
       end
       nextId = nextId + 1
       s:reply(call.method == "Webhook.List" and { hooks = {}, rev = 1 } or { id = nextId, rev = 2 })
@@ -710,7 +716,13 @@ do
       return nil
     end
     nextHandle = nextHandle + 1
-    local request = "GET /shelly?" .. query .. "&k=" .. hookKey .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+    local request = "GET /shelly?"
+      .. query
+      .. "&m="
+      .. hookMac
+      .. "&k="
+      .. hookKey
+      .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
     OnServerDataIn(nextHandle, request, "192.0.2.17", tostring(hookPort))
     return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
   end

@@ -50,6 +50,32 @@ local RECONNECT_CAP_S = 300
 --- How long a request may take, in seconds.
 local REQUEST_TIMEOUT_S = 10
 
+--- The calls that write to a component, with the kind of component. Of one component's, one is on its way at a time:
+--- each goes out on a connection of its own, so two sent together may arrive in either order.
+local WRITES = {
+  ["Switch.Set"] = "switch",
+  ["Switch.Toggle"] = "switch",
+  ["Light.Set"] = "light",
+  ["RGBW.Set"] = "light",
+  ["CCT.Set"] = "light",
+  ["Cover.Open"] = "cover",
+  ["Cover.Close"] = "cover",
+  ["Cover.GoToPosition"] = "cover",
+  ["Cover.Stop"] = "cover",
+  ["Valve.Open"] = "valve",
+  ["Valve.Close"] = "valve",
+}
+
+--- @class ShellyGen1Write A write that waits for the one before it to end.
+--- @field method string
+--- @field params table
+--- @field d Deferred Its caller's answer.
+
+--- @class ShellyGen1Slot A component with a write on its way.
+--- @field out integer The writes on their way: more than one only once a cover was told to stop during another.
+--- @field held ShellyGen1Write[] The writes that wait, in order.
+--- @field wrote boolean Whether the device took one since its status was last read.
+
 --- @class ShellyGen1Connection
 --- @field host string
 --- @field username string The device's login name.
@@ -85,6 +111,13 @@ local REQUEST_TIMEOUT_S = 10
 --- @field patched table<string, table> By component, what action calls reported since the last reading taken, which
 ---   that reading doesn't show: a status built again from it carries them over.
 --- @field reads integer Readings of /status sent, so one answered after a later one isn't taken.
+--- @field writes table<string, ShellyGen1Slot> The components with a write on its way, as switch:0.
+--- @field written table<string, { on: boolean, reads: integer }> By component, whether the last write to it left it on,
+---   and how many readings of /status were sent by then, until a later one is taken: an earlier one may not show it.
+--- @field settingsReads integer Readings of /settings sent, and writes it answered.
+--- @field settingsTaken integer The one of those that settings is from, so one sent before it isn't taken.
+--- @field actionsRun Deferred|nil The last time the actions were set on this connection, under way or over.
+--- @field reloadDue boolean Whether the device restarted and hasn't been read in full since.
 --- @field calibratingUntil number|nil While a roller calibrates, by C4:GetTime(), when reads that fail count again.
 local Gen1Connection = {}
 Gen1Connection.__index = Gen1Connection
@@ -120,7 +153,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 
 --- Create a connection. accepts gets /shelly and says whether the device is the driver's, before any login is sent to
 --- it; it stops the connection to one that isn't.
---- @param opts table { timerPrefix: string, onStatus, accepts?: fun(shelly: table): boolean, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil, knownMac?: fun(): string|nil }
+--- @param opts table { timerPrefix: string, onStatus, accepts?: fun(shelly: table): boolean, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(mac: string): string|nil, knownMac?: fun(): string|nil, shared?: fun(mac: string): boolean }
 --- @return ShellyGen1Connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -155,6 +188,10 @@ function Gen1Connection:new(opts)
   instance.reports = 0
   instance.patched = {}
   instance.reads = 0
+  instance.writes = {}
+  instance.written = {}
+  instance.settingsReads, instance.settingsTaken = 0, 0
+  instance.reloadDue = false
   return instance
 end
 
@@ -187,14 +224,22 @@ end
 function Gen1Connection:_drop()
   self.generation = self.generation + 1
   self.reading, self.readAgain = false, false
+  self.actionsRun = nil
   self.calibratingUntil = nil
   for _, name in ipairs({ "Reconnect", "Poll", "CoIoT", "Calibrate" }) do
     CancelTimer(self:_timer(name))
   end
+  local writes = self.writes
+  self.writes = {}
   if self.connected then
     self.connected = false
     if self.opts.onLost then
       self.opts.onLost()
+    end
+  end
+  for _, slot in pairs(writes) do
+    for _, write in ipairs(slot.held) do
+      write.d:reject({ code = -1, message = "not connected" })
     end
   end
 end
@@ -328,9 +373,10 @@ function Gen1Connection:_connected(shelly, settings, raw)
   local other = Gen1.otherMode(shelly, settings, raw)
   self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
   self.raw = raw
-  self.patched = {}
+  self.patched, self.written = {}, {}
   self.knownHost = self.host
   self.awaitingMode = nil
+  self.reloadDue = false
   self.waking = false
   self.connected = true
   self.readFailures = 0
@@ -473,7 +519,9 @@ end
 
 --- @private
 --- Take a new reading of /status: each part that changed is told, then each button press.
-function Gen1Connection:_take(raw)
+--- @param raw table
+--- @param read integer Which reading it is, as reads counted it when it was sent.
+function Gen1Connection:_take(raw, read)
   if self:_another(raw) then
     return
   end
@@ -481,8 +529,14 @@ function Gen1Connection:_take(raw)
   local restarted = tonumber(Select(raw, "uptime"))
     and tonumber(Select(self.raw, "uptime"))
     and tonumber(raw.uptime) < tonumber(self.raw.uptime)
+  self.reloadDue = self.reloadDue or restarted == true
   self.raw = raw
   self.patched = {}
+  for key, write in pairs(self.written) do
+    if read > write.reads then
+      self.written[key] = nil
+    end
+  end
   local other = Gen1.otherMode(self.shelly, self.settings, raw)
   local now
   if other then
@@ -507,7 +561,7 @@ function Gen1Connection:_take(raw)
   else
     self.awaitingMode = nil
     now = Gen1.status(raw, self.settings, self.shelly)
-    if restarted then
+    if self.reloadDue then
       self:reloadAll(true)
     end
   end
@@ -584,7 +638,7 @@ function Gen1Connection:read()
   self.reading = true
   self.reads = self.reads + 1
   CancelTimer(self:_timer("Poll"))
-  local generation, reports = self.generation, self.reports
+  local generation, read, reports = self.generation, self.reads, self.reports
   self:_get("/status"):next(function(raw)
     if generation ~= self.generation then
       return
@@ -597,7 +651,7 @@ function Gen1Connection:read()
       log:trace("Discarding a /status read sent before an action's call")
       self.readAgain = true
     else
-      self:_take(raw)
+      self:_take(raw, read)
       if generation ~= self.generation then
         return
       end
@@ -662,13 +716,37 @@ function Gen1Connection:_takeSettings(settings, full)
   end
 end
 
+--- @private
+--- Read /settings while connected.
+--- @return Deferred settings Resolves with the newest settings known: those read, unless newer ones came meanwhile.
+function Gen1Connection:_readSettings()
+  self.settingsReads = self.settingsReads + 1
+  local generation, read = self.generation, self.settingsReads
+  return self:_get("/settings"):next(function(settings)
+    if generation ~= self.generation then
+      return settings
+    elseif read < self.settingsTaken then
+      return self.settings
+    end
+    self.settingsTaken = read
+    return settings
+  end)
+end
+
+--- @private
+--- Settings a write answered are about to be taken: a read sent before it has older ones.
+function Gen1Connection:_wroteSettings()
+  self.settingsReads = self.settingsReads + 1
+  self.settingsTaken = self.settingsReads
+end
+
 --- Read the device's settings and status again, as after it reports a change to them.
 function Gen1Connection:reloadConfig()
   if not self.connected then
     return
   end
   local generation = self.generation
-  self:_get("/settings"):next(function(settings)
+  self:_readSettings():next(function(settings)
     if generation == self.generation then
       self:_takeSettings(settings)
     end
@@ -689,6 +767,9 @@ function Gen1Connection:reloadAll(restarted)
   if not self.connected then
     return deferred.new():resolve()
   end
+  if restarted then
+    self.reloadDue = false
+  end
   local generation = self.generation
   return self
     :_get("/shelly", true)
@@ -699,7 +780,7 @@ function Gen1Connection:reloadAll(restarted)
       if type(shelly) == "table" and type(shelly.type) == "string" then
         self.shelly = shelly
       end
-      return self:_get("/settings"):next(function(settings)
+      return self:_readSettings():next(function(settings)
         if generation ~= self.generation then
           return
         end
@@ -714,6 +795,8 @@ function Gen1Connection:reloadAll(restarted)
     end)
     :next(nil, function(err)
       if generation == self.generation then
+        -- A device may not answer a moment after it starts: the next reading asks again.
+        self.reloadDue = self.reloadDue or restarted == true
         log:warn("Could not read the Shelly again after it restarted: %s", tostring(Select(err, "message")))
       end
     end)
@@ -748,6 +831,98 @@ function Gen1Connection:_command(path)
   end)
 end
 
+--- @private
+--- Write to a component now, then send what waited for it. Once nothing does, the device's status is read.
+--- @param key string The component.
+--- @param slot ShellyGen1Slot
+--- @param method string
+--- @param params table
+--- @return Deferred
+function Gen1Connection:_sendWrite(key, slot, method, params)
+  local generation = self.generation
+  slot.out = slot.out + 1
+  local function settled()
+    slot.out = slot.out - 1
+    if generation ~= self.generation or slot.out > 0 then
+      return
+    end
+    local write = table.remove(slot.held, 1)
+    if write then
+      self:_sendWrite(key, slot, write.method, write.params):next(function(body)
+        write.d:resolve(body)
+      end, function(err)
+        write.d:reject(err)
+      end)
+      return
+    end
+    self.writes[key] = nil
+    if slot.wrote then
+      self:read()
+    end
+  end
+  local status = self.status
+  if self.written[key] then
+    -- No reading shows the last write yet, and some toggles are worked out from the state.
+    status = { [key] = { output = self.written[key].on } }
+  end
+  local path = Gen1.request(method, params, self.shelly, self.settings, status)
+  -- A light's write that waited through a change of the device's mode has no request any more.
+  local sent = path and self:_get(path)
+    or deferred.new():reject({ code = -32601, message = "the Shelly is in another mode now" })
+  return sent:next(function(body)
+    slot.wrote = true
+    if generation == self.generation and type(Select(body, "ison")) == "boolean" then
+      self.written[key] = { on = body.ison, reads = self.reads }
+    end
+    settled()
+    return body
+  end, function(err)
+    if generation == self.generation and err.code == 401 then
+      self:connect()
+    else
+      settled()
+    end
+    return deferred.new():reject(err)
+  end)
+end
+
+--- @private
+--- Write to a component, after the write on its way. One that waits gives way to a newer one, and its caller is told
+--- it was taken.
+--- @param key string The component.
+--- @param method string
+--- @param params table
+--- @return Deferred
+function Gen1Connection:_write(key, method, params)
+  local slot = self.writes[key]
+  if not slot then
+    slot = { out = 0, held = {}, wrote = false }
+    self.writes[key] = slot
+    return self:_sendWrite(key, slot, method, params)
+  end
+  local write = { method = method, params = params, d = deferred.new() }
+  if method == "Switch.Toggle" then
+    -- It depends on what the ones before it do.
+    slot.held[#slot.held + 1] = write
+    return write.d
+  end
+  local replaced = slot.held
+  slot.held = { write }
+  for _, before in ipairs(replaced) do
+    if WRITES[method] == "light" and before.method == method and params.on and before.params.on then
+      -- A light's write names only what it changes, so what the other one names still holds.
+      write.params = TableMerge(before.params, params)
+    end
+    before.d:resolve()
+  end
+  if method == "Cover.Stop" then
+    -- The cover can't run on until its move is answered, so this goes out at once. The move may still arrive after it,
+    -- so the one that waits stops it again.
+    return self:_sendWrite(key, slot, method, params)
+  end
+  return write.d
+end
+
 --- Make a Gen2 call on the device, as the Gen1 request that does the same.
 --- @param method string
 --- @param params? table
@@ -761,15 +936,25 @@ function Gen1Connection:call(method, params)
   elseif method == "Shelly.ListMethods" then
     return deferred.new():resolve(Gen1.methods(self.shelly))
   elseif method == "Shelly.CheckForUpdate" then
+    local generation = self.generation
+    -- The driver may have been pointed at another device since, which this answer isn't for.
+    local function current(value)
+      if generation ~= self.generation then
+        return deferred.new():reject({ code = -1, message = "not connected" })
+      end
+      return value
+    end
     return self
       :_get("/ota/check")
       :next(function()
         -- The device looks in the background; /ota shows what it found once it has.
         return delay(Gen1Connection.OTA_CHECK_MS)
       end)
+      :next(current)
       :next(function()
         return self:_get("/ota")
       end)
+      :next(current)
       :next(function(ota)
         return Gen1.updates(ota)
       end)
@@ -789,7 +974,7 @@ function Gen1Connection:call(method, params)
     local generation, reads, reports = self.generation, self.reads, self.reports
     return self:_get("/status"):next(function(raw)
       if alone and generation == self.generation and reads == self.reads and reports == self.reports then
-        self:_take(raw)
+        self:_take(raw, reads)
       end
       return self.status["light:" .. id]
     end)
@@ -849,11 +1034,15 @@ function Gen1Connection:call(method, params)
     local generation = self.generation
     return self:_get(path):next(function(settings)
       if generation == self.generation and type(settings.mode) == "string" then
+        self:_wroteSettings()
         self:_takeSettings(settings)
         self:read()
       end
       return settings
     end)
+  end
+  if WRITES[method] then
+    return self:_write(WRITES[method] .. ":" .. (tointeger(Select(params, "id")) or 0), method, params)
   end
   return self:_command(path)
 end
@@ -914,10 +1103,17 @@ function Gen1Connection:report(params)
   end
 end
 
---- Set the driver's URL in each action a sleeping device reports on, while it is awake.
---- @return Deferred done Resolves with the number of actions set.
+--- Set the driver's URL in each action a sleeping device reports on, while it is awake. On a device that doesn't sleep,
+--- only those that have it already.
+--- @return Deferred done Resolves with the number of actions set; rejects with { message } when one of them may still
+---   call an older URL of the driver's, or wasn't reached before the device slept.
 function Gen1Connection:setUpReports()
-  return self:setUpActions(true)
+  return self:_setActions(self.sleepy):next(function(result)
+    if result.problem then
+      return deferred.new():reject({ message = result.problem })
+    end
+    return result.set
+  end)
 end
 
 --- The device said something changed: read it, or connect when it isn't. One that refused the login is left
@@ -956,14 +1152,14 @@ function Gen1Connection:apply(method, params)
 end
 
 --- @private
---- The device's IP address: IP Address when it is one, else the address the device gave in its last /status.
+--- The device's IP address: IP Address when it is one, else the address the device at that name gave in its last /status.
 --- @return string|nil
 function Gen1Connection:_address()
   local host = self.host:gsub(":%d+$", "")
   if host:match("^%d+%.%d+%.%d+%.%d+$") then
     return host
   end
-  local ip = Select(self.raw, "wifi_sta", "ip")
+  local ip = self.knownHost == self.host and Select(self.raw, "wifi_sta", "ip") or nil
   return type(ip) == "string" and ip ~= "" and ip or nil
 end
 
@@ -1054,6 +1250,7 @@ function Gen1Connection:_setPeer(peer)
   local generation = self.generation
   return self:_get(Gen1.url("/settings", { { "coiot_peer", peer } })):next(function(settings)
     if generation == self.generation and type(settings) == "table" then
+      self:_wroteSettings()
       self.settings = settings
     end
     return settings
@@ -1071,7 +1268,8 @@ function Gen1Connection:useForCoiot()
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
   if peer and self.sleepy then
     -- A sleeping device is set while it is awake, and restarted then to take it.
-    local mac = self.shelly.mac or (self.opts.knownMac and self.opts.knownMac())
+    -- The driver's MAC first: what was read last may be of the Shelly it had before this one.
+    local mac = self.opts.knownMac and self.opts.knownMac() or self.shelly.mac
     persist:set(PENDING_PEER_PERSIST_KEY, { peer = peer, mac = macKey(mac) })
     if self.connected then
       self:_wokeForCoiot()
@@ -1174,17 +1372,20 @@ local function urlObjects(actions)
 end
 
 --- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
---- A URL that carries the driver's key is the driver's, from an older address or port; any other is someone else's,
---- and stays as it is. Each URL keeps its time window.
+--- A URL that carries the driver's key is the driver's, from an older address or port, and one a removed Shelly driver
+--- left gives way to it; any other is someone else's, and stays as it is. Each URL keeps its time window.
+--- @param shared boolean Whether another driver in the project is set up for the device, so no URL counts as left.
 --- @param urls table[] The action's URLs as { url, int } records.
 --- @param url string The driver's URL now.
 --- @param key string The driver's key.
 --- @param fill boolean Whether an empty action gets the driver's URL.
 --- @return table[]|nil urls The action's new URLs as records, or nil to leave it.
-local function actionUrls(urls, url, key, fill)
-  local kept, ours, stale, empty = {}, false, false, nil
+--- @return boolean ours Whether it has a URL of the driver's now.
+--- @return boolean taken Whether it calls the other driver.
+local function actionUrls(urls, url, key, fill, shared)
+  local kept, ours, stale, taken, empty = {}, false, false, false, nil
   for _, u in ipairs(urls) do
-    if Wake.carries(u.url, key) then
+    if Wake.carries(u.url, key) or not shared and Wake.leftover(u.url, url) then
       stale = stale or u.url ~= url
       if not ours then
         kept[#kept + 1] = { url = url, int = u.int }
@@ -1192,15 +1393,16 @@ local function actionUrls(urls, url, key, fill)
       ours = true
     elseif not IsEmpty(u.url) then
       kept[#kept + 1] = u
+      taken = taken or Wake.leftover(u.url, url)
     else
       empty = empty or u
     end
   end
   if ours then
-    return stale and kept or nil
+    return stale and kept or nil, true, taken
   end
   -- An empty slot's time window carries over to the driver's URL.
-  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil
+  return fill and #kept == 0 and { { url = url, int = empty and empty.int } } or nil, false, taken
 end
 
 --- @class ShellyGen1ActionSet One action's URLs to set on the device.
@@ -1208,6 +1410,7 @@ end
 --- @field index integer The action's index, as a channel's.
 --- @field urls table[] The URLs the action gets.
 --- @field own string The driver's URL among them.
+--- @field ours boolean Whether the action has an older URL of the driver's until then.
 
 --- Whether a set's answer lists the driver's URL in the action. An answer without the actions is taken at its word.
 --- @param answer any The set's answer.
@@ -1230,14 +1433,45 @@ local function landed(answer, a)
   return false
 end
 
+--- Why a run that outlived its connection set no more actions.
+local ENDED = "the connection ended before they were all set"
+
 --- Put the driver's URL in each button and output action that has none, when fill, and move the driver's own to its
---- URL now. An action with anyone else's URL keeps it as it is.
+--- URL now, as well as one a removed Shelly driver left. An action with anyone else's URL keeps it as it is.
 --- @param fill? boolean Whether empty actions get the driver's URL, as when no CoIoT arrives.
 --- @return Deferred done Resolves with the number of actions set.
 function Gen1Connection:setUpActions(fill)
-  local url = self.opts.actionUrl and self.opts.actionUrl() or nil
-  if not url or not self.connected then
-    return deferred.new():resolve(0)
+  return self:_setActions(fill):next(function(result)
+    return result.set
+  end)
+end
+
+--- @private
+--- Set the actions, after any run under way: the port may change between two, and the older one could write its last.
+--- @param fill? boolean
+--- @return Deferred result Resolves with { set: integer, problem: string|nil }, the problem being why an action may
+---   still lack the driver's URL as it is now. Firmware without action URLs has none, nor has an empty action the
+---   device refuses to set.
+function Gen1Connection:_setActions(fill)
+  local generation = self.generation
+  local function run()
+    if generation ~= self.generation then
+      return { set = 0, problem = ENDED }
+    end
+    return self:_runActions(fill)
+  end
+  local last = self.actionsRun
+  self.actionsRun = last and last:next(run, run) or run()
+  return self.actionsRun
+end
+
+--- @private
+--- @param fill? boolean
+--- @return Deferred result As _setActions.
+function Gen1Connection:_runActions(fill)
+  local url = self.connected and self.opts.actionUrl and self.opts.actionUrl(self.shelly.mac) or nil
+  if not url then
+    return deferred.new():resolve({ set = 0, problem = "no port is open, or the Shelly isn't connected" })
   end
   local key = url:match("[?&]k=([^&]+)") or ""
   if not Gen1.atLeast(Select(self.info, "ver"), Gen1.ACTIONS_FIRMWARE) then
@@ -1248,12 +1482,13 @@ function Gen1Connection:setUpActions(fill)
         Gen1Connection.POLL_MS / ONE_SECOND
       )
     end
-    return deferred.new():resolve(0)
+    return deferred.new():resolve({ set = 0 })
   end
   local generation = self.generation
   local unit = Select(self.settings, "sensors", "temperature_unit") == "F" and "F" or "C"
   return self:_get("/settings/actions"):next(function(body)
-    local due = {}
+    local due, problem = {}, nil
+    local shared = self.opts.shared ~= nil and self.opts.shared(Select(self.info, "mac"))
     local actions = Select(body, "actions") or {}
     if urlObjects(actions) then
       self.urlObjects = true
@@ -1268,9 +1503,13 @@ function Gen1Connection:setUpActions(fill)
         end
         for _, entry in ipairs(entries) do
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local new = actionUrls(urlRecords(urls), own, key, fill == true)
+          local new, ours, taken = actionUrls(urlRecords(urls), own, key, fill == true, shared)
+          if taken and self.sleepy then
+            -- Asked again at each wake: once that driver has another Shelly, this one's calls would reach no one.
+            problem = "another Shelly driver in the project has its " .. name
+          end
           if new then
-            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new, own = own }
+            due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new, own = own, ours = ours }
           end
         end
       end
@@ -1281,11 +1520,13 @@ function Gen1Connection:setUpActions(fill)
     local set = 0
     local function nextOne(i)
       local a = due[i]
-      if not a or generation ~= self.generation then
+      local ended = generation ~= self.generation
+      if not a or ended then
         if set > 0 then
           log:print("Set %d of the Shelly's action URLs to tell the driver of changes", set)
         end
-        return set
+        -- With none left too: the driver may have another Shelly since.
+        return { set = set, problem = problem or ended and ENDED or nil }
       end
       local function write(objects)
         local query = { { "index", a.index }, { "name", a.name }, { "enabled", "true" } }
@@ -1301,10 +1542,19 @@ function Gen1Connection:setUpActions(fill)
       end
       local function failed(err)
         log:warn("Could not set the Shelly's %s: %s", a.name, tostring(Select(err, "message")))
-        return nextOne(i + 1)
+        -- An answer with a status is a refusal.
+        local silent = Select(err, "code") == 0
+        if a.ours or silent then
+          problem = a.name .. " isn't set"
+        end
+        -- A device that fell asleep would let each of the others time out in turn.
+        return nextOne(silent and self.sleepy and #due + 1 or i + 1)
       end
       local function missing()
         log:warn("The Shelly didn't keep the driver's URL in its %s", a.name)
+        if a.ours then
+          problem = a.name .. " isn't set"
+        end
         return nextOne(i + 1)
       end
       local objects = self.urlObjects == true
@@ -1330,7 +1580,7 @@ function Gen1Connection:setUpActions(fill)
     return nextOne(1)
   end, function(err)
     log:warn("Could not read the Shelly's actions: %s", tostring(Select(err, "message")))
-    return 0
+    return { set = 0, problem = "they could not be read" }
   end)
 end
 

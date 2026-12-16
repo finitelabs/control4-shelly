@@ -68,6 +68,8 @@ local EVENT = {
 
 --- Persist key for the MAC of the device this driver is set up for, as 12 lowercase hex digits.
 local MAC_PERSIST_KEY = "ShellyMac"
+--- The MAC of the device it had before an address was typed, until the one there answers.
+local LAST_MAC_PERSIST_KEY = "ShellyLastMac"
 --- The port the device took encrypted connections on, for a unit that accepts only those.
 local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 --- The device's generation, once known: 1 for Gen1, which the driver reads over HTTP.
@@ -136,6 +138,19 @@ local function driverFile()
   return C4.GetDriverFileName and C4:GetDriverFileName() or "shelly.c4z"
 end
 
+--- Whether another Shelly driver in the project is set up for a device too, as while its address is mistyped in one.
+--- @param mac any The device's MAC.
+--- @return boolean
+local function shared(mac)
+  mac = Discovery.macOf(mac)
+  for _, known in ipairs(mac and Finder.known(driverFile(), tointeger(C4:GetDeviceID())) or {}) do
+    if known.mac == mac then
+      return true
+    end
+  end
+  return false
+end
+
 --- @param mac string 12 hex digits.
 --- @return string mac As 02:00:00:00:C0:DE.
 local function macDisplay(mac)
@@ -151,15 +166,6 @@ local function otherMac(info)
     return mac
   end
   return nil
-end
-
---- Remember the MAC of the device the driver got through to, when it has none yet.
---- @param info table|nil The device's info.
-local function learnMac(info)
-  local mac = Discovery.macOf(Select(info, "mac"))
-  if mac and IsEmpty(persist:get(MAC_PERSIST_KEY)) then
-    persist:set(MAC_PERSIST_KEY, mac)
-  end
 end
 
 --- A device version as released versions read: some builds append a build tag, as 1.2.2-i4g3prod0,
@@ -269,6 +275,7 @@ end)
 local power = Power:new(function()
   return gInitialized == true
 end)
+local coiot = Coiot:new()
 
 --- The actions this Shelly can take now: none before the driver has started.
 --- @param forProperty boolean|nil Leave out the ones a property of their own offers.
@@ -318,11 +325,17 @@ end
 --- @param gen integer|nil nil for a device not known yet.
 local function keepGen(gen)
   persist:set(GEN_PERSIST_KEY, gen)
+  if gen and gen ~= 1 then
+    -- What a Gen1 Shelly the driver had before calls.
+    driver.battery:serve(false)
+    coiot:close()
+  end
   applyGen()
 end
 
 --- Show Driver Status: the license's state, or else how the device answers, with the restart it waits for, whether
---- it had no room for one of the driver's webhooks, and whether a flood setting waits for its next wake.
+--- it had no room for one of the driver's webhooks, and whether a flood setting waits for its next wake. A sleeping
+--- device the driver can't listen for shows that instead.
 --- @param text string|nil Online, or the license's state; nil keeps the last.
 local function showDriverStatus(text)
   gDriverStatus = text or gDriverStatus
@@ -334,6 +347,10 @@ local function showDriverStatus(text)
     return
   end
   local shown = gConnectionStatus or Connection.STATUS.CONNECTING
+  if shown == Connection.STATUS.SLEEPING and driver.battery.failure then
+    UpdateProperty("Driver Status", driver.battery.failure)
+    return
+  end
   local notes = {}
   local reached = shown == Connection.STATUS.CONNECTED or shown == Connection.STATUS.SLEEPING
   if gRestartNeeded and reached then
@@ -395,6 +412,58 @@ local function connectDevice(ask)
     Properties["Username"],
     ask
   )
+end
+
+--- Forget what the Shelly the driver had showed or had under way: what another shows comes once that one answers.
+local function forgetShown()
+  for _, name in ipairs({ "Model", "MAC Address", "Firmware", "Signal Strength", "CoIoT Peer" }) do
+    UpdateProperty(name, "")
+  end
+  gRestartNeeded = false
+  system:forget()
+  blu:forget()
+  bluList:show(blu.found)
+  driver.connection:forget()
+end
+
+--- Forget what is kept for the Shelly the driver had, as it has another now.
+local function forgetKept()
+  Lights.forgetInputModes()
+  floodSettings:forget()
+  thermostats:forget()
+  driver.battery:forget()
+  inputs:forget()
+  gas:forget()
+end
+
+--- Point the driver at a Shelly. A typed address may be the same Shelly's, new or not, so what is kept for that one
+--- stays until the Shelly there tells which it is.
+--- @param mac string|nil The Shelly's MAC, when known.
+local function pointAt(mac)
+  local last = persist:get(MAC_PERSIST_KEY) or persist:get(LAST_MAC_PERSIST_KEY)
+  if mac == nil or mac ~= last then
+    forgetShown()
+  end
+  if mac and mac ~= last then
+    forgetKept()
+  end
+  persist:set(MAC_PERSIST_KEY, mac)
+  persist:set(LAST_MAC_PERSIST_KEY, not mac and last or nil)
+end
+
+--- Remember the MAC of the device the driver got through to, when it has none yet. One that isn't the Shelly the driver
+--- had before its address was typed gets nothing kept for that one.
+--- @param info table|nil The device's info.
+local function learnMac(info)
+  local mac = Discovery.macOf(Select(info, "mac"))
+  if not mac or not IsEmpty(persist:get(MAC_PERSIST_KEY)) then
+    return
+  end
+  if mac ~= persist:get(LAST_MAC_PERSIST_KEY) then
+    forgetKept()
+  end
+  persist:delete(LAST_MAC_PERSIST_KEY)
+  persist:set(MAC_PERSIST_KEY, mac)
 end
 
 --- @param device ShellyFound
@@ -549,8 +618,6 @@ local setup = Setup:new({
   return gInitialized
 end)
 
-local coiot = Coiot:new()
-
 --- Whether the device that answered is the driver's. Another one is let go and the driver's looked for, as it may have
 --- moved and this one taken its address.
 --- @param info table|nil The device's info, or a Gen1 device's /shelly.
@@ -598,9 +665,6 @@ end
 local callbacks = {
   accepts = accepts,
   onStatus = function(text, _connected)
-    if text == Connection.STATUS.SLEEPING and driver.battery.failure then
-      text = driver.battery.failure
-    end
     showConnectionStatus(text)
     if text:find("^Offline") then
       gLost = true
@@ -660,6 +724,10 @@ local callbacks = {
       C4:FireEventByID(EVENT.CONNECTED)
     end
     part("battery", driver.battery.synced, driver.battery, conn, connected)
+    if gen == 1 or driver.battery.battery then
+      -- Neither kind's components are ever read, which would drop those of a Shelly the driver had before.
+      part("virtuals", virtuals.sync, virtuals, {})
+    end
     part("actions", showDeviceActions)
   end,
   onChange = function(key, status)
@@ -692,6 +760,10 @@ local callbacks = {
       if shadesOk then
         part("setup", setup.due, setup, false)
       end
+    end
+    local _, batteryChanged = part("battery", driver.battery.changed, driver.battery, key)
+    if batteryChanged then
+      part("actions", showDeviceActions)
     end
   end,
   onComponents = function(conn)
@@ -757,24 +829,46 @@ driver.connection = Link:new({
     onPeer = function(text)
       UpdateProperty("CoIoT Peer", text)
     end,
-    actionUrl = function()
+    actionUrl = function(mac)
       if not driver.battery:serve(true) then
         return nil
       end
-      return driver.battery:base() .. Gen1Connection.ACTION_PATH .. "?k=" .. driver.battery:key()
+      local query = string.format("?m=%s&k=%s", Discovery.macOf(mac) or "", driver.battery:key())
+      return driver.battery:base() .. Gen1Connection.ACTION_PATH .. query
     end,
+    shared = shared,
   })),
   timerPrefix = "Shelly",
   onStatus = callbacks.onStatus,
   accepts = accepts,
-  onGen = function(gen)
-    keepGen(gen)
-    if gen ~= 1 then
-      driver.battery:serve(false)
-      coiot:close()
-    end
+  calls = function()
+    return driver.battery.calls
   end,
+  onGen = keepGen,
 })
+
+--- A report only a Gen1 Shelly sends came. While the generation isn't known, the connection used is the Gen2 one, which
+--- takes nothing of it: one from the Shelly at IP Address has the driver connect as to a Gen1 one. With a host name there,
+--- the sender may also be the Shelly the driver had before, so the one at that name is asked.
+--- @param address string Where it came from.
+--- @return boolean taken
+local function gen1Reported(address)
+  local ip = ipAddress()
+  if ip == "" or persist:get(GEN_PERSIST_KEY) ~= nil then
+    return false
+  end
+  if address == ip then
+    keepGen(1)
+    if gInitialized then
+      connectDevice()
+    end
+    return true
+  elseif not ip:match("^%d+%.%d+%.%d+%.%d+$") then
+    driver.connection:askAgain()
+    return true
+  end
+  return false
+end
 
 driver.battery = Battery:new({
   connection = driver.connection,
@@ -783,22 +877,30 @@ driver.battery = Battery:new({
     return C4:GetControllerNetworkAddress()
   end,
   deviceAddress = ipAddress,
-  onFailure = showConnectionStatus,
+  deviceMac = function()
+    return persist:get(MAC_PERSIST_KEY)
+  end,
+  shared = shared,
+  onFailure = function()
+    showDriverStatus()
+  end,
   onNoRoom = function()
     showDriverStatus()
   end,
-  onOther = function(path, params, address)
-    if path ~= Gen1Connection.ACTION_PATH then
-      return false
+  onUnknown = function(path, address)
+    if path ~= Gen1Connection.ACTION_PATH or not gen1Reported(address) then
+      driver.connection:wake()
     end
+  end,
+  otherPath = Gen1Connection.ACTION_PATH,
+  onOther = function(params, address)
     -- The generation kept, as a call may come at a restart before the connection is set up.
     if persist:get(GEN_PERSIST_KEY) == 1 then
       driver.connection.gen1:report(params)
     end
-    -- A device that sleeps can't be looked for on the network, so a call with the driver's key tells where it is.
+    -- A device that sleeps can't be looked for on the network, so its call tells where it is.
     driver.battery:follow(address)
     driver.connection:wake()
-    return true
   end,
   follow = function(address)
     -- A host name in IP Address is the installer's, and is kept.
@@ -1029,15 +1131,9 @@ end
 function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address('%s')", propertyValue)
   if gInitialized then
-    persist:delete(MAC_PERSIST_KEY)
-    -- The other Shelly drivers read it to tell which Shellys have a driver.
-    UpdateProperty("MAC Address", "")
+    pointAt(nil)
     persist:delete(TLS_PORT_PERSIST_KEY)
     keepGen(nil)
-    Lights.forgetInputModes()
-    floodSettings:forget()
-    thermostats:forget()
-    driver.battery:forget()
     gLost = false
     stopFollowing()
     connectDevice()
@@ -1069,17 +1165,8 @@ function OPC.Device(propertyValue)
     return
   end
   log:info("Using the Shelly %s", propertyValue)
-  if device.mac ~= persist:get(MAC_PERSIST_KEY) then
-    Lights.forgetInputModes()
-    floodSettings:forget()
-    thermostats:forget()
-    driver.battery:forget()
-  end
-  if device.mac then
-    persist:set(MAC_PERSIST_KEY, device.mac)
-  else
-    persist:delete(MAC_PERSIST_KEY)
-  end
+  pointAt(device.mac)
+  -- The other Shelly drivers read it to tell which Shellys have a driver.
   UpdateProperty("MAC Address", (device.mac or ""):upper())
   keepTlsPort(device.tlsPort)
   keepGen(device.gen)
@@ -1119,7 +1206,10 @@ function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
     return
   end
   if coiot:hears(strData, strPort, identifier) then
-    if driver.connection.gen1:coiot(strData, strClientAddress) then
+    if driver.connection.active ~= driver.connection.gen1 then
+      -- The Gen1 connection still has the last Shelly, which goes on sending here.
+      gen1Reported(strClientAddress)
+    elseif driver.connection.gen1:coiot(strData, strClientAddress) then
       driver.battery:heard()
     end
     return
@@ -1413,8 +1503,16 @@ local function canAct(doing, whileAsleep)
     return false
   end
   --#endif
-  if not driver.connection:isConnected() and not (whileAsleep and driver.battery.battery) then
+  if driver.connection:isConnected() then
+    return true
+  end
+  if not (whileAsleep and driver.battery.battery) then
     log:print("Not %s: the Shelly isn't connected", doing)
+    return false
+  end
+  if IsEmpty(persist:get(MAC_PERSIST_KEY)) then
+    -- Kept for the last Shelly, it would be dropped once another answers at the address typed.
+    log:print("Not %s: wake the Shelly first, so the driver knows which one it is", doing)
     return false
   end
   return true

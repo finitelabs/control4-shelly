@@ -134,8 +134,8 @@ local relay = {
   status = { ["switch:0"] = { id = 0, output = false }, wifi = { rssi = -50 } },
 }
 
---- The port and key in the URLs of the webhooks the driver set.
-local hookPort, hookKey
+--- The port, MAC and key in the URLs of the webhooks the driver set.
+local hookPort, hookMac, hookKey
 
 --- Answer every call the driver has sent on a socket and not had answered, as the device would, until it sends no
 --- more.
@@ -175,7 +175,8 @@ local function serve(s, device)
       elseif call.method:match("^Webhook%.") then
         local url = call.params and call.params.urls and call.params.urls[1]
         if url then
-          hookPort, hookKey = tonumber(url:match(":(%d+)/shelly")), url:match("[?&]k=(%x+)")
+          hookPort = tonumber(url:match(":(%d+)/shelly"))
+          hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
         end
         nextId = nextId + 1
         result = { id = nextId, rev = 2 }
@@ -210,7 +211,8 @@ local nextHandle = 0
 --- The device reports water, which wakes it: the driver connects to it again.
 local function alarm(device)
   nextHandle = nextHandle + 1
-  local request = "GET /shelly?c=flood:0&e=alarm&k=" .. hookKey .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+  local query = "c=flood:0&e=alarm&m=" .. hookMac .. "&k=" .. hookKey
+  local request = "GET /shelly?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
   OnServerDataIn(nextHandle, request, "192.0.2.17", tostring(hookPort))
   return wake(device)
 end
@@ -391,19 +393,18 @@ do
   T.eq("and isn't tried again at the next wake", #changes(), 9)
 end
 
-T.section("a typed IP Address forgets a change that waits")
+T.section("a change that waits is forgotten once another Shelly answers at a typed IP Address")
 do
   sleep()
   pick(MODE, "Rain")
   T.eq("the pick waits", Properties[MODE], "Rain")
   T.eq("as Driver Status says", Properties["Driver Status"], WAITS)
   pick("IP Address", "192.0.2.18")
-  T.falsy("which it says no more for another Shelly", Properties["Driver Status"]:find("flood", 1, true))
   T.eq("the driver connects there", socket().url, "ws://192.0.2.18/rpc")
-  T.eq("and hides the mode until it has read that Shelly", hidden[MODE], 1)
   local other = floodDevice("02000000A008", "intense", 0)
   wake(other)
-  T.eq("which is sent nothing", #changes(), 9)
+  T.eq("another Shelly there is sent nothing", #changes(), 9)
+  T.eq("and has nothing to wait for", Properties["Driver Status"], "Connected")
   T.eq("and keeps its mode", other.config["flood:0"].alarm_mode, "intense")
   T.eq("which shows", Properties[MODE], "Flood: Intense")
 

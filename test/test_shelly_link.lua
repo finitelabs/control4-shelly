@@ -210,6 +210,7 @@ do
   h.probes[1].d:reject({ code = 307 })
   T.falsy("no answer leaves the connection to keep trying", Timer["LProbe"] ~= nil)
   h.link:configure("192.0.2.21", "", nil, 2, "", true)
+  h.gen2:say("Connecting")
   h.probes[2].d:resolve({ gen = 2, mac = h.own })
   T.eq("its own answer too", #h.gen2.configured + h.gen2.connects, 2)
   h.link:configure("192.0.2.21", "", nil, 1, "", true)
@@ -312,6 +313,31 @@ do
   ShimSetClock(nil)
 end
 
+T.section("a sign that the device may be awake asks it now instead of at the next try")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local h = harness()
+  h.link:askAgain()
+  T.eq("nothing is asked without an address", #h.probes, 0)
+  h.link:configure("flood.local", "")
+  h.link:askAgain()
+  T.eq("a question under way is left to be answered", #h.probes, 1)
+  now = now + 601 * 1000
+  h.probes[1].d:reject({ code = 0, error = "timeout" })
+  h.link:askAgain()
+  T.eq("one waiting for the next try is asked", #h.probes, 2)
+  T.falsy("in place of that try", Timer["LProbe"])
+  h.probes[2].d:resolve({ type = "SHWT-1" })
+  T.eq("and connects as what it answers", #h.gen1.configured, 1)
+  h.link:stop()
+  h.link:askAgain()
+  T.eq("a stopped connection asks nothing", #h.probes, 2)
+  ShimSetClock(nil)
+end
+
 T.section("a device reached before isn't asked fast")
 do
   local h = harness()
@@ -335,6 +361,53 @@ do
   h.gen1.connected = true
   h.gen1:say("Connected")
   T.eq("the address is kept as reached", persist:get("ShellyReachedHost"), "192.0.2.70")
+end
+
+T.section("a sleeping device not reached yet is asked on, however its connects end")
+do
+  local now = 1000000
+  ShimSetClock(function()
+    return now
+  end)
+  local h = harness()
+  h.gen2.sleepy = true
+  h.link:configure("192.0.2.16", "", nil, 2)
+  h.gen2:say("Sleeping")
+  h.probes[1].d:resolve({ gen = 2 })
+  T.eq("connected while it answers", h.gen2.connects, 1)
+  h.gen2:say("Connecting")
+  h.gen2:say("Sleeping")
+  now = now + 601 * 1000
+  ShimFireTimers("LProbe")
+  h.probes[2].d:reject({ code = 0, error = "timeout" })
+  T.truthy("asleep again before the driver got through: still asked after the 10 minutes", Timer["LProbe"])
+  ShimFireTimers("LProbe")
+  h.probes[3].d:resolve({ gen = 2 })
+  T.eq("and connected at its next answer", h.gen2.connects, 2)
+  h.gen2:say("Connecting")
+  T.truthy("asked on, as that connect may be cut off too", Timer["LProbe"])
+  ShimFireTimers("LProbe")
+  h.probes[4].d:resolve({ gen = 2 })
+  T.eq("but left to finish meanwhile", h.gen2.connects, 2)
+  h.gen2:say("Password Required")
+  ShimFireTimers("LProbe")
+  h.probes[5].d:resolve({ gen = 2 })
+  T.eq("one that wants a password isn't connected to", h.gen2.connects, 2)
+  T.falsy("nor asked on", Timer["LProbe"])
+
+  h.link:configure("192.0.2.16", "pw", nil, 2)
+  h.gen2.connected = true
+  h.gen2:say("Connected")
+  h.gen2.connected = false
+  h.gen2:say("Sleeping")
+  T.falsy("nor is one the driver got through to", Timer["LProbe"])
+  local before = #h.probes
+  h.link:configure("192.0.2.16", "pw", nil, 2)
+  T.eq("nor at the same address again", #h.probes, before)
+  h.link:forget()
+  h.link:configure("192.0.2.16", "pw", nil, 2)
+  T.eq("until the address is for a Shelly that may be another", #h.probes, before + 1)
+  ShimSetClock(nil)
 end
 
 T.section("a refused Gen1 connection found fast moves once, then only connects")

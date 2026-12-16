@@ -196,7 +196,7 @@ do
       return nil
     end
     nextHandle = nextHandle + 1
-    local query = "k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=" .. temp .. "&id=shellyht-02000000b010"
+    local query = "m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=" .. temp .. "&id=shellyht-02000000b010"
     OnServerDataIn(nextHandle, "GET /gen1?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n", "192.0.2.40", "4000")
     return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
   end

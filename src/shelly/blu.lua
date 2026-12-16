@@ -989,6 +989,14 @@ function Blu:stopScan(drop)
   return true
 end
 
+--- Drop what was heard on the last Shelly, as when the driver is pointed at another: a scan still running ends, and
+--- the next one needn't wait for that one to be over.
+function Blu:forget()
+  self:stopScan(true)
+  self.found = {}
+  self.busyUntil = nil
+end
+
 --- Turn the Shelly's Bluetooth on, with its observer where it has one, which hosting BLU devices needs. Newer
 --- firmware applies it at once; older firmware only once the Shelly restarts.
 --- @return Deferred on Rejects with { bluetooth = true, restart = boolean|nil, message }, the reason as a sentence.

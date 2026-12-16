@@ -18,6 +18,7 @@ local Listener = require("shelly.listener")
 local OWNER = 321
 local BASE = "http://192.0.2.1:40321"
 local KEY = "0123456789abcdef0123456789abcdef"
+local MAC = "02000000a006"
 
 local HT_STATUS = {
   ["temperature:0"] = { id = 0, tC = 21.0 },
@@ -43,14 +44,15 @@ do
 end
 
 T.section("the webhooks a device should have")
-local wanted = Wake.wanted(HT_STATUS, OWNER, BASE, KEY)
+local wanted = Wake.wanted(HT_STATUS, OWNER, BASE, KEY, MAC)
 do
   T.eq("one per reading component", #wanted, 2)
   T.eq("humidity first, by key", wanted[1].event, "humidity.change")
   T.eq("named with the driver's prefix", wanted[1].name, "c4-321-humidity0-change")
   T.eq("for its component", wanted[1].cid, 0)
-  T.eq("humidity url", wanted[1].url, BASE .. "/shelly?c=humidity:0&e=change&rh=${ev.rh}&k=" .. KEY)
-  T.eq("temperature url", wanted[2].url, BASE .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}&k=" .. KEY)
+  local tail = "&m=" .. MAC .. "&k=" .. KEY
+  T.eq("humidity url", wanted[1].url, BASE .. "/shelly?c=humidity:0&e=change&rh=${ev.rh}" .. tail)
+  T.eq("temperature url", wanted[2].url, BASE .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}" .. tail)
   local flood = Wake.wanted({ ["flood:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE, KEY)
   T.eq("flood alarm and alarm off", #flood, 2)
   T.eq("alarm", flood[1].event, "flood.alarm")
@@ -59,7 +61,7 @@ do
   T.eq("smoke alarm and alarm off", #smoke, 2)
   T.eq("smoke alarm", smoke[1].event, "smoke.alarm")
   T.eq("smoke alarm off", smoke[2].event, "smoke.alarm_off")
-  for _, hook in ipairs(Wake.wanted(HT_STATUS, OWNER, BASE, KEY)) do
+  for _, hook in ipairs(Wake.wanted(HT_STATUS, OWNER, BASE, KEY, MAC)) do
     T.truthy("within the URL limit: " .. hook.name, #hook.url <= Wake.URL_LIMIT)
   end
 end
@@ -116,6 +118,14 @@ do
   T.eq("creates none", #plan.create, 0)
 end
 
+T.section("a plan has the driver's own webhooks name their Shelly")
+do
+  local other = Wake.wanted(HT_STATUS, OWNER, BASE, KEY, "02000000a007")
+  T.eq("one that names another is set again", #Wake.plan(asHooks(other, 1), wanted, OWNER, KEY).update, 2)
+  local none = Wake.wanted(HT_STATUS, OWNER, BASE, KEY)
+  T.eq("as is one that names none", #Wake.plan(asHooks(none, 1), wanted, OWNER, KEY).update, 2)
+end
+
 T.section("a plan leaves a webhook with the driver's name but not its key")
 do
   local hooks = asHooks(wanted, 1)
@@ -127,6 +137,26 @@ do
   T.eq("creates its own", #plan.create, 2)
   T.truthy("a key is read as a whole parameter", Wake.carries("http://x/shelly?c=a&k=" .. KEY, KEY))
   T.falsy("not as part of one", Wake.carries("http://x/shelly?kk=" .. KEY, KEY))
+end
+
+T.section("a URL a removed driver left")
+do
+  local own = wanted[1].url
+  local function left(url)
+    return Wake.leftover(url, own)
+  end
+  local other = ("f"):rep(32)
+  T.truthy(
+    "calls the same controller and path with another driver's key",
+    left("http://192.0.2.1:40999/shelly?k=" .. other)
+  )
+  T.truthy("whatever else it carries", left("http://192.0.2.1:40999/shelly?c=a:0&k=" .. other .. "&u=C&a=x"))
+  T.falsy("not one with the driver's own key", left("http://192.0.2.1:40999/shelly?k=" .. KEY))
+  T.falsy("nor one to another controller", left("http://192.0.2.9:40999/shelly?k=" .. other))
+  T.falsy("nor to another path", left("http://192.0.2.1:40999/gen1?k=" .. other))
+  T.falsy("nor one whose key isn't a driver's", left("http://192.0.2.1:40999/shelly?k=" .. other .. "0"))
+  T.falsy("nor one with none", left("http://192.0.2.1:40999/shelly?c=a:0"))
+  T.falsy("nor anything else", left(nil))
 end
 
 T.section("a plan stays within the limit")

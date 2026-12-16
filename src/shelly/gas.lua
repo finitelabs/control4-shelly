@@ -210,6 +210,12 @@ function Gas:sync(config, status)
   end
 end
 
+--- Forget the self-test, as when the driver has another Shelly: one that other did before isn't one it just passed.
+--- The alarm and the sensor's state stay, as programming may still wait for an alarm to clear.
+function Gas:forget()
+  self.selfTest = nil
+end
+
 --- Show a component's new status, when it is the gas sensor's or its valve's.
 --- @param key string
 --- @param status table|nil

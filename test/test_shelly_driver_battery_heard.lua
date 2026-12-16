@@ -144,7 +144,7 @@ do
 
   --- The device's webhooks, which it keeps as the driver sets them; it has room for ten.
   local hooks, nextId = {}, 100
-  local hookPort, hookKey
+  local hookPort, hookMac, hookKey
 
   --- Answer the webhook calls on a socket the way a device does; one with no room left refuses a new webhook.
   local function answerHooks(s)
@@ -155,7 +155,9 @@ do
       calls[#calls + 1] = call.method
       local url = call.params and call.params.urls and call.params.urls[1]
       hookPort = url and tonumber(url:match(":(%d+)/shelly")) or hookPort
-      hookKey = url and url:match("[?&]k=(%x+)") or hookKey
+      if url then
+        hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
+      end
       if call.method == "Webhook.List" then
         s:reply({ hooks = hooks, rev = 1 })
       elseif call.method == "Webhook.Create" then
@@ -186,13 +188,13 @@ do
     return list
   end
 
-  --- A webhook from the device, with the driver's key unless the query has one.
+  --- A webhook from the device, as the driver set it unless the query has a key.
   local nextHandle = 1000
   local function webhook(query, address)
     nextHandle = nextHandle + 1
     local handle = nextHandle
     if not query:find("k=", 1, true) then
-      query = query .. "&k=" .. hookKey
+      query = query .. "&m=" .. hookMac .. "&k=" .. hookKey
     end
     local request = "GET /shelly?" .. query .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
     OnServerDataIn(handle, request, address or Properties["IP Address"], tostring(hookPort))
@@ -311,24 +313,31 @@ do
     )
   end
 
+  local OTHER = { id = "shellyplusht-02000000a099", mac = "02000000A099", gen = 2, app = "PlusHT", ver = "1.6.0" }
+  local PLAIN = { ["temperature:0"] = { id = 0 }, ["humidity:0"] = { id = 0 }, ["devicepower:0"] = { id = 0 } }
+
   T.section("pointed at another Shelly")
   do
+    local last = Properties["Last Heard"]
     pass(3600)
     Properties["IP Address"] = "192.0.2.99"
     OPC.IP_Address("192.0.2.99")
     socket().offline(socket())
-    T.eq("which was never heard from", Properties["Last Heard"], "Never")
-    T.eq("and kept as such", persist:get("ShellyLastHeard"), nil)
-    T.excludes("nor known to be full", Properties["Driver Status"], "no room")
+    T.eq("which may be the same one until it answers, so Last Heard stays", Properties["Last Heard"], last)
     restart()
-    T.eq("Never after a restart too", Properties["Last Heard"], "Never")
-    T.excludes("with no note", Properties["Driver Status"], "no room")
+    T.eq("through a restart too", Properties["Last Heard"], last)
+    T.contains("with the note", Properties["Driver Status"], "no room")
+    hooks = {}
+    EC.Refresh_Device()
+    s = sync(OTHER, PLAIN, STATUS)
+    T.eq("the one that answers has room", answerHooks(s), "Webhook.List,Webhook.Create,Webhook.Create")
+    T.eq("which Driver Status says", Properties["Driver Status"], "Connected")
+    T.eq("and Last Heard is its own", Properties["Last Heard"], shown())
+    s.closedByRemote(s)
   end
 
   T.section("a Shelly that sleeps only while on its battery")
   do
-    local OTHER = { id = "shellyplusht-02000000a099", mac = "02000000A099", gen = 2, app = "PlusHT", ver = "1.6.0" }
-    local PLAIN = { ["temperature:0"] = { id = 0 }, ["humidity:0"] = { id = 0 }, ["devicepower:0"] = { id = 0 } }
     local POWERED = {
       ["temperature:0"] = { id = 0, tC = 21.0, tF = 69.8 },
       ["humidity:0"] = { id = 0, rh = 45.0 },
@@ -340,7 +349,7 @@ do
     local calls, awake = wake(OTHER, PLAIN, STATUS)
     T.eq("full, it takes none of the driver's webhooks", calls, "Webhook.List")
     T.eq("which Driver Status says", awake, "Connected: no room on the Shelly for a webhook")
-    T.eq("and Last Heard has its first time", Properties["Last Heard"], shown())
+    T.eq("and Last Heard follows", Properties["Last Heard"], shown())
     webhook("c=humidity:0&e=change&rh=52")
     s = sync(OTHER, PLAIN, POWERED)
     T.eq("on outside power it no longer sleeps, and needs no webhook", Properties["Driver Status"], "Connected")

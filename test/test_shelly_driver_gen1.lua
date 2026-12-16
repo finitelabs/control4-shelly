@@ -234,7 +234,7 @@ answer("/status$", status(true, 1))
 
 T.section("an action URL")
 local function hook(k)
-  OnServerDataIn(7, "GET /gen1?k=" .. k .. " HTTP/1.1\r\nHost: x\r\n\r\n", "192.0.2.21", "40001", nil)
+  OnServerDataIn(7, "GET /gen1?m=02000000b001&k=" .. k .. " HTTP/1.1\r\nHost: x\r\n\r\n", "192.0.2.21", "40001", nil)
 end
 hook("wrong")
 T.falsy("without the driver's key reads nothing", waiting("/status$"))
