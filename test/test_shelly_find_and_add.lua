@@ -421,8 +421,19 @@ do
   T.eq("then a minute's wait", searches, before + 1)
   clock.run(1)
   T.eq("searched again", searches, before + 2)
-  clock.run(120000)
+  local log, plain = require("lib.logging"), Discovery.search
+  Discovery.search = function()
+    searches = searches + 1
+    return deferred.new():reject("Network is unreachable")
+  end
+  log:setLogMode("Off")
+  local _, _, out = T.capture(function()
+    clock.run(120000)
+  end)
+  log:setLogMode("Print")
+  Discovery.search = plain
   T.eq("then two minutes", searches, before + 3)
+  T.excludes("and one that fails prints nothing with Log Mode off", out, "Could not look for Shellys")
 end
 
 T.section("a search for a Gen1 Shelly while another driver's has the mDNS port doesn't count")
@@ -639,6 +650,7 @@ function C4:SendToDevice(id, command, params, ...)
   return sendToDevice(self, id, command, params, ...)
 end
 ShimSetDriverFiles({ "example.c4z" })
+Properties["Automatic Updates"], Properties["Update Channel"] = "Off", "Prerelease"
 
 local _, _, output = T.capture(function()
   ExecuteCommand("Find_and_Add_Shellys", {})
@@ -677,13 +689,18 @@ T.eq("only the missing Gen2 or later device is added", #added, 1)
 T.eq("its timeout is canceled", Timer["ShellyAdd_02000000f00d"], nil)
 T.eq("named from the device", added[1] and added[1].name, "Kitchen, Island")
 T.eq("in this driver's room", added[1] and added[1].room, 7)
-local pointed
+local given = {}
 for _, s in ipairs(sentTo) do
-  if s.id == (added[1] and added[1].id) and s.command == "UPDATE_PROPERTY" then
-    pointed = s.params
+  if s.id == (added[1] and added[1].id) then
+    given[#given + 1] = string.format("%s %s=%s", s.command, s.params.Name, s.params.Value)
   end
 end
-T.eq("given the device's IP Address", pointed, { Name = "IP Address", Value = "192.0.2.12" })
+-- As UPDATE_PROPERTY, the new driver would share the settings back to every other one.
+T.eq("given the device's IP Address and this driver's update settings", given, {
+  "UPDATE_PROPERTY IP Address=192.0.2.12",
+  "SET_UPDATE_SETTING Automatic Updates=Off",
+  "SET_UPDATE_SETTING Update Channel=Prerelease",
+})
 T.eq("and once added, Device leaves it out", items(), {
   "(Select)",
   " --  Refresh List",
@@ -869,6 +886,41 @@ local _, _, none = T.capture(function()
 end)
 T.contains("says so", none, "already has a driver")
 T.eq("adds nothing", ShimPendingAdds(), 0)
+
+T.section("a search that finds none, or fails")
+do
+  local log = require("lib.logging")
+  local plain = Discovery.search
+  --- What Find and Add prints with Log Mode off.
+  local function said()
+    log:setLogMode("Off")
+    local _, _, out = T.capture(function()
+      ExecuteCommand("Find_and_Add_Shellys", {})
+    end)
+    log:setLogMode("Print")
+    return out
+  end
+  network = {}
+  local out = said()
+  T.contains("says it found none", out, "Found no Shellys: check that they are on the controller's local network")
+  T.excludes("and not that they have a driver", out, "already has a driver")
+  Discovery.search = function()
+    return deferred.new():reject("Network is unreachable")
+  end
+  out = said()
+  T.contains("one that fails says why", out, "Could not look for Shellys: Network is unreachable")
+  T.excludes("and not that it found any number", out, "Found")
+  log:setLogMode("Off")
+  _, _, out = T.capture(function()
+    Properties["Device"] = " --  Refresh List"
+    OnPropertyChanged("Device")
+  end)
+  log:setLogMode("Print")
+  T.contains("as does Refresh List", out, "Could not look for Shellys: Network is unreachable")
+  T.excludes("with no number either", out, "Found")
+  T.eq("which leaves the idle list", items(), { "(Select)", " --  Refresh List" })
+  Discovery.search = plain
+end
 
 T.section("a Gen1 Shelly with a short id isn't added twice")
 do

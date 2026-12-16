@@ -534,8 +534,9 @@ local function follow(found)
 end
 
 --- Look for Shellys, show them in Device, and follow the driver's device.
---- @param names boolean|nil false skips asking each device its name, as following needs only MACs.
---- @return Deferred<ShellyFound[], nil> found What the search found, empty when it failed.
+--- @param names boolean|nil false skips asking each device its name, as following needs only MACs, and only logs why a
+--- search failed, as following searches again and again.
+--- @return Deferred<ShellyFound[]|nil, nil> found What the search found; nil when it failed.
 local function search(names)
   return Discovery.search({ names = names ~= false }):next(function(found)
     showFound(found)
@@ -545,8 +546,12 @@ local function search(names)
     end
     return found
   end, function(err)
-    log:warn("Could not look for Shellys: %s", tostring(err))
-    return {}
+    if names == false then
+      log:warn("Could not look for Shellys: %s", tostring(err))
+    else
+      log:print("Could not look for Shellys: %s", tostring(err))
+    end
+    return nil
   end)
 end
 
@@ -562,8 +567,10 @@ local function refreshDevices()
   PropertyList.show(DEVICE, { SEARCHING_OPTION }, SEARCHING_OPTION)
   search():next(function(found)
     -- A search that failed shows nothing itself, so Device would stay at Searching.
-    showFound(found)
-    log:print("Found %d Shelly device(s); Device lists each one no other Shelly driver uses", #found)
+    showFound(found or {})
+    if found then
+      log:print("Found %d Shelly device(s); Device lists each one no other Shelly driver uses", #found)
+    end
   end)
 end
 
@@ -1303,6 +1310,15 @@ function EC.Find_and_Add_Shellys()
     return
   end
   search():next(function(found)
+    if not found then
+      return
+    end
+    if #found == 0 then
+      log:print(
+        "Found no Shellys: check that they are on the controller's local network, then run Find and Add Shellys again"
+      )
+      return
+    end
     local file = driverFile()
     local missing = Finder.missing(found, Finder.known(file))
     if #missing == 0 then

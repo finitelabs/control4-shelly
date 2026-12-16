@@ -64,7 +64,7 @@ function Setup:run(group)
   local needs = group.parts:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
   if #needs == 0 then
     persist:set(group.key, signature)
-    log:print("This Shelly has no %s to set up", group.plural)
+    log:print("This Shelly has no %s left to set up", group.plural)
     self:due(false)
     return
   end
@@ -81,7 +81,12 @@ function Setup:run(group)
       result.failed
     )
     if #result.missing > 0 then
-      log:warn("The controller has no %s, so no %s was added", table.concat(result.missing, ", "), group.noun)
+      log:print(
+        "The controller has no %s, so no %s was added: install every .c4z file of the download, then run"
+          .. " Set Up Connected Devices",
+        table.concat(result.missing, ", "),
+        group.noun
+      )
     elseif result.failed == 0 and group.removals == removals then
       -- A connection that went while this ran took its binding, so the next due() runs the group again.
       persist:set(group.key, signature)

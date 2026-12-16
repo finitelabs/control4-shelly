@@ -577,6 +577,8 @@ driver takes the name set in the Shelly app. A Gen1 Shelly, and any other with
 no name there, is named for its model and the end of its MAC address, as
 `Shelly 2PM Gen4 1A2B3C`.
 
+Each new driver starts with this driver's update settings.
+
 #### Refresh Device
 
 Reads the device's settings and full status again, or reconnects if the driver
@@ -905,6 +907,11 @@ each stop its reports; see [Battery Shellys](#battery-shellys).
 **[CoIoT Peer](#coiot-peer-read-only) ends in `after a restart`**: Pick
 `Restart Device` in [Device Specific Actions](#device-specific-actions). Restart
 a battery Shelly by taking its battery out and putting it back.
+
+**A Shelly is `Connected`, but its light, cover, radiator valve or BLU device
+has no driver**: Install every `.c4z` file of the download, then run
+[Set Up Connected Devices](#set-up-connected-devices). The Shelly driver's Lua
+output names the missing file.
 
 **[Firmware Update](#firmware-update-read-only) shows
 `Update failed: the Shelly couldn't download it`**: Pick `Update Firmware` in
