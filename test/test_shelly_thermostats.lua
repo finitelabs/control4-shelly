@@ -271,52 +271,68 @@ held = nil
 info, state = toldTo(den.bindingId)
 T.eq("keeps the newer", state.targetC, 24)
 
-T.section("a valve's own sensor, where the gateway tells the room temperature")
-local kept = {}
-local sensed = Thermostats:new(thermostats.call, thermostats.connected, function(key, status)
-  kept[#kept + 1] = key .. " " .. status.current_C
-end)
-sensed:sync({
+T.section("a valve's own sensors, where the gateway tells the room temperature")
+local sensed = newThermostats()
+local sensedConfig = {
   ["blutrv:200"] = { id = 200, trv = "bthomedevice:200" },
   ["bthomedevice:200"] = { id = 200, addr = "28:68:47:F0:2A:B9" },
   ["bthomedevice:201"] = { id = 201, addr = "28:68:47:f0:2a:ff" },
+  ["bthomesensor:200"] = { id = 200, addr = "28:68:47:f0:2a:b9", obj_id = 1, idx = 0 },
   ["bthomesensor:201"] = { id = 201, addr = "28:68:47:f0:2a:b9", obj_id = 69, idx = 0 },
   ["bthomesensor:202"] = { id = 202, addr = "28:68:47:f0:2a:b9", obj_id = 69, idx = 1 },
-  ["bthomesensor:203"] = { id = 203, addr = "28:68:47:f0:2a:ff", obj_id = 69, idx = 0 },
-}, { ["blutrv:200"] = bluStatus({ current_C = 24.6 }) })
+  ["bthomesensor:203"] = { id = 203, addr = "28:68:47:f0:2a:b9", obj_id = 69, idx = 2 },
+  ["bthomesensor:204"] = { id = 204, addr = "28:68:47:f0:2a:ff", obj_id = 69, idx = 1 },
+}
+local heardAt = os.time() - 20
+-- The gateway's status of the valve still has the room temperature from hours ago.
+local old = bluStatus({ current_C = 22.5 })
+proxied = {}
+sensed:sync(sensedConfig, { ["blutrv:200"] = old })
+info, state = toldTo(den.bindingId)
+T.eq("before the sensor is read, no temperature is told rather than the gateway's old one", state.currentC, nil)
+T.eq("and the rest is", state.targetC, 21)
+sensed:sync(sensedConfig, {
+  ["blutrv:200"] = old,
+  ["bthomesensor:202"] = { id = 202, value = 22.9, last_updated_ts = heardAt },
+})
+info, state = toldTo(den.bindingId)
+T.eq("the sensor's reading is told, not the gateway's old one", state and state.currentC, 22.9)
 held = {}
 before = #calls
-sensed:changed("bthomesensor:203", { id = 203, value = 18 })
-T.eq("another device's sensor reads nothing", #calls, before)
-sensed:changed("bthomesensor:202", { id = 202, value = 24.1 })
-T.eq("a change of the valve's reads the valve", lastCall(), { method = "BluTrv.GetStatus", params = { id = 200 } })
-sensed:changed("bthomesensor:202", { id = 202, value = 24 })
-sensed:changed("bthomesensor:201", { id = 201, value = 21 })
-T.eq("one read at a time", #calls, before + 1)
 proxied = {}
-held[1]:resolve(bluStatus({ current_C = 24.1 }))
+sensed:changed("bthomesensor:204", { id = 204, value = 18 })
+T.eq("another device's sensor tells nothing", #proxied, 0)
+sensed:changed("bthomesensor:202", { id = 202, value = 23, last_updated_ts = heardAt + 10 })
 info, state, params = toldTo(den.bindingId)
-T.eq("the temperature read is told", state and state.currentC, 24.1)
+T.eq("a new reading is told", state and state.currentC, 23)
 T.eq("as a report", params and params.change, "report")
-T.eq("and kept as the valve's status", kept, { "blutrv:200 24.1" })
+T.eq("with nothing read", #calls, before)
+sensed:changed("blutrv:200", bluStatus({ current_C = 22.5, target_C = 23 }))
+info, state = toldTo(den.bindingId)
+T.eq("a new target leaves it", state.currentC .. " " .. state.targetC, "23 23")
+sensed:changed("bthomesensor:203", { id = 203, value = 17.5, last_updated_ts = heardAt + 20 })
+T.eq("another of its sensors reads the valve", lastCall(), { method = "BluTrv.GetStatus", params = { id = 200 } })
+sensed:changed("bthomesensor:200", { id = 200, value = 80 })
+T.eq("one read at a time", #calls, before + 1)
+held[1]:resolve(bluStatus({ current_C = 22.5, target_C = 23 }))
+info, state = toldTo(den.bindingId)
+T.eq("whose old room temperature isn't told, nor the external one", state.currentC, 23)
 T.eq("a change that came meanwhile reads it once more", #calls, before + 2)
--- The gateway reports a new target while the read is on its way.
-sensed:changed("blutrv:200", bluStatus({ current_C = 24.1, target_C = 23 }))
-held[2]:resolve(bluStatus({ current_C = 24, target_C = 21 }))
+held[2]:reject({ code = -1, message = "disconnected" })
+T.eq("a read that fails isn't tried again", #calls, before + 2)
+
+sensed:sync(sensedConfig, {
+  ["blutrv:200"] = bluStatus({ last_updated_ts = os.time() - Thermostats.STALE_S - 60 }),
+  ["bthomesensor:202"] = { id = 202, value = 23.1, last_updated_ts = heardAt },
+})
 info, state = toldTo(den.bindingId)
-T.eq("an answer older than a report doesn't undo it", state.targetC, 23)
-T.eq("nor is it kept", #kept, 1)
-T.eq("and the valve is read again, as the report has no temperature", #calls, before + 3)
-held[3]:resolve(bluStatus({ current_C = 24, target_C = 23 }))
+T.eq("a valve its sensor was just heard from isn't shown as not heard", state.errors, {})
+sensed:sync(sensedConfig, {
+  ["blutrv:200"] = bluStatus({ current_C = 21.5 }),
+  ["bthomesensor:202"] = { id = 202, value = nil, last_updated_ts = 0 },
+})
 info, state = toldTo(den.bindingId)
-T.eq("which brings both", state.currentC .. " " .. state.targetC, "24 23")
-T.eq("with nothing left to read", #calls, before + 3)
-sensed:changed("bthomesensor:202", { id = 202, value = 23.9 })
-sensed:changed("bthomesensor:202", { id = 202, value = 23.8 })
-held[4]:reject({ code = -1, message = "disconnected" })
-T.eq("a read that fails isn't tried again", #calls, before + 4)
-sensed:changed("bthomesensor:202", { id = 202, value = 23.7 })
-T.eq("until the sensor changes again", #calls, before + 5)
+T.eq("with no reading yet, the gateway's stands", state.currentC, 21.5)
 held = nil
 
 T.section("a bind")
