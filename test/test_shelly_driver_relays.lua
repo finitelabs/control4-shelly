@@ -8,7 +8,7 @@
 --   ./test/run_test.sh test_shelly_driver_relays.lua
 
 local T = require("testlib")
-require("c4_shim")
+require("c4_local")
 local F = require("c4_fixtures")
 local JSON = require("JSON")
 
@@ -181,24 +181,25 @@ T.truthy("dropping below the Idle level fires Idle", idle and #fired == firedBef
 
 T.section("commands")
 local before = #s.sent
-ExecuteCommand("Turn_Output_On_For", { Output = "2", Seconds = "30" })
+ExecuteCommand("Turn_Output_On_For", { Output = "Output 2", Seconds = "30" })
 local last = s.sent[#s.sent]
 T.eq("Turn Output On For sends Switch.Set", #s.sent == before + 1 and last.method, "Switch.Set")
 T.truthy(
   "for output 2, on, back in 30 s",
   last.params.id == 1 and last.params.on == true and last.params.toggle_after == 30
 )
-ExecuteCommand("Turn_Output_Off", { Output = "1" })
+ExecuteCommand("Turn_Output_Off", { Output = "Output 1" })
 last = s.sent[#s.sent]
 T.truthy(
   "Turn Output Off sends off for output 1",
   last.method == "Switch.Set" and last.params.id == 0 and last.params.on == false
 )
 T.eq("shown at once", lastTo(relay0.bindingId), "OPENED")
-ExecuteCommand("Toggle_Output", { Output = "1" })
+s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"output":false}}}')
+ExecuteCommand("Toggle_Output", { Output = "Output 1" })
 T.eq("Toggle Output sends Switch.Toggle", s.sent[#s.sent].method, "Switch.Toggle")
 before = #s.sent
-ExecuteCommand("Turn_Output_On", { Output = "4" })
+ExecuteCommand("Turn_Output_On", { Output = "Output 4" })
 T.eq("an output it lacks sends nothing", #s.sent, before)
 RFP[relay0.bindingId](relay0.bindingId, "ON", {})
 T.eq("a relay command goes to the device", s.sent[#s.sent].method, "Switch.Set")
@@ -237,12 +238,6 @@ T.truthy(
   "and the output picked before it still switches by its number",
   last.method == "Switch.Set" and last.params.id == 1 and last.params.on == true
 )
-ExecuteCommand("Turn_Output_Off", { Output = "2" })
-last = s.sent[#s.sent]
-T.truthy(
-  "as does a bare number from older programming",
-  last.method == "Switch.Set" and last.params.id == 1 and last.params.on == false
-)
 before = #s.sent
 ExecuteCommand("Turn_Output_On", { Output = "Output 3 (Fan)" })
 T.eq("an output it lacks sends nothing", #s.sent, before)
@@ -261,6 +256,7 @@ s.message(
 T.eq("a settings change reads the settings again", s.sent[#s.sent].method, "Shelly.GetConfig")
 config["switch:1"] = nil
 config["input:0"].type = "switch"
+config["input:2"] = { id = 2, type = "button" }
 s:reply(config)
 T.eq("an output the device dropped loses its relay", bindings:getDynamicBinding("relay", "switch:1"), nil)
 T.eq("a button turned switch loses its link", bindings:getDynamicBinding("button", "input:0"), nil)
@@ -268,7 +264,14 @@ T.truthy("and gets a contact", bindings:getDynamicBinding("contact", "input:0"))
 T.eq("the kept relay keeps its id", bindings:getDynamicBinding("relay", "switch:0").bindingId, relay0.bindingId)
 
 T.section("offline")
+local held = bindings:getDynamicBinding("button", "input:2")
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyEvent","params":{"ts":3,"events":[{"component":"input:2","id":2,"event":"btn_down","ts":3}]}}'
+)
+T.eq("a button held as the connection drops", lastTo(held.bindingId), "DO_PUSH")
 s.offline(s)
+T.eq("is let go", lastTo(held.bindingId), "DO_RELEASE")
 before = #s.sent
 local shown = lastTo(relay0.bindingId)
 local firedBefore = #fired

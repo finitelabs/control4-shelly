@@ -7,16 +7,7 @@
 --   ./test/run_test.sh test_shelly_sensors.lua
 
 local T = require("testlib")
-require("c4_shim")
-
--- Programming by event id; the controller answers an event with none with no code items.
-local programmed = {}
-function C4:GetCodeItems(_, eventId)
-  if programmed[eventId] then
-    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
-  end
-  return { codeitems = {} }
-end
+require("c4_local")
 
 local sent = {}
 function C4:SendToProxy(idBinding, command, params, message)
@@ -183,6 +174,49 @@ fired = {}
 flood:sync({ ["flood:0"] = { id = 0 } }, { ["flood:0"] = { id = 0, alarm = false } })
 T.eq("a sync with no change fires nothing", #fired, 0)
 
+T.section("a flood sensor with a cable")
+do
+  local CONFIG = { ["flood:0"] = { id = 0 } }
+  local function reading(errors)
+    return { id = 0, alarm = false, mute = false, errors = errors }
+  end
+  T.eq("one that never said it has one gets no variable", Variables["Flood Cable Unplugged"], nil)
+  flood:changed("flood:0", reading({ "other" }))
+  T.eq("nor does another error give it one", Variables["Flood Cable Unplugged"], nil)
+  flood:tellsCable()
+  T.eq("one that can say so starts with it plugged in", Variables["Flood Cable Unplugged"], "0")
+  fired, sent = {}, {}
+  flood:changed("flood:0", reading({ "cable_unplugged" }))
+  T.eq("unplugged shows", Variables["Flood Cable Unplugged"], "1")
+  T.eq("and leaves the contact and Flood Detected as they were", #sent + #fired, 0)
+  T.eq("Flood Detected too", Variables["Flood Detected"], "0")
+  flood:sync(CONFIG, { ["flood:0"] = reading({ "cable_unplugged" }) })
+  flood:tellsCable()
+  T.eq("it stays while the sensor says so", Variables["Flood Cable Unplugged"], "1")
+
+  ShimPersistLand()
+  local after = Sensors:new()
+  after:restore()
+  T.eq("through a restart", after.contacts["flood:0"].unplugged, true)
+  after:changed("flood:0", { alarm = true })
+  T.eq("a report of water alone says nothing of the cable", Variables["Flood Cable Unplugged"], "1")
+  after:sync(CONFIG, { ["flood:0"] = reading() })
+  T.eq("a whole status without the error has it back", Variables["Flood Cable Unplugged"], "0")
+  after:changed("flood:0", reading({ "cable_unplugged" }))
+  after:changed("flood:0", reading())
+  T.eq("as does the error gone while the Shelly is awake", Variables["Flood Cable Unplugged"], "0")
+
+  after:sync({ ["flood:0"] = { id = 0 }, ["flood:1"] = { id = 1 } }, {
+    ["flood:0"] = reading(),
+    ["flood:1"] = { id = 1, alarm = false, errors = { "cable_unplugged" } },
+  })
+  T.eq("one that says so without being asked gets the variable too", Variables["Flood 2 Cable Unplugged"], "1")
+  T.eq("of its own", Variables["Flood Cable Unplugged"], "0")
+  after:sync({}, {})
+  T.eq("a sensor gone loses it", Variables["Flood Cable Unplugged"], nil)
+  T.eq("as does the second", Variables["Flood 2 Cable Unplugged"], nil)
+end
+
 T.section("smoke")
 do
   local smoke = Sensors:new()
@@ -333,6 +367,23 @@ T.eq("a sensor gone loses its variable", Variables["Illumination"], nil)
 T.eq("as does the second", Variables["Illumination 2"], nil)
 T.eq("and its events", eventOf("illuminance:0:dark"), nil)
 T.eq("all of them", eventOf("illuminance:1:bright"), nil)
+
+T.section("illumination from a Gen1 Shelly")
+do
+  local Gen1 = require("shelly.gen1")
+  local function reads(level)
+    local lux = { value = 10, illumination = level, is_valid = true }
+    return Gen1.sensors({ lux = lux }, {}, { type = "SHDW-2" })
+  end
+  local door = Sensors:new()
+  fired = {}
+  door:sync({}, reads("twilight"))
+  T.eq("its level shows", Variables["Illumination"], "Twilight")
+  door:changed("illuminance:0", reads("dark")["illuminance:0"])
+  T.eq("follows a change", Variables["Illumination"], "Dark")
+  T.truthy("and fires Illumination Dark", firedOnly("illuminance:0:dark"))
+  door:sync({}, {})
+end
 
 T.section("battery and signal")
 local battery = Sensors:new()

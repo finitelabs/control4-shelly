@@ -194,6 +194,10 @@
     {
       "port": 18147,
       "profile": "gen1-vintage1"
+    },
+    {
+      "port": 18148,
+      "profile": "pm-mini-gen3"
     }
   ]
 }

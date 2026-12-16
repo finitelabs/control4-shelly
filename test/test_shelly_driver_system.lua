@@ -7,7 +7,7 @@
 
 local T = require("testlib")
 
-require("c4_shim")
+require("c4_local")
 
 -- Tests for drivers/shelly/driver.lua's device-wide actions: the firmware offered and its event, Update Firmware
 -- through the device's restart, Restart Device, Device Mode and the
@@ -389,6 +389,21 @@ do
   T.truthy("the cover gets a shade connection", bindings:getDynamicBinding(Shades.BINDINGS_NAMESPACE, "cover:0"))
   T.eq("and a Shelly Shade is set up for it", #setups, setupsBefore + 1)
   T.eq("from the Shelly Shade driver", setups[#setups].needs[1].file, "shelly_shade.c4z")
+
+  T.section("a mode list the device can't give at a reconnect")
+  restarted()
+  s = socket()
+  s.established(s)
+  s:reply(info("1.8.0", "cover"))
+  s:reply(COVER_CONFIG)
+  s:reply({ ["cover:0"] = { id = 0, state = "stopped", current_pos = 0, pos_control = true } })
+  for _, sent in ipairs(s.sent) do
+    if sent.method == "Shelly.ListProfiles" then
+      s.message(s, JSON:encode({ id = sent.id, src = "dev", error = { code = 429, message = "Too many requests" } }))
+    end
+  end
+  T.eq("leaves the list it gave before", lists["Device Mode"], "Cover,Switches")
+  T.eq("at the mode it's in", Properties["Device Mode"], "Cover")
 
   T.section("a mode change the device refuses")
   Properties["Device Mode"] = "Switches"

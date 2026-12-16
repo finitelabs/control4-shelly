@@ -161,6 +161,19 @@ def _em1data(i):
     return {"id": i}, {"id": i, "total_act_energy": 0.0, "total_act_ret_energy": 0.0}
 
 
+def _pm1(i):
+    status = {
+        "id": i,
+        "voltage": 120.0,
+        "current": 0.0,
+        "apower": 0.0,
+        "freq": 60.0,
+        "aenergy": _energy(),
+        "ret_aenergy": _energy(),
+    }
+    return {"id": i, "name": None}, status
+
+
 def _temperature(i):
     return {"id": i, "name": None, "report_thr_C": 0.5}, {"id": i, "tC": 21.0, "tF": 69.8}
 
@@ -314,6 +327,7 @@ TYPES = {
     "emdata": _emdata,
     "em1": _em1,
     "em1data": _em1data,
+    "pm1": _pm1,
     "temperature": _temperature,
     "humidity": _humidity,
     "devicepower": _devicepower,

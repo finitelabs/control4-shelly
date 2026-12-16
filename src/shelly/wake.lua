@@ -24,7 +24,9 @@ local URL_LIMIT = 300
 
 --- The events each component type reports, and the readings each carries as
 --- query name and ${ev.*} field. A status patch for the component follows from
---- the readings, or from `status` for an event that carries none.
+--- the readings, or from `status` for an event that carries none. A `varies`
+--- event is one only some models have: a webhook for one the device lacks is
+--- refused, so it is asked for only where the device lists it.
 local EVENTS = {
   temperature = { { event = "change", readings = { tC = "tC", tF = "tF" } } },
   humidity = { { event = "change", readings = { rh = "rh" } } },
@@ -32,6 +34,7 @@ local EVENTS = {
   flood = {
     { event = "alarm", status = { alarm = true } },
     { event = "alarm_off", status = { alarm = false } },
+    { event = "cable_unplugged", status = { errors = { "cable_unplugged" } }, varies = true },
   },
   smoke = {
     { event = "alarm", status = { alarm = true } },
@@ -116,6 +119,8 @@ end
 --- @field cid integer The component's id.
 --- @field event string The device's event, as temperature.change.
 --- @field url string The URL the device calls.
+--- @field onlyKept boolean|nil Whether it is kept up where the device has it and not added where it hasn't, as
+---   whether the device reports its event isn't known.
 
 --- @class ShellyWakePlan What to change so a device has the wanted webhooks.
 --- @field create ShellyWakeHook[] Webhooks to add.
@@ -123,14 +128,30 @@ end
 --- @field delete integer[] Ids of webhooks to remove.
 --- @field skipped ShellyWakeHook[] Webhooks left out: the URL is too long, or the device keeps no more.
 
+--- Whether the webhooks a device should have depend on which events it lists.
+--- @param status table Shelly.GetStatus's result.
+--- @return boolean
+function Wake.needsSupported(status)
+  for key in pairs(status) do
+    for _, spec in ipairs(EVENTS[key:match("^(%a+):%d+$")] or {}) do
+      if spec.varies then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 --- The webhooks a device should have, one per component and event it reports.
 --- @param status table Shelly.GetStatus's result.
 --- @param owner string|number The driver's device id.
 --- @param base string The listener's URL, as http://192.0.2.1:41234.
 --- @param driverKey string The driver's key, which every report must carry.
 --- @param mac string|nil The device's MAC, which tells its reports from those of a Shelly the driver had before.
+--- @param supported? table<string, any> The events the device lists, as flood.alarm, for those that vary by model;
+---   nil while its list isn't known.
 --- @return ShellyWakeHook[] wanted In a fixed order.
-function Wake.wanted(status, owner, base, driverKey, mac)
+function Wake.wanted(status, owner, base, driverKey, mac, supported)
   local keys = {}
   for key in pairs(type(status) == "table" and status or {}) do
     local kind = key:match("^(%a+):%d+$")
@@ -143,25 +164,29 @@ function Wake.wanted(status, owner, base, driverKey, mac)
   for _, key in ipairs(keys) do
     local kind, id = key:match("^(%a+):(%d+)$")
     for _, spec in ipairs(EVENTS[kind]) do
-      local query = { "c=" .. kind .. ":" .. id, "e=" .. spec.event }
-      local names = {}
-      for name in pairs(spec.readings or {}) do
-        names[#names + 1] = name
+      local event = kind .. "." .. spec.event
+      if not spec.varies or not supported or supported[event] ~= nil then
+        local query = { "c=" .. kind .. ":" .. id, "e=" .. spec.event }
+        local names = {}
+        for name in pairs(spec.readings or {}) do
+          names[#names + 1] = name
+        end
+        table.sort(names)
+        for _, name in ipairs(names) do
+          query[#query + 1] = name .. "=${ev." .. spec.readings[name] .. "}"
+        end
+        if mac then
+          query[#query + 1] = "m=" .. mac
+        end
+        query[#query + 1] = "k=" .. driverKey
+        hooks[#hooks + 1] = {
+          name = Wake.prefix(owner) .. kind .. id .. "-" .. spec.event,
+          cid = tonumber(id),
+          event = event,
+          url = base .. Wake.PATH .. "?" .. table.concat(query, "&"),
+          onlyKept = spec.varies and not supported or nil,
+        }
       end
-      table.sort(names)
-      for _, name in ipairs(names) do
-        query[#query + 1] = name .. "=${ev." .. spec.readings[name] .. "}"
-      end
-      if mac then
-        query[#query + 1] = "m=" .. mac
-      end
-      query[#query + 1] = "k=" .. driverKey
-      hooks[#hooks + 1] = {
-        name = Wake.prefix(owner) .. kind .. id .. "-" .. spec.event,
-        cid = tonumber(id),
-        event = kind .. "." .. spec.event,
-        url = base .. Wake.PATH .. "?" .. table.concat(query, "&"),
-      }
     end
   end
   return hooks
@@ -246,7 +271,7 @@ function Wake.plan(hooks, wanted, owner, key, shared, limit)
       then
         plan.update[#plan.update + 1] = { id = found.id, want = want }
       end
-    else
+    elseif not want.onlyKept then
       plan.create[#plan.create + 1] = want
     end
   end

@@ -1,24 +1,28 @@
 --- The device's virtual components, which its app or a script makes (ids from 200):
 ---
 --- - boolean:N, number:N, text:N and enum:N: a variable each, set from programming as well as by the device, and a
----   Changed event. Setting the variable sets the component on the device; one the device refuses goes back to the
----   component's value. An enum takes only one of its options, or empty, which clears it.
+---   Changed event. Setting the variable sets the component on the device, and the variable keeps the value set until the
+---   device reports it; one the device refuses, or doesn't report in time, goes back to the component's value. An enum
+---   takes only one of its options, or empty, which clears it.
 --- - button:N: Pressed, Double Pressed, Triple Pressed and Long Pressed events, fired when the device reports the
 ---   press, and pressed from programming with the driver's Press Virtual Button command.
 --- - group:N only gathers other components in the device's app, so it gets nothing.
 ---
 --- A variable is named Virtual and the component's name as the user wrote it, with each run of other characters as one
 --- space, or Virtual and its type and id where it has no name. A second component whose name comes out the same takes its id
---- on the end, and a name already held stays with its holder. A component renamed on the device gets a variable of
---- the new name in place of the old one. Events are kept by component, so they keep their programming through a rename.
+--- on the end, and a name already held stays with its holder, through a restart too. A component renamed on the device
+--- gets a variable of the new name in place of the old one. Events are kept by component, so they keep their programming
+--- through a rename.
 
 local log = require("lib.logging")
 local events = require("lib.events")
+local persist = require("lib.persist")
 local programming = require("shelly.programming")
 local values = require("lib.values")
 local NULL = require("shelly.rpc").NULL
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- @class ShellyVirtual
@@ -30,6 +34,8 @@ require("lib.utils")
 --- @field options string[]|nil An enum's options.
 --- @field value any Its value as the device last told it; nil until it says.
 --- @field known boolean Whether the device has told its value.
+--- @field pending { value: any }|nil The latest set not yet reported, refused or given up; its value is nil for an enum
+---   being cleared.
 
 --- @class ShellyVirtualButton
 --- @field key string Its component key, button:N.
@@ -40,10 +46,18 @@ require("lib.utils")
 --- @field call fun(method: string, params: table): Deferred Calls a method on the device.
 --- @field items table<string, ShellyVirtual> The valued components, by component key.
 --- @field buttons table<string, ShellyVirtualButton> The buttons, by component key.
+--- @field held table<string, string> The variable each valued component had at the last sync, by component key; saved.
 local Virtuals = {}
 Virtuals.__index = Virtuals
 
 Virtuals.NAMESPACE = "virtual"
+
+--- How long a variable keeps a value set with no report of it from the device, as when the device has it already.
+Virtuals.PENDING_S = 5
+
+local PENDING_TIMER = "ShellyVirtualPending"
+
+local HELD_PERSIST_KEY = "ShellyVirtualVariables"
 
 --- Each valued type: its RPC namespace, variable type and how a value from programming reads.
 local TYPES = {
@@ -160,12 +174,15 @@ function Virtuals:new(call)
   instance.call = call
   instance.items = {}
   instance.buttons = {}
+  instance.held = {}
   return instance
 end
 
---- Answer a write to a saved variable before the device is read after a restart: it can't be sent, so it is logged and
---- the variable goes back to its saved value. The first sync replaces these with the components' own.
+--- Take up which component has which variable, and answer a write to a saved variable before the device is read after a
+--- restart: it can't be sent, so it is logged and the variable goes back to its saved value. The first sync replaces
+--- these with the components' own.
 function Virtuals:restore()
+  self.held = persist:get(HELD_PERSIST_KEY, {})
   for name, saved in pairs(values:getValues()) do
     if name:match("^Virtual ") and saved.varType and not saved.deleted then
       values:setCallback(name, function(text)
@@ -199,45 +216,55 @@ function Virtuals:_report(item, status)
   local first = not item.known
   local changed = first or not same(item.value, value)
   item.value, item.known = value, true
-  -- The value is kept before the variable changes, so the variable's own change reads as the device's and isn't sent
-  -- back to it.
-  values:update(item.variable, shown(value), TYPES[item.type].varType, nil, nil, { property = false })
+  if item.pending and same(item.pending.value, value) then
+    self:_settle(item)
+  end
+  self:_show(item)
   if changed and not first then
     log:info("%s: %s", item.name, tostring(value))
     events:fire(Virtuals.NAMESPACE, item.key .. ":changed")
   end
 end
 
---- Put a component's variable back to its value, after a set the driver didn't send or the device refused.
+--- Show on a component's variable the value being set, or else the device's. The variable's own change comes back as a
+--- set, so what it shows must already be the pending or the device's value, or it would be sent.
 --- @param item ShellyVirtual
-function Virtuals:_revert(item)
-  if item.known then
-    values:update(item.variable, shown(item.value), TYPES[item.type].varType, nil, nil, { property = false })
+function Virtuals:_show(item)
+  local value = item.value
+  if item.pending then
+    value = item.pending.value
+  elseif not item.known then
+    return
   end
+  values:update(item.variable, shown(value), TYPES[item.type].varType, nil, nil, { property = false })
 end
 
---- Set a component from its variable, set from programming.
+--- End the wait for a component's pending set.
+--- @param item ShellyVirtual
+function Virtuals:_settle(item)
+  CancelTimer(PENDING_TIMER .. item.key)
+  item.pending = nil
+end
+
+--- Set a component from its variable, set from programming. One for the value it has, or is being set to, isn't sent.
 --- @param item ShellyVirtual
 --- @param text any The variable's new value.
 function Virtuals:_set(item, text)
   local kind = TYPES[item.type]
   local value = kind.read(text)
-  if item.type == "enum" and value == "" then
-    -- An empty enum is sent as JSON null, which clears its value.
-    if item.known and item.value == nil then
-      return
-    end
-    value = NULL
-  end
-  if item.known and same(value, item.value) then
-    return
-  end
-  if value == nil then
+  local clears = item.type == "enum" and value == ""
+  if clears then
+    value = nil
+  elseif value == nil then
     log:warn("%s: %s isn't a %s value", item.name, tostring(text), item.type)
-    self:_revert(item)
+    self:_show(item)
     return
   end
-  if item.type == "enum" and value ~= NULL then
+  local coming = item.pending or (item.known and { value = item.value })
+  if coming and same(value, coming.value) then
+    return
+  end
+  if item.type == "enum" and not clears then
     local allowed = false
     for _, option in ipairs(item.options or {}) do
       if option == value then
@@ -246,13 +273,26 @@ function Virtuals:_set(item, text)
     end
     if not allowed then
       log:warn("%s: %s isn't one of its options", item.name, tostring(value))
-      self:_revert(item)
+      self:_show(item)
       return
     end
   end
-  self.call(kind.method, { id = item.id, value = value }):next(nil, function(err)
-    log:warn("Could not set %s to %s: %s", item.name, tostring(value), tostring(Select(err, "message")))
-    self:_revert(item)
+  local pending = { value = value }
+  item.pending = pending
+  SetTimer(PENDING_TIMER .. item.key, Virtuals.PENDING_S * ONE_SECOND, function()
+    if item.pending == pending then
+      item.pending = nil
+      self:_show(item)
+    end
+  end)
+  -- An empty enum is sent as JSON null, which clears its value.
+  local sent = clears and NULL or value
+  self.call(kind.method, { id = item.id, value = sent }):next(nil, function(err)
+    log:warn("Could not set %s to %s: %s", item.name, tostring(sent), tostring(Select(err, "message")))
+    if item.pending == pending then
+      self:_settle(item)
+      self:_show(item)
+    end
   end)
 end
 
@@ -286,18 +326,17 @@ function Virtuals:sync(components)
   end
   -- A component that holds its name keeps it.
   for _, c in ipairs(valued) do
-    local item = self.items[c.key]
-    if item and item.variable == c.base and not claimed[c.base] then
+    if self.held[c.key] == c.base and not claimed[c.base] then
       claimed[c.base], c.variable = c.key, c.base
     end
   end
   -- One that holds a name with its id on the end keeps that while another holds the plain name.
   for _, c in ipairs(valued) do
-    local item = self.items[c.key]
-    if not c.variable and item and claimed[c.base] and item.variable ~= c.base then
-      local suffixed = item.variable:sub(1, #c.base + 1) == c.base .. " "
-      if suffixed and not claimed[item.variable] then
-        claimed[item.variable], c.variable = c.key, item.variable
+    local held = self.held[c.key]
+    if not c.variable and held and claimed[c.base] and held ~= c.base then
+      local suffixed = held:sub(1, #c.base + 1) == c.base .. " "
+      if suffixed and not claimed[held] then
+        claimed[held], c.variable = c.key, held
       end
     end
   end
@@ -343,7 +382,9 @@ function Virtuals:sync(components)
   end
 
   local live, liveVariables, liveEvents = {}, claimed, {}
+  self.held = {}
   for _, c in ipairs(valued) do
+    self.held[c.key] = c.variable
     local name, variable = c.name, c.variable
     local item = self.items[c.key] or { key = c.key, type = c.kind, id = c.id, known = false }
     item.name = name
@@ -363,13 +404,13 @@ function Virtuals:sync(components)
     values:setCallback(variable, function(text)
       self:_set(item, text)
     end)
-    if item.known then
-      values:update(variable, shown(item.value), TYPES[c.kind].varType, nil, nil, { property = false })
-    end
+    self:_show(item)
     self:_report(item, c.status)
   end
-  for key, _ in pairs(self.items) do
+  persist:set(HELD_PERSIST_KEY, self.held)
+  for key, item in pairs(self.items) do
     if not live[key] then
+      self:_settle(item)
       self.items[key] = nil
     end
   end

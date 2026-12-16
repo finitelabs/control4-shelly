@@ -140,7 +140,7 @@ function Outputs:_send(item, method, params, expected)
   if expected ~= nil and item.state ~= nil then
     self:_show(item, expected)
   end
-  -- The device reports only a change, so a command that changes nothing is never confirmed.
+  -- A Gen2 or later Shelly reports only a change, so a command that changes nothing is never confirmed.
   SetTimer(PENDING_TIMER .. item.key, Outputs.PENDING_S * ONE_SECOND, function()
     if item.pending == pending and self.items[item.key] == item then
       item.pending = nil
@@ -174,9 +174,15 @@ function Outputs:set(item, on, seconds)
   return self:_send(item, "Switch.Set", params, on)
 end
 
+--- Switch an output to the other state. While a command is pending, that is the other of the state it gives, sent as
+--- that state: a device that makes a toggle from the state it last told would repeat the pending command.
 --- @param item ShellyOutput
 --- @return Deferred
 function Outputs:toggle(item)
+  local coming = item.pending and item.pending.expected
+  if coming ~= nil then
+    return self:set(item, not coming)
+  end
   local expected = nil
   if item.state ~= nil then
     expected = not item.state
@@ -209,12 +215,11 @@ function Outputs:choices()
   return choices
 end
 
---- The output a programming command names: by the Output N its choice starts with, so programming outlives a rename,
---- or by the bare 1-based number programming from before the list holds.
+--- The output a programming command names: by the Output N its choice starts with, so programming outlives a rename.
 --- @param choice any
 --- @return ShellyOutput|nil
 function Outputs:byChoice(choice)
-  local n = tointeger(choice) or tointeger(type(choice) == "string" and choice:match("^Output (%d+)"))
+  local n = tointeger(type(choice) == "string" and choice:match("^Output (%d+)"))
   return n and self.items["switch:" .. (n - 1)] or nil
 end
 

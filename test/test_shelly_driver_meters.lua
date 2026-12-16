@@ -1,5 +1,5 @@
--- Tests for drivers/shelly/driver.lua's energy meter wiring: a three-phase meter's variables built on sync, and its
--- pushed status routed to them.
+-- Tests for drivers/shelly/driver.lua's energy meter wiring: a three-phase meter's variables built on sync, its pushed
+-- status routed to them, and how often its readings are written to storage.
 --
 -- Run from the driver root:
 --   make test
@@ -109,5 +109,68 @@ T.eq("a reading pushed as null keeps its variable as it was", Variables["Meter P
 T.eq("as the others are", Variables["Meter Phase A Power"], "100")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"em:0":{"a_act_power":-0.04}}}')
 T.eq("a small negative power shows as 0, not -0", Variables["Meter Phase A Power"], "0")
+
+T.section("a power meter with no output")
+do
+  Properties["IP Address"] = "192.0.2.11"
+  OnPropertyChanged("IP Address")
+  local pm = socket()
+  T.truthy("the driver connects to the new address", pm ~= s)
+  pm.established(pm)
+  pm:reply({ id = "shellypmminig3-02000000a00e", mac = "02000000A00E", gen = 3, app = "MiniPMG3", ver = "1.6.0" })
+  pm:reply({ ["pm1:0"] = { id = 0, name = JSON.null }, sys = {} })
+  pm:reply({
+    ["pm1:0"] = {
+      id = 0,
+      voltage = 230.1,
+      current = 4.35,
+      apower = 1000.2,
+      freq = 50.0,
+      aenergy = { total = 12000.0, by_minute = { 0, 0, 0 }, minute_ts = 0 },
+      ret_aenergy = { total = 0.0, by_minute = { 0, 0, 0 }, minute_ts = 0 },
+    },
+    sys = {},
+  })
+  T.eq("its power on sync", Variables["Channel 1 Power"], "1000.2")
+  T.eq("its voltage", Variables["Channel 1 Voltage"], "230.1")
+  T.eq("its energy in kWh", Variables["Channel 1 Energy"], "12")
+  T.eq("the last device's meter goes", Variables["Meter Total Power"], nil)
+  pm.message(pm, '{"src":"dev","method":"NotifyStatus","params":{"pm1:0":{"id":0,"apower":1500}}}')
+  T.eq("a pushed power reaches its variable", Variables["Channel 1 Power"], "1500")
+  pm.message(
+    pm,
+    '{"src":"dev","method":"NotifyStatus","params":{"pm1:0":{"id":0,"aenergy":{"total":12500.0,"by_minute":[0,0,0],"minute_ts":1}}}}'
+  )
+  T.eq("and pushed energy", Variables["Channel 1 Energy"], "12.5")
+end
+
+T.section("storage")
+do
+  local writes = {}
+  local persistSetValue = C4.PersistSetValue
+  function C4:PersistSetValue(key, value, encrypted)
+    if key == "Values" then
+      writes[#writes + 1] = value
+    end
+    return persistSetValue(self, key, value, encrypted)
+  end
+  local function stored(name)
+    return Select(Deserialize(writes[#writes]), name, "value")
+  end
+  local function push(params)
+    local s = socket()
+    s.message(s, '{"src":"dev","method":"NotifyStatus","params":' .. params .. "}")
+  end
+  push('{"pm1:0":{"apower":530,"current":2.3,"voltage":231}}')
+  T.eq("pushed readings show at once", Variables["Channel 1 Power"], "530")
+  T.eq("but aren't written at each push", #writes, 0)
+  push('{"wifi":{"rssi":-61}}')
+  T.eq("anything but a meter's is written at once", #writes, 1)
+  T.eq("with the readings waiting", stored("Channel 1 Power"), 530)
+  push('{"pm1:0":{"apower":550}}')
+  OnDriverDestroyed()
+  T.eq("a driver stopping writes the one it has", stored("Channel 1 Power"), 550)
+  C4.PersistSetValue = persistSetValue
+end
 
 T.finish()

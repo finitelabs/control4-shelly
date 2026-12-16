@@ -53,10 +53,17 @@ do
   local tail = "&m=" .. MAC .. "&k=" .. KEY
   T.eq("humidity url", wanted[1].url, BASE .. "/shelly?c=humidity:0&e=change&rh=${ev.rh}" .. tail)
   T.eq("temperature url", wanted[2].url, BASE .. "/shelly?c=temperature:0&e=change&tC=${ev.tC}&tF=${ev.tF}" .. tail)
-  local flood = Wake.wanted({ ["flood:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE, KEY)
+  local flood = Wake.wanted({ ["flood:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE, KEY, nil, {})
   T.eq("flood alarm and alarm off", #flood, 2)
   T.eq("alarm", flood[1].event, "flood.alarm")
   T.eq("alarm off", flood[2].event, "flood.alarm_off")
+  local corded = { ["flood.alarm"] = {}, ["flood.alarm_off"] = {}, ["flood.cable_unplugged"] = {} }
+  flood = Wake.wanted({ ["flood:0"] = {} }, OWNER, BASE, KEY, nil, corded)
+  T.eq("its cable too, on a Shelly that lists that event", #flood, 3)
+  T.eq("last", flood[3].event, "flood.cable_unplugged")
+  T.eq("for its own report", flood[3].url, BASE .. "/shelly?c=flood:0&e=cable_unplugged&k=" .. KEY)
+  T.truthy("so a Shelly with a flood sensor is asked for its list", Wake.needsSupported({ ["flood:0"] = {} }))
+  T.falsy("and no other is", Wake.needsSupported(HT_STATUS))
   local smoke = Wake.wanted({ ["smoke:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE, KEY)
   T.eq("smoke alarm and alarm off", #smoke, 2)
   T.eq("smoke alarm", smoke[1].event, "smoke.alarm")
@@ -81,6 +88,20 @@ local function asHooks(list, firstId)
       { id = firstId + i - 1, name = want.name, cid = want.cid, event = want.event, enable = true, urls = { want.url } }
   end
   return hooks
+end
+
+T.section("a plan when the device's list of events isn't known")
+do
+  local unknown = Wake.wanted({ ["flood:0"] = {} }, OWNER, BASE, KEY)
+  local plan = Wake.plan({}, unknown, OWNER, KEY)
+  T.eq("adds only the events every one has", #plan.create, 2)
+  T.eq("and tells no webhook as left out", #plan.skipped, 0)
+  plan = Wake.plan(asHooks(unknown, 1), unknown, OWNER, KEY)
+  T.eq("keeps the cable's where it is set", #plan.delete, 0)
+  plan = Wake.plan(asHooks(Wake.wanted({ ["flood:0"] = {} }, OWNER, "http://192.0.2.1:1", KEY), 1), unknown, OWNER, KEY)
+  T.eq("and moves it with the others", #plan.update, 3)
+  plan = Wake.plan(asHooks(unknown, 1), Wake.wanted({ ["flood:0"] = {} }, OWNER, BASE, KEY, nil, {}), OWNER, KEY)
+  T.eq("a list without its event removes it", table.concat(plan.delete, ","), "3")
 end
 
 T.section("a plan is idempotent")
@@ -205,6 +226,11 @@ do
   local flood = Wake.parse(Wake.decodeQuery("c=flood:0&e=alarm"))
   T.eq("an alarm sets the state", flood.patch.alarm, true)
   T.eq("alarm off clears it", Wake.parse(Wake.decodeQuery("c=flood:0&e=alarm_off")).patch.alarm, false)
+  T.eq(
+    "an unplugged cable is the sensor's error",
+    Wake.parse(Wake.decodeQuery("c=flood:0&e=cable_unplugged")).patch,
+    { errors = { "cable_unplugged" } }
+  )
   T.eq("a smoke alarm sets its state", Wake.parse(Wake.decodeQuery("c=smoke:0&e=alarm")).patch.alarm, true)
   T.eq("and alarm off clears it", Wake.parse(Wake.decodeQuery("c=smoke:0&e=alarm_off")).patch.alarm, false)
 

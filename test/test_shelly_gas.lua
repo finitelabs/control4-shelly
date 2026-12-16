@@ -7,11 +7,7 @@
 --   ./test/run_test.sh test_shelly_gas.lua
 
 local T = require("testlib")
-require("c4_shim")
-
-function C4:GetCodeItems()
-  return { codeitems = {} }
-end
+require("c4_local")
 
 local sent = {}
 function C4:SendToProxy(idBinding, command)
@@ -24,6 +20,7 @@ end
 
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local persist = require("lib.persist")
 local values = require("lib.values")
 local Gas = require("shelly.gas")
 
@@ -108,16 +105,17 @@ T.eq("but shows", shown("Gas Alarm"), "unknown")
 
 T.section("a self-test and a fault")
 gas:changed("gas:0", reading("test", { self_test_state = "running" }))
-T.eq("the test alarm closes the contact", told(), "CLOSED")
-T.eq("but a running self-test fires nothing", firedNames(), "")
+T.eq("the test alarm in a leak leaves the contact open", told(), "")
+T.eq("and a running self-test fires nothing", firedNames(), "")
 T.eq("the self-test shows running", shown("Gas Self Test"), "running")
 gas:changed("gas:0", reading("none"))
-T.eq("its completion fires Gas Self-Test Passed", firedNames(), "test")
-T.eq("and the contact stays closed", told(), "")
+T.eq("no leak after it fires Gas Cleared, and its completion Gas Self-Test Passed", firedNames(), "cleared,test")
+T.eq("and closes the contact", told(), "CLOSED")
 gas:changed("gas:0", reading("none"))
 T.eq("once", firedNames(), "")
 gas:changed("gas:0", reading("test", { self_test_state = "completed" }))
 T.eq("the test alarm alone fires nothing", firedNames(), "")
+T.eq("and with no leak leaves the contact closed", told(), "")
 gas:changed("gas:0", reading("none"))
 
 gas:changed("gas:0", reading("none", { sensor_state = "fault" }))
@@ -126,6 +124,34 @@ gas:changed("gas:0", reading("none", { sensor_state = "fault" }))
 T.eq("once", firedNames(), "")
 gas:changed("gas:0", { id = 0, alarm_state = "none", sensor_state = "normal" })
 T.truthy("a concentration the device can't give for now keeps its variable", shown("Gas Concentration"))
+
+T.section("an alarm the sensor can't tell for a while")
+--- What a run of alarm states tells the contact and fires, after a first one.
+local function run(sensor, ...)
+  for _, alarm in ipairs({ ... }) do
+    sensor:changed("gas:0", reading(alarm))
+  end
+  return told() .. " " .. firedNames()
+end
+run(gas, "mild", "unknown")
+T.eq("a leak gone once it can closes the contact and fires Gas Cleared", run(gas, "none"), "CLOSED cleared")
+run(gas, "mild", "unknown")
+T.eq("the same leak is no new one", run(gas, "mild"), " ")
+run(gas, "heavy", "unknown")
+T.eq("nor is the same heavy one", run(gas, "heavy"), " ")
+run(gas, "mild", "unknown")
+T.eq("one that grew meanwhile fires Gas Heavy Leak", run(gas, "heavy"), " heavy")
+T.eq("nor one the self-test runs in", run(gas, "test", "heavy"), " ")
+run(gas, "none")
+do
+  -- A sensor just added, still warming up.
+  persist:delete("ShellyGas")
+  local warming = Gas:new()
+  warming:sync(CONFIG, { ["gas:0"] = reading("unknown") })
+  T.eq("a first state it can't tell tells nothing", run(warming), " ")
+  T.eq("and a leak after it fires", run(warming, "mild"), "STATE_OPENED detected")
+  run(warming, "none")
+end
 
 T.section("the valve")
 gas:changed("valve:0", { id = 0, state = "closing" })
@@ -142,6 +168,75 @@ again:restore()
 T.eq("the connection comes back before the device is reached", again.bindingId, link.bindingId)
 T.truthy("and the driver knows it has a gas sensor", again.present)
 
+T.section("a change while the driver was down")
+--- The driver stops after one reading and starts again to another.
+local function restarted(before, after)
+  local old = Gas:new()
+  old:restore()
+  old:sync(CONFIG, { ["gas:0"] = before })
+  told()
+  firedNames()
+  ShimPersistLand()
+  local new = Gas:new()
+  new:restore()
+  new:sync(CONFIG, { ["gas:0"] = after })
+  return told() .. " " .. firedNames()
+end
+T.eq(
+  "a heavy leak opens the contact and fires both events",
+  restarted(reading("none"), reading("heavy")),
+  "OPENED detected,heavy"
+)
+T.eq("the end of one closes it and fires Gas Cleared", restarted(reading("heavy"), reading("none")), "CLOSED cleared")
+do
+  local leaking = Gas:new()
+  leaking:restore()
+  leaking:sync(CONFIG, { ["gas:0"] = reading("mild") })
+  T.eq(
+    "so does one that ends after a self-test before the restart",
+    restarted(reading("test"), reading("none")),
+    "CLOSED cleared"
+  )
+end
+T.eq("no change tells and fires nothing", restarted(reading("none"), reading("none")), " ")
+T.eq("nor does a leak still there", restarted(reading("mild"), reading("mild")), " ")
+T.eq("nor one the sensor can't tell yet", restarted(reading("mild"), reading("unknown")), " ")
+T.eq(
+  "a self-test that finished fires Gas Self-Test Passed",
+  restarted(reading("none", { self_test_state = "running" }), reading("none")),
+  " test"
+)
+T.eq(
+  "and a new fault Gas Sensor Fault",
+  restarted(reading("none"), reading("none", { sensor_state = "fault" })),
+  " fault"
+)
+do
+  local old = Gas:new()
+  old:restore()
+  old:sync(CONFIG, { ["gas:0"] = reading("mild") })
+  local new = Gas:new()
+  new:restore()
+  told()
+  OBC[new.bindingId](new.bindingId, "CONTACT_SENSOR", true)
+  T.eq("a bind before the device is reached tells the state kept", told(), "STATE_OPENED")
+  firedNames()
+end
+do
+  local sets, set = 0, persist.set
+  persist.set = function(...)
+    sets = sets + 1
+    return set(...)
+  end
+  local same = Gas:new()
+  same:restore()
+  same:sync(CONFIG, { ["gas:0"] = reading("mild") })
+  local before = sets
+  same:changed("gas:0", reading("mild"))
+  T.eq("a reading that changes no state is not stored again", sets, before)
+  persist.set = set
+end
+
 T.section("a device without one")
 gas:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { id = 0, output = false } })
 T.eq("loses the connection", bindings:getDynamicBinding("gas", "gas:0"), nil)
@@ -154,6 +249,15 @@ gas:changed("gas:0", reading("heavy"))
 T.eq("a stray gas status shows nothing", shown("Gas Alarm"), nil)
 T.eq("tells nothing", told(), "")
 T.eq("and fires nothing", firedNames(), "")
+
+do
+  -- Its old leak isn't the next sensor's, even when the driver restarts before that one's first reading.
+  Gas:new():sync(CONFIG, {})
+  local new = Gas:new()
+  new:restore()
+  new:sync(CONFIG, { ["gas:0"] = reading("none") })
+  T.eq("a gas sensor added later starts afresh", told() .. " " .. firedNames(), "STATE_CLOSED ")
+end
 
 T.section("a gas sensor without a valve")
 gas:sync(CONFIG, { ["gas:0"] = reading("none") })

@@ -174,11 +174,25 @@ function Inputs:_addButton(key, name, linkName, combos)
   return item
 end
 
---- Keep the inputs' connections from before, until the device is reached.
+--- Keep the inputs' connections from before, until the device is reached. The buttons too: a sleeping one's first report
+--- after a restart is a press, which comes before any sync.
 function Inputs:restore()
   for key, binding in pairs(bindings:getDynamicBindings(Inputs.CONTACT_NAMESPACE)) do
     if not self.contacts[key] and binding.displayName then
       self:_addContact(key, binding.displayName)
+    end
+  end
+  for key, binding in pairs(bindings:getDynamicBindings(Inputs.BUTTON_NAMESPACE)) do
+    if not self.buttons[key] then
+      -- Not by _addButton: the link's name isn't its events', and which events the button has waits for a sync.
+      self.buttons[key] = {
+        key = key,
+        name = binding.displayName or key,
+        bindingId = binding.bindingId,
+        down = false,
+        held = false,
+        lateLong = false,
+      }
     end
   end
 end
@@ -481,11 +495,11 @@ function Inputs:event(event)
         item.lateLong = true
         fire("long")
       end
+      item.down = false
+      item.held = false
+      item.downAt = nil
+      fire("released")
     end
-    item.down = false
-    item.held = false
-    item.downAt = nil
-    fire("released")
   elseif what == "long_push" then
     if item.lateLong then
       item.lateLong = false
@@ -501,6 +515,20 @@ function Inputs:event(event)
     fire("short_long")
   elseif what == "long_short_push" then
     fire("long_short")
+  end
+end
+
+--- The connection is gone, and with it the end of a press under way: let go of it now, so what the press started on
+--- its link or in programming doesn't run on. A release, since a click would act as a tap.
+function Inputs:lost()
+  for _, item in pairs(self.buttons) do
+    if item.down then
+      item.down = false
+      item.held = false
+      item.downAt = nil
+      send(item, "DO_RELEASE")
+      events:fire(Inputs.EVENTS_NAMESPACE, item.key .. ":released")
+    end
   end
 end
 

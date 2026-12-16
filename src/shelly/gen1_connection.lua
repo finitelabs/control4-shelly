@@ -518,8 +518,9 @@ function Gen1Connection:_another(answer)
 end
 
 --- @private
---- Take a new reading of /status: each part that changed is told, then each button press.
---- @param raw table
+--- Take a new reading of /status: each part that changed is told, then each button press. A switch is told unchanged
+--- too in the first reading sent after the device answered its latest command, as nothing else says the command ended.
+--- @param raw table /status
 --- @param read integer Which reading it is, as reads counted it when it was sent.
 function Gen1Connection:_take(raw, read)
   if self:_another(raw) then
@@ -532,9 +533,11 @@ function Gen1Connection:_take(raw, read)
   self.reloadDue = self.reloadDue or restarted == true
   self.raw = raw
   self.patched = {}
+  local ended = {}
   for key, write in pairs(self.written) do
     if read > write.reads then
       self.written[key] = nil
+      ended[key] = key:match("^switch:") ~= nil and not self.writes[key]
     end
   end
   local other = Gen1.otherMode(self.shelly, self.settings, raw)
@@ -573,7 +576,7 @@ function Gen1Connection:_take(raw, read)
     keys[key] = true
   end
   for key in pairs(keys) do
-    if not same(self.status[key], now[key]) then
+    if ended[key] or not same(self.status[key], now[key]) then
       self.status[key] = now[key]
       if self.opts.onChange then
         self.opts.onChange(key, now[key])

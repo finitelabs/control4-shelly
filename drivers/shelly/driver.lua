@@ -696,8 +696,8 @@ local callbacks = {
     part("system", system.sync, system, conn.info, conn.config, conn.status, connected)
     part("outputs", outputs.sync, outputs, conn.config, conn.status)
     part("inputs", inputs.sync, inputs, conn.config, conn.status)
-    part("power", power.sync, power, conn.config, conn.status)
-    part("meters", meters.sync, meters, conn.config, conn.status)
+    part("power", persist.defer, persist, power.sync, power, conn.config, conn.status)
+    part("meters", persist.defer, persist, meters.sync, meters, conn.config, conn.status)
     part("gas", gas.sync, gas, conn.config, conn.status)
     part("sensors", sensors.sync, sensors, conn.config, conn.status)
     part("floodSettings", floodSettings.sync, floodSettings, conn.config)
@@ -739,8 +739,8 @@ local callbacks = {
     part("system", system.changed, system, key, status)
     part("outputs", outputs.changed, outputs, key, status)
     part("inputs", inputs.changed, inputs, key, status)
-    part("power", power.changed, power, key, status)
-    part("meters", meters.changed, meters, key, status)
+    part("power", persist.defer, persist, power.changed, power, key, status)
+    part("meters", persist.defer, persist, meters.changed, meters, key, status)
     part("gas", gas.changed, gas, key, status)
     if key == Gas.VALVE_KEY then
       part("actions", showDeviceActions)
@@ -789,6 +789,7 @@ local callbacks = {
   end,
   onLost = function()
     UpdateProperty("Encrypted Connection", "No")
+    part("inputs", inputs.lost, inputs)
     part("blu", blu.lost, blu)
     part("lights", lights.lost, lights)
     part("shades", shades.lost, shades)
@@ -887,6 +888,11 @@ driver.battery = Battery:new({
   onNoRoom = function()
     showDriverStatus()
   end,
+  onSupported = function(supported)
+    if supported["flood.cable_unplugged"] then
+      sensors:tellsCable()
+    end
+  end,
   onUnknown = function(path, address)
     if path ~= Gen1Connection.ACTION_PATH or not gen1Reported(address) then
       driver.connection:wake()
@@ -966,6 +972,30 @@ local function isUpdateLeader()
 end
 --#endif
 
+--- The event fires held until the driver has declared its events, in order.
+--- @type { namespace: string, key: string }[]
+local gHeldFires = {}
+
+--- Hold every event fire from now on. A Shelly that sleeps may call before OnDriverLateInit, and after a Director
+--- restart an event fired before it is declared there runs nothing; the state it told is saved by then, so nothing
+--- would fire it again.
+local function holdFires()
+  gHeldFires = {}
+  events.fire = function(_, namespace, key)
+    gHeldFires[#gHeldFires + 1] = { namespace = namespace, key = key }
+  end
+end
+
+--- Fire the events held, now that they are declared, and hold no more.
+local function releaseFires()
+  -- Uncovers the library's own method.
+  events.fire = nil
+  for _, held in ipairs(gHeldFires) do
+    events:fire(held.namespace, held.key)
+  end
+  gHeldFires = {}
+end
+
 function OnDriverInit()
   --#ifdef DRIVERCENTRAL
   drivercentral:startClient()
@@ -986,7 +1016,11 @@ function OnDriverInit()
     end
   end
   log:trace("OnDriverInit()")
+  holdFires()
   bindings:restoreBindings()
+  -- A meter can push many readings a second, and each write stores every value, so only what the power meters give
+  -- waits. A sensor's state doesn't: one that sleeps may not repeat it for hours.
+  values:setWriteBehind(ONE_MINUTE)
   values:restoreValues()
   virtuals:restore()
   outputs:restore()
@@ -1010,6 +1044,7 @@ end
 function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
   gStopping = true
+  persist:flush()
   stopFollowing()
   Discovery.stop()
   driver.connection:stop()
@@ -1023,6 +1058,7 @@ function OnDriverLateInit()
     return
   end
   events:restoreEvents()
+  releaseFires()
   bluList:show(blu.found)
 
   -- Fire OnPropertyChanged once per property to set initial globals. The router runs each

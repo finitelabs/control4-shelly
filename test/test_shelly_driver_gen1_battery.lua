@@ -414,7 +414,8 @@ do
 end
 
 -- Tests for drivers/shelly/driver.lua with a Gen1 Smoke, which sleeps: read while awake, its smoke connection, the
--- driver's URL set in its fire actions, and a fire call while it sleeps opening the connection.
+-- driver's URL set in its fire actions, and a fire call while it sleeps opening the connection. Then with a Button1,
+-- whose first call after a restart is a press.
 do
   require("fresh_controller")()
   local F = require("c4_fixtures")
@@ -631,6 +632,73 @@ do
   proxied = {}
   T.eq("its clear call answered", call("m=02000000b032&k=" .. KEY .. "&u=C&a=fire_gone_url"), "200")
   T.contains("and closes", proxiedTo(smoke.bindingId), "CLOSED")
+
+  T.section("a Button1's first press after a restart")
+  do
+    local ADDRESS = "192.0.2.63"
+    local shelly = { type = "SHBTN-2", mac = "02000000B033", auth = false, fw = SHELLY.fw }
+    local settings = {
+      device = { hostname = "shellybutton1-02000000B033", sleep_mode = true },
+      sleep_mode = { period = 12, unit = "h" },
+      inputs = { { name = "Door" } },
+      coiot = { enabled = true, peer = "" },
+    }
+    local status = {
+      inputs = { { input = 0, event = "S", event_cnt = 11 } },
+      bat = { value = 71, voltage = 4.1 },
+      wifi_sta = { ip = ADDRESS, rssi = -60 },
+      uptime = 3,
+      mac = shelly.mac,
+    }
+    local answers = {
+      { "/shelly$", shelly },
+      { "/settings$", settings },
+      { "/status$", status },
+      { "/settings/actions", { actions = {} } },
+    }
+    settle()
+    Properties["IP Address"] = ADDRESS
+    OPC.IP_Address(ADDRESS)
+    serve(answers)
+    local link = bindings:getDynamicBinding("button", "input:0")
+    T.truthy("set up with its button link", link)
+    local function names()
+      local out = {}
+      for id, event in pairs(ShimEvents()) do
+        out[id] = event.name
+      end
+      return out
+    end
+    local declared = names()
+
+    settle()
+    ShimResetEvents()
+    ShimRestartDirector()
+    listening = {}
+    local restarted, restartErr = T.capture(function()
+      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+      OnDriverInit()
+    end)
+    T.truthy("loads again", restarted, restartErr)
+    T.eq("declares no event before its time", names(), {})
+    ShimLateInit()
+    T.eq("then the same ones", names(), declared)
+    for _, r in ipairs(requests) do
+      if not r.done then
+        r.done = true
+        r.d:reject({ code = 0, error = "asleep" })
+      end
+    end
+    proxied, fired = {}, {}
+    T.eq("its press answered", call("m=02000000b033&k=" .. KEY .. "&a=shortpush_url", ADDRESS), "200")
+    T.eq("sends a tap on its link", proxiedTo(link.bindingId), "DO_PUSH,DO_CLICK")
+    T.eq("and fires its events", { declared[fired[1]], declared[fired[2]] }, { "Door Pressed", "Door Released" })
+    status.inputs[1].event_cnt = 12
+    serve(answers)
+    T.eq("read while awake", Properties["Driver Status"], "Connected")
+    T.eq("which doesn't tell the press again", proxiedTo(link.bindingId), "DO_PUSH,DO_CLICK")
+    T.eq("nor rename its events", names(), declared)
+  end
 end
 
 T.finish()

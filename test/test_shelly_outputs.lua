@@ -7,16 +7,7 @@
 --   ./test/run_test.sh test_shelly_outputs.lua
 
 local T = require("testlib")
-require("c4_shim")
-
--- Programming by event id; the controller answers an event with none with no code items.
-local programmed = {}
-function C4:GetCodeItems(_, eventId)
-  if programmed[eventId] then
-    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
-  end
-  return { codeitems = {} }
-end
+require("c4_local")
 local deferred = require("deferred")
 
 local sent = {}
@@ -117,12 +108,11 @@ T.eq("a blank name falls back to the number", ShimDynamicBindings()[b0.bindingId
 T.eq("and lists as the number alone", table.concat(outputs:choices(), ","), "Output 1,Output 2")
 
 T.section("commands")
-local item = outputs:byChoice(1)
-T.eq("a bare number is 1-based", item and item.key, "switch:0")
-T.eq("a listed choice names its output", Select(outputs:byChoice("Output 2 (Pump)"), "key"), "switch:1")
-T.eq("by the number it starts with", Select(outputs:byChoice("Output 2"), "key"), "switch:1")
+local item = outputs:byChoice("Output 1")
+T.eq("a listed choice names its output, numbered from 1", item and item.key, "switch:0")
+T.eq("by the number it starts with", Select(outputs:byChoice("Output 2 (Pump)"), "key"), "switch:1")
 T.eq("no output 3", outputs:byChoice("Output 3"), nil)
-T.eq("nor one from anything else", outputs:byChoice("Pump"), nil)
+T.eq("nor one from anything the list doesn't give", outputs:byChoice("Pump") or outputs:byChoice("1"), nil)
 sent, calls = {}, {}
 local firedBefore = #fired
 RFP[b0.bindingId](b0.bindingId, "OFF", {})
@@ -165,6 +155,33 @@ T.eq("TOGGLE sends Switch.Toggle", calls[1].method, "Switch.Toggle")
 T.eq("showing the flip", lastSent().command, "CLOSED")
 calls[1].d:resolve({ was_on = false })
 outputs:changed("switch:0", { id = 0, output = true })
+
+T.section("a toggle before the one before it is reported")
+do
+  outputs:changed("switch:0", { id = 0, output = false })
+  sent, calls = {}, {}
+  RFP[b0.bindingId](b0.bindingId, "TOGGLE", {})
+  RFP[b0.bindingId](b0.bindingId, "TOGGLE", {})
+  T.eq("shows the first", Select(sent, 1, "command"), "CLOSED")
+  T.eq("then the second", Select(sent, 2, "command"), "OPENED")
+  -- A Gen1 energy meter's relay takes only on or off, so each call is made from the state last read.
+  local urls, off = {}, { ["switch:0"] = { output = false } }
+  for i, c in ipairs(calls) do
+    urls[i] = (require("shelly.gen1").request(c.method, c.params, { type = "SHEM" }, {}, off))
+  end
+  T.eq(
+    "and leaves off a relay that takes only on or off",
+    table.concat(urls, " "),
+    "/relay/0?turn=on /relay/0?turn=off"
+  )
+  outputs:changed("switch:0", { id = 0, output = false, apower = 0 })
+  T.eq("one report for both is the last one's", #sent, 2)
+  T.eq("and ends the wait", outputs.items["switch:0"].pending, nil)
+  calls = {}
+  RFP[b0.bindingId](b0.bindingId, "TOGGLE", {})
+  T.eq("a toggle with nothing before it is the device's own", calls[1].method, "Switch.Toggle")
+  outputs:changed("switch:0", { id = 0, output = true })
+end
 
 T.section("stale echoes")
 sent, calls = {}, {}
@@ -341,7 +358,7 @@ T.eq("under their saved name", again.items["switch:0"].name, "Output 1")
 
 T.section("removed")
 local onId = eventOf("switch:1:on").eventId
-programmed[onId] = true
+ShimProgramEvent(onId, { "Turn on Kitchen Light" })
 outputs:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { output = false } })
 T.eq("switch:1's connection is gone", binding("switch:1"), nil)
 T.eq("from the controller too", ShimDynamicBindings()[b1.bindingId], nil)
@@ -352,7 +369,7 @@ T.eq("no longer a command target", outputs:byChoice("Output 2"), nil)
 T.eq("nor listed", table.concat(outputs:choices(), ","), "Output 1")
 T.eq("switch:0 kept", binding("switch:0").bindingId, b0.bindingId)
 T.falsy("and the removed output's wait is ended", pendingTimer("switch:1"))
-programmed[onId] = nil
+ShimProgramEvent(onId, {})
 outputs:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { output = false } })
 T.eq("a kept event goes at the next sync once its programming is gone", eventOf("switch:1:on"), nil)
 T.truthy("while an output still there keeps its own", eventOf("switch:0:on"))

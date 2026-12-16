@@ -395,7 +395,7 @@ do
   T.eq("and the connection", Properties["Driver Status"], "Connected")
   T.eq("with no Lost Connection", net.count(2), lost)
   T.eq("nor another Connected", net.count(1), connected)
-  ExecuteCommand("Turn_Output_On", { Output = "1" })
+  ExecuteCommand("Turn_Output_On", { Output = "Output 1" })
   net.run(1)
   T.eq("and the second takes its commands", b.status.relays[1].ison, true)
   net.stop()

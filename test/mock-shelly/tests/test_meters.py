@@ -41,5 +41,15 @@ async def test_a_reading_the_meter_cannot_take_goes_out_as_null(mock, rpc):
     assert note["params"]["em:0"] == {"a_pf": None, "total_act_power": 12.5}
 
 
+async def test_a_meter_with_no_output_gives_its_energy_beside_its_power(mock, rpc):
+    inst, client = await mock("pm-mini-gen3")
+    r = await rpc(client)
+    status = (await r.call("Shelly.GetStatus"))["result"]
+    assert "switch:0" not in status
+    pm = status["pm1:0"]
+    assert {"apower", "voltage", "current", "freq"} <= set(pm)
+    assert "total" in pm["aenergy"] and "total" in pm["ret_aenergy"]
+
+
 def test_every_meter_kind_has_a_builder():
-    assert {"em", "emdata", "em1", "em1data"} <= set(components.TYPES)
+    assert {"em", "emdata", "em1", "em1data", "pm1"} <= set(components.TYPES)

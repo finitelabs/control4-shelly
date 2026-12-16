@@ -627,14 +627,14 @@ anything that takes a contact sensor.
 
 <div style="font-size: small">
 
-| Connection  | Binding Class    | Sensor                  | Opened while                    |
-| ----------- | ---------------- | ----------------------- | ------------------------------- |
-| Flood       | `CONTACT_SENSOR` | Each flood sensor       | It detects water                |
-| Smoke       | `CONTACT_SENSOR` | A smoke sensor          | It detects smoke                |
-| Door/Window | `CONTACT_SENSOR` | A door or window sensor | The door or window is open      |
-| Motion      | `CONTACT_SENSOR` | A motion sensor         | It detects motion               |
-| Gas         | `CONTACT_SENSOR` | A gas sensor            | It reports a mild or heavy leak |
-| Zone N      | `CONTACT_SENSOR` | Each presence zone      | Someone is in the zone          |
+| Connection  | Binding Class    | Sensor                  | Opened while                                           |
+| ----------- | ---------------- | ----------------------- | ------------------------------------------------------ |
+| Flood       | `CONTACT_SENSOR` | Each flood sensor       | It detects water                                       |
+| Smoke       | `CONTACT_SENSOR` | A smoke sensor          | It detects smoke                                       |
+| Door/Window | `CONTACT_SENSOR` | A door or window sensor | The door or window is open                             |
+| Motion      | `CONTACT_SENSOR` | A motion sensor         | It detects motion                                      |
+| Gas         | `CONTACT_SENSOR` | A gas sensor            | It reports a mild or heavy leak, until it reports none |
+| Zone N      | `CONTACT_SENSOR` | Each presence zone      | Someone is in the zone                                 |
 
 </div>
 
@@ -650,7 +650,7 @@ anything that takes a contact sensor.
 | Disconnected                                      | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                                                                                                                                                                                                                       |
 | Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts doesn't fire it.                                                                                                                                                                                                |
 | Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                                                                                                                                                                                                                                |
-| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up.                                                                                                                                                                                                                                                                                                                       |
+| Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up. Released also fires when the driver loses its connection to the Shelly while the input is down.                                                                                                                                                                                                                       |
 | Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. On a Gen2 or later Shelly, a double press also fires Pressed and Released for each press. A Gen1 Shelly reports a press only once it is over: a double or triple press fires its own event alone, and a single press or a hold fires Pressed, Long Pressed for a hold, and Released together. |
 | Output `{N}` In Use / Idle                        | Fires when a metering output's power rises above its In Use Level, and when it falls below its Idle Level; see [Power Settings](#power-settings).                                                                                                                                                                                                                                |
 | Flood Detected / Flood Cleared                    | Fires when a flood sensor detects water, and when it is dry again.                                                                                                                                                                                                                                                                                                               |
@@ -660,7 +660,7 @@ anything that takes a contact sensor.
 | Illumination Dark / Twilight / Bright             | Fires when a light sensor's reading changes to Dark, Twilight or Bright, one event for each.                                                                                                                                                                                                                                                                                     |
 | Input `{N}` Short Then Long Pressed               | Fires when a Gen1 i3 Button input is pressed, then held.                                                                                                                                                                                                                                                                                                                         |
 | Input `{N}` Long Then Short Pressed               | Fires when a Gen1 i3 Button input is held, then pressed.                                                                                                                                                                                                                                                                                                                         |
-| Gas Detected / Gas Cleared                        | Fires when a gas sensor reports a mild or heavy leak, and when it reports none again.                                                                                                                                                                                                                                                                                            |
+| Gas Detected / Gas Cleared                        | Fires when a gas sensor reports a mild or heavy leak, and when it reports none again. A self-test during a leak fires neither.                                                                                                                                                                                                                                                   |
 | Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                                                                                                                                                                                                                                                    |
 | Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                                                                                                                                                                                                                                                      |
 | Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                                                                                                                                                                                                                                                             |
@@ -726,6 +726,7 @@ longer has that sensor or meter.
 | `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                                         |
 | `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                                 |
 | `Flood Detected`                  | BOOL   | Whether a flood sensor detects water now. A second sensor's is `Flood 2 Detected`.                       |
+| `Flood Cable Unplugged`           | BOOL   | Whether a flood sensor's cable is out, on one that can tell. A second's is `Flood 2 Cable Unplugged`.    |
 | `Smoke Detected`                  | BOOL   | Whether a smoke sensor detects smoke now. A second sensor's is `Smoke 2 Detected`.                       |
 | `Motion Detected`                 | BOOL   | Whether a motion sensor detects motion now. A second sensor's is `Motion 2 Detected`.                    |
 | `Door/Window Open`                | BOOL   | Whether a door or window sensor is open. A second sensor's is `Door/Window 2 Open`.                      |
@@ -734,6 +735,11 @@ longer has that sensor or meter.
 | `Signal`                          | NUMBER | The Wi-Fi signal in dBm.                                                                                 |
 
 </div>
+
+A flood sensor on a cable can't detect water while the cable is unplugged. Its
+connection and `Flood Detected` keep their last state, so only
+`Flood Cable Unplugged` tells it from a dry one. Once the cable is back in, a
+[battery Shelly](#battery-shellys) says so at its next wake.
 
 ### Meters
 
@@ -793,9 +799,10 @@ is made. A battery Shelly's virtual components aren't shown.
 `{Name}` is the component's name as set in the Shelly app, or its type and ID
 when it has none, as in `Text 201`. Its variable is `Virtual ` plus that name,
 with each run of characters other than letters and numbers as one space, as in
-`Virtual Gate status` or `Virtual Text 201`. If the Shelly refuses a value, the
-variable goes back to the component's current value. Renaming a component
-renames its variable, and its events keep their place in programming.
+`Virtual Gate status` or `Virtual Text 201`. If the Shelly refuses a value, or
+doesn't confirm it within 5 seconds, the variable goes back to the component's
+current value. Renaming a component renames its variable, and its events keep
+their place in programming.
 
 ## Commands
 

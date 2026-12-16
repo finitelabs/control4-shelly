@@ -7,16 +7,7 @@
 --   ./test/run_test.sh test_shelly_inputs.lua
 
 local T = require("testlib")
-require("c4_shim")
-
--- Programming by event id; the controller answers an event with none with no code items.
-local programmed = {}
-function C4:GetCodeItems(_, eventId)
-  if programmed[eventId] then
-    return { codeitems = { { id = 1, display = "Turn on Kitchen Light" } } }
-  end
-  return { codeitems = {} }
-end
+require("c4_local")
 
 local sent = {}
 function C4:SendToProxy(idBinding, command, params, message)
@@ -204,6 +195,26 @@ inputs:event({ component = "input:0", id = 0, event = "btn_up" })
 T.eq("and the release after it is no hold", commandsTo(b0.bindingId), "")
 ShimSetClock(nil)
 
+T.section("a press the connection drops in")
+sent, fired = {}, {}
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+inputs:event({ component = "input:1", id = 1, event = "btn_down" })
+inputs:event({ component = "input:1", id = 1, event = "btn_up" })
+sent, fired = {}, {}
+inputs:lost()
+T.eq("ends as a hold's release, not a tap", commandsTo(b0.bindingId), "DO_RELEASE/COMMAND")
+T.eq("and fires Released", fired, { eventOf("input:0:released").eventId })
+T.eq("one already over is left alone", commandsTo(b1.bindingId), "")
+sent, fired = {}, {}
+inputs:lost()
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("its own end, heard after a reconnect, sends nothing more", commandsTo(b0.bindingId), "")
+T.eq("nor fires", #fired, 0)
+inputs:event({ component = "input:0", id = 0, event = "btn_down" })
+inputs:event({ component = "input:0", id = 0, event = "btn_up" })
+T.eq("the next press is a tap again", commandsTo(b0.bindingId), "DO_PUSH/COMMAND,DO_CLICK/COMMAND")
+T.eq("with both events", #fired, 2)
+
 T.section("multi")
 fired = {}
 inputs:event({ component = "input:1", id = 1, event = "double_push" })
@@ -365,6 +376,22 @@ T.section("restore")
 local again = Inputs:new()
 again:restore()
 T.truthy("saved contacts come back before the device is reached", again.contacts["input:0"])
+do
+  local config = { ["input:0"] = { id = 0, type = "switch" }, ["input:4"] = { id = 4, type = "button" } }
+  Inputs:new():sync(config, {})
+  local before = ShimEvents()[eventOf("input:4:pressed").eventId].name
+  local restored = Inputs:new()
+  restored:restore()
+  sent, fired = {}, {}
+  restored:event({ component = "input:4", id = 4, event = "btn_down" })
+  restored:event({ component = "input:4", id = 4, event = "btn_up" })
+  T.eq("so do buttons, with their links", commandsTo(button("input:4").bindingId), "DO_PUSH/COMMAND,DO_CLICK/COMMAND")
+  T.eq("and their events", #fired, 2)
+  T.eq("whose names stay", ShimEvents()[eventOf("input:4:pressed").eventId].name, before)
+  restored:sync({ ["input:0"] = { id = 0, type = "switch" } }, {})
+  T.eq("one no longer there goes at the first sync", button("input:4"), nil)
+  T.eq("with its record", restored.buttons["input:4"], nil)
+end
 
 T.section("a reading variable across a restart")
 Inputs:new():sync({ ["input:1"] = { id = 1, type = "count" } }, { ["input:1"] = { id = 1, counts = { total = 7 } } })
@@ -400,11 +427,13 @@ do
   local kept = Inputs:new()
   kept:sync({ ["input:6"] = { id = 6, type = "button", combos = true } }, {})
   local pressed, combo = eventOf("input:6:pressed").eventId, eventOf("input:6:short_long").eventId
-  programmed[pressed], programmed[combo] = true, true
+  ShimProgramEvent(pressed, { "Turn on Kitchen Light" })
+  ShimProgramEvent(combo, { "Turn off Kitchen Light" })
   kept:sync({ ["input:6"] = { id = 6, type = "switch" } }, {})
   T.eq("stays when the input is no longer a button", Select(eventOf("input:6:pressed"), "eventId"), pressed)
   T.eq("as its short then long press does", Select(eventOf("input:6:short_long"), "eventId"), combo)
-  programmed[pressed], programmed[combo] = nil, nil
+  ShimProgramEvent(pressed, {})
+  ShimProgramEvent(combo, {})
   kept:sync({ ["input:6"] = { id = 6, type = "switch" } }, {})
   T.eq("and goes at the next sync once its programming is gone", eventOf("input:6:pressed"), nil)
   T.eq("its short then long press too", eventOf("input:6:short_long"), nil)

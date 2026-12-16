@@ -10,7 +10,7 @@
 
 local T = require("testlib")
 
-require("c4_shim")
+require("c4_local")
 
 local F = require("c4_fixtures")
 local JSON = require("JSON")
