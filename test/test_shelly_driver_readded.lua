@@ -104,10 +104,13 @@ end
 
 T.section("a second driver given a Shelly that another one in the project is set up for")
 for _, case in ipairs({
-  { "a Gen4 Flood", S.flood("192.0.2.17", "02000000A007") },
-  { "a Gen1 Flood", S.gen1Flood("192.0.2.17", "02000000B011") },
+  { "a Gen4 Flood", S.flood, 60 },
+  { "a Gen4 Flood, refreshed before it shows sleeping", S.flood, 2 },
+  { "a Gen1 Flood", S.gen1Flood, 60 },
+  { "a Gen1 Flood, refreshed before it shows sleeping", S.gen1Flood, 2 },
+  { "a Gen1 Flood, not refreshed", S.gen1Flood, 60, true },
 }) do
-  local name, a = case[1], case[2]
+  local name, a = case[1], case[2]("192.0.2.17", "02000000A007")
   --- The ids of the drivers the Shelly calls on an alarm.
   local function called()
     local out = {}
@@ -134,11 +137,13 @@ for _, case in ipairs({
     return id == 123 and its or real(id)
   end
   net.wake(a, 5)
-  net.run(60)
+  net.run(case[3])
   T.eq("and still does", called()[1], "123")
   T.eq("beside the second, where it keeps more than one call", #called(), a.hooks and 2 or 1)
   its["MAC Address"] = "02:00:00:00:C0:DE"
-  ExecuteCommand("Refresh_Device", {})
+  if not case[4] then
+    ExecuteCommand("Refresh_Device", {})
+  end
   net.wake(a, 5)
   net.run(60)
   T.eq("once the first is set up for another, only the second is called", called(), { "456" })
