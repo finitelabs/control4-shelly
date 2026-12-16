@@ -812,22 +812,13 @@ local callbacks = {
   end,
 }
 
---- @param extra table
---- @return table
-local function withCallbacks(extra)
-  for k, v in pairs(callbacks) do
-    extra[k] = v
-  end
-  return extra
-end
-
-local gen2 = Connection:new(withCallbacks({ src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" }))
+local gen2 = Connection:new(TableMerge(callbacks, { src = "c4-shelly-" .. C4:GetDeviceID(), timerPrefix = "Shelly" }))
 local keptComponents = persist:get(COMPONENTS_PERSIST_KEY)
 gen2:restoreComponents(Select(keptComponents, "mac"), Select(keptComponents, "components"))
 
 driver.connection = Link:new({
   gen2 = gen2,
-  gen1 = Gen1Connection:new(withCallbacks({
+  gen1 = Gen1Connection:new(TableMerge(callbacks, {
     timerPrefix = "ShellyGen1",
     coiotPeer = function()
       return coiot:peer()
@@ -1015,9 +1006,8 @@ function OnDriverInit()
   log:setLogName(C4:GetDeviceData(C4:GetDeviceID(), "name"))
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
-  -- A device connection's close timer dies with the old run on an update, so its 6100-6199 address can stay set.
-  -- An empty host frees it: Director refills an address cleared any other way, and unlike a disconnect it fires no
-  -- offline handler.
+  -- A device connection's close timer dies with the old run on an update, so its 6100-6199 address can stay set. An
+  -- empty host frees it with no offline handler; Director refills an address cleared any other way.
   for i = 6100, 6199 do
     local address = C4:GetBindingAddress(i)
     if address ~= nil and address ~= "" then
@@ -1070,9 +1060,8 @@ function OnDriverLateInit()
   releaseFires()
   bluList:show(blu.found)
 
-  -- Fire OnPropertyChanged once per property to set initial globals. The router runs each
-  -- handler in its own xpcall and reports a failure itself, so one property's error doesn't
-  -- stop the rest.
+  -- OnPropertyChanged runs each handler in its own xpcall and reports a failure itself, so one property's error
+  -- doesn't stop the rest.
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end

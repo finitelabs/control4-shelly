@@ -31,15 +31,17 @@ local companions = require("lib.companions")
 local Setup = {}
 Setup.__index = Setup
 
+--- Create it with its groups; nothing is set up before due() or ask().
 --- @param groups ShellySetupGroup[]
 --- @param started fun(): boolean
---- @return ShellySetup
+--- @return ShellySetup setup
 function Setup:new(groups, started)
   return setmetatable({ groups = groups, started = started }, self)
 end
 
+--- The group that sets these parts up. Raises an error when none does, as the driver gives every kind one.
 --- @param parts ShellySetupParts
---- @return ShellySetupGroup group The group that sets those parts up.
+--- @return ShellySetupGroup group
 function Setup:group(parts)
   for _, group in ipairs(self.groups) do
     if group.parts == parts then

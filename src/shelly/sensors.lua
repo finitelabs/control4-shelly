@@ -34,7 +34,7 @@ local log = require("lib.logging")
 local persist = require("lib.persist")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
-local programming = require("shelly.programming")
+local Programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -279,6 +279,7 @@ local function cableUnplugged(number)
   return numbered("Flood", number, false) .. " Cable Unplugged"
 end
 
+--- Create it with no sensors: restore() brings back the saved ones, and a sync matches them to the device's.
 --- @return ShellySensors sensors
 function Sensors:new()
   local instance = setmetatable({}, self)
@@ -750,7 +751,7 @@ function Sensors:sync(config, status)
       or liveContacts[component]
       or liveIllumination[component]
     if not keep then
-      programming.dropEvent(Sensors.EVENTS_NAMESPACE, key)
+      Programming.dropEvent(Sensors.EVENTS_NAMESPACE, key)
     end
   end
   for name, value in pairs(values:getValues()) do

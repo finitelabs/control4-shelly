@@ -60,13 +60,19 @@ local STATUS = {
   SLEEPING = "Sleeping",
 }
 
+--- @class ShellyComponent One of a device's dynamic components, as Shelly.GetComponents lists it.
+--- @field key string Its component key, as boolean:200.
+--- @field config table|nil
+--- @field status table|nil
+
 --- @class ShellyConnection
 --- @field host string The device's address.
 --- @field info table|nil Shelly.GetDeviceInfo's result.
 --- @field config table Shelly.GetConfig's result, with each dynamic component's config once read.
 --- @field status table<string, table> Current status by component key.
---- @field components table[] The device's dynamic components, as Shelly.GetComponents lists them, once read.
+--- @field components ShellyComponent[] The device's dynamic components, once read.
 --- @field componentsMac string|nil The MAC of the device the components are from.
+--- @field componentLoads integer|nil Counts the reads of the dynamic components, so a newer one ends an older.
 --- @field readStatus table<string, boolean> The components whose status a read changed, until the driver is told.
 --- @field connected boolean Whether the device answered the last full sync.
 --- @field tlsPort integer|nil The port the device takes encrypted connections on, once it pointed there.
@@ -136,7 +142,7 @@ end
 
 --- Create a connection. accepts says whether the device that answered is the driver's, before any login is sent to it;
 --- it stops the connection to one that isn't.
---- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(info: table): boolean, onSync?: fun(conn: ShellyConnection, connected: boolean), onComponents?: fun(conn: ShellyConnection), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
+--- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(info: table): boolean, onSync?: fun(conn: ShellyConnection, connected: boolean), onComponents?: fun(conn: ShellyConnection), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: ShellyNotifyEvent), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
 --- @return ShellyConnection connection A new connection.
 function Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -493,7 +499,7 @@ end
 --- Take the dynamic components a restarted driver kept, so its first sync, before they're read again, doesn't take
 --- them for removed. They're used only while the device with that MAC answers.
 --- @param mac string|nil The MAC of the device they're from.
---- @param components table[]|nil Their keys and config, as components lists them.
+--- @param components ShellyComponent[]|nil Their keys and config.
 function Connection:restoreComponents(mac, components)
   self.componentsMac = mac
   self.components = type(components) == "table" and components or {}
@@ -592,7 +598,8 @@ function Connection:refresh()
   end)
 end
 
---- @return boolean connected Whether the connection is open and synced.
+--- Whether the connection is open and the device answered a full sync on it.
+--- @return boolean connected
 function Connection:isConnected()
   return self.socket ~= nil and self.connected == true
 end

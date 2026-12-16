@@ -17,7 +17,7 @@ require("lib.utils")
 --- @field modes ShellyModes How the device lists and changes its modes.
 --- @field channel string "stable" or "beta": the channel Update Firmware takes.
 --- @field version string|nil The device's version; nil until read.
---- @field available table|nil What the device offers, { stable = { version }, beta = { version } }; nil until read.
+--- @field available ShellyFirmwareOffers|nil What the device offers; nil until read.
 --- @field announced string|nil The last version offered, kept while none is; nil until there is one.
 --- @field seeded boolean Whether that first read has happened.
 --- @field starting boolean Whether an Update Firmware is between its check and the update request.
@@ -99,8 +99,9 @@ System.MODE_LABELS = {
   white = "White",
 }
 
+--- What Composer shows for a mode; one the driver has no name for shows as the device names it.
 --- @param mode string|nil
---- @return string
+--- @return string label
 function System.labelOf(mode)
   if mode == nil then
     return ""
@@ -126,10 +127,11 @@ local function lost(err)
   return Select(err, "code") == -1 and Select(err, "message") == "disconnected"
 end
 
+--- Create it with nothing known of the device, on the stable channel until setChannel() says otherwise.
 --- @param call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
 --- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
---- @return ShellySystem
+--- @return ShellySystem system
 function System:new(call, onUpdateAvailable, modes)
   return setmetatable({
     call = call,
@@ -204,7 +206,7 @@ end
 
 --- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told. None
 --- offered isn't news: a device that just started offers nothing until it has checked, then the same version again.
---- @param available table|nil
+--- @param available ShellyFirmwareOffers|nil
 function System:_offer(available)
   self.available = type(available) == "table" and available or {}
   local v = self:offered()
@@ -219,6 +221,7 @@ function System:_offer(available)
   self:_show()
 end
 
+--- Take the channel updates come from, and show what the device offers on it. That offer isn't told as a new one.
 --- @param channel string "Stable" or "Beta", as Firmware Channel shows it.
 function System:setChannel(channel)
   self.channel = channel == "Beta" and "beta" or "stable"
@@ -348,7 +351,7 @@ function System:_endUpdate()
 end
 
 --- A device event.
---- @param event table
+--- @param event ShellyNotifyEvent
 --- @return boolean taken The event was an update's.
 function System:event(event)
   local name = Select(event, "event")
@@ -429,6 +432,7 @@ function System:update()
   end)
 end
 
+--- Restart the device. A refusal is logged and not passed on.
 --- @return Deferred done
 function System:restart()
   return self.call("Shelly.Reboot"):next(function()
@@ -486,14 +490,14 @@ function System:_syncMode(info, connected)
 end
 
 --- What Composer shows for the mode the device is in.
---- @return string
+--- @return string label
 function System:modeLabel()
   return System.labelOf(self.mode)
 end
 
 --- The device's mode a Device Mode label names.
 --- @param value string|nil
---- @return string|nil
+--- @return string|nil mode
 function System:modeOf(value)
   if IsEmpty(value) then
     return nil

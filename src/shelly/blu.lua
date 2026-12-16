@@ -51,6 +51,12 @@ require("lib.utils")
 --- @field readAgain boolean|nil Whether a report came while it was, so it is read once more.
 --- @field replacing boolean|nil Whether the status read whole is taking the place of the one held.
 
+--- @class BluDiscovered A BLU device a scan heard, as the Shelly tells it.
+--- @field addr string Its Bluetooth address.
+--- @field local_name string|nil The name it advertises.
+--- @field encrypted boolean|nil Whether its reports are encrypted.
+--- @field rssi number|nil Its signal as the Shelly heard it.
+
 --- @class BluFound
 --- @field addr string Its Bluetooth address.
 --- @field name string|nil The name it advertises.
@@ -64,9 +70,10 @@ require("lib.utils")
 --- @field host integer This driver's device id.
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
---- @field waits table<string, table> By device address, what each wait on a key given started from; kept.
+--- @field waits table<string, ShellyBluKeyWait> By device address, what each wait on a key given started from; kept.
 --- @field keyIds table<string, string> By device address, the keyId of the key the Shelly last took; kept.
 --- @field scanning boolean Whether a scan runs.
+--- @field onFound (fun(found: BluFound[], aborted: boolean))|nil Told what the scan found, once it ends.
 --- @field scanId integer|nil Which scan was asked for last.
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
 --- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
@@ -257,6 +264,8 @@ local function takeLevels(device, status)
   return changed
 end
 
+--- Create it with what was kept from before a restart: which devices this driver added, and where each one's key
+--- stands. restore() brings back the connections, and a sync the devices.
 --- @param call fun(method: string, params: table|nil): Deferred
 --- @param host integer|nil This driver's device id; C4:GetDeviceID() when nil.
 --- @param replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
@@ -289,7 +298,7 @@ end
 --- The Shelly BLU a device is reported to: the one that has its address, else the one on its connection, which has
 --- it once told.
 --- @param device BluHosted
---- @return integer|nil
+--- @return integer|nil id
 function Blu:target(device)
   local id = Protocol.find(device.addr)
   if id then
@@ -578,7 +587,7 @@ end
 --- key fits is waited on from here, which its Shelly BLU is told at once. What the wait starts from is read from
 --- the Shelly just before it is given the key, since what the Shelly told last of the device may be seconds old;
 --- when it can't be read, what is held serves.
---- @param body table|nil { addr, key, keyId }: key as 32 hex digits, or none to forget it.
+--- @param body BluKey|nil
 --- @return boolean has Whether this Shelly has the device.
 function Blu:key(body)
   local addr, given = addrOf(Select(body, "addr")), Select(body, "key")
@@ -864,7 +873,7 @@ function Blu:changed(key, status)
 end
 
 --- Act on an event the Shelly sent, when it is a BLU device's or the scan's.
---- @param event table A NotifyEvent entry.
+--- @param event ShellyNotifyEvent
 --- @return boolean handled
 function Blu:event(event)
   if type(event) ~= "table" then
@@ -899,7 +908,7 @@ function Blu:event(event)
 end
 
 --- Every device's address, sorted, so a setup runs again when one is added or removed.
---- @return string
+--- @return string signature
 function Blu:signature()
   local addrs = {}
   for _, device in pairs(self.devices) do
@@ -910,7 +919,7 @@ function Blu:signature()
 end
 
 --- A Shelly BLU for each device that no Shelly BLU in the project has the address of, named after the device.
---- @return CompanionNeed[]
+--- @return CompanionNeed[] needs
 function Blu:needs()
   local list = {}
   for _, device in pairs(self.devices) do
@@ -936,8 +945,9 @@ end
 
 -- Adding devices ----------------------------------------------------------------------------------------------------
 
+--- What Composer lists for a BLU device: its name and address, then encrypted for one whose reports are.
 --- @param found BluFound
---- @return string item What Composer lists for it.
+--- @return string item
 function Blu.itemOf(found)
   local item = string.format("%s (%s)", found.name or "BLU device", found.addr)
   if found.encrypted then
@@ -947,7 +957,7 @@ function Blu.itemOf(found)
   return (item:gsub(",", " "))
 end
 
---- @param device table|nil A device_discovered event's device.
+--- @param device BluDiscovered|nil
 function Blu:_discovered(device)
   local addr = addrOf(Select(device, "addr"))
   if not self.scanning or not addr then

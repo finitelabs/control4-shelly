@@ -69,6 +69,20 @@ for _, case in ipairs({
   net.stop()
 end
 
+T.section("a port that isn't a number")
+do
+  local a, net = moved()
+  for _, text in ipairs({ "nan", "-nan", "inf", "" }) do
+    net.pick("Webhook Port", text)
+    T.eq("the ports stay for '" .. text .. "'", net.ports(), { OWN, SET })
+    T.eq("and the port set shows again", Properties["Webhook Port"], tostring(SET))
+  end
+  net.restart()
+  T.eq("after a restart too", net.ports(), { OWN, SET })
+  T.eq("its report is answered", wakes(net, a), "200")
+  net.stop()
+end
+
 T.section("a sleeping Gen1 Shelly that wakes again before the request it slept through has failed")
 do
   local a, net = moved()

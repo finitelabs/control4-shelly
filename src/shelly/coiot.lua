@@ -31,7 +31,8 @@ local RETRY_S = 15
 local RETRIES = 8
 local RETRY_TIMER = "ShellyCoiotPortRetry"
 
---- @return ShellyCoiot
+--- Create the listener; no port opens before peer() is asked for one.
+--- @return ShellyCoiot coiot
 function Coiot:new()
   return setmetatable({ ports = {} }, self)
 end
@@ -111,7 +112,7 @@ end
 --- @param data string|nil
 --- @param port any The port the controller gave.
 --- @param identifier string|nil The listener's identifier, from a controller that passes one.
---- @return boolean
+--- @return boolean heard
 function Coiot:hears(data, port, identifier)
   if identifier ~= nil then
     return identifier == Coiot.LISTENER

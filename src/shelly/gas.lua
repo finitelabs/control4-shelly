@@ -15,7 +15,7 @@ local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
 local persist = require("lib.persist")
-local programming = require("shelly.programming")
+local Programming = require("shelly.programming")
 local values = require("lib.values")
 
 require("drivers-common-public.global.lib")
@@ -55,6 +55,7 @@ local EVENTS = {
 
 local VARIABLES = { "Gas Alarm", "Gas Concentration", "Gas Sensor", "Gas Self Test" }
 
+--- Create it as for a device with no gas sensor; restore() and a sync say whether it has one.
 --- @return ShellyGas gas
 function Gas:new()
   local instance = setmetatable({}, self)
@@ -220,7 +221,7 @@ function Gas:sync(config, status)
     end
 
     for key, _ in pairs(Select(events:getEvents(), Gas.NAMESPACE) or {}) do
-      programming.dropEvent(Gas.NAMESPACE, key)
+      Programming.dropEvent(Gas.NAMESPACE, key)
     end
     for _, name in ipairs(VARIABLES) do
       deleteIfSet(name)

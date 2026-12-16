@@ -10,16 +10,22 @@ local log = require("lib.logging")
 --- The most a request may hold before the listener refuses it.
 local MAX_REQUEST_BYTES = 4096
 
+--- @class ShellyListenerOpts
+--- @field allowed fun(params: table<string, string>): boolean Whether a request with this query may be taken.
+--- @field onRequest fun(path: string, params: table<string, string>, address: string): boolean Takes a request; false for a path it doesn't know.
+--- @field decodeQuery fun(query: string): table<string, string>
+
 --- @class ShellyListener
 --- @field port integer The port the webhooks should call, 0 when there is none.
 --- @field ports table<integer, boolean> Every port it listens on.
 --- @field online table<integer, boolean> The ports the controller said listen.
 --- @field buffers table<integer, string> Bytes so far per client.
---- @field opts table { allowed: fun(params: table<string, string>): boolean, onRequest: fun(path: string, params: table<string, string>, address: string): boolean, decodeQuery: fun(query: string): table }
+--- @field opts ShellyListenerOpts
 local Listener = {}
 Listener.__index = Listener
 
---- @param opts table { allowed, onRequest, decodeQuery }
+--- Create a listener; no port opens before open() or start().
+--- @param opts ShellyListenerOpts
 --- @return ShellyListener listener
 function Listener:new(opts)
   return setmetatable({ opts = opts, port = 0, ports = {}, online = {}, buffers = {} }, self)
@@ -81,7 +87,8 @@ function Listener:confirm(port)
   return true
 end
 
---- @return integer[] ports The open ports the controller has yet to say listen, in order.
+--- The open ports the controller has yet to say listen, in order.
+--- @return integer[] ports
 function Listener:unconfirmed()
   local ports = {}
   for port in pairs(self.ports) do

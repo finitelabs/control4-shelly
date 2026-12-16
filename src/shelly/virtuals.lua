@@ -17,7 +17,7 @@
 local log = require("lib.logging")
 local events = require("lib.events")
 local persist = require("lib.persist")
-local programming = require("shelly.programming")
+local Programming = require("shelly.programming")
 local values = require("lib.values")
 local NULL = require("shelly.rpc").NULL
 
@@ -167,6 +167,7 @@ local function same(a, b)
   return a == b
 end
 
+--- Create it with no components: restore() holds the saved variables, and a sync matches them to the device's.
 --- @param call fun(method: string, params: table): Deferred Calls a method on the device.
 --- @return ShellyVirtuals virtuals
 function Virtuals:new(call)
@@ -298,7 +299,7 @@ end
 
 --- Match the virtual components to the device's, then show each one's value. A change since the driver last heard the
 --- device fires its event; the first value after the driver loads does not.
---- @param components table[] Shelly.GetComponents's components: { key, config, status }.
+--- @param components ShellyComponent[]
 function Virtuals:sync(components)
   local valued, buttons = {}, {}
   for _, component in ipairs(type(components) == "table" and components or {}) do
@@ -444,7 +445,7 @@ function Virtuals:sync(components)
   end
   for key, _ in pairs(Select(events:getEvents(), Virtuals.NAMESPACE) or {}) do
     if not liveEvents[key] then
-      programming.dropEvent(Virtuals.NAMESPACE, key)
+      Programming.dropEvent(Virtuals.NAMESPACE, key)
     end
   end
 end
@@ -460,7 +461,7 @@ function Virtuals:changed(key, status)
 end
 
 --- Act on an event the device sent, when it is a virtual button's press.
---- @param event table A NotifyEvent entry: { component = "button:200", event = "single_push", ... }.
+--- @param event ShellyNotifyEvent
 --- @return boolean handled
 function Virtuals:event(event)
   local button = self.buttons[Select(event, "component") or ""]
@@ -477,7 +478,7 @@ function Virtuals:event(event)
 end
 
 --- The buttons' names, in id order, for the Press Virtual Button command.
---- @return string[]
+--- @return string[] names
 function Virtuals:buttonNames()
   local list = {}
   for _, button in pairs(self.buttons) do

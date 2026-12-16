@@ -22,10 +22,30 @@ local NULL = setmetatable({}, {
 --- @field code integer The JSON-RPC error code, 401 for auth and 429 for backoff.
 --- @field message string The device's message.
 
+--- @class RpcCall A call waiting for its reply.
+--- @field id integer Its request id.
+--- @field method string
+--- @field params table|nil
+--- @field open boolean|nil Whether it goes without the login, until the device asks for it.
+--- @field d Deferred The caller's answer.
+--- @field retried boolean|nil Whether it was sent again to answer a challenge.
+--- @field staleRetried boolean|nil Whether it was sent again for a nonce gone stale.
+
+--- @class ShellyNotifyEvent One event of a NotifyEvent. A Gen1 report and a webhook are turned into the same.
+--- @field component string The key of the component it is of, as input:0, bthome or sys.
+--- @field id integer|nil That component's id.
+--- @field event string What happened, as btn_down, config_changed or ota_progress.
+--- @field idx integer|nil Which of a BLU device's buttons.
+--- @field packet_id integer|nil The packet id of a BLU device's report.
+--- @field device BluDiscovered|nil The BLU device a scan heard.
+--- @field progress_percent number|nil How far an update is.
+--- @field msg string|nil Why an update failed.
+--- @field restart_required boolean|nil Whether the setting that changed takes a restart.
+
 --- @class RpcClient
 --- @field src string The source id the device addresses its replies to.
 --- @field nextId integer The id of the next request.
---- @field pending table<integer, table> Calls waiting for a reply, by id.
+--- @field pending table<integer, RpcCall> Calls waiting for a reply, by id.
 --- @field challenge ShellyDigestChallenge|nil The device's last digest challenge.
 --- @field nc integer The nonce count used with the current challenge.
 --- @field send fun(text: string) Sends one text frame to the device.

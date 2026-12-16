@@ -1,3 +1,5 @@
+require("lib.utils")
+
 local Https = {}
 
 --- The host and port of an https URL, with or without a path; the port is 443 when it names none.
@@ -20,11 +22,11 @@ function Https.parse(url)
   if not host then
     return nil, nil
   end
-  port = tonumber(port) or 443
-  if port < 1 or port > 65535 then
+  port = port == "" and 443 or toport(port)
+  if not port then
     return nil, nil
   end
-  return host:lower(), math.floor(port)
+  return host:lower(), port
 end
 
 return Https

@@ -59,10 +59,21 @@ require("lib.utils")
 --- @field name string
 --- @field bindingId integer|nil
 
+--- @class BluPress A press or turn that was acted on.
+--- @field host integer The Shelly driver that told it.
+--- @field event string
+--- @field idx integer The button's idx.
+--- @field packet integer|nil
+--- @field at number When, by C4:GetTime().
+
 --- @class BluNewest The latest the battery or a reading was heard, by any Shelly.
 --- @field at integer When, by the controller's clock.
 --- @field value any
 --- @field from integer The Shelly driver last taken.
+
+--- @class BluTold
+--- @field value any
+--- @field at integer|nil When its Shelly heard it, as that Shelly counts time.
 
 --- @class BluHost
 --- @field name string
@@ -77,8 +88,7 @@ require("lib.utils")
 --- @field givenHeard integer|nil What `heard` was when it was last given the key.
 --- @field resends integer|nil How often it was given the key again after saying it had none.
 --- @field replaced boolean|nil Whether it was given the key held now in place of another that didn't fit.
---- @field told table<string, table>|nil What it last said of each reading, by obj:idx, and of the battery, by BATTERY,
---- each as { value, at }.
+--- @field told table<string, BluTold>|nil What it last said of each reading, by obj:idx, and of the battery, by BATTERY.
 --- @field readAt integer|nil What `heard` was when its driver was last asked to read it again.
 
 --- @class ShellyBluDevice
@@ -92,10 +102,13 @@ require("lib.utils")
 --- @field newest table<string, BluNewest> By a reading's obj:idx, and BATTERY; kept.
 --- @field ahead table<string, integer> How many seconds each Shelly's clock is ahead of the controller's, where they
 --- aren't close, by driver id as a string, since a table with a few large integer keys isn't kept; kept.
---- @field recent table[] The presses acted on lately, newest last.
+--- @field recent BluPress[] The presses acted on lately, newest last.
 --- @field key string|nil The device's key, as 32 hex digits, for one that encrypts its reports.
 --- @field keyCount integer How many keys have been typed, so each has an id of its own (keyId); kept.
 --- @field keyFits boolean|nil Whether a Shelly has read the device with the key held now.
+--- @field onStatus (fun(online: boolean))|nil Told when the first Shelly has the device, and when the last lets it go.
+--- @field onHost (fun(name: string|nil, rssi: number|nil))|nil Told the Shelly that last heard it, and when a Shelly lets
+--- it go; both may be nil.
 --- @field onKey fun(host: integer, key: string)|nil Gives one Shelly driver the key.
 --- @field onStale fun(host: integer)|nil Has one Shelly driver read its Shelly again.
 local BluDevice = {}
@@ -208,10 +221,11 @@ local KINDS = {
   },
 }
 
+--- Create a device with no address yet: restore() brings back the one it had, and assign() gives it its first.
 --- @param onStatus? fun(online: boolean) Told when the first Shelly has the device, and when the last lets it go.
 --- @param onHost? fun(name: string|nil, rssi: number|nil) Told the Shelly that last heard it, and when a Shelly lets
 --- it go; both may be nil.
---- @return ShellyBluDevice
+--- @return ShellyBluDevice device
 function BluDevice:new(onStatus, onHost)
   local instance = setmetatable({}, self)
   instance.onStatus = onStatus
@@ -226,13 +240,14 @@ function BluDevice:new(onStatus, onHost)
   return instance
 end
 
---- @return boolean
+--- Whether any Shelly has the device now and can be reached.
+--- @return boolean online
 function BluDevice:online()
   return next(self.hosts) ~= nil
 end
 
 --- The Shellys that have the device, strongest signal first, each with the signal it last heard it at.
---- @return string
+--- @return string text
 function BluDevice:heardBy()
   local list = {}
   for _, host in pairs(self.hosts) do
@@ -643,7 +658,7 @@ function BluDevice:setKey(key, typed)
 end
 
 --- Which typed key is held, for a Shelly driver to say which its Shelly took. It says nothing of the key.
---- @return string
+--- @return string keyId
 function BluDevice:keyId()
   return string.format("%d:%d", tointeger(C4:GetDeviceID()) or 0, self.keyCount)
 end

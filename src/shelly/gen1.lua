@@ -145,7 +145,7 @@ local NO_TRANSITION = { ["SHBLB-1"] = true, ["SHRGBWW-01"] = true, ["SHBVIN-1"] 
 
 --- Whether a Gen1 model's lights take a fade time; those of any other model do.
 --- @param model any The type /shelly gives, as SHBVIN-1.
---- @return boolean
+--- @return boolean fades
 function Gen1.fades(model)
   return not NO_TRANSITION[model]
 end
@@ -229,7 +229,7 @@ local PRESS_EVENTS = {
 
 --- Whether a Gen1 device's type is one this driver connects to.
 --- @param model any The type /shelly gives, as SHSW-25.
---- @return boolean
+--- @return boolean supported
 function Gen1.supported(model)
   return Gen1.MODELS[model] ~= nil
 end
@@ -244,14 +244,14 @@ end
 
 --- Whether a device found by mDNS is a Gen1 model this driver connects to, by its host name.
 --- @param id any The name mDNS gave, as shellyswitch25-02000000B001.
---- @return boolean
+--- @return boolean supported
 function Gen1.supportedId(id)
   return Gen1.appOfId(id) ~= nil
 end
 
 --- The version in a Gen1 firmware id, as 1.14.0 from 20230913-112003/v1.14.0-gcb84623.
 --- @param fw any
---- @return string|nil
+--- @return string|nil version
 function Gen1.version(fw)
   if type(fw) ~= "string" then
     return nil
@@ -263,7 +263,7 @@ end
 --- Whether a version is at least another.
 --- @param have string|nil
 --- @param least string
---- @return boolean
+--- @return boolean atLeast
 function Gen1.atLeast(have, least)
   if type(have) ~= "string" then
     return false
@@ -280,7 +280,7 @@ end
 
 --- Whether a device sleeps between reports, so answers only while awake.
 --- @param settings table|nil /settings
---- @return boolean
+--- @return boolean sleeps
 function Gen1.sleeps(settings)
   return Select(settings, "device", "sleep_mode") == true
 end
@@ -348,7 +348,7 @@ end
 
 --- A reading without its lights, for one taken in another mode than the settings', whose lights can't be read.
 --- @param status table /status
---- @return table
+--- @return table status
 function Gen1.withoutLights(status)
   local out = {}
   for k, v in pairs(list(status)) do
@@ -394,8 +394,6 @@ function Gen1.info(shelly, settings)
     gen = 1,
     app = Gen1.MODELS[shelly.type] or shelly.type,
     ver = Gen1.version(shelly.fw or settings.fw),
-    fw_id = shelly.fw,
-    auth_en = shelly.auth == true,
     name = type(settings.name) == "string" and settings.name or nil,
   }
   -- Only a device with more than one mode has a profile, as on Gen2.
@@ -596,14 +594,17 @@ function Gen1.cover(roller, id, wh)
     ends_unknown = not positioning or nil,
     apower = tonumber(roller.power),
     aenergy = wh and { total = wh } or nil,
-    last_direction = roller.last_direction,
   }
 end
+
+--- @class ShellyTemperature
+--- @field tC number
+--- @field tF number
 
 --- A temperature in both scales, from one in the scale given.
 --- @param value any
 --- @param unit any C or F; C when not given.
---- @return table|nil { tC, tF }
+--- @return ShellyTemperature|nil
 local function temperature(value, unit)
   local n = tofinite(tonumber(value))
   if not n then
@@ -678,7 +679,7 @@ local MOTION_MODELS = { ["SHMOS-01"] = true, ["SHMOS-02"] = true }
 --- @param status table /status
 --- @param settings table|nil /settings
 --- @param shelly table|nil /shelly, whose type tells a contact sensor from a motion one when its reading is null.
---- @return table<string, table>
+--- @return table<string, table> sensors
 function Gen1.sensors(status, settings, shelly)
   status = list(status)
   local model = type(shelly) == "table" and shelly.type or nil
@@ -789,7 +790,7 @@ end
 --- gives no readings, and keeps its totals. A 3EM's read as one three-phase meter.
 --- @param status table /status
 --- @param shelly table|nil /shelly, whose type tells a 3EM.
---- @return table<string, table>
+--- @return table<string, table> meters
 function Gen1.meters(status, shelly)
   if Select(shelly, "type") == "SHEM-3" then
     return threePhase(list(status))
@@ -823,10 +824,7 @@ end
 function Gen1.report(params)
   params = list(params)
   local name, extra = tostring(params.a or ""):match("^([^?]*)%??(.*)$")
-  local values = {}
-  for k, v in pairs(params) do
-    values[k] = v
-  end
+  local values = TableMerge(params)
   for pair in (extra or ""):gmatch("[^&]+") do
     local k, v = pair:match("^([^=]+)=?(.*)$")
     if k then
@@ -867,7 +865,7 @@ end
 --- The Gen2 events a press of one kind stands for, on input n (from 0).
 --- @param n integer
 --- @param kind string S, L, SS, SSS, or on an i3 SL (short then long) or LS (long then short).
---- @return table[] events
+--- @return ShellyNotifyEvent[] events
 function Gen1.pressEvents(n, kind)
   local out = {}
   for _, event in ipairs(PRESS_EVENTS[kind] or {}) do
@@ -919,7 +917,6 @@ function Gen1.status(status, settings, shelly)
         out["switch:" .. (i - 1)] = {
           id = i - 1,
           output = relay.ison == true,
-          source = relay.source,
           apower = watts,
           aenergy = wh and { total = wh } or nil,
           metered = has or nil,
@@ -938,7 +935,6 @@ function Gen1.status(status, settings, shelly)
         id = i - 1,
         output = light.ison == true,
         brightness = tonumber(light.brightness),
-        source = light.source,
         apower = watts,
         aenergy = wh and { total = wh } or nil,
       }
@@ -974,7 +970,7 @@ function Gen1.status(status, settings, shelly)
   out["trv:0"] = Gen1.trv(status)
 
   local wifi = list(status.wifi_sta)
-  out.wifi = { rssi = tonumber(wifi.rssi), sta_ip = wifi.ip, ssid = wifi.ssid }
+  out.wifi = { rssi = tonumber(wifi.rssi) }
   local state = Select(status, "update", "status")
   out.sys = {
     uptime = tonumber(status.uptime),
@@ -987,7 +983,7 @@ end
 --- The button events between two readings of /status: a press count that changed gives its last press.
 --- @param before table|nil The /status read before.
 --- @param after table The /status read now.
---- @return table[] events Each as a Gen2 NotifyEvent entry.
+--- @return ShellyNotifyEvent[] events
 function Gen1.events(before, after)
   local out = {}
   for i, input in ipairs(list(Select(after, "inputs"))) do
@@ -1002,11 +998,13 @@ function Gen1.events(before, after)
   return out
 end
 
+--- @alias ShellyQueryPair { [1]: string, [2]: string|number|nil } A query parameter's name and value.
+
 --- A path with its query, the pairs in the order given. Only values are encoded: a Gen1 device matches names on the
 --- raw query, so urls[] must go as it is.
 --- @param path string
---- @param pairs_ table[] Each { name, value }; one with a nil value is left out.
---- @return string
+--- @param pairs_ ShellyQueryPair[] One with a nil value is left out.
+--- @return string url
 function Gen1.url(path, pairs_)
   local parts = {}
   for _, p in ipairs(pairs_ or {}) do
@@ -1024,7 +1022,7 @@ Gen1.MAX_TRANSITION_MS = 5000
 --- @return integer|nil ms Clamped to what a Gen1 light takes; 0 is an instant change.
 local function ms(seconds)
   local s = tonumber(seconds)
-  return s and s >= 0 and math.min(Gen1.MAX_TRANSITION_MS, math.floor(s * 1000 + 0.5)) or nil
+  return s and s >= 0 and math.min(Gen1.MAX_TRANSITION_MS, round(s * 1000)) or nil
 end
 
 --- @param value any
@@ -1033,12 +1031,12 @@ end
 --- @return integer|nil
 local function clamp(value, lo, hi)
   local n = tonumber(value)
-  return n and math.max(lo, math.min(hi, math.floor(n + 0.5))) or nil
+  return n and InRange(round(n), lo, hi) or nil
 end
 
 --- The Gen2 methods a device has that only some Gen1 devices do, as Shelly.ListMethods gives them.
 --- @param shelly table|nil /shelly
---- @return { methods: string[] }
+--- @return { methods: string[] } result
 function Gen1.methods(shelly)
   return { methods = CALIBRATES[Select(shelly, "type")] and { "Light.Calibrate" } or {} }
 end
@@ -1075,7 +1073,7 @@ function Gen1.request(method, params, shelly, settings, status)
   elseif method == "Cover.Stop" then
     return Gen1.url("/roller/" .. id, { { "go", "stop" } })
   elseif method == "Cover.GoToPosition" and tonumber(params.pos) then
-    return Gen1.url("/roller/" .. id, { { "go", "to_pos" }, { "roller_pos", math.floor(tonumber(params.pos) + 0.5) } })
+    return Gen1.url("/roller/" .. id, { { "go", "to_pos" }, { "roller_pos", round(tonumber(params.pos)) } })
   elseif method == "Cover.Calibrate" then
     return "/roller/" .. id .. "/calibrate"
   elseif method == "Cover.GetStatus" then
@@ -1120,9 +1118,9 @@ function Gen1.request(method, params, shelly, settings, status)
   elseif method == "Valve.Close" then
     return Gen1.url("/settings/valve/" .. id, { { "go", "close" } })
   elseif method == "TRV.SetTarget" and tonumber(params.target_C) then
-    local target = math.max(4, math.min(31, tonumber(params.target_C)))
+    local target = InRange(tonumber(params.target_C), 4, 31)
     if Select(status, "trv:" .. id, "target_unit") == "F" then
-      target = math.floor(temperature(target).tF * 10 + 0.5) / 10
+      target = round(temperature(target).tF, 1)
     end
     return Gen1.url("/settings/thermostats/" .. id, { { "target_t", target } })
   elseif method == "TRV.SetBoost" then

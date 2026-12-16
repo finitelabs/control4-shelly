@@ -11,6 +11,7 @@
 -- readings as ${ev.*} tokens the device fills in, the device's MAC, and last the
 -- driver's key, which the listener asks of every report.
 
+require("lib.utils")
 require("drivers-common-public.global.url")
 
 --- Apps that always run on batteries.
@@ -43,8 +44,6 @@ local EVENTS = {
 }
 
 local Wake = {}
-
-Wake.URL_LIMIT = URL_LIMIT
 
 --- The path a webhook calls on the driver's listener.
 Wake.PATH = "/shelly"
@@ -85,7 +84,7 @@ end
 --- Whether a URL carries a key as its k parameter.
 --- @param url any
 --- @param key string
---- @return boolean
+--- @return boolean carries
 function Wake.carries(url, key)
   local query = type(url) == "string" and url:match("%?(.*)$")
   return query ~= nil and ("&" .. query .. "&"):find("&k=" .. key .. "&", 1, true) ~= nil
@@ -107,7 +106,7 @@ end
 --- with another key. It was left by one since removed unless another in the project is set up for the device.
 --- @param url any
 --- @param own string The driver's own URL for the same use.
---- @return boolean
+--- @return boolean leftover
 function Wake.leftover(url, own)
   local host, path, key = driverUrl(url)
   local ownHost, ownPath, ownKey = driverUrl(own)
@@ -122,15 +121,24 @@ end
 --- @field onlyKept boolean|nil Whether it is kept up where the device has it and not added where it hasn't, as
 ---   whether the device reports its event isn't known.
 
+--- @class ShellyWakeUpdate A webhook on the device to change.
+--- @field id integer Its id on the device.
+--- @field want ShellyWakeHook What it should be.
+
+--- @class ShellyWakeReport What a webhook brought.
+--- @field key string Its component's key.
+--- @field patch table<string, any>|nil The component's status fields it tells, when it tells any.
+--- @field event ShellyNotifyEvent
+
 --- @class ShellyWakePlan What to change so a device has the wanted webhooks.
 --- @field create ShellyWakeHook[] Webhooks to add.
---- @field update table[] Webhooks to change, each { id: integer, want: ShellyWakeHook }.
+--- @field update ShellyWakeUpdate[] Webhooks to change.
 --- @field delete integer[] Ids of webhooks to remove.
 --- @field skipped ShellyWakeHook[] Webhooks left out: the URL is too long, or the device keeps no more.
 
 --- Whether the webhooks a device should have depend on which events it lists.
 --- @param status table Shelly.GetStatus's result.
---- @return boolean
+--- @return boolean needs
 function Wake.needsSupported(status)
   for key in pairs(status) do
     for _, spec in ipairs(EVENTS[key:match("^(%a+):%d+$")] or {}) do
@@ -167,10 +175,7 @@ function Wake.wanted(status, owner, base, driverKey, mac, supported)
       local event = kind .. "." .. spec.event
       if not spec.varies or not supported or supported[event] ~= nil then
         local query = { "c=" .. kind .. ":" .. id, "e=" .. spec.event }
-        local names = {}
-        for name in pairs(spec.readings or {}) do
-          names[#names + 1] = name
-        end
+        local names = TableKeys(spec.readings)
         table.sort(names)
         for _, name in ipairs(names) do
           query[#query + 1] = name .. "=${ev." .. spec.readings[name] .. "}"
@@ -304,7 +309,7 @@ end
 
 --- Read what a webhook brought: a status patch for its component and the event.
 --- @param params table<string, string> The webhook's query.
---- @return table|nil report { key, patch, event } or nil when the webhook isn't one of the driver's.
+--- @return ShellyWakeReport|nil report nil when the webhook isn't one of the driver's.
 function Wake.parse(params)
   local key = type(params) == "table" and params.c or nil
   local kind, id = tostring(key or ""):match("^(%a+):(%d+)$")
@@ -323,8 +328,8 @@ function Wake.parse(params)
     patch[field] = value
   end
   for query, field in pairs(spec.readings or {}) do
-    local number = tonumber(params[query])
-    if number and number == number and number ~= math.huge and number ~= -math.huge then
+    local number = tofinite(params[query])
+    if number then
       patch[field] = number
     end
   end

@@ -47,7 +47,7 @@ FloodSettings.MODES = {
 }
 
 --- What Composer shows for each mode, in order.
---- @return string[]
+--- @return string[] labels
 function FloodSettings.labels()
   local labels = {}
   for i, known in ipairs(FloodSettings.MODES) do
@@ -71,7 +71,7 @@ local SETTINGS_PERSIST_KEY = "ShellyFloodSettings"
 
 --- What Composer shows for a mode; a mode the driver doesn't know shows under the device's own name.
 --- @param mode string
---- @return string
+--- @return string label
 function FloodSettings.labelOf(mode)
   for _, known in ipairs(FloodSettings.MODES) do
     if known.mode == mode then
@@ -101,8 +101,8 @@ function FloodSettings.holdOf(value)
   if not seconds or seconds ~= seconds then
     return nil
   end
-  seconds = math.max(0, math.min(FloodSettings.HOLD_MAX_S, seconds))
-  return math.floor(seconds / FloodSettings.HOLD_STEP_S + 0.5) * FloodSettings.HOLD_STEP_S
+  seconds = InRange(seconds, 0, FloodSettings.HOLD_MAX_S)
+  return round(seconds / FloodSettings.HOLD_STEP_S) * FloodSettings.HOLD_STEP_S
 end
 
 --- @param field string
@@ -112,7 +112,7 @@ local function say(field, value)
   if field == "alarm_mode" then
     return FloodSettings.labelOf(tostring(value))
   end
-  return string.format("%d s", math.floor(tonumber(value) + 0.5))
+  return string.format("%d s", round(tonumber(value)))
 end
 
 --- @param values any
@@ -126,9 +126,10 @@ local function read(values)
   return out
 end
 
+--- Create it with no settings known: restore() brings back the ones kept, and a sync gives the device's.
 --- @param call fun(method: string, params: table|nil): Deferred
 --- @param isConnected fun(): boolean
---- @return ShellyFloodSettings
+--- @return ShellyFloodSettings settings
 function FloodSettings:new(call, isConnected)
   return setmetatable({
     call = call,
@@ -142,7 +143,7 @@ function FloodSettings:new(call, isConnected)
 end
 
 --- Whether a change waits for the device.
---- @return boolean
+--- @return boolean waiting
 function FloodSettings:waiting()
   return next(self.wanted) ~= nil
 end
@@ -202,7 +203,7 @@ function FloodSettings:show()
   local hold = self:hold()
   SetPropertyVisible(FloodSettings.HOLD_PROPERTY, hold ~= nil)
   if hold then
-    UpdateProperty(FloodSettings.HOLD_PROPERTY, string.format("%d", math.floor(hold + 0.5)))
+    UpdateProperty(FloodSettings.HOLD_PROPERTY, string.format("%d", round(hold)))
   end
 end
 

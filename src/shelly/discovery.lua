@@ -19,6 +19,7 @@ local diagnostics = require("lib.diagnostics")
 local http = require("lib.http")
 local Mdns = require("shelly.mdns")
 local Https = require("shelly.https")
+local hasSocket, socket = pcall(require, "socket")
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -47,7 +48,6 @@ local TIMER = "ShellyDiscovery"
 --- @field tlsPort integer|nil The port it takes encrypted connections on, for a unit that accepts only those.
 --- @field gen integer Its generation: 1 for Gen1.
 --- @field app string|nil The model's app name, as Plus1PM.
---- @field ver string|nil Its firmware version.
 --- @field name string|nil The name set on the device, when it has one.
 
 local Discovery = {}
@@ -63,8 +63,7 @@ local GROUP_BINDING = 6300
 --- Opens the UDP socket a search asks from; a test puts its own in place.
 --- @return table|nil udp A LuaSocket UDP object, or nil when UDP is not available.
 function Discovery.openUdp()
-  local ok, socket = pcall(require, "socket")
-  return ok and type(socket) == "table" and socket.udp and socket.udp() or nil
+  return hasSocket and type(socket) == "table" and socket.udp and socket.udp() or nil
 end
 
 --- Asks from the mDNS port through the controller: its UDP server on 5353 and a multicast connection to the group.
@@ -129,6 +128,7 @@ end
 --- @type { udp: table, done: Deferred, names: boolean, answers: table, group: boolean }|nil
 local gSearch = nil
 
+--- A MAC in the form the driver compares, from one in capitals or with colons or dashes.
 --- @param value any
 --- @return string|nil mac 12 lowercase hex digits, or nil when value is not a MAC.
 function Discovery.macOf(value)
@@ -188,7 +188,6 @@ function Discovery.devices(answers)
             port = s.port,
             gen = tointeger(s.txt.gen) or generation,
             app = nonEmpty(s.txt.app),
-            ver = nonEmpty(s.txt.ver),
           }
           byKey[key] = device
           found[#found + 1] = device
@@ -242,7 +241,6 @@ local function named(found)
           end
           device.mac = Discovery.macOf(info.mac) or device.mac
           device.app = type(info.app) == "string" and info.app or device.app
-          device.ver = type(info.ver) == "string" and info.ver or device.ver
           settle()
         end, function(err)
           log:debug("No device info from %s: %s", device.ip, tostring(Select(err, "error") or err))
@@ -295,7 +293,7 @@ end
 --- request comes from.
 --- @param port any The port the controller gave.
 --- @param identifier string|nil The listener's identifier, from a controller that passes one.
---- @return boolean
+--- @return boolean heard
 function Discovery.hears(port, identifier)
   if identifier ~= nil then
     return identifier == Discovery.LISTENER
