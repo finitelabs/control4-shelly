@@ -143,6 +143,19 @@ local function driverFile()
   return C4.GetDriverFileName and C4:GetDriverFileName() or "shelly.c4z"
 end
 
+--- Whether another Shelly driver in the project is set up for a device too, as while its address is mistyped in one.
+--- @param mac any The device's MAC.
+--- @return boolean
+local function shared(mac)
+  mac = Discovery.macOf(mac)
+  for _, known in ipairs(mac and Finder.known(driverFile(), tointeger(C4:GetDeviceID())) or {}) do
+    if known.mac == mac then
+      return true
+    end
+  end
+  return false
+end
+
 --- @param mac string 12 hex digits.
 --- @return string mac As 02:00:00:00:C0:DE.
 local function macDisplay(mac)
@@ -833,6 +846,7 @@ driver.connection = Link:new({
       local query = string.format("?m=%s&k=%s", Discovery.macOf(mac) or "", driver.battery:key())
       return driver.battery:base() .. Gen1Connection.ACTION_PATH .. query
     end,
+    shared = shared,
   })),
   timerPrefix = "Shelly",
   onStatus = callbacks.onStatus,
@@ -876,6 +890,7 @@ driver.battery = Battery:new({
   deviceMac = function()
     return persist:get(MAC_PERSIST_KEY)
   end,
+  shared = shared,
   onFailure = function()
     showDriverStatus()
   end,
