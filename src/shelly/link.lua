@@ -360,12 +360,14 @@ function methods:connect()
   self.active:connect()
 end
 
---- Read the device again; one not yet reached at this address is asked fast again, as it may be awake now.
+--- Read the device again. One not yet reached at this address, or one asleep, is asked fast again, as it may be about
+--- to wake.
 function methods:refresh()
-  if not self.reached and not IsEmpty(self._host) then
+  self.active:refresh()
+  local asleep = self.active.sleepy and not self.active:isConnected()
+  if (asleep or not self.reached) and not IsEmpty(self._host) then
     self:_firstContactNow()
   end
-  self.active:refresh()
 end
 
 --- Whether the connection in use, of either generation, is connected.

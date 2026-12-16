@@ -198,6 +198,52 @@ do
   net.stop()
 end
 
+--- Take a Shelly's webhooks or action URLs from it, as a factory reset does.
+local function clear(device)
+  device.hooks = device.hooks and {}
+  for _, entries in pairs(device.actions or {}) do
+    entries[1].enabled, entries[1].urls = false, {}
+  end
+end
+
+for _, case in ipairs({
+  { "an H&T Gen3", S.ht, 1 },
+  { "a Flood Gen4", S.flood, 2 },
+  { "a Gen1 Flood", S.gen1Flood, 3 },
+}) do
+  T.section("a Shelly that lost what calls the driver, then Refresh Device well before it wakes: " .. case[1])
+  local a = case[2](IP, MAC, 20)
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("set up, and asleep", { calls(a), Properties["Driver Status"] }, { case[3], "Sleeping" })
+  for _, wait in ipairs({ 30, 300, 590 }) do
+    clear(a)
+    ExecuteCommand("Refresh_Device", {})
+    net.run(wait)
+    net.wake(a, 3)
+    T.eq("a wake " .. wait .. " s later sets it up again", calls(a), case[3])
+    net.run(60)
+    T.eq("and then it is asked no more", asks(net), false)
+  end
+
+  ExecuteCommand("Refresh_Device", {})
+  net.wake(a, 3)
+  clear(a)
+  ExecuteCommand("Refresh_Device", {})
+  net.run(120)
+  net.wake(a, 3)
+  T.eq("run just after it fell asleep too", calls(a), case[3])
+  net.run(60)
+
+  ExecuteCommand("Refresh_Device", {})
+  net.run(500)
+  T.eq("one that doesn't wake is still asked", asks(net), true)
+  net.run(60)
+  T.eq("until 10 minutes have passed", asks(net), false)
+  net.stop()
+end
+
 T.section("a Shelly with no room for the driver's webhooks, given room while it is still awake")
 do
   local a = S.flood(IP, MAC)

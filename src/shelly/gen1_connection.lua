@@ -824,9 +824,10 @@ function Gen1Connection:reloadAll(restarted)
     end)
 end
 
---- Read the device in full again: its settings, then its status in the mode they say.
+--- Read the device in full again: its settings, then its status in the mode they say. One that sleeps is connected to
+--- afresh, as it counts as connected until a poll finds it asleep.
 function Gen1Connection:refresh()
-  if not self.connected then
+  if not self.connected or self.sleepy then
     self.held = false
     self:connect()
     return
