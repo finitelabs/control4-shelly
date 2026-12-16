@@ -678,7 +678,8 @@ Adds a driver for each supported Shelly on the network that isn't in the project
 yet; see [Adding Other Shellys](#adding-other-shellys). Each new driver takes
 the name set in the Shelly app. A Gen1 Shelly, and any other with no name there,
 is named for its model and the end of its MAC address, as
-`Shelly 2PM Gen4 1A2B3C`.
+`Shelly 2PM Gen4 1A2B3C`. Every new driver starts with this driver's update
+settings.
 
 #### Refresh Device
 

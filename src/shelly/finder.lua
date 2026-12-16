@@ -3,8 +3,8 @@
 --- A device counts as in the project when a Shelly driver shows its MAC Address or, when one of the
 --- two has no MAC to compare, has its IP Address: a driver whose Shelly lost its address to another
 --- one still shows its own MAC. Each new driver goes in the room given, named from the device, and
---- gets the device's IP Address. Adds run one at a time, spaced so Director keeps up. A Gen1 model
---- the driver doesn't connect to yet is left out.
+--- gets the device's IP Address and this driver's update settings. Adds run one at a time, spaced so
+--- Director keeps up. A Gen1 model the driver doesn't connect to yet is left out.
 
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
@@ -23,6 +23,10 @@ local ADD_SPACING_MS = 5 * ONE_SECOND
 --- How long Director gets to answer an add before the next one goes ahead: it answers within seconds, and an add it
 --- never answers mustn't hold up the rest.
 local ADD_TIMEOUT_MS = 30 * ONE_SECOND
+
+--- The settings every Shelly driver keeps the same. lib.update-settings shares one only when someone changes it, so a
+--- new driver is given them.
+local UPDATE_SETTINGS = { "Automatic Updates", "Update Channel" }
 
 --- @class ShellyKnown
 --- @field id integer The driver's device id.
@@ -144,6 +148,11 @@ local function add(file, room, device)
     if deviceId then
       -- Even one added after its timeout is pointed at its device, so it isn't left unset.
       SetDeviceProperties(deviceId, { ["IP Address"] = device.ip })
+      for _, setting in ipairs(UPDATE_SETTINGS) do
+        if Properties[setting] ~= nil then
+          SendToDevice(deviceId, "SET_UPDATE_SETTING", { Name = setting, Value = Properties[setting] })
+        end
+      end
     end
     if settled then
       if deviceId then

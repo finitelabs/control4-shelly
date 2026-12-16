@@ -650,6 +650,7 @@ function C4:SendToDevice(id, command, params, ...)
   return sendToDevice(self, id, command, params, ...)
 end
 ShimSetDriverFiles({ "example.c4z" })
+Properties["Automatic Updates"], Properties["Update Channel"] = "Off", "Prerelease"
 
 local _, _, output = T.capture(function()
   ExecuteCommand("Find_and_Add_Shellys", {})
@@ -688,13 +689,18 @@ T.eq("only the missing Gen2 or later device is added", #added, 1)
 T.eq("its timeout is canceled", Timer["ShellyAdd_02000000f00d"], nil)
 T.eq("named from the device", added[1] and added[1].name, "Kitchen, Island")
 T.eq("in this driver's room", added[1] and added[1].room, 7)
-local pointed
+local given = {}
 for _, s in ipairs(sentTo) do
-  if s.id == (added[1] and added[1].id) and s.command == "UPDATE_PROPERTY" then
-    pointed = s.params
+  if s.id == (added[1] and added[1].id) then
+    given[#given + 1] = string.format("%s %s=%s", s.command, s.params.Name, s.params.Value)
   end
 end
-T.eq("given the device's IP Address", pointed, { Name = "IP Address", Value = "192.0.2.12" })
+-- As UPDATE_PROPERTY, the new driver would share the settings back to every other one.
+T.eq("given the device's IP Address and this driver's update settings", given, {
+  "UPDATE_PROPERTY IP Address=192.0.2.12",
+  "SET_UPDATE_SETTING Automatic Updates=Off",
+  "SET_UPDATE_SETTING Update Channel=Prerelease",
+})
 T.eq("and once added, Device leaves it out", items(), {
   "(Select)",
   " --  Refresh List",
