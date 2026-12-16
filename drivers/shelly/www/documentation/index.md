@@ -1010,6 +1010,11 @@ in the Driver Status table says what to do.
 controller's local network, wake a battery Shelly (see
 [Battery Shellys](#battery-shellys)), then search again.
 
+**A Shelly is `Connected`, but its light, cover, radiator valve or BLU device
+has no driver**: Install every `.c4z` file of the download, then run
+[Set Up Connected Devices](#set-up-connected-devices). The Shelly driver's Lua
+output names the missing file.
+
 **A battery Shelly never connects**: Run [Refresh Device](#refresh-device), then
 wake it within 10 minutes.
 
