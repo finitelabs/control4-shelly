@@ -143,8 +143,10 @@ Gen1Connection.OTA_CHECK_MS = 5 * ONE_SECOND
 --- Reads of /status in a row that may fail before the device counts as lost; one Wi-Fi hiccup isn't.
 Gen1Connection.READ_FAILURES = 3
 
---- How long to wait for a CoIoT datagram before setting action URLs.
+--- How long to wait for a CoIoT datagram before setting action URLs, and at most before trying again when one of them
+--- couldn't be set: twice as long each time, as the device may refuse it for good.
 Gen1Connection.COIOT_WAIT_MS = 2 * ONE_MINUTE
+Gen1Connection.ACTIONS_RETRY_CAP_MS = ONE_HOUR
 
 --- Status text for a Gen1 model the driver doesn't connect to.
 Gen1Connection.UNSUPPORTED = "This Gen1 Shelly (%s) isn't supported"
@@ -1264,7 +1266,6 @@ end
 --- Move the driver's own CoIoT peer to the listener's port now, then wait for a datagram before setting action URLs.
 --- An empty peer means the device multicasts, which other systems may rely on, so it and any other host's peer stay.
 function Gen1Connection:_setUpCoiot()
-  local generation = self.generation
   local peer = self.opts.coiotPeer and self.opts.coiotPeer() or nil
   local coiot = Select(self.settings, "coiot") or {}
   local current = tostring(coiot.peer or "")
@@ -1278,10 +1279,26 @@ function Gen1Connection:_setUpCoiot()
     log:info("The Shelly sends CoIoT to %s, not this controller; leaving it", current ~= "" and current or "multicast")
   end
   self:_showPeer()
-  SetTimer(self:_timer("CoIoT"), Gen1Connection.COIOT_WAIT_MS, function()
-    if generation == self.generation and not self.coiotHeard then
-      self:setUpActions(true)
+  self:_fillActionsIn(Gen1Connection.COIOT_WAIT_MS)
+end
+
+--- @private
+--- Set action URLs a while from now, unless a CoIoT datagram comes first, and again later while one couldn't be set.
+--- @param wait integer In ms.
+function Gen1Connection:_fillActionsIn(wait)
+  local generation = self.generation
+  local function due()
+    return generation == self.generation and not self.coiotHeard
+  end
+  SetTimer(self:_timer("CoIoT"), wait, function()
+    if not due() then
+      return
     end
+    self:_setActions(true):next(function(result)
+      if result.problem and due() then
+        self:_fillActionsIn(math.min(wait * 2, Gen1Connection.ACTIONS_RETRY_CAP_MS))
+      end
+    end)
   end)
 end
 
