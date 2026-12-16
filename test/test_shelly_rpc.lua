@@ -134,10 +134,12 @@ do
   local out = outcome(client:call("Shelly.GetStatus"))
   client:handleMessage(challengeFrame(1))
   client:handleMessage(challengeFrame(1))
-  T.eq("a second 401 is not retried", #sent, 2)
+  T.eq("a second 401 is answered too", #sent, 3)
+  client:handleMessage(challengeFrame(1))
+  T.eq("a third is not", #sent, 3)
   T.eq("rejected with 401", out.err and out.err.code, 401)
   client:call("Shelly.GetStatus")
-  T.eq("and the next call waits to be asked for the login", sent[3].auth, nil)
+  T.eq("and the next call waits to be asked for the login", sent[4].auth, nil)
 end
 
 do

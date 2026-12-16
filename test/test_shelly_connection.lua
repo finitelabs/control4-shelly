@@ -395,6 +395,8 @@ do
     s:fail(401, challenge())
     T.eq("retried with auth", s:last().auth ~= nil, true)
     s:fail(401, challenge("Tk9OQ0UtMg=="))
+    T.eq("and once more when refused", h.status(), Connection.STATUS.CONNECTING)
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
     T.eq("password incorrect", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     T.falsy("no reconnect with a wrong password", timerPending("Reconnect"))
     h.conn:configure("192.0.2.10", "right")
@@ -465,11 +467,11 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "wrong")
     greet(h)
-    T.eq(WRONG .. "is sent once", refuse(h), 1)
+    T.eq(WRONG .. "is sent twice, as a Shelly can refuse the right one once", refuse(h), 2)
     for press = 1, 3 do
       h.conn:refresh()
       greet(h)
-      T.eq(WRONG .. "once for Refresh Device " .. press, refuse(h), 1)
+      T.eq(WRONG .. "as for Refresh Device " .. press, refuse(h), 2)
       T.eq(WRONG .. "which shows it again", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     end
 
@@ -488,7 +490,7 @@ do
     T.eq(WRONG .. "that brings the lockout waits", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
     ShimFireTimers()
     greet(h)
-    T.eq(WRONG .. "and is sent once after it", refuse(h), 1)
+    T.eq(WRONG .. "and is sent twice after it", refuse(h), 2)
     T.eq(WRONG .. "then shown", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     T.falsy(WRONG .. "with no further try", timerPending("Reconnect"))
 
@@ -504,7 +506,7 @@ do
     T.eq(WRONG .. "that brings the lockout while connected stays so", h.status(), Connection.STATUS.CONNECTED)
     ShimFireTimers()
     T.eq(WRONG .. "the settings are asked for again", s:last().method, "Shelly.GetConfig")
-    T.eq(WRONG .. "which sends it once", refuse(h), 1)
+    T.eq(WRONG .. "which sends it twice", refuse(h), 2)
     T.eq(WRONG .. "and then shows it", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
   end
 
@@ -559,6 +561,7 @@ do
       s:fail(401, challenge())
       if case.password ~= "" then
         s:fail(401, challenge("Tk9OQ0UtMg=="))
+        s:fail(401, challenge("Tk9OQ0UtMw=="))
       end
       local name = string.format("%s refused while connected, with the password '%s'", what, case.password)
       T.eq(name, h.status(), case.status)
@@ -604,6 +607,7 @@ do
     s:reply(INFO)
     s:fail(401, challenge())
     s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
     T.eq("a sleeping device's wrong password", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     h.conn:wake()
     h.conn:wake()
@@ -615,7 +619,8 @@ do
     s.established(s)
     s:reply(INFO)
     s:fail(401, challenge())
-    s:fail(401, challenge("Tk9OQ0UtMw=="))
+    s:fail(401, challenge("Tk9OQ0UtNA=="))
+    s:fail(401, challenge("Tk9OQ0UtNQ=="))
     h.conn:wake()
     T.eq("and a second refusal holds again", #h.sockets, 2)
     h.conn:configure("192.0.2.10", "right")
@@ -623,6 +628,22 @@ do
     h.socket().offline(h.socket())
     h.conn:wake()
     T.eq("and a wake connects again after it", #h.sockets, 4)
+  end
+
+  -- About a second after it wakes, a Shelly drops the nonces it gave, whatever was answered with them.
+  do
+    local h = newHarness()
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.10", "right")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge())
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    T.eq("a nonce dropped while it was answered is answered anew", s:last().auth.nonce, "Tk9OQ0UtMg==")
+    s:reply({ sys = {} })
+    s:reply({})
+    T.eq("so the right password connects", h.status(), Connection.STATUS.CONNECTED)
   end
 
   do
@@ -708,6 +729,7 @@ do
     s:fail(401, challenge())
     T.eq("over wss, the password is answered the same way", s:last().auth ~= nil, true)
     s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
     T.eq("and a wrong one shows", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
   end
 

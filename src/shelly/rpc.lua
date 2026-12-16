@@ -28,7 +28,7 @@ local NULL = setmetatable({}, {
 --- @field params table|nil
 --- @field open boolean|nil Whether it goes without the login, until the device asks for it.
 --- @field d Deferred The caller's answer.
---- @field retried boolean|nil Whether it was sent again to answer a challenge.
+--- @field answered integer|nil How many challenges it was sent again to answer.
 --- @field staleRetried boolean|nil Whether it was sent again for a nonce gone stale.
 
 --- @class ShellyNotifyEvent One event of a NotifyEvent. A Gen1 report and a webhook are turned into the same.
@@ -71,6 +71,10 @@ local function stripNulls(value)
   return value
 end
 RpcClient.stripNulls = stripNulls
+
+--- How many challenges one call answers before its login counts as refused. A Shelly drops the nonces it gave about a
+--- second after it wakes, without calling them stale, so the right password can be refused once.
+local ANSWERS = 2
 
 --- Create a client.
 --- @param opts table { src: string, send: fun(text: string), password: fun(): string, onNotify: fun(method: string, params: table) }
@@ -134,11 +138,16 @@ function RpcClient:_answerChallenge(call, err)
     return false
   end
   -- A stale nonce is the device's clock, not a wrong password, so it gets its own retry.
-  local key = challenge.stale and "staleRetried" or "retried"
-  if call[key] then
+  if challenge.stale then
+    if call.staleRetried then
+      return false
+    end
+    call.staleRetried = true
+  elseif (call.answered or 0) >= ANSWERS then
     return false
+  else
+    call.answered = (call.answered or 0) + 1
   end
-  call[key] = true
   call.open = false
   self:_sendFrame(call)
   return true
@@ -164,8 +173,7 @@ function RpcClient:handleMessage(text)
         return
       end
       if err.code == 401 or err.code == 429 then
-        -- Kept, it would make the next try send a refused login twice, here and to the new challenge, and the device
-        -- counts each one.
+        -- Kept, it would make the next try send a refused login once more than it needs to, and the device counts each.
         self:resetAuth()
       end
       self.pending[frame.id] = nil
