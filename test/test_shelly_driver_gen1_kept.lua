@@ -112,4 +112,27 @@ do
   net.stop()
 end
 
+T.section("a web server at a sleeping Shelly's address over a Director restart, then gone")
+do
+  local a, other = S.gen1Flood(IP, MAC), webServer(IP)
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  net.run(60)
+  net.restart("restart", function()
+    net.devices[2] = other
+  end)
+  net.run(700)
+  T.contains("the Shelly shows offline", Properties["Driver Status"], "Offline, retrying in ")
+  other.awake, a.awake = false, true
+  T.eq("its next report is answered", net.report(a, "report_url", "temp=20.00&flood=0"), "200")
+  net.run(3)
+  T.eq("and has the driver connect", Properties["Driver Status"], "Connected")
+  net.sleep(a)
+  for _, minutes in ipairs({ 1, 10, 24 * 60 }) do
+    net.run(minutes * 60)
+    T.eq("it sleeps " .. minutes .. " min later", Properties["Driver Status"], "Sleeping")
+  end
+  net.stop()
+end
+
 T.finish()

@@ -265,10 +265,8 @@ function methods:_watch(conn, text)
   self.lastStatus = text
   if text == STATUS.CONNECTED then
     self.failures = 0
-    if self.firstUntil then
-      self.firstUntil = nil
-      self:_cancelProbe()
-    end
+    self.firstUntil = nil
+    self:_cancelProbe()
     if not self.reached then
       self.reached = true
       persist:set(REACHED_PERSIST_KEY, self._host)
