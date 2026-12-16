@@ -7,6 +7,8 @@
 -- at the address next. Until the driver first reaches a device at a new
 -- address, it asks every second for a while, then less often, and connects the
 -- moment the device answers, so a sleeping device is caught while it is awake.
+-- After Refresh Device it asks a sleeping device it reached before the same way
+-- for that while, until the device is set to call the driver again.
 --
 -- Everything else the driver asks of the connection, and every field it reads,
 -- goes to the one in use.
@@ -30,11 +32,12 @@ local PROBE_FIRST_S = 5
 local PROBE_CAP_S = 300
 --- How long the generation probe waits for /shelly, in seconds.
 local PROBE_TIMEOUT_S = 5
---- Until the driver first reaches a device at a new address, it asks this often, in seconds, as a sleeping device
---- answers only in the 2-3 s it is awake after an open, a press or its timer.
+--- Until the driver first reaches a device at a new address, and after Refresh Device on a sleeping one, it asks this
+--- often, in seconds, as a sleeping device answers only in the 2-3 s it is awake after an open, a press or its timer.
 local FIRST_PROBE_S = 1
 local FIRST_PROBE_TIMEOUT_S = 3
---- For this long after the address is set, in seconds, before going back to PROBE_FIRST_S doubling.
+--- For this long after the address is set or Refresh Device is run, in seconds. A device never reached is then asked
+--- after PROBE_FIRST_S, doubling; a sleeping one reached before no more, as it calls the driver.
 local FIRST_CONTACT_S = 600
 --- Persist key for the address the driver last reached its device at.
 local REACHED_PERSIST_KEY = "ShellyReachedHost"
@@ -44,7 +47,9 @@ local REACHED_PERSIST_KEY = "ShellyReachedHost"
 --- @field gen1 ShellyGen1Connection
 --- @field active table The connection in use.
 --- @field gen integer|nil The generation in use, once known.
---- @field firstUntil number|nil When asking fast for first contact ends, in ms; nil once the device was reached.
+--- @field firstUntil number|nil When asking fast ends, in ms; nil once the device connects.
+--- @field refreshUntil number|nil When asking fast after the last Refresh Device ends, in ms: until then a device that
+---   sleeps before it is set to call the driver is asked fast again.
 --- @field reached boolean Whether the driver has reached the device at this address.
 --- @field lastStatus string|nil The last status of the connection in use.
 --- @field opts table The connections, callbacks and settings the link was created with.
@@ -74,7 +79,8 @@ Link.__index = function(self, key)
 end
 
 --- accepts gets a /shelly answer and says whether the device is the driver's; it stops the link to one that isn't.
---- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(shelly: table): boolean, calls?: fun(): boolean, onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
+--- calls says whether a sleeping device was ever set to call the driver, and pending whether it waits to be set again.
+--- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(shelly: table): boolean, calls?: fun(): boolean, pending?: fun(): boolean, onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
 --- @return ShellyLink link
 function Link:new(opts)
   local instance = {
@@ -157,7 +163,7 @@ function methods:_waiting()
 end
 
 --- @private
---- Whether the driver still asks fast for its first contact with the device.
+--- Whether the driver asks the device fast now, as for its first contact.
 --- @return boolean
 function methods:_firstContact()
   return self.firstUntil ~= nil and C4:GetTime() < self.firstUntil
@@ -276,6 +282,13 @@ function methods:_watch(conn, text)
     self.reached = false
     self:forget()
     self:_firstContactNow()
+  elseif text == STATUS.SLEEPING and self.refreshUntil and not self.firstUntil then
+    if C4:GetTime() < self.refreshUntil and self.opts.pending and self.opts.pending() then
+      -- The wake ended before it was set again, which Refresh Device was run for.
+      self:_firstContactNow(self.refreshUntil)
+    else
+      self.refreshUntil = nil
+    end
   elseif text:find("^Offline") and not self:_firstContact() then
     -- During first contact the device is asked fast anyway, and a sleeping one fails every connect between wakes.
     self.failures = self.failures + 1
@@ -306,7 +319,7 @@ function methods:configure(host, password, tlsPort, gen, username, ask)
   self._username = username or ""
   self.probeDelay = PROBE_FIRST_S
   self.failures = 0
-  self.firstUntil = nil
+  self.firstUntil, self.refreshUntil = nil, nil
   -- The generation is saved when the device first answers, which may be before the driver gets through to it.
   self.reached = not IsEmpty(self._host) and persist:get(REACHED_PERSIST_KEY) == self._host
   self.lastStatus = nil
@@ -327,11 +340,14 @@ function methods:configure(host, password, tlsPort, gen, username, ask)
 end
 
 --- @private
---- Ask the device fast for FIRST_CONTACT_S from now.
-function methods:_firstContactNow()
-  self.firstUntil = C4:GetTime() + FIRST_CONTACT_S * 1000
+--- Ask the device fast from now.
+--- @param ends? number When that ends, in ms; FIRST_CONTACT_S from now when not given.
+function methods:_firstContactNow(ends)
+  local now = C4:GetTime()
+  self.firstUntil = ends or now + FIRST_CONTACT_S * 1000
   self.probeDelay = PROBE_FIRST_S
-  log:info("Asking %s every %d s for %d minutes until it answers", self._host, FIRST_PROBE_S, FIRST_CONTACT_S / 60)
+  local minutes = math.ceil((self.firstUntil - now) / ONE_MINUTE)
+  log:info("Asking %s every %d s for %d minutes until it answers", self._host, FIRST_PROBE_S, minutes)
   self:_cancelProbe()
   self:_probe("unknown")
 end
@@ -369,6 +385,7 @@ function methods:refresh()
   local asleep = self.active.sleepy and not self.active:isConnected()
   if (asleep or not self.reached) and not IsEmpty(self._host) then
     self:_firstContactNow()
+    self.refreshUntil = self.firstUntil
   end
 end
 

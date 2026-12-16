@@ -295,9 +295,10 @@ long in the past, for a Shelly that should have reported since, means its
 reports no longer reach the controller. That happens when the Shelly is reset to
 factory settings, when its webhooks or actions are removed, and when the
 controller's address changes. To set it up again, run
-[Refresh Device](#refresh-device), then wake the Shelly within 10 minutes. After
-a factory reset, first put the Shelly back on the Wi-Fi network, at the same
-address.
+[Refresh Device](#refresh-device), then wake the Shelly within 10 minutes. One
+that stays awake for only a few seconds may need waking again a minute later.
+After a factory reset, first put the Shelly back on the Wi-Fi network, at the
+same address.
 
 ### Gen1 Shellys
 

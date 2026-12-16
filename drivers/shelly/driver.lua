@@ -846,6 +846,9 @@ driver.connection = Link:new({
   calls = function()
     return driver.battery.calls
   end,
+  pending = function()
+    return driver.battery.pending
+  end,
   onGen = keepGen,
 })
 

@@ -244,6 +244,43 @@ for _, case in ipairs({
   net.stop()
 end
 
+for _, case in ipairs({
+  { "a Flood Gen4, asked its webhooks", S.flood, 2, "^Webhook%.List$" },
+  { "a Flood Gen4, with one of its two webhooks set", S.flood, 2, "^Webhook%.Create$", 1 },
+  { "a Gen1 Flood, asked its actions", S.gen1Flood, 3, "^/settings/actions$" },
+  { "a Gen1 Flood, with one of its three actions set", S.gen1Flood, 3, "^/settings/actions%?", 1 },
+}) do
+  T.section("after Refresh Device, a wake that ends before the Shelly is set up again: " .. case[1])
+  local a = case[2](IP, MAC)
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  net.run(60)
+  for _, wait in ipairs({ 60, 450 }) do
+    clear(a)
+    ExecuteCommand("Refresh_Device", {})
+    net.run(30)
+    a.sleepsAt, a.sleepsAfter = case[4], case[5]
+    net.wake(a, 3)
+    T.truthy("cut short", calls(a) < case[3])
+    net.run(wait)
+    net.wake(a, 3)
+    T.eq("a wake " .. wait .. " s later is caught", calls(a), case[3])
+    net.run(60)
+    T.eq("and then it is asked no more", asks(net), false)
+  end
+
+  clear(a)
+  ExecuteCommand("Refresh_Device", {})
+  net.run(30)
+  a.sleepsAt, a.sleepsAfter = case[4], case[5]
+  net.wake(a, 3)
+  net.run(460)
+  T.eq("one that doesn't wake again is still asked", asks(net), true)
+  net.run(60)
+  T.eq("until 10 minutes after Refresh Device", asks(net), false)
+  net.stop()
+end
+
 for _, case in ipairs({ { "an H&T Gen3", S.ht }, { "a Gen1 Flood", S.gen1Flood } }) do
   T.section("the controller at a new address, then Refresh Device well before the Shelly wakes: " .. case[1])
   local a = case[2](IP, MAC, 20)
