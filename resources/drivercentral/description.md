@@ -10,13 +10,14 @@ radiator valves into Control4 as native Control4 devices. The driver connects to
 each Shelly directly on the local network, with no cloud service, no Shelly
 account and no extra hub, and works with every generation from the original Gen1
 devices to the newest Gen4. Changes made at the wall switch, in the Shelly app
-or by the device itself show up in Control4 right away.
+or by the device itself show up in Control4 too, and on Gen2 and later Shellys
+they show up right away.
 
 Run Find and Add Shellys once and the driver adds a Shelly driver for every
-Shelly on the network, each named from the device. Each one then sets up the
-rest. It adds and binds a Control4 light for each dimmer or color channel, a
-shade for each cover, a thermostat for each radiator valve, and a driver for
-each Shelly BLU Bluetooth device added to it.
+Shelly it finds on the network, each named from the device. Each one then sets
+up the rest. It adds and binds a Control4 light for each dimmer, color or
+tunable white channel, a shade for each cover, a thermostat for each radiator
+valve, and a driver for each Shelly BLU Bluetooth device added to it.
 
 ## Features
 
@@ -32,8 +33,8 @@ each Shelly BLU Bluetooth device added to it.
   events for each output
 - Temperature, humidity, flood, door and window, motion, presence, smoke and gas
   sensors as connections, variables and events
-- Shelly BLU buttons and sensors heard through any Shelly in range, with one
-  driver per device however many Shellys hear it
+- Shelly BLU buttons and sensors heard through every Shelly in range that can
+  host them, with one driver per device however many hear it
 - Find and Add Shellys, firmware updates from Composer, and automatic driver
   updates for the whole suite
 
@@ -69,9 +70,9 @@ A Control4 shade for one cover of a Shelly, with a second Shelly Shade for its
 slats.
 
 - Open, close, stop and set a level
-- Slat tilt as a louver of its own
+- Slat tilt as its own shade
 - Power and energy variables on a Shelly that meters its covers
-- Calibration from Composer
+- Calibration from Composer or Control4 programming
 - Reverse Direction for a motor wired the other way
 
 ### Shelly Thermostat
@@ -84,12 +85,14 @@ Gateway Gen3 and the Gen1 Shelly TRV.
 - The heat setpoint, in Celsius or Fahrenheit as Navigator shows it
 - Valve position and battery as variables
 - Start and stop a boost from Control4 programming
+- Calibration from Composer or Control4 programming
 
 ### Shelly BLU
 
 One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
 
-- Single, double, triple and long presses as events and button links
+- Single, double, triple and long presses as events, and a button link for each
+  button
 - Motion and door or window sensors as contact sensors
 - Temperature, humidity, illuminance and battery readings
 - One driver per device, however many Shellys hear it, with each Shelly's signal
@@ -104,18 +107,19 @@ One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
 
 ## Compatibility
 
-The driver supports the current Shelly range and the Gen1 models below.
+The driver supports the Shellys below.
 
-| Shellys                                                                                 | Supported |
-| --------------------------------------------------------------------------------------- | --------- |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors          | ✅        |
-| Gen2 and later battery sensors, and the Plus Smoke                                      | ✅        |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                           | ✅        |
-| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air    | ✅        |
-| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                     | ✅        |
-| Gen1 EM and 3EM                                                                         | ✅        |
-| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke, Button1, Motion, Sense, Gas and TRV | ✅        |
-| Shelly BLU devices, through a Shelly that can host them                                 | ✅        |
-| BLU TRV, through a BLU Gateway Gen3                                                     | ✅        |
-| The Gen1 Sense's IR blaster                                                             | ❌        |
-| The Wall Display's thermostat                                                           | ❌        |
+| Shellys                                                                                           | Supported |
+| ------------------------------------------------------------------------------------------------- | --------- |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors                    | ✅        |
+| Gen2 and later battery sensors, and the Plus Smoke                                                | ✅        |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                                     | ✅        |
+| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air              | ✅        |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                               | ✅        |
+| Gen1 EM and 3EM                                                                                   | ✅        |
+| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke, Button1, Motion, Motion 2, Sense, Gas and TRV | ✅        |
+| Shelly BLU buttons, and BLU door and window, motion, temperature and humidity sensors             | ✅        |
+| BLU TRV, through a BLU Gateway Gen3                                                               | ✅        |
+| Cameras and circuit breakers                                                                      | ❌        |
+| The Gen1 Sense's IR blaster                                                                       | ❌        |
+| The Wall Display's thermostat                                                                     | ❌        |

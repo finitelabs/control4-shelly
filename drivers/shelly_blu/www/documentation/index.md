@@ -65,8 +65,8 @@ the device, and gives the device its own events, variables and connections.
 
 # <span style="color:#4594D1">Features</span>
 
-- Button presses, including double, triple and long presses, as events and
-  button links
+- Button presses, including double, triple and long presses, as events
+- A button link for each button, for a light or another load
 - Motion and door or window sensors as contact sensors
 - Temperature, humidity, illuminance and battery readings
 - One driver per device, however many Shellys hear it, with each Shelly's signal
@@ -78,22 +78,20 @@ the device, and gives the device its own events, variables and connections.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-Works with BLU buttons and sensors on a Shelly that can host them.
+Works with the BLU buttons and sensors below, on a Shelly that can host them.
 
 <div style="font-size: small">
 
-| BLU devices                      | Supported | Notes                                                       |
-| -------------------------------- | --------- | ----------------------------------------------------------- |
-| Buttons                          | ✅        |                                                             |
-| Door and window sensors          | ✅        |                                                             |
-| Motion sensors                   | ✅        |                                                             |
-| Temperature and humidity sensors | ✅        |                                                             |
-| BLU TRV                          | ❌        | On a BLU Gateway Gen3 it is a **Shelly Thermostat** instead |
+| BLU devices                      | Supported | Notes                                                                     |
+| -------------------------------- | --------- | ------------------------------------------------------------------------- |
+| Buttons                          | ✅        |                                                                           |
+| Door and window sensors          | ✅        |                                                                           |
+| Motion sensors                   | ✅        |                                                                           |
+| Temperature and humidity sensors | ✅        |                                                                           |
+| Sensors of other kinds           | ❌        | Only the readings under [Variables](#variables) show, such as the battery |
+| BLU TRV                          | ❌        | On a BLU Gateway Gen3 it is a **Shelly Thermostat** instead               |
 
 </div>
-
-A BLU device's firmware is updated with the Shelly app, over Bluetooth. The
-driver can't update it.
 
 # <span style="color:#4594D1">Installer Setup</span>
 
@@ -111,6 +109,9 @@ driver can't update it.
 1. For a device in range of more than one Shelly, pick `Add to Shellys in Range`
    in [Device Specific Actions](#device-specific-actions) to add it to all of
    them at once.
+
+A BLU device's firmware is updated with the Shelly app, over Bluetooth. The
+driver can't update it.
 
 ## Driver Properties
 
@@ -230,17 +231,13 @@ security on is not the key.
 The driver gives the key to every Shelly that hosts the device, and to any that
 hosts it later and can't read it. A Shelly that is paired with the device can
 read it with no key typed here. Until a Shelly can read the device, the battery
-and readings keep their last values and no press arrives. A Shelly that takes
-the key says whether it fits at the device's next report, which
-[Driver Status](#driver-status-read-only) shows. The exception is a key typed
-over a wrong one: the Shelly says so when it fits, and nothing when it doesn't.
-Emptying the property makes every Shelly forget the key.
+and readings keep their last values and no press arrives. After a key is typed,
+[Driver Status](#driver-status-read-only) says whether it fits and what to do
+next. Emptying the property makes every Shelly forget the key.
 
 Composer hides the key, and the logs leave it out. The one exception is the
 **Shelly** driver's `6 - Ultra` log level with Log Mode on `Print` or
 `Print and Log`, which prints everything sent to the Shelly, this key included.
-A value that isn't 32 hex characters changes nothing: the key held before stays,
-and [Driver Status](#driver-status-read-only) says why.
 
 #### Device Specific Actions
 
@@ -248,7 +245,9 @@ Runs an action on the device, then goes back to `(Select)`.
 
 - `Add to Shellys in Range`: has every Shelly in the project look for the device
   for 30 seconds and add it when it hears it. Press a button on the device, or
-  open and close it, while they look; the Lua tab says what each Shelly did. A
+  open and close it, while they look. [Heard By](#heard-by-read-only) then lists
+  each Shelly that has it. If one in range that can host BLU devices is missing,
+  check Driver Status on its **Shelly** driver, then run the action again. A
   device whose security is on isn't found, so run it before turning security on.
 
 #### Heard By (read-only)
@@ -257,11 +256,9 @@ Lists every Shelly that hosts the device, by its driver's name, with the signal
 each last heard. The strongest signal is first. Each of them reports the device,
 whichever Shelly this driver is bound to.
 
-The battery and readings are the latest that any of them heard, going by the
-Shellys' own clocks, so each Shelly needs to reach its time server. A clock that
-is wrong is allowed for once its Shelly reports a change. From a Shelly whose
-clock isn't set, only a change counts, so an old reading can show until it next
-changes.
+The battery and readings are the latest that any of them heard. Each Shelly has
+to reach its time server for that: with one whose clock isn't set, an old
+reading can show until it next changes.
 
 #### Signal (read-only)
 
@@ -282,7 +279,8 @@ A `BUTTON_LINK` connection for each button the device reports, numbered from 1
 when it has more than one. Bind it to a light's or another load's button link,
 so the BLU button works it as a keypad button would. A short press sends a tap
 on the link. A long press sends a press and a release together, because a BLU
-button reports a press only after it ends.
+button reports a press only after it ends, so it can't dim a light. Every other
+kind of press only fires its [event](#events).
 
 ### Motion / Window (provider, dynamic)
 

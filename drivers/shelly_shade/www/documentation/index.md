@@ -75,6 +75,8 @@ other Control4 blind.
 
 # <span style="color:#4594D1">Compatibility</span>
 
+Works with the covers of these Shellys.
+
 | Shellys                               | Supported |
 | ------------------------------------- | --------- |
 | Gen2, Gen3 and Gen4 covers            | ✅        |

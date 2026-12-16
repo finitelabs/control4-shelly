@@ -22,10 +22,10 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 light for one light of a Shelly: a dimmer channel, a color channel, a
-color channel with white, or a tunable white channel. It works alongside the
-**Shelly** driver, which connects to the device, and shows the light in
-Navigator, keypads and programming like any other Control4 light.
+A Control4 light for one light of a Shelly: a dimmer, a tunable white light, or
+a color light with or without white. It works alongside the **Shelly** driver,
+which connects to the device, and shows the light in Navigator, keypads and
+programming like any other Control4 light.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -76,6 +76,8 @@ Navigator, keypads and programming like any other Control4 light.
 - Calibration from Composer or programming, on a dimmer that learns its load
 
 # <span style="color:#4594D1">Compatibility</span>
+
+Works with the dimmers and lights of these Shellys.
 
 <div style="font-size: small">
 

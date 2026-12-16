@@ -96,7 +96,8 @@ One Shelly device on the local network, Gen1 to Gen4. Add one per Shelly.
 
 - Relays, inputs and buttons as Control4 connections, with events and variables
 - Power, energy and three-phase metering
-- Temperature, humidity, flood, door/window, motion, gas and presence readings
+- Temperature, humidity, flood, door/window, motion, presence, smoke and gas
+  readings
 - Battery Shellys that sleep between reports
 - Firmware checks and updates, device modes and restarts from Composer
 - Adds and binds a Shelly Light, Shelly Shade, Shelly Thermostat or Shelly BLU
@@ -133,7 +134,7 @@ One radiator valve: a BLU TRV on a BLU Gateway Gen3, or a Gen1 Shelly TRV.
 
 - Room temperature and heat setpoint, in Celsius or Fahrenheit
 - Valve position and battery as variables
-- Boost from programming
+- Boost from programming, and calibration from Composer or programming
 
 ## Shelly BLU
 
@@ -149,26 +150,27 @@ Each companion driver has its own documentation in Composer Pro.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-This driver works with any Gen2, Gen3 or Gen4 Shelly, and with the Gen1 Shellys
+This driver works with the Gen2, Gen3 and Gen4 Shellys and the Gen1 Shellys
 listed below.
 
 <div style="font-size: small">
 
-| Shellys                                                                              | Supported | Notes                                                  |
-| ------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------ |
-| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors       | ✅        |                                                        |
-| Gen2 and later battery sensors                                                       | ✅        | See [Battery Shellys](#battery-shellys)                |
-| Virtual components on Gen2 Pro, Gen3 and Gen4                                        | ✅        | See [Virtual Components](#virtual-components)          |
-| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air | ✅        | The Shelly 2 has one meter, shown on Output 1          |
-| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                  | ✅        |                                                        |
-| Gen1 EM and 3EM                                                                      | ✅        | Toggle Output works from the state the driver last saw |
-| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke and Button1                       | ✅        | See [Battery Shellys](#battery-shellys)                |
-| Gen1 Motion, Sense and Gas                                                           | ✅        |                                                        |
-| Gen1 TRV                                                                             | ✅        |                                                        |
-| BLU devices, through a Shelly that can host them                                     | ✅        | See [Adding a BLU Device](#adding-a-blu-device)        |
-| BLU TRV, through a BLU Gateway Gen3                                                  | ✅        |                                                        |
-| The Gen1 Sense's IR blaster                                                          | ❌        |                                                        |
-| The Wall Display's thermostat                                                        | ❌        |                                                        |
+| Shellys                                                                              | Supported | Notes                                                                                |
+| ------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------------------------------------ |
+| Gen2, Gen3 and Gen4 relays, plugs, dimmers, lights, covers, meters and sensors       | ✅        |                                                                                      |
+| Gen2 and later battery sensors                                                       | ✅        | See [Battery Shellys](#battery-shellys)                                              |
+| Virtual components on Gen2 Pro, Gen3 and Gen4                                        | ✅        | See [Virtual Components](#virtual-components)                                        |
+| Gen1 Shelly 1, 1PM, 1L, 2, 2.5, 4Pro, Plug, Plug E, Plug S, Plug US, i3, Uni and Air | ✅        | The Shelly 2 has one meter, shown on Output 1                                        |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage                  | ✅        |                                                                                      |
+| Gen1 EM and 3EM                                                                      | ✅        | Toggle Output works from the state the driver last set or saw                        |
+| Gen1 H&T, Flood, Door/Window, Door/Window 2, Smoke and Button1                       | ✅        | See [Battery Shellys](#battery-shellys)                                              |
+| Gen1 Motion, Motion 2, Sense and Gas                                                 | ✅        |                                                                                      |
+| Gen1 TRV                                                                             | ✅        |                                                                                      |
+| BLU buttons, and BLU door/window, motion, temperature and humidity sensors           | ✅        | Through a Shelly that can host them; see [Adding a BLU Device](#adding-a-blu-device) |
+| BLU TRV, through a BLU Gateway Gen3                                                  | ✅        |                                                                                      |
+| Cameras and circuit breakers                                                         | ❌        |                                                                                      |
+| The Gen1 Sense's IR blaster                                                          | ❌        |                                                                                      |
+| The Wall Display's thermostat                                                        | ❌        |                                                                                      |
 
 </div>
 
@@ -267,10 +269,10 @@ is later unbound or deleted, run
 ### Battery Shellys
 
 A battery Shelly sleeps between reports. To add one, pick it in
-[Device](#device) or type its [IP Address](#ip-address), then wake it. Most wake
-when their button is pressed, which on some models is inside the case; one
-without a button wakes when its sensor is triggered. The driver connects as soon
-as the Shelly is awake.
+[Device](#device) or type its [IP Address](#ip-address), then wake it within 10
+minutes. Most wake when their button is pressed, which on some models is inside
+the case; one without a button wakes when its sensor is triggered. The driver
+connects as soon as the Shelly is awake.
 
 A Shelly that stays awake on USB power counts as a battery Shelly from when it
 is unplugged.
@@ -292,9 +294,10 @@ the Shelly and run [Refresh Device](#refresh-device) while it is awake.
 Add a Gen1 Shelly as any other. If its login name isn't `admin`, enter it in
 [Username](#username).
 
-By default a Gen1 Shelly announces its changes to the whole local network. To
-have it send them only to this controller, pick
-`Gen1: Use This Controller for Updates` in
+By default a Gen1 Shelly announces its changes to the whole local network, and
+some of them, such as a new brightness set in the Shelly app, can take up to 30
+seconds to show in Control4. To have it send every change to this controller as
+it happens, pick `Gen1: Use This Controller for Updates` in
 [Device Specific Actions](#device-specific-actions), then `Restart Device`.
 Other systems reading the Shelly then stop getting its changes, and
 [CoIoT Peer](#coiot-peer-read-only) shows where it sends. A battery Gen1 Shelly
@@ -320,7 +323,8 @@ Gen4 Shelly with [Zigbee](#zigbee-read-only) on can't.
    and lists what it found, and `-- Abort Scan` ends it without listing anything
    new.
 1. Pick the device, marked `[ ]`, once the scan is done. Its readings show as
-   the device sends them.
+   the device sends them; the **Shelly BLU** driver's documentation lists those
+   it can show.
 
 A scan doesn't find a device whose security is on, which encrypts its reports.
 Turn its security off in the Shelly app, add the device, then turn security back
@@ -386,28 +390,31 @@ of them.
 
 ##### Driver Status (read-only)
 
-Displays the current status of the driver.
+Displays the current status of the driver. `Connected` and `Sleeping` can be
+followed by one or more notes, as in
+`Connected: restart needed ('Restart Device' to apply)`, with a semicolon
+between two. The table gives each note a row of its own.
 
 <div style="font-size: small">
 
-| Status                                                            | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Initializing`                                                    | The driver is starting.                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `Connecting`                                                      | The driver is opening the connection.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `Connected`                                                       | The driver has a live connection.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep. To read it now, wake it.                                                                                                                                                                                                                                                                                                                                                                       |
-| `Connected: restart needed ('Restart Device' to apply)`           | The Shelly has changed settings it applies only after a restart. Pick `Restart Device` in [Device Specific Actions](#device-specific-actions). On a battery Shelly it reads `restart the Shelly to apply`: take its battery out and put it back.                                                                                                                                                                                               |
-| `Sleeping: flood settings wait for the next wake`                 | A change to [Flood Alarm Mode](#flood-alarm-mode) or [Flood Hold Time](#flood-hold-time--0---60-default-0-) waits for a [battery Shelly](#battery-shellys), which takes it the next time it wakes.                                                                                                                                                                                                                                             |
-| `Sleeping: no room on the Shelly for a webhook`                   | A [battery Shelly](#battery-shellys) holds as many webhooks as it can, so the driver couldn't set all of its own. Some of the Shelly's changes, a temperature change or an alarm, say, then don't reach the driver as they happen; the driver's log names each webhook left out. Remove a webhook the Shelly no longer needs (an action, in the Shelly app), then wake the Shelly and run [Refresh Device](#refresh-device) while it is awake. |
-| `Not configured: pick a Shelly in Device or enter its IP Address` | [IP Address](#ip-address) is blank. Pick the Shelly in [Device](#device) or type its [IP Address](#ip-address).                                                                                                                                                                                                                                                                                                                                |
-| `Password Required`                                               | The device has a password and [Password](#password) is blank. Enter the Shelly's password there.                                                                                                                                                                                                                                                                                                                                               |
-| `Password Incorrect`                                              | The device refused [Password](#password). Enter the right one; the driver waits for a new one before it tries again.                                                                                                                                                                                                                                                                                                                           |
-| `Username or Password Incorrect`                                  | A Gen1 device refused [Username](#username) or [Password](#password). Enter the right ones; the driver waits for a new one before it tries again.                                                                                                                                                                                                                                                                                              |
-| `Too many failed logins, retrying in 60 seconds`                  | The device refuses logins for a while after several wrong ones. Check [Password](#password); the driver tries again once the Shelly takes logins.                                                                                                                                                                                                                                                                                              |
-| `Offline, retrying in N seconds`                                  | The device didn't answer. Check that it has power and is on the controller's local network. The driver keeps trying, and finds the Shelly at a new address.                                                                                                                                                                                                                                                                                    |
-| `A different Shelly (02:00:00:00:C0:DE) answers at this address`  | Another Shelly took the address. The driver looks for its own, and tries the address again every 5 minutes. Give each Shelly a DHCP reservation in the router.                                                                                                                                                                                                                                                                                 |
-| `This Gen1 Shelly (SHSPOT-1) isn't supported`                     | The Shelly at [IP Address](#ip-address) is a Gen1 model the driver doesn't connect to; see [Compatibility](#compatibility).                                                                                                                                                                                                                                                                                                                    |
-| `No free port for the webhooks (tried N-M)`                       | A battery Shelly's driver couldn't open [Webhook Port](#webhook-port). It keeps trying, as a port may stay taken for a moment after a driver update. If the status stays, set Webhook Port to a port nothing else on the controller uses, then wake the Shelly.                                                                                                                                                                                |
+| Status                                                            | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Initializing`                                                    | The driver is starting.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `Connecting`                                                      | The driver is opening the connection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `Connected`                                                       | The driver has a live connection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `Sleeping`                                                        | A [battery Shelly](#battery-shellys) is asleep. To read it now, wake it.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `restart needed ('Restart Device' to apply)`                      | The Shelly has changed settings it applies only after a restart. Pick `Restart Device` in [Device Specific Actions](#device-specific-actions). On a battery Shelly it reads `restart needed (restart the Shelly to apply)`: take its battery out and put it back.                                                                                                                                                                                                                                              |
+| `flood settings wait for the next wake`                           | A change to [Flood Alarm Mode](#flood-alarm-mode) or [Flood Hold Time](#flood-hold-time--0---60-default-0-) waits for a [battery Shelly](#battery-shellys), which takes it the next time it wakes.                                                                                                                                                                                                                                                                                                             |
+| `no room on the Shelly for a webhook`                             | A [battery Shelly](#battery-shellys) holds as many webhooks as it can, so the driver couldn't set all of its own. Some of the Shelly's changes, a temperature change or an alarm, say, then don't reach the driver as they happen; with [Log Mode](#log-mode--off--print--log--print-and-log-) on, the driver's log names each webhook left out. Remove a webhook the Shelly no longer needs (an action, in the Shelly app), then wake the Shelly and run [Refresh Device](#refresh-device) while it is awake. |
+| `Not configured: pick a Shelly in Device or enter its IP Address` | [IP Address](#ip-address) is blank. Pick the Shelly in [Device](#device) or type its [IP Address](#ip-address).                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Password Required`                                               | The device has a password and [Password](#password) is blank. Enter the Shelly's password there.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `Password Incorrect`                                              | The device refused [Password](#password). Enter the right one; the driver waits for a new one before it tries again.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `Username or Password Incorrect`                                  | A Gen1 device refused [Username](#username) or [Password](#password). Enter the right ones; the driver waits for a new one before it tries again.                                                                                                                                                                                                                                                                                                                                                              |
+| `Too many failed logins, retrying in 60 seconds`                  | The device refuses logins for a while after several wrong ones. Check [Password](#password); the driver tries again once the Shelly takes logins.                                                                                                                                                                                                                                                                                                                                                              |
+| `Offline, retrying in N seconds`                                  | The device didn't answer. Check that it has power and is on the controller's local network. The driver keeps trying, and finds the Shelly at a new address.                                                                                                                                                                                                                                                                                                                                                    |
+| `A different Shelly (02:00:00:00:C0:DE) answers at this address`  | Another Shelly took the address. The driver looks for its own, and tries the address again every 5 minutes. Give each Shelly a DHCP reservation in the router.                                                                                                                                                                                                                                                                                                                                                 |
+| `This Gen1 Shelly (SHSPOT-1) isn't supported`                     | The Shelly at [IP Address](#ip-address) is a Gen1 model the driver doesn't connect to; see [Compatibility](#compatibility).                                                                                                                                                                                                                                                                                                                                                                                    |
+| `No free port for the webhooks (tried N-M)`                       | A battery Shelly's driver couldn't open [Webhook Port](#webhook-port). It keeps trying, as a port may stay taken for a moment after a driver update. If the status stays, set Webhook Port to a port nothing else on the controller uses, then wake the Shelly.                                                                                                                                                                                                                                                |
 
 </div>
 
@@ -475,7 +482,10 @@ To use the driver for another Shelly, pick that one in [Device](#device) or type
 its address. The driver then ignores what the last one still sends to the
 controller. [Model](#model-read-only) and [Firmware](#firmware-read-only) are
 blank until the new one answers, and so is [MAC Address](#mac-address-read-only)
-when its address was typed.
+when its address was typed. Once it answers, a connection both Shellys have,
+such as Output 1, keeps its bindings and programming and shows the new one's
+state. One that only the last Shelly had is removed. [Password](#password) stays
+as it was, so type the new one's if it has another.
 
 After typing a [battery Shelly](#battery-shellys)'s address, wake the Shelly
 before changing a setting kept on it, such as
@@ -595,8 +605,8 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 
 > [!WARNING]
 > A mode change deletes the Shelly's webhooks and schedules, including any made
-> in the Shelly app. Connections the new mode doesn't have are removed with
-> their bindings.
+> in the Shelly app. Connections the new mode doesn't have are removed, and come
+> back with their bindings if the mode is changed back.
 
 ##### Flood Alarm Mode
 
@@ -666,8 +676,9 @@ output is in use, and below which it is idle, for its
 
 Adds a driver for each supported Shelly on the network that isn't in the project
 yet; see [Adding Other Shellys](#adding-other-shellys). Each new driver takes
-the name set in the Shelly app. A Shelly with no name there is named for its
-model and the end of its MAC address, as `Shelly 2PM Gen4 1A2B3C`.
+the name set in the Shelly app. A Gen1 Shelly, and any other with no name there,
+is named for its model and the end of its MAC address, as
+`Shelly 2PM Gen4 1A2B3C`.
 
 #### Refresh Device
 
@@ -701,7 +712,8 @@ the current version.
 
 A Shelly has the connections below for the outputs, inputs, lights, covers and
 sensors it has. A connection uses the name set in the Shelly app, or its number
-from 1. Renaming it in the Shelly app renames the connection and keeps its
+from 1. Inputs and outputs added to the Shelly, as with an add-on, are numbered
+from 101. A new name in the Shelly app renames the connection and keeps its
 bindings. Count and Analog inputs get no connection; their readings are
 [Variables](#variables).
 
@@ -719,7 +731,9 @@ Closed while the input is on; bind it to anything that takes a contact sensor.
 
 A `BUTTON_LINK` connection for each input set to Button in the Shelly app. Bind
 it to a light's or another load's button link, so pressing or holding the input
-works like pressing or holding a keypad button bound there.
+works like pressing or holding a keypad button bound there. On a Gen1 Shelly,
+holding the input doesn't dim the light it is bound to, as the Shelly reports a
+hold only once it is over.
 
 > [!TIP]
 > On a Gen2 or later dimmer, if an input's button link controls the dimmer's own
@@ -785,7 +799,7 @@ anything that takes a contact sensor.
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connected                                         | Fires each time the driver connects to the Shelly, at start, after a reconnect, after a Gen1 Shelly restarts, and each time a battery Shelly wakes.                                                                                                                                                                                                                              |
 | Disconnected                                      | Fires when the driver loses its connection to the Shelly. A battery Shelly going to sleep doesn't fire it.                                                                                                                                                                                                                                                                       |
-| Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts doesn't fire it.                                                                                                                                                                                                |
+| Firmware Update Available                         | Fires when the Shelly first offers a new firmware version on [Firmware Channel](#firmware-channel--stable--beta-). An offer already there when the driver starts, or is pointed at another Shelly, doesn't fire it.                                                                                                                                                              |
 | Output `{N}` On / Off                             | Fires when the Shelly reports that the output turned on or off, from any source. A refused command fires neither.                                                                                                                                                                                                                                                                |
 | Input `{N}` Pressed / Released                    | Fires when a Button input goes down, and when it comes up. Released also fires when the driver loses its connection to the Shelly while the input is down.                                                                                                                                                                                                                       |
 | Input `{N}` Double / Triple / Long Pressed        | Fires for two or three quick presses of a Button input, and once it has been held. On a Gen2 or later Shelly, a double press also fires Pressed and Released for each press. A Gen1 Shelly reports a press only once it is over: a double or triple press fires its own event alone, and a single press or a hold fires Pressed, Long Pressed for a hold, and Released together. |
@@ -809,11 +823,11 @@ anything that takes a contact sensor.
 
 </div>
 
-> **Note:** `{N}` is the output, input or zone number, from 1. An output, input
-> or sensor with a name set in the Shelly app uses that name in its events in
-> place of `Output {N}`, `Input {N}`, `Zone {N}` and the like. Variables always
-> use the number. Events keep their place in programming through a rename, and
-> through a device mode change and back.
+> **Note:** `{N}` is the output, input or zone [number](#connections). An
+> output, input or sensor with a name set in the Shelly app uses that name in
+> its events in place of `Output {N}`, `Input {N}`, `Zone {N}` and the like.
+> Variables always use the number. Events keep their place in programming
+> through a rename, and through a device mode change and back.
 
 ## Conditionals
 
@@ -861,7 +875,7 @@ longer has that sensor or meter. A light's power and energy are variables of its
 | --------------------------------- | ------ | -------------------------------------------------------------------------------------------------------- |
 | `Temperature C` / `Temperature F` | NUMBER | The temperature to 0.1°. A second sensor's are `Temperature 2 C` and `Temperature 2 F`.                  |
 | `Humidity`                        | NUMBER | Relative humidity to 0.1%. A second sensor's is `Humidity 2`.                                            |
-| `Illuminance`                     | NUMBER | The light level in lux.                                                                                  |
+| `Illuminance`                     | NUMBER | The light level in lux. A second sensor's is `Illuminance 2`.                                            |
 | `Illumination`                    | STRING | Dark, Twilight or Bright. A second sensor's is `Illumination 2`.                                         |
 | `Zone {N} Objects`                | NUMBER | The number of people in presence zone N.                                                                 |
 | `Flood Detected`                  | BOOL   | Whether a flood sensor detects water now. A second sensor's is `Flood 2 Detected`.                       |
@@ -914,10 +928,10 @@ connection and `Flood Detected` keep their last state, so only
 
 </div>
 
-> **Note:** `{N}` is the output, input, zone or channel number, from 1, and
-> `{P}` is phase A, B or C. A second three-phase meter's variables start
-> `Meter 2`. A virtual component's variable is under
-> [Virtual Components](#virtual-components).
+> **Note:** `{N}` is the output, input, zone or channel [number](#connections),
+> but `Analog {N}` always counts from 1, and `{P}` is phase A, B or C. A second
+> three-phase meter's variables start `Meter 2`. A virtual component's variable
+> is under [Virtual Components](#virtual-components).
 
 ## Virtual Components
 
@@ -937,11 +951,15 @@ is made. A battery Shelly's virtual components aren't shown.
 
 `{Name}` is the component's name as set in the Shelly app, or its type and ID
 when it has none, as in `Text 201`. Its variable is `Virtual ` plus that name,
-with each run of characters other than letters and numbers as one space, as in
-`Virtual Gate status` or `Virtual Text 201`. If the Shelly refuses a value, or
-doesn't confirm it within 5 seconds, the variable goes back to the component's
-current value. Renaming a component renames its variable, and its events keep
-their place in programming.
+with each run of characters other than numbers and the letters A to Z as one
+space, as in `Virtual Gate status` or `Virtual Text 201`. A second component of
+the same name has its ID on the end, as in `Virtual Pump 300`. If the Shelly
+refuses a value, or doesn't confirm it within 5 seconds, the variable goes back
+to the component's current value.
+
+Renaming a component keeps its events in programming, but replaces its variable
+with a new one. Programming that used the old variable, or
+[Press Virtual Button](#commands) with a renamed button, has to be set again.
 
 ## Commands
 
@@ -993,7 +1011,7 @@ controller's local network, wake a battery Shelly (see
 [Battery Shellys](#battery-shellys)), then search again.
 
 **A battery Shelly never connects**: Run [Refresh Device](#refresh-device), then
-wake it again.
+wake it within 10 minutes.
 
 **A battery Shelly stops reporting after the controller's address changed**:
 Wake the Shelly, then run [Refresh Device](#refresh-device) while it is awake.
