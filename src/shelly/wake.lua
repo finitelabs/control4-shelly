@@ -103,8 +103,8 @@ local function driverUrl(url)
   end
 end
 
---- Whether a URL was left on a device by a Shelly driver since removed: it calls this controller on the same path as
---- the driver's own, with another driver's key.
+--- Whether a URL on a device is another Shelly driver's: it calls this controller on the same path as the driver's own,
+--- with another key. It was left by one since removed unless another in the project is set up for the device.
 --- @param url any
 --- @param own string The driver's own URL for the same use.
 --- @return boolean
@@ -232,9 +232,10 @@ end
 --- @param wanted ShellyWakeHook[] Wake.wanted's result.
 --- @param owner string|number The driver's device id.
 --- @param key string The driver's key.
+--- @param shared? boolean Whether another driver in the project is set up for the device, so none count as left.
 --- @param limit? integer Webhooks the device keeps, BATTERY_HOOK_LIMIT when not given.
 --- @return ShellyWakePlan plan
-function Wake.plan(hooks, wanted, owner, key, limit)
+function Wake.plan(hooks, wanted, owner, key, shared, limit)
   limit = limit or BATTERY_HOOK_LIMIT
   local prefix = Wake.prefix(owner)
   local plan = { create = {}, update = {}, delete = {}, skipped = {} }
@@ -244,7 +245,7 @@ function Wake.plan(hooks, wanted, owner, key, limit)
     if owned(hook, prefix, key) then
       own[name] = own[name] or {}
       table.insert(own[name], hook)
-    elseif wanted[1] and leftover(hook, wanted[1].url) then
+    elseif not shared and wanted[1] and leftover(hook, wanted[1].url) then
       plan.delete[#plan.delete + 1] = hook.id
     else
       foreign = foreign + 1

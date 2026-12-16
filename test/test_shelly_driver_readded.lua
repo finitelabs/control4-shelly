@@ -1,5 +1,6 @@
 -- Tests for drivers/shelly/driver.lua added for a Shelly that a Shelly driver was removed from: that driver's webhooks
--- and action URLs, which stay on the Shelly, give way to the new one's, and no one else's do.
+-- and action URLs, which stay on the Shelly, give way to the new one's, and no one else's do, such as those of a
+-- driver still set up for it.
 --
 -- Run from the driver root:
 --   make test
@@ -98,6 +99,50 @@ do
     "c4-456-flood0-alarm_off",
   })
   T.eq("another controller's stays", a.hooks[1].urls[1], elsewhere)
+  net.stop()
+end
+
+T.section("a second driver given a Shelly that another one in the project is set up for")
+for _, case in ipairs({
+  { "a Gen4 Flood", S.flood("192.0.2.17", "02000000A007") },
+  { "a Gen1 Flood", S.gen1Flood("192.0.2.17", "02000000B011") },
+}) do
+  local name, a = case[1], case[2]
+  --- The ids of the drivers the Shelly calls on an alarm.
+  local function called()
+    local out = {}
+    for _, hook in ipairs(a.hooks or {}) do
+      if hook.event == "flood.alarm" then
+        out[#out + 1] = hook.urls[1]:match(":40(%d+)/")
+      end
+    end
+    for _, url in ipairs(a.actions and urls(a, "flood_detected_url") or {}) do
+      out[#out + 1] = url:match(":40(%d+)/")
+    end
+    return out
+  end
+  local first = S.start({ a }, { ip = "192.0.2.17", id = 123 })
+  first.wake(a, 5)
+  T.eq(name .. " calls the first", called(), { "123" })
+  local its = { ["MAC Address"] = Properties["MAC Address"], ["IP Address"] = Properties["IP Address"] }
+  first.stop()
+
+  local net = S.start({ a }, { ip = "192.0.2.17", id = 456 })
+  ShimSetDevices({ [123] = { deviceName = "Shelly", driverFileName = C4:GetDriverFileName(), roomId = 7 } })
+  local real = GetDeviceProperties
+  GetDeviceProperties = function(id)
+    return id == 123 and its or real(id)
+  end
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("and still does", called()[1], "123")
+  T.eq("beside the second, where it keeps more than one call", #called(), a.hooks and 2 or 1)
+  its["MAC Address"] = "02:00:00:00:C0:DE"
+  ExecuteCommand("Refresh_Device", {})
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("once the first is set up for another, only the second is called", called(), { "456" })
+  GetDeviceProperties = real
   net.stop()
 end
 

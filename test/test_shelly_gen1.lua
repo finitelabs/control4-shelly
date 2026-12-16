@@ -223,7 +223,7 @@ do
   T.section("a roller's position told from the level it goes to")
   do
     local function at(state, pos, target, more)
-      local roller = { state = state, positioning = true, current_pos = pos, target_pos = target }
+      local roller = { state = state, positioning = true, current_pos = pos, target_pos = target, given_pos = target }
       for k, v in pairs(more or {}) do
         roller[k] = v
       end
