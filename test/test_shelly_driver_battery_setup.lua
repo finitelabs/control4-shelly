@@ -244,6 +244,26 @@ for _, case in ipairs({
   net.stop()
 end
 
+for _, case in ipairs({ { "an H&T Gen3", S.ht }, { "a Gen1 Flood", S.gen1Flood } }) do
+  T.section("the controller at a new address, then Refresh Device well before the Shelly wakes: " .. case[1])
+  local a = case[2](IP, MAC, 20)
+  local net = S.start({ a }, { ip = IP })
+  net.wake(a, 5)
+  net.run(60)
+  net.restart("restart", function()
+    function C4:GetControllerNetworkAddress()
+      return "192.0.2.9"
+    end
+  end)
+  net.run(60)
+  ExecuteCommand("Refresh_Device", {})
+  net.run(300)
+  net.wake(a, 3)
+  local url = a.hooks and a.hooks[1].urls[1] or a.actions.flood_detected_url[1].urls[1]
+  T.contains("it calls the new one", url, "http://192.0.2.9:")
+  net.stop()
+end
+
 --- Another system's URL.
 local SIREN = "http://192.0.2.200:8123/flood"
 
