@@ -1188,6 +1188,8 @@ T.eq("every message goes through the traced send", wrapped, sends)
 T.section("a device in the place of one removed from the Shelly")
 -- The removed one's Shelly BLU stays in the project, bound to nothing.
 local companionSetup = require("lib.companions")
+-- It asks the controller over a socket, which the shim has only where LuaSocket is installed.
+function RefreshNavs() end
 local OLD, NEW = "7c:c6:b6:00:00:50", "7c:c6:b6:00:00:51"
 local function hosting(addr)
   return { ["bthomedevice:250"] = { id = 250, addr = addr, name = "Landing" } }
