@@ -1,5 +1,5 @@
--- Tests for drivers/shelly/driver.lua keeping a powered Gen1 Shelly heard: its action URLs set although a request was
--- lost, and the Shelly looked for once a device that isn't one answers at its address.
+-- Tests for drivers/shelly/driver.lua keeping a Gen1 Shelly heard: a powered one's action URLs set although a request
+-- was lost or they were switched off, and a Shelly looked for once a device that isn't one answers at its address.
 --
 -- Run from the driver root:
 --   make test
@@ -63,6 +63,24 @@ do
     tries[hour] = reads(a)
   end
   T.eq("is tried less and less often, down to once an hour", tries, { 4, 1, 1, 1 })
+  net.stop()
+end
+
+T.section("a powered Shelly's actions switched off")
+do
+  local a = S.shelly1(IP, MAC)
+  local net = S.start({ a }, { ip = IP })
+  net.run(125)
+  local on, off = a.actions.out_on_url[1], a.actions.out_off_url[1]
+  T.eq("the driver's URL is in both", { on.enabled, #on.urls, off.enabled, #off.urls }, { true, 1, true, 1 })
+  on.enabled, off.enabled = false, false
+  off.urls = { (off.urls[1]:gsub(":40345/", ":40344/")), "http://192.0.2.200:8123/light" }
+  local kept = TableDeepCopy(off.urls)
+  net.restart("update")
+  net.run(125)
+  T.eq("one with only the driver's URL in it is switched on again", on.enabled, true)
+  T.eq("with its one URL", #on.urls, 1)
+  T.eq("one with another system's too isn't touched", off, { index = 0, enabled = false, urls = kept })
   net.stop()
 end
 
