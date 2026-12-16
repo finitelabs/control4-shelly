@@ -24,15 +24,16 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 - Added the Shelly driver for Gen1, Gen2, Gen3 and Gen4 Shellys over the local
   network with no cloud service or hub, encrypted where a Shelly offers it, and
-  Find and Add Shellys to add a driver for every Shelly on the network
-- Added a Control4 connection for each relay, input and button, with events for
-  every press, variables and commands, and a Connected conditional for the
-  Shelly
+  Find and Add Shellys to add a driver for every Shelly it finds on the network
+- Added a Control4 connection for each relay, button and switch input, with
+  events for every press, variables and commands, and a Connected conditional
+  for the Shelly
 - Added power, energy and three-phase metering, with In Use and Idle events for
   each output
-- Added temperature, humidity, flood, door and window, motion, presence, smoke
-  and gas readings as variables and events, with Battery Low
-- Added support for battery Shellys, which the driver reads each time they wake
+- Added flood, door and window, motion, presence, smoke and gas sensors as
+  connections, variables and events, and temperature and humidity as connections
+  and variables, with Battery Low
+- Added support for battery Shellys, which sleep between reports
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
   with ramps, and calibration from Composer on a dimmer that learns its load
 - Added the Shelly Shade driver for covers and their slats, with calibration

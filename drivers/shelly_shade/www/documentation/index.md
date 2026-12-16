@@ -186,7 +186,9 @@ only while Cloud Monitoring is Enabled.
 Displays `Yes` once the cover has learned its travel, so it has a position, and
 `No` until then, with the reason if the device stopped the last calibration. A
 cover that is not calibrated opens, closes and stops, but shows only open,
-closed or part way and can't take a level. See `Calibrate` in
+closed or part way and can't take a level. On a Gen1 Shelly, one that is stopped
+part way at a wall switch or in the Shelly app shows open or closed, whichever
+it was moving to. See `Calibrate` in
 [Device Specific Actions](#device-specific-actions).
 
 #### Device Specific Actions

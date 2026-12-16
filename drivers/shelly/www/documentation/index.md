@@ -247,7 +247,7 @@ table says what to do.
 ### Adding Other Shellys
 
 Run [Find and Add Shellys](#find-and-add-shellys) on the first driver to add a
-driver for each other Shelly on the network, in the same room. Enter
+driver for each other Shelly it finds on the network, in the same room. Enter
 [Password](#password) on each new driver whose Shelly has one.
 
 ### Connected Device Setup
@@ -606,7 +606,9 @@ A mode the driver doesn't know yet shows under the Shelly's own name for it.
 > [!WARNING]
 > A mode change deletes the Shelly's webhooks and schedules, including any made
 > in the Shelly app. Connections the new mode doesn't have are removed, and come
-> back with their bindings if the mode is changed back.
+> back with their bindings if the mode is changed back. A companion driver the
+> new mode has no use for stays in the project, offline, until then. Delete it
+> if the mode won't be changed back.
 
 ##### Flood Alarm Mode
 
@@ -674,10 +676,10 @@ output is in use, and below which it is idle, for its
 
 #### Find and Add Shellys
 
-Adds a driver for each supported Shelly on the network that isn't in the project
-yet; see [Adding Other Shellys](#adding-other-shellys). Each new driver takes
-the name set in the Shelly app. A Gen1 Shelly, and any other with no name there,
-is named for its model and the end of its MAC address, as
+Adds a driver for each supported Shelly it finds on the network that isn't in
+the project yet; see [Adding Other Shellys](#adding-other-shellys). Each new
+driver takes the name set in the Shelly app. A Gen1 Shelly, and any other with
+no name there, is named for its model and the end of its MAC address, as
 `Shelly 2PM Gen4 1A2B3C`.
 
 #### Refresh Device
@@ -833,9 +835,9 @@ anything that takes a contact sensor.
 
 <div style="font-size: small">
 
-| Conditional              | Description                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------- |
-| Shelly connection status | Tests whether the driver is connected to its Shelly: Connected or Disconnected. |
+| Conditional              | Description                                                                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Shelly connection status | Tests whether the driver is connected to its Shelly: Connected or Disconnected. A battery Shelly tests as Disconnected while it sleeps. |
 
 </div>
 
@@ -1008,7 +1010,9 @@ in the Driver Status table says what to do.
 **A Shelly is missing from [Device](#device) or
 [Find and Add Shellys](#find-and-add-shellys)**: Check that it is on the
 controller's local network, wake a battery Shelly (see
-[Battery Shellys](#battery-shellys)), then search again.
+[Battery Shellys](#battery-shellys)), then search again. Some Gen1 Shellys don't
+answer a search: add a Shelly driver and type the address in
+[IP Address](#ip-address).
 
 **A battery Shelly never connects**: Run [Refresh Device](#refresh-device), then
 wake it within 10 minutes.
@@ -1022,7 +1026,9 @@ a battery Shelly by taking its battery out and putting it back.
 
 **[Firmware Update](#firmware-update-read-only) shows
 `Update failed: the Shelly couldn't download it`**: Pick `Update Firmware` in
-[Device Specific Actions](#device-specific-actions) again.
+[Device Specific Actions](#device-specific-actions) again. If it fails each
+time, the Shelly can't fetch that firmware itself, which happens on some older
+Gen1 firmware. The driver goes on working with the firmware the Shelly has.
 
 **A BLU device doesn't show after a scan**: Put the device in pairing mode just
 before the scan, and scan again. A device whose security is on doesn't show
