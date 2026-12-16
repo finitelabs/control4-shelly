@@ -190,13 +190,14 @@ by commas:
 
 <div style="font-size: small">
 
-| Status                                                    | Meaning                                                                                                                         |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `OK`                                                      | Nothing is wrong.                                                                                                               |
-| `not calibrated`, `not mounted`, `battery low` and others | What the valve reports is wrong. For `not calibrated`, pick `Calibrate` in [Device Specific Actions](#device-specific-actions). |
-| `Target waiting for the valve`                            | A Gen1 TRV has yet to take a new setpoint.                                                                                      |
-| `not heard`                                               | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.                                                            |
-| `gateway firmware too old`                                | The BLU Gateway Gen3's firmware doesn't give the valve's readings. Run `Update Firmware` on the **Shelly** driver.              |
+| Status                                     | Meaning                                                                                                                                            |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OK`                                       | Nothing is wrong.                                                                                                                                  |
+| `not mounted`                              | The valve's head isn't locked onto its back plate. Turn it clockwise until it clicks; the valve then calibrates by itself.                         |
+| `not calibrated`, `battery low` and others | What the valve reports is wrong. For `not calibrated` on a mounted valve, pick `Calibrate` in [Device Specific Actions](#device-specific-actions). |
+| `Target waiting for the valve`             | A Gen1 TRV has yet to take a new setpoint.                                                                                                         |
+| `not heard`                                | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.                                                                               |
+| `gateway firmware too old`                 | The BLU Gateway Gen3's firmware doesn't give the valve's readings. Run `Update Firmware` on the **Shelly** driver.                                 |
 
 </div>
 
@@ -205,9 +206,8 @@ by commas:
 Runs an action on the valve, then goes back to `(Select)`.
 
 - `Calibrate`: has the valve learn how far its pin travels, which it needs
-  before it can heat. Mount the valve on the radiator first, since it calibrates
-  against the radiator's valve; a valve that isn't mounted takes the command but
-  stays `not calibrated`. [Device Status](#device-status-read-only) shows
+  before it can heat. Mount the valve on the radiator first: `Calibrate` does
+  nothing until then. [Device Status](#device-status-read-only) shows
   `not calibrated` until the valve reports it has calibrated; if it still does
   afterwards, run it again. Programming runs the same with the
   [Calibrate](#commands) command.
@@ -255,8 +255,8 @@ thermostat, with the variables and commands below as well.
 | ---------------- | ------ | ------------------------------------------------------------------------------------------------ |
 | `Connected`      | BOOL   | True while the **Shelly** driver reaches the valve.                                              |
 | `Valve Position` | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown, such as on a valve not yet calibrated. |
-| `Battery Level`  | NUMBER | The valve's battery, 0 to 100.                                                                   |
-| `Boost Active`   | BOOL   | True while a boost runs. Gen1 TRV only.                                                          |
+| `Battery Level`  | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it.                           |
+| `Boost Active`   | BOOL   | True while a boost runs, on a Gen1 TRV; False once a BLU TRV is bound in its place.              |
 
 </div>
 
@@ -264,11 +264,11 @@ thermostat, with the variables and commands below as well.
 
 <div style="font-size: small">
 
-| Command       | Parameters                      | Description                                                                          |
-| ------------- | ------------------------------- | ------------------------------------------------------------------------------------ |
-| `Start Boost` | `Minutes`, 0 to 1000, default 0 | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0. |
-| `Stop Boost`  | None                            | Ends a boost.                                                                        |
-| `Calibrate`   | None                            | Calibrates the valve; see [Device Specific Actions](#device-specific-actions).       |
+| Command       | Parameters                      | Description                                                                                                  |
+| ------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Start Boost` | `Minutes`, 0 to 1000, default 0 | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0.                         |
+| `Stop Boost`  | None                            | Ends a boost. A BLU TRV's valve can take up to a minute to close after a boost ends, by itself or with this. |
+| `Calibrate`   | None                            | Calibrates the valve; see [Device Specific Actions](#device-specific-actions).                               |
 
 </div>
 

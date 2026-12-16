@@ -225,8 +225,9 @@ class Device:
         new = merge_status(old, patch)
         comp["status"] = new
         d = delta(old, new)
-        if d:
-            self.notify("NotifyStatus", {key: d})
+        told = self._trv_told(key, d) if key.startswith("blutrv:") else d
+        if told:
+            self.notify("NotifyStatus", {key: told})
         return d
 
     def emit_event(self, key, event, data=None):
@@ -486,7 +487,7 @@ class Device:
                 else (
                     "BluTrv"
                     if kind == "blutrv"
-                    else kind.upper() if kind in ("rgb", "cct", "ws") else kind.title()
+                    else kind.upper() if kind in ("rgb", "cct", "rgbcct", "ws") else kind.title()
                 )
             )
             names.update(f"{prefix}.{v}" for v in ("GetStatus", "GetConfig", "SetConfig"))
@@ -670,7 +671,9 @@ class Device:
             td = params["transition_duration"]
             if not isinstance(td, (int, float)) or td < 0:
                 raise RpcError(INVALID_ARGUMENT, "transition_duration must be 0 or more seconds")
-        if kind in ("rgb", "rgbw") and "rgb" in params:
+        if kind == "rgbcct" and "rgb" in params and "ct" in params:
+            raise RpcError(INVALID_ARGUMENT, "rgb or ct, not both")
+        if kind in ("rgb", "rgbw", "rgbcct") and "rgb" in params:
             rgb = params["rgb"]
             if not (isinstance(rgb, list) and len(rgb) == 3 and all(0 <= c <= 255 for c in rgb)):
                 raise RpcError(INVALID_ARGUMENT, "rgb must be [r, g, b], each 0 to 255")
@@ -680,11 +683,13 @@ class Device:
             if not isinstance(white, (int, float)) or not 0 <= white <= 255:
                 raise RpcError(INVALID_ARGUMENT, "white must be 0 to 255")
             extra["white"] = white
-        if kind == "cct" and "ct" in params:
+        if kind in ("cct", "rgbcct") and "ct" in params:
             lo, hi = cfg["ct_range"]
             if not lo <= params["ct"] <= hi:
                 raise RpcError(INVALID_ARGUMENT, f"ct must be {lo} to {hi}")
             extra["ct"] = params["ct"]
+        if kind == "rgbcct" and ("rgb" in params or "ct" in params):
+            extra["mode"] = "rgb" if "rgb" in params else "cct"
         on = params.get("on", st["output"])
         if not extra and "on" not in params:
             raise RpcError(INVALID_ARGUMENT, "Nothing to set")
@@ -972,6 +977,26 @@ class Device:
 
     # The targets TRV.SetTarget takes, in Celsius.
     TRV_TARGET = (4.0, 30.0)
+    # The idx of the TRV's own BTHome temperature sensors, by the reading each has.
+    TRV_SENSORS = {"target_C": 0, "current_C": 1}
+
+    def _trv_told(self, key, d):
+        """Tell a TRV's changed temperatures on its own BTHome sensors, and return what its NotifyStatus carries.
+        Seen on a BLU Gateway Gen3 (2.0.3) with a TRV on 1.5.2: a new target comes on its sensor and then in the
+        TRV's status; a new room temperature comes on its sensor alone, though BluTrv.GetStatus has it at once.
+        """
+        addr = self.components[key]["config"]["addr"]
+        sensors = {
+            (c["config"]["addr"], c["config"]["idx"]): k
+            for k, c in self.components.items()
+            if k.startswith("bthomesensor:") and c["config"]["obj_id"] == 69
+        }
+        for reading, idx in self.TRV_SENSORS.items():
+            sensor = sensors.get((addr, idx))
+            if sensor and reading in d:
+                heard = self._bthome_heard_now(sensor)
+                self.set_status(sensor, {"value": d[reading], "last_updated_ts": heard})
+        return {k: v for k, v in d.items() if k != "current_C"}
 
     def blutrv_call(self, params, source):
         """BluTrv.Call: an RPC to the TRV through the gateway. TRV.SetTarget, TRV.SetBoost, TRV.ClearBoost and
@@ -1091,6 +1116,8 @@ class Device:
         "RGBW.Toggle": lambda self, p, s: self._light_toggle("rgbw", p, s),
         "CCT.Set": lambda self, p, s: self._light_like("cct", p, s),
         "CCT.Toggle": lambda self, p, s: self._light_toggle("cct", p, s),
+        "RGBCCT.Set": lambda self, p, s: self._light_like("rgbcct", p, s),
+        "RGBCCT.Toggle": lambda self, p, s: self._light_toggle("rgbcct", p, s),
         "Cover.Open": cover_open,
         "Cover.Close": cover_close,
         "Cover.Stop": cover_stop,

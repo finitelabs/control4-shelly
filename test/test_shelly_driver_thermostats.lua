@@ -135,7 +135,8 @@ local config = {
   ble = {},
   bthome = {},
   ["bthomedevice:200"] = { id = 200, addr = ADDR },
-  ["bthomesensor:200"] = { id = 200, addr = ADDR, obj_id = 69, idx = 0 },
+  ["bthomesensor:201"] = { id = 201, addr = ADDR, obj_id = 69, idx = 0 },
+  ["bthomesensor:202"] = { id = 202, addr = ADDR, obj_id = 69, idx = 1 },
   ["blutrv:200"] = { id = 200, addr = ADDR, name = "Den Radiator", trv = "bthomedevice:200" },
   sys = {},
 }
@@ -145,7 +146,8 @@ s:reply({ id = "shellyblugwg3-02000000a00d", mac = "02000000A00D", gen = 3, app 
 s:reply(config)
 s:reply({
   ["bthomedevice:200"] = { id = 200, rssi = -41, battery = 100, packet_id = 64 },
-  ["bthomesensor:200"] = { id = 200, value = 24.7 },
+  ["bthomesensor:201"] = { id = 201, value = 21 },
+  ["bthomesensor:202"] = { id = 202, value = 24.7 },
   ["blutrv:200"] = trvStatus(),
 })
 
@@ -214,6 +216,24 @@ T.eq("a read reads the valve", s.sent[#s.sent].method, "BluTrv.GetStatus")
 s:reply(trvStatus({ target_C = 19 }))
 command, state, params = told(den)
 T.eq("and is answered with what it finds", params.change .. " " .. state.targetC, "answer 19")
+
+T.section("a new room temperature")
+-- As a BLU Gateway Gen3 tells it: on the valve's own sensor, and not in the valve's next reports.
+local function notified(json)
+  s.message(s, '{"src":"dev","method":"NotifyStatus","params":' .. json .. "}")
+end
+notified('{"bthomesensor:202":{"last_updated_ts":1797373927,"value":24.0}}')
+T.eq("has the valve read", s.sent[#s.sent].method .. " " .. s.sent[#s.sent].params.id, "BluTrv.GetStatus 200")
+s:reply(trvStatus({ target_C = 19, current_C = 24 }))
+command, state, params = told(den)
+T.eq("and told as a report", params.change .. " " .. state.currentC, "report 24")
+notified('{"bthomedevice:200":{"last_updated_ts":1797373927,"packet_id":218,"rssi":-43}}')
+notified('{"blutrv:200":{"last_updated_ts":1797373927,"packet_id":218,"rssi":-43}}')
+command, state = told(den)
+T.eq("which the valve's next report leaves as it is", state.currentC, 24)
+notified('{"blutrv:200":{"target_C":19.5}}')
+command, state = told(den)
+T.eq("a new target as well", state.currentC .. " " .. state.targetC, "24 19.5")
 
 T.section("a valve the gateway no longer has")
 configChanged(7)

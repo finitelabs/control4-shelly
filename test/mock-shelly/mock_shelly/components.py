@@ -106,6 +106,14 @@ def _cct(i):
     return config, status
 
 
+def _rgbcct(i):
+    """A color and a white in one component, the one it shows in mode. No such device was read."""
+    config, status = _cct(i)
+    status["rgb"] = [255, 255, 255]
+    status["mode"] = "cct"
+    return config, status
+
+
 def _input(i):
     config = {"id": i, "name": None, "type": "switch", "enable": True, "invert": False}
     return config, {"id": i, "state": False}
@@ -322,6 +330,7 @@ TYPES = {
     "rgb": _rgb,
     "rgbw": _rgbw,
     "cct": _cct,
+    "rgbcct": _rgbcct,
     "input": _input,
     "em": _em,
     "emdata": _emdata,
@@ -348,7 +357,7 @@ TYPES = {
     "blutrv": _blutrv,
 }
 
-METERED = ("switch", "cover", "light", "rgb", "rgbw", "cct")
+METERED = ("switch", "cover", "light", "rgb", "rgbw", "cct", "rgbcct")
 # Dynamic components: made by the user, ids from 200 (DynamicComponents).
 DYNAMIC = ("boolean", "number", "text", "enum", "button", "group")
 METER_KEYS = ("apower", "voltage", "current", "aenergy", "temperature")

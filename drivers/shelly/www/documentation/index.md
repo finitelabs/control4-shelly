@@ -122,6 +122,7 @@ One cover of a Shelly, or its slats.
 
 - Open, close, stop and set a level
 - Slat tilt as its own shade
+- Power and energy variables on a cover that meters
 - Calibration from Composer or programming
 
 ## Shelly Thermostat
@@ -581,7 +582,7 @@ sets up its [Connections](#connections) and companion drivers to match.
 | `RGBW Light`                | One color light with a white channel                                                          |
 | `Color Light`               | One color light with a white channel (Gen1)                                                   |
 | `White`                     | On a Gen1 light controller, four dimmed lights; on a Gen1 color bulb, one tunable white light |
-| `RGB + Tunable White`       | One color light and one tunable white light                                                   |
+| `RGB + Tunable White`       | One light with color and tunable white                                                        |
 | `Two Tunable White Lights`  | Two tunable white lights                                                                      |
 | `RGB + Two Dimmed Lights`   | One color light and two dimmed lights                                                         |
 
@@ -826,7 +827,9 @@ anything that takes a contact sensor.
 A Shelly has the variables below for the readings it gives. A variable changes
 only when its rounded value does. While a sensor or meter has no reading, its
 variable keeps the last one; a variable is removed only when the Shelly no
-longer has that sensor or meter.
+longer has that sensor or meter. A light's power and energy are variables of its
+[**Shelly Light**](#shelly-light), and a cover's of its
+[**Shelly Shade**](#shelly-shade).
 
 ### Outputs and Inputs
 

@@ -143,6 +143,13 @@ local MODES = {
 --- Models whose lights take no fade time, so are sent none.
 local NO_TRANSITION = { ["SHBLB-1"] = true, ["SHRGBWW-01"] = true, ["SHBVIN-1"] = true }
 
+--- Whether a Gen1 model's lights take a fade time; those of any other model do.
+--- @param model any The type /shelly gives, as SHBVIN-1.
+--- @return boolean
+function Gen1.fades(model)
+  return not NO_TRANSITION[model]
+end
+
 --- Models whose relay takes only on and off, not toggle.
 local ON_OFF_RELAYS = { SHEM = true, ["SHEM-3"] = true }
 
@@ -503,10 +510,65 @@ local function metered(status, shelly, i)
   return tonumber(meter.power), total and total / 60 or nil, true
 end
 
+--- The energy a roller's motor has used. One output runs it up and the other down, so a device with a meter on each
+--- counts a part of it on both.
+--- @param status table
+--- @return number|nil wh Nil while any of the meters can't be read, as the rest alone would be a drop.
+local function rollerEnergy(status)
+  local sum = nil
+  for _, meter in ipairs(list(status.meters)) do
+    local total = Select(meter, "is_valid") ~= false and tonumber(Select(meter, "total")) or nil
+    if not total then
+      return nil
+    end
+    -- Gen1 counts watt-minutes.
+    sum = (sum or 0) + total / 60
+  end
+  return sum
+end
+
+--- The driver's last command to a roller.
+--- @class ShellyRollerSent
+--- @field pos integer|nil The level it was sent to; nil for any other command.
+--- @field reads integer|nil The readings of /status sent by the time the device answered; nil until it has.
+
+--- A roller's reading with where it is told from where it goes. One sent to a level gives that level as current_pos
+--- from the start of the move until it stops, and one opened or closed goes on giving its last position. One that turns
+--- gives where it turned, unless it was sent to a level. An app that sends it the other way to a level can't be told
+--- from a wall switch that turned it there.
+--- @param roller table The roller's part of /status, or /roller/<id>.
+--- @param before table|nil The reading before, as this gave it; nil for the first of a connection.
+--- @param sent ShellyRollerSent|nil The driver's last command to it, while a reading may still show it.
+--- @return table roller The same, with target_pos while it goes to a level, current_pos where it was last known to be,
+---   and given_pos, the current_pos the roller gave.
+function Gen1.roller(roller, before, sent)
+  local pos, was = tonumber(Select(roller, "current_pos")), tonumber(Select(before, "current_pos"))
+  local state = Select(roller, "state")
+  if state ~= "open" and state ~= "close" or roller.positioning ~= true or roller.calibrating == true then
+    return roller
+  elseif not pos or not was then
+    return roller
+  end
+  local turned = before.state ~= state and (before.state == "open" or before.state == "close")
+  local target
+  if sent and sent.pos == pos then
+    target = pos
+  elseif turned then
+    return roller
+  elseif pos ~= (tonumber(before.given_pos) or was) then
+    target = pos
+  elseif not sent or sent.pos then
+    target = before.target_pos
+  end
+  return TableMerge(roller, { current_pos = was, target_pos = target, given_pos = pos })
+end
+
 --- A roller's state, as a Gen2 cover's: moving says which way, and stopped says where when it knows.
 --- @param roller table
+--- @param id integer|nil
+--- @param wh number|nil The energy its motor has used, which the roller's own part doesn't give.
 --- @return table cover
-function Gen1.cover(roller, id)
+function Gen1.cover(roller, id, wh)
   roller = list(roller)
   local positioning = roller.positioning == true
   local pos = tonumber(roller.current_pos)
@@ -529,9 +591,11 @@ function Gen1.cover(roller, id)
     state = state,
     pos_control = positioning,
     current_pos = positioning and pos or nil,
+    target_pos = positioning and tonumber(roller.target_pos) or nil,
     -- One that isn't calibrated says it stopped the same way at an end and part way.
     ends_unknown = not positioning or nil,
     apower = tonumber(roller.power),
+    aenergy = wh and { total = wh } or nil,
     last_direction = roller.last_direction,
   }
 end
@@ -812,8 +876,9 @@ function Gen1.pressEvents(n, kind)
   return out
 end
 
---- A Shelly TRV's valve, in the shape a BLU TRV's blutrv component has: its temperature, target, valve position
---- (absent while not calibrated), battery, boost minutes left, and not_calibrated among its errors while it isn't.
+--- A Shelly TRV's valve, in the shape a BLU TRV's blutrv component has: its temperature and target in Celsius, valve
+--- position (absent when negative), battery, boost minutes left, and not_calibrated among its errors while it isn't.
+--- target_unit is the scale the valve is set to, which it takes a target in.
 --- @param status table|nil /status
 --- @return table|nil trv Nil for a device with no thermostat.
 function Gen1.trv(status)
@@ -822,11 +887,12 @@ function Gen1.trv(status)
     return nil
   end
   local pos = tofinite(tonumber(thermostat.pos))
-  local valid = Select(thermostat, "tmp", "is_valid") ~= false
+  local tmp, target = list(thermostat.tmp), list(thermostat.target_t)
   return {
     id = 0,
-    current_C = valid and tofinite(tonumber(Select(thermostat, "tmp", "value"))) or nil,
-    target_C = tofinite(tonumber(Select(thermostat, "target_t", "value"))),
+    current_C = tmp.is_valid ~= false and Select(temperature(tmp.value, tmp.units), "tC") or nil,
+    target_C = Select(temperature(target.value, target.units), "tC"),
+    target_unit = target.units,
     pos = pos and pos >= 0 and pos or nil,
     battery = tofinite(tonumber(Select(status, "bat", "value"))),
     boost_minutes = tofinite(tonumber(thermostat.boost_minutes)),
@@ -844,7 +910,7 @@ function Gen1.status(status, settings, shelly)
   local out = {}
   if rollerMode(settings) then
     for i, roller in ipairs(list(status.rollers)) do
-      out["cover:" .. (i - 1)] = Gen1.cover(roller, i - 1)
+      out["cover:" .. (i - 1)] = Gen1.cover(roller, i - 1, rollerEnergy(status))
     end
   else
     for i, relay in ipairs(list(status.relays)) do
@@ -982,14 +1048,14 @@ end
 --- @param params table|nil
 --- @param shelly table|nil /shelly, which tells how the device's lights are set
 --- @param settings table|nil /settings, which tells the mode they are in
---- @param status table|nil The device's status by component key, which tells an EM's relay's state.
+--- @param status table|nil The device's status by component key, which tells an EM's relay's state and a TRV's scale.
 --- @return string|nil path The path with its query.
 function Gen1.request(method, params, shelly, settings, status)
   params = list(params)
   local lights = lightsOf(shelly, settings)
   local id = tointeger(params.id) or 0
   local model = Select(shelly, "type")
-  local fade = not NO_TRANSITION[model] and ms(params.transition_duration) or nil
+  local fade = Gen1.fades(model) and ms(params.transition_duration) or nil
   if method == "Switch.Set" then
     return Gen1.url(
       "/relay/" .. id,
@@ -1055,6 +1121,9 @@ function Gen1.request(method, params, shelly, settings, status)
     return Gen1.url("/settings/valve/" .. id, { { "go", "close" } })
   elseif method == "TRV.SetTarget" and tonumber(params.target_C) then
     local target = math.max(4, math.min(31, tonumber(params.target_C)))
+    if Select(status, "trv:" .. id, "target_unit") == "F" then
+      target = math.floor(temperature(target).tF * 10 + 0.5) / 10
+    end
     return Gen1.url("/settings/thermostats/" .. id, { { "target_t", target } })
   elseif method == "TRV.SetBoost" then
     local seconds = tonumber(params.duration)

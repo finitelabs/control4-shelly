@@ -2,6 +2,7 @@
 --- Each rig is one kind of Shelly radiator valve, as the Shelly driver relays it: a BLU TRV, which takes a target
 --- through its gateway and reports it a while after, and a Gen1 TRV, which reports it in its answer.
 
+local F = require("c4_fixtures")
 local Rig = require("thermostat_rig")
 local Protocol = require("shelly.thermostat_protocol")
 
@@ -103,9 +104,7 @@ local function device(h, valve, state)
   return fake
 end
 
---- A rig for one valve. OnDriverInit is not called: its --#ifdef DRIVERCENTRAL arms are plain comments in
---- unpreprocessed source, so both would run and need the cloud client. The rig leaves gInitialized as
---- OnDriverInit would, as the repo's other driver harnesses do.
+--- A rig for one valve.
 --- @param name string
 --- @param valve ShellyRigValve
 --- @return ThermostatRig
@@ -114,8 +113,8 @@ local function rig(name, valve)
   local r = { name = name, settleMs = valve.applyMs + 1000 }
   function r.load(h, state)
     local fake = device(h, valve, state or {})
-    gInitialized = false
-    dofile(ROOT .. "/drivers/shelly_thermostat/driver.lua")
+    F.dofileBuild(ROOT .. "/drivers/shelly_thermostat/driver.lua", "oss")
+    OnDriverInit()
     ShimLateInit()
     return fake
   end

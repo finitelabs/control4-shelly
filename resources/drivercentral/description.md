@@ -70,6 +70,7 @@ slats.
 
 - Open, close, stop and set a level
 - Slat tilt as a louver of its own
+- Power and energy variables on a Shelly that meters its covers
 - Calibration from Composer
 - Reverse Direction for a motor wired the other way
 

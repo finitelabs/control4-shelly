@@ -15,6 +15,7 @@
 --- @field color boolean It shows full color.
 --- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
 --- @field maxK integer|nil Its coolest white in Kelvin.
+--- @field fades boolean Whether the device runs a change over the time it is given; it makes any change at once when false.
 --- @field maxFadeMs integer|nil The longest fade the device runs, on one that has a limit below the proxy's.
 --- @field minFadeMs integer|nil The shortest fade the device takes, on one that refuses a shorter one, 0 included.
 --- @field calibrates boolean The device can learn the light's load: a dimmer that has Light.Calibrate.
@@ -41,7 +42,8 @@
 --- | "rgb" # A color light: rgb:N.
 --- | "rgbw" # A color light with a white channel: rgbw:N.
 --- | "cct" # A tunable white light: cct:N.
---- | "rgbcct" # A color light and a tunable white light on one strip: rgb:N and cct:N, as one light.
+--- | "rgbcct" # A light with color and tunable white: rgbcct:N.
+--- | "joined" # A color light and a tunable white light on one strip: rgb:N and cct:N, as one light.
 
 local LightProtocol = {}
 

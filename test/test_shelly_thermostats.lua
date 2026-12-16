@@ -183,7 +183,16 @@ T.eq("not when the readings are only unset yet", state.errors, {})
 thermostats:changed("blutrv:200", { last_updated_ts = os.time() - 60, packet_id = 64, rssi = -48 })
 info, state = toldTo(den.bindingId)
 T.eq("nor from a change that came before the full status", state.errors, {})
-thermostats:changed("blutrv:200", bluStatus({ target_C = 22, errors = { "not_mounted" } }))
+
+T.section("a valve that isn't calibrated")
+-- A BLU TRV says 0 then, or where it last was.
+thermostats:changed("blutrv:200", bluStatus({ pos = 0, errors = { "not_calibrated", "not_mounted" } }))
+info, state = toldTo(den.bindingId)
+T.eq("has no valve position", state.valve, nil)
+T.eq("its errors told", state.errors, { "not_calibrated", "not_mounted" })
+thermostats:changed("blutrv:200", bluStatus({ target_C = 22, pos = 0, errors = { "not_mounted" } }))
+info, state = toldTo(den.bindingId)
+T.eq("one that is has the 0 it reports", state.valve, 0)
 
 T.section("commands")
 ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 23.46, id = 1 }) })
@@ -261,6 +270,54 @@ held = nil
 info, state = toldTo(den.bindingId)
 T.eq("keeps the newer", state.targetC, 24)
 
+T.section("a valve's own sensor, where the gateway tells the room temperature")
+local kept = {}
+local sensed = Thermostats:new(thermostats.call, thermostats.connected, function(key, status)
+  kept[#kept + 1] = key .. " " .. status.current_C
+end)
+sensed:sync({
+  ["blutrv:200"] = { id = 200, trv = "bthomedevice:200" },
+  ["bthomedevice:200"] = { id = 200, addr = "28:68:47:F0:2A:B9" },
+  ["bthomedevice:201"] = { id = 201, addr = "28:68:47:f0:2a:ff" },
+  ["bthomesensor:201"] = { id = 201, addr = "28:68:47:f0:2a:b9", obj_id = 69, idx = 0 },
+  ["bthomesensor:202"] = { id = 202, addr = "28:68:47:f0:2a:b9", obj_id = 69, idx = 1 },
+  ["bthomesensor:203"] = { id = 203, addr = "28:68:47:f0:2a:ff", obj_id = 69, idx = 0 },
+}, { ["blutrv:200"] = bluStatus({ current_C = 24.6 }) })
+held = {}
+before = #calls
+sensed:changed("bthomesensor:203", { id = 203, value = 18 })
+T.eq("another device's sensor reads nothing", #calls, before)
+sensed:changed("bthomesensor:202", { id = 202, value = 24.1 })
+T.eq("a change of the valve's reads the valve", lastCall(), { method = "BluTrv.GetStatus", params = { id = 200 } })
+sensed:changed("bthomesensor:202", { id = 202, value = 24 })
+sensed:changed("bthomesensor:201", { id = 201, value = 21 })
+T.eq("one read at a time", #calls, before + 1)
+proxied = {}
+held[1]:resolve(bluStatus({ current_C = 24.1 }))
+info, state, params = toldTo(den.bindingId)
+T.eq("the temperature read is told", state and state.currentC, 24.1)
+T.eq("as a report", params and params.change, "report")
+T.eq("and kept as the valve's status", kept, { "blutrv:200 24.1" })
+T.eq("a change that came meanwhile reads it once more", #calls, before + 2)
+-- The gateway reports a new target while the read is on its way.
+sensed:changed("blutrv:200", bluStatus({ current_C = 24.1, target_C = 23 }))
+held[2]:resolve(bluStatus({ current_C = 24, target_C = 21 }))
+info, state = toldTo(den.bindingId)
+T.eq("an answer older than a report doesn't undo it", state.targetC, 23)
+T.eq("nor is it kept", #kept, 1)
+T.eq("and the valve is read again, as the report has no temperature", #calls, before + 3)
+held[3]:resolve(bluStatus({ current_C = 24, target_C = 23 }))
+info, state = toldTo(den.bindingId)
+T.eq("which brings both", state.currentC .. " " .. state.targetC, "24 23")
+T.eq("with nothing left to read", #calls, before + 3)
+sensed:changed("bthomesensor:202", { id = 202, value = 23.9 })
+sensed:changed("bthomesensor:202", { id = 202, value = 23.8 })
+held[4]:reject({ code = -1, message = "disconnected" })
+T.eq("a read that fails isn't tried again", #calls, before + 4)
+sensed:changed("bthomesensor:202", { id = 202, value = 23.7 })
+T.eq("until the sensor changes again", #calls, before + 5)
+held = nil
+
 T.section("a bind")
 proxied = {}
 OBC[den.bindingId](den.bindingId, "SHELLY_THERMOSTAT", true)
@@ -270,6 +327,7 @@ T.section("a lost connection")
 proxied = {}
 thermostats:lost()
 T.eq("tells every Shelly Thermostat", lastTo(den.bindingId).command, "UPDATE_DISCONNECT")
+T.eq("and leaves no check for a quiet valve running", Timer["ThermostatHeardblutrv:200"], nil)
 
 T.section("a restart")
 local denId = den.bindingId
@@ -306,7 +364,7 @@ local trv = bindings:getDynamicBinding("thermostat", "trv:0")
 info, state = toldTo(trv.bindingId)
 T.eq("takes what a Gen1 TRV takes, and says whether it boosts", info, { minC = 4, maxC = 31, boostKnown = true })
 T.eq("boosting while minutes are left", state.boosting, true)
-gen1:changed("trv:0", { id = 0, boost_minutes = 0, errors = { "not_calibrated" } })
+gen1:changed("trv:0", { id = 0, pos = 40, boost_minutes = 0, errors = { "not_calibrated" } })
 info, state = toldTo(trv.bindingId)
 T.eq("not once none are", state.boosting, false)
 T.eq("and no valve position while uncalibrated", state.valve, nil)
@@ -348,6 +406,16 @@ T.eq("one the TRV reports as its own stops waiting", params.waiting, nil)
 before = #calls
 gen1:heard()
 T.eq("and isn't sent again", #calls, before)
+
+refuse = true
+ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 21, id = 30 }) })
+refuse = false
+gen1:changed("trv:0", { id = 0, target_C = 20.5, errors = {} })
+info, state, params = toldTo(trv.bindingId)
+T.eq("the next setpoint down isn't it", params.waiting, 21)
+gen1:changed("trv:0", { id = 0, target_C = (70 - 32) * 5 / 9, errors = {} })
+info, state, params = toldTo(trv.bindingId)
+T.eq("one it holds as the nearest whole degree Fahrenheit is", params.waiting, nil)
 
 refuse = true
 ReceivedFromProxy(trv.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 24, id = 4 }) })

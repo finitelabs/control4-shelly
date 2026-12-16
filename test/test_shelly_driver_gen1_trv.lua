@@ -193,9 +193,23 @@ ShimFireTimers()
 answer("/status$", status(23))
 T.truthy("the poll's read sends it again", waiting("target_t=18"))
 
+T.section("a TRV set to Fahrenheit")
+answer("target_t=18", {})
+local inF = status(70)
+inF.thermostats[1].target_t.units = "F"
+inF.thermostats[1].tmp = { value = 68, units = "F", is_valid = true }
+ReceivedFromProxy(valve.bindingId, "REFRESH_STATE", {})
+answer("/status$", inF)
+local state = DeserializeSafe(told(valve).state)
+T.eq("reads in Celsius", round(state.currentC, 2) .. " " .. round(state.targetC, 2), "20 21.11")
+ReceivedFromProxy(valve.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 20, id = 9 }) })
+T.truthy("takes a target in Fahrenheit, though its settings were read before", waiting("target_t=68$"))
+answer("target_t=68$", {})
+
 T.section("a waiting target isn't sent to another Shelly the driver is pointed at")
-answer("target_t=18", nil, 504)
-T.eq("still waiting", tonumber(told(valve).waiting), 18)
+ReceivedFromProxy(valve.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "target", targetC = 25, id = 10 }) })
+answer("target_t=77$", nil, 504)
+T.eq("still waiting", tonumber(told(valve).waiting), 25)
 requests = {}
 Properties["IP Address"] = "192.0.2.23"
 OnPropertyChanged("IP Address")
@@ -206,7 +220,7 @@ end
 answer("/settings$", SETTINGS)
 answer("/status$", status(21))
 T.eq("connected to the other valve", Properties["Driver Status"], "Connected")
-T.falsy("which is sent nothing of the first one's target", waiting("target_t=18"))
+T.falsy("which is sent nothing of the first one's target", waiting("target_t="))
 T.eq("and its thermostat is told nothing waits", told(valve).waiting, nil)
 
 T.finish()

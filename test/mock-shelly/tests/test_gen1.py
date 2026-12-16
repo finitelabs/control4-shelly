@@ -103,8 +103,53 @@ async def test_basic_auth_rejects_a_wrong_password_or_user(mock):
         assert (await client.get("/status", headers=header)).status == 401
 
 
-async def test_roller_goes_to_position_and_calibrates(mock):
+ROLLER = ("state", "current_pos", "last_direction")
+
+
+async def roller(client, query=""):
+    """Ask the roller to move, if anything, and read it from /status."""
+    if query:
+        assert (await client.get(f"/roller/0?{query}")).status == 200
+    status = await (await client.get("/status")).json()
+    return tuple(status["rollers"][0][key] for key in ROLLER)
+
+
+async def test_roller_gives_the_level_it_is_sent_to_as_its_position(mock, clock):
     inst, client = await mock("gen1-25")
+    await client.get("/settings?mode=roller")
+    await wait_up(inst)
+    assert await roller(client, "go=to_pos&roller_pos=50") == ("open", 50, "stop")
+    clock.advance(4.7)
+    assert await roller(client) == ("open", 50, "stop")
+    clock.advance(0.1)
+    assert await roller(client) == ("stop", 50, "open")
+    assert await roller(client, "go=to_pos&roller_pos=20") == ("close", 20, "open")
+    clock.advance(3)
+    assert await roller(client) == ("stop", 20, "close")
+    await roller(client, "go=to_pos&roller_pos=80")
+    clock.advance(3)
+    assert await roller(client, "go=to_pos&roller_pos=30") == ("close", 30, "open")
+    clock.advance(3)
+    assert await roller(client) == ("stop", 30, "close")
+
+
+async def test_roller_opened_or_closed_gives_its_position_where_it_turns_or_stops(mock, clock):
+    inst, client = await mock("gen1-25")
+    await client.get("/settings?mode=roller")
+    await wait_up(inst)
+    assert await roller(client, "go=open") == ("open", 0, "stop")
+    clock.advance(4.5)
+    assert await roller(client) == ("open", 0, "stop")
+    assert await roller(client, "go=close") == ("close", 47, "open")
+    clock.advance(4.5)
+    assert await roller(client) == ("stop", 0, "close")
+    await roller(client, "go=open")
+    clock.advance(4.5)
+    assert await roller(client, "go=stop") == ("stop", 47, "open")
+
+
+async def test_roller_goes_to_position_and_calibrates(mock):
+    inst, client = await mock("gen1-25", cover_travel_s=0)
     await client.get("/settings?mode=roller")
     await wait_up(inst)
     roller = await (await client.get("/roller/0?go=to_pos&roller_pos=40")).json()
@@ -594,7 +639,7 @@ async def test_older_models_say_what_they_are(mock, profile, kind, hostname):
 
 
 async def test_shelly2_shares_one_meter_and_has_a_roller_mode(mock):
-    inst, client = await mock("gen1-shelly2")
+    inst, client = await mock("gen1-shelly2", cover_travel_s=0)
     status = await (await client.get("/status")).json()
     assert len(status["relays"]) == 2 and len(status["meters"]) == 1
     assert (await (await client.get("/shelly")).json())["num_meters"] == 1

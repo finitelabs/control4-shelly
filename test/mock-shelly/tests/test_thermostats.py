@@ -25,6 +25,8 @@ async def test_set_target_through_the_gateway_reports_it(mock, rpc):
     )
     assert reply["result"] is None
     note = await r.note()
+    assert note["params"]["bthomesensor:200"]["value"] == 22.5
+    note = await r.note()
     assert note["method"] == "NotifyStatus"
     assert note["params"]["blutrv:200"] == {"target_C": 22.5}
     assert inst.device.trv_calls[-1] == {
@@ -32,6 +34,21 @@ async def test_set_target_through_the_gateway_reports_it(mock, rpc):
         "method": "TRV.SetTarget",
         "params": {"id": 0, "target_C": 22.5},
     }
+
+
+async def test_a_new_room_temperature_comes_on_the_trvs_sensor_alone(mock, rpc):
+    inst, client = await mock("blu-gateway-g3")
+    r = await rpc(client)
+    await r.call("Shelly.GetDeviceInfo")
+    change = {"key": "blutrv:200", "status": {"current_C": 24.0, "rsv": 53}}
+    assert (await client.post("/_mock/status", json=change)).status == 200
+    note = await r.note()
+    assert note["params"]["bthomesensor:201"]["value"] == 24.0
+    note = await r.note()
+    assert note["params"]["blutrv:200"] == {"rsv": 53}
+    assert await r.nothing()
+    status = (await r.call("BluTrv.GetStatus", {"id": 200}))["result"]
+    assert status["current_C"] == 24.0
 
 
 async def test_set_target_out_of_range_is_refused(mock, rpc):
@@ -89,6 +106,15 @@ async def test_gen1_trv_target(mock):
     assert status["thermostats"][0]["target_t"]["value"] == 22.5
     assert (await client.get("/settings/thermostats/0?target_t=35")).status == 400
     assert (await client.get("/settings/thermostats/1?target_t=20")).status == 400
+
+
+async def test_gen1_trv_target_in_fahrenheit(mock):
+    inst, client = await mock("gen1-trv")
+    for part in (inst.device.profile["status"], inst.device.profile["settings"]):
+        part["thermostats"][0]["target_t"].update(units="F", value=70.0)
+    out = await (await client.get("/settings/thermostats/0?target_t=69.8")).json()
+    assert out["target_t"] == {"enabled": True, "value": 69.8, "units": "F"}
+    assert (await client.get("/settings/thermostats/0?target_t=21")).status == 400
 
 
 async def test_gen1_trv_boost(mock):

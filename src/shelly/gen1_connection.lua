@@ -118,6 +118,8 @@ local WRITES = {
 --- @field settingsTaken integer The one of those that settings is from, so one sent before it isn't taken.
 --- @field actionsRun Deferred|nil The last time the actions were set on this connection, under way or over.
 --- @field reloadDue boolean Whether the device restarted and hasn't been read in full since.
+--- @field sent table<integer, ShellyRollerSent> By roller, the driver's last command to it, until a reading after it
+---   shows the roller at rest.
 --- @field calibratingUntil number|nil While a roller calibrates, by C4:GetTime(), when reads that fail count again.
 local Gen1Connection = {}
 Gen1Connection.__index = Gen1Connection
@@ -192,6 +194,7 @@ function Gen1Connection:new(opts)
   instance.written = {}
   instance.settingsReads, instance.settingsTaken = 0, 0
   instance.reloadDue = false
+  instance.sent = {}
   return instance
 end
 
@@ -373,7 +376,7 @@ function Gen1Connection:_connected(shelly, settings, raw)
   local other = Gen1.otherMode(shelly, settings, raw)
   self.status = Gen1.status(other and Gen1.withoutLights(raw) or raw, settings, shelly)
   self.raw = raw
-  self.patched, self.written = {}, {}
+  self.patched, self.written, self.sent = {}, {}, {}
   self.knownHost = self.host
   self.awaitingMode = nil
   self.reloadDue = false
@@ -518,6 +521,26 @@ function Gen1Connection:_another(answer)
 end
 
 --- @private
+--- A reading with each roller's position told from the level it goes to.
+--- @param raw table /status
+--- @param read integer Which reading it is, by `reads` as it was sent.
+--- @return table raw
+function Gen1Connection:_tellRollers(raw, read)
+  if type(Select(raw, "rollers")) ~= "table" then
+    return raw
+  end
+  local rollers = {}
+  for i, roller in ipairs(raw.rollers) do
+    local sent = self.sent[i - 1]
+    if Select(roller, "state") == "stop" and sent and sent.reads and read > sent.reads then
+      self.sent[i - 1], sent = nil, nil
+    end
+    rollers[i] = Gen1.roller(roller, Select(self.raw, "rollers", i), sent)
+  end
+  return TableMerge(raw, { rollers = rollers })
+end
+
+--- @private
 --- Take a new reading of /status: each part that changed is told, then each button press. A switch is told unchanged
 --- too in the first reading sent after the device answered its latest command, as nothing else says the command ended.
 --- @param raw table /status
@@ -526,6 +549,7 @@ function Gen1Connection:_take(raw, read)
   if self:_another(raw) then
     return
   end
+  raw = self:_tellRollers(raw, read)
   local events = Gen1.events(self.raw, raw)
   local restarted = tonumber(Select(raw, "uptime"))
     and tonumber(Select(self.raw, "uptime"))
@@ -869,17 +893,31 @@ function Gen1Connection:_sendWrite(key, slot, method, params)
     status = { [key] = { output = self.written[key].on } }
   end
   local path = Gen1.request(method, params, self.shelly, self.settings, status)
+  local id, pos = tointeger(Select(params, "id")) or 0, tonumber(Select(params, "pos"))
+  local move = path and method:match("^Cover%.") and { pos = pos and round(pos) } or nil
+  if move then
+    self.sent[id] = move
+  end
   -- A light's write that waited through a change of the device's mode has no request any more.
-  local sent = path and self:_get(path)
+  local answered = path and self:_get(path)
     or deferred.new():reject({ code = -32601, message = "the Shelly is in another mode now" })
-  return sent:next(function(body)
+  return answered:next(function(body)
     slot.wrote = true
+    if move then
+      move.reads = self.reads
+    end
     if generation == self.generation and type(Select(body, "ison")) == "boolean" then
       self.written[key] = { on = body.ison, reads = self.reads }
     end
     settled()
     return body
   end, function(err)
+    if move and Select(err, "code") == 0 then
+      -- It got no answer, and may still have arrived.
+      move.reads = self.reads
+    elseif move and self.sent[id] == move then
+      self.sent[id] = nil
+    end
     if generation == self.generation and err.code == 401 then
       self:connect()
     else
@@ -964,7 +1002,8 @@ function Gen1Connection:call(method, params)
   elseif method == "Cover.GetStatus" then
     local id = tointeger(Select(params, "id")) or 0
     return self:_get("/roller/" .. id):next(function(roller)
-      return Gen1.cover(roller, id)
+      roller = Gen1.roller(roller, Select(self.raw, "rollers", id + 1), self.sent[id])
+      return Gen1.cover(roller, id, Select(self.status, "cover:" .. id, "aenergy", "total"))
     end)
   elseif method == "Light.GetStatus" then
     local id = tointeger(Select(params, "id")) or 0
@@ -1008,7 +1047,9 @@ function Gen1Connection:call(method, params)
   if method == "Cover.Calibrate" then
     -- The device drops this request as its calibration starts, and answers no other but /shelly until it ends.
     local generation = self.generation
-    local key = "cover:" .. (tointeger(Select(params, "id")) or 0)
+    local id = tointeger(Select(params, "id")) or 0
+    local key = "cover:" .. id
+    self.sent[id] = { reads = self.reads }
     return self
       :_get(path)
       :next(nil, function(err)

@@ -7,6 +7,7 @@
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
+local Metering = require("shelly.metering")
 local Protocol = require("shelly.shade_protocol")
 
 require("drivers-common-public.global.lib")
@@ -163,6 +164,8 @@ function Shades.state(item)
     moving = "stopped"
   end
   local out = { moving = moving }
+  -- Told of the lift only: its slats are turned by the same motor.
+  out.power, out.energy = Metering.read(status)
   if state ~= "calibrating" and calibrated(status) then
     out.level, out.target = level(status.current_pos), level(status.target_pos)
   elseif state == "open" or state == "closed" then

@@ -1,0 +1,13 @@
+{
+  "name": "Mock RGBCCT Bulb Gen3",
+  "gen": 3,
+  "model": "MOCK-RGBCCTG3",
+  "app": "RGBCCTBulbG3",
+  "id_prefix": "shellyrgbcctbulbg3",
+  "mac": "02000000A010",
+  "ip": "192.0.2.34",
+  "components": {
+    "rgbcct:0": {},
+    "ble": {}
+  }
+}

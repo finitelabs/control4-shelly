@@ -198,6 +198,12 @@ T.eq("a read reads the cover", s.sent[#s.sent].method, "Cover.GetStatus")
 s:reply(coverStatus(0, { current_pos = 55, slat_pos = 60 }))
 command, state, params = told(lift)
 T.eq("and is answered with what it finds", params.change .. " " .. state.level, "answer 55")
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"apower":142.5,"aenergy":{"total":1500,"by_minute":[0,0,0]}}}}'
+)
+command, state = told(lift)
+T.eq("a power report alone reaches the shade", { command, state.power, state.energy }, { "UPDATE_STATE", 142.5, 1.5 })
 
 T.section("Calibrate")
 ReceivedFromProxy(tilt.bindingId, "CALIBRATE", {})

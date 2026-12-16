@@ -1,14 +1,15 @@
 --- The Shelly's lights: a SHELLY_LIGHT connection for each, which a Shelly Light driver binds to and shows as a
 --- Control4 light (shelly.light_protocol).
 ---
---- Each light is one Shelly component (light:N, rgb:N, rgbw:N or cct:N), except on a device in its RGB plus tunable
---- white mode, where rgb:N and cct:N are one light: color from the first, whites from the second, only one lit at a
---- time. Connections are keyed by component, so they stay put when the device's name for a light changes, and go
---- when the device no longer has it; the Shelly Light bound to one is left in the project.
+--- Each light is one Shelly component (light:N, rgb:N, rgbw:N, cct:N or rgbcct:N), except on a device in its RGB plus
+--- tunable white mode, where rgb:N and cct:N are one light: color from the first, whites from the second, only one
+--- lit at a time. Connections are keyed by component, so they stay put when the device's name for a light changes,
+--- and go when the device no longer has it; the Shelly Light bound to one is left in the project.
 
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local persist = require("lib.persist")
+local Metering = require("shelly.metering")
 local Protocol = require("shelly.light_protocol")
 
 require("drivers-common-public.global.lib")
@@ -16,7 +17,8 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- @class ShellyLightItem
---- @field key string Its connection's key: its component, or rgbcct:N for a joined light.
+--- @field key string Its connection's key: its component; rgbcct:N for a joined light, and native:N for a light that is
+---   one rgbcct component.
 --- @field kind ShellyLightKind
 --- @field id integer Its Shelly id, N.
 --- @field name string Its name: the device's, or Light N.
@@ -38,6 +40,7 @@ require("lib.utils")
 --- @field methods table<string, boolean>|nil The device's RPC methods, once asked while connected.
 --- @field reading boolean|nil Whether the method list is being asked for.
 --- @field replace fun(key: string, status: table) Replaces a component's whole status.
+--- @field fades boolean Whether the device's lights take a fade time.
 --- @field generation integer Counts lost connections, so an answer from an older one is dropped.
 local Lights = {}
 Lights.__index = Lights
@@ -45,7 +48,14 @@ Lights.__index = Lights
 Lights.BINDINGS_NAMESPACE = "light"
 
 -- The order lights are numbered in, by kind.
-local KIND_ORDER = { light = 1, rgb = 2, rgbw = 3, cct = 4, rgbcct = 5 }
+local KIND_ORDER = { light = 1, rgb = 2, rgbw = 3, cct = 4, rgbcct = 5, joined = 6 }
+
+-- What each kind of connection key names.
+local KEY_KINDS = { light = "light", rgb = "rgb", rgbw = "rgbw", cct = "cct", rgbcct = "joined", native = "rgbcct" }
+
+-- The kinds that show a color, and the ones that show tunable white.
+local SHOWS_COLOR = { rgb = true, rgbw = true, rgbcct = true, joined = true }
+local SHOWS_WHITES = { cct = true, rgbcct = true, joined = true }
 
 -- The JSON-RPC error code for a method the device doesn't have.
 local NO_SUCH_METHOD = -32601
@@ -55,17 +65,25 @@ local CALIBRATION_READ_MS = 5 * ONE_SECOND
 local CALIBRATION_TIMER = "ShellyLightCalibration"
 
 -- The RPC method that sets each kind of component.
-local SET_METHOD = { light = "Light.Set", rgb = "RGB.Set", rgbw = "RGBW.Set", cct = "CCT.Set" }
+local SET_METHOD = { light = "Light.Set", rgb = "RGB.Set", rgbw = "RGBW.Set", cct = "CCT.Set", rgbcct = "RGBCCT.Set" }
 
 -- The RPC method that sets each kind of component's config.
-local SET_CONFIG_METHOD =
-  { light = "Light.SetConfig", rgb = "RGB.SetConfig", rgbw = "RGBW.SetConfig", cct = "CCT.SetConfig" }
+local SET_CONFIG_METHOD = {
+  light = "Light.SetConfig",
+  rgb = "RGB.SetConfig",
+  rgbw = "RGBW.SetConfig",
+  cct = "CCT.SetConfig",
+  rgbcct = "RGBCCT.SetConfig",
+}
 
 --- A light's input mode in which its buttons leave it alone and only report presses.
 Lights.DETACHED = "detached"
 
 -- Persist key for the input modes the driver replaced with detached, by component key, to put back on request.
 local INPUT_MODES_PERSIST_KEY = "ShellyLightInputModes"
+
+-- Persist key for which part of each joined light was last lit (true for its whites), by its connection's key.
+local LAST_LIT_PERSIST_KEY = "ShellyLightsLastLit"
 
 -- How long past its own time a fade is taken to still run: the call's way there and its first status.
 local FADE_SLACK_MS = ONE_SECOND
@@ -102,7 +120,7 @@ end
 --- @return string|nil whiteKey
 --- @return string|nil mainKey
 local function partsOf(item)
-  if item.kind == "rgbcct" then
+  if item.kind == "joined" then
     return "rgb:" .. item.id, "cct:" .. item.id, nil
   end
   return nil, nil, item.kind .. ":" .. item.id
@@ -142,6 +160,7 @@ function Lights:new(call, connected, replace)
     instance:changed(key, status)
   end
   instance.generation = 0
+  instance.fades = true
   instance.minFadeMs = Lights.MIN_FADE_MS
   instance.items = {}
   instance.parts = {}
@@ -153,12 +172,11 @@ end
 --- @return integer|nil minK
 --- @return integer|nil maxK Set exactly when minK is.
 local function whiteRange(item)
-  local _, whiteKey, mainKey = partsOf(item)
-  local key = whiteKey or (item.kind == "cct" and mainKey) or nil
-  if not key then
+  if not SHOWS_WHITES[item.kind] then
     return nil, nil
   end
-  local range = Select(item.config, key, "ct_range")
+  local _, whiteKey, mainKey = partsOf(item)
+  local range = Select(item.config, whiteKey or mainKey, "ct_range")
   local lo, hi = tointeger(Select(range, 1)), tointeger(Select(range, 2))
   if lo and hi and lo > 0 and hi > lo then
     return lo, hi
@@ -196,15 +214,17 @@ end
 --- @param maxFadeMs integer|nil The longest fade the device runs, when it has a limit.
 --- @param minFadeMs integer The shortest fade the device takes; 0 when it changes at once.
 --- @param methods table<string, boolean>|nil The device's RPC methods, once read.
+--- @param fades boolean Whether the device takes a fade time.
 --- @return ShellyLightInfo
-function Lights.info(item, maxFadeMs, minFadeMs, methods)
+function Lights.info(item, maxFadeMs, minFadeMs, methods, fades)
   local minK, maxK = whiteRange(item)
   local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
   return {
     kind = item.kind,
-    color = item.kind == "rgb" or item.kind == "rgbw" or item.kind == "rgbcct",
+    color = SHOWS_COLOR[item.kind] == true,
     minK = minK,
     maxK = maxK,
+    fades = fades,
     maxFadeMs = maxFadeMs,
     minFadeMs = minFadeMs > 0 and minFadeMs or nil,
     calibrates = calibrates,
@@ -231,24 +251,6 @@ local function settled(status)
   return out
 end
 
---- @param ... table|nil The statuses to add up.
---- @return number|nil power
---- @return number|nil energy
-local function metering(...)
-  local power, energy
-  for _, status in pairs({ ... }) do
-    local watts = tonumber(Select(status, "apower"))
-    if watts then
-      power = (power or 0) + watts
-    end
-    local wh = tonumber(Select(status, "aenergy", "total"))
-    if wh then
-      energy = (energy or 0) + wh / 1000
-    end
-  end
-  return power, energy
-end
-
 --- @param status table
 --- @return integer[]|nil
 local function rgbOf(status)
@@ -267,6 +269,29 @@ local function rgbOf(status)
   return out
 end
 
+--- Whether a part of a joined light was told on or off and the device hasn't shown it took that yet.
+--- @param item ShellyLightItem
+--- @param key string The part's component.
+--- @return boolean
+local function unanswered(item, key)
+  local asked = Select(item.fading, key, "output")
+  return asked ~= nil and not asked.seen and C4:GetTime() < asked.ends
+end
+
+--- Note which part of a joined light is the lit one. It is kept over a restart, since a dark light's status doesn't
+--- say which it was.
+--- @param item ShellyLightItem
+--- @param white boolean|nil nil to forget it.
+local function setWhite(item, white)
+  if item.white == white then
+    return
+  end
+  item.white = white
+  local kept = persist:get(LAST_LIT_PERSIST_KEY) or {}
+  kept[item.key] = white
+  persist:set(LAST_LIT_PERSIST_KEY, next(kept) and kept or nil)
+end
+
 --- Where a light is now, or nil before its components have reported.
 --- @param item ShellyLightItem
 --- @return ShellyLightState|nil
@@ -281,17 +306,22 @@ function Lights.state(item)
       on = status.output,
       brightness = tonumber(status.brightness) or 100,
     }
-    if item.kind == "rgb" or item.kind == "rgbw" then
+    local shows = item.kind
+    if shows == "rgbcct" then
+      -- Its status keeps both its color and its white, and says in mode which one it shows.
+      shows = status.mode == "cct" and "cct" or "rgb"
+    end
+    if shows == "rgb" or shows == "rgbw" then
       state.rgb = rgbOf(status)
       -- Control4 drives only the color channels, so a light lit by its white channel alone shows as white
       local rgb = state.rgb
-      if item.kind == "rgbw" and rgb and rgb[1] + rgb[2] + rgb[3] == 0 and (tonumber(status.white) or 0) > 0 then
+      if shows == "rgbw" and rgb and rgb[1] + rgb[2] + rgb[3] == 0 and (tonumber(status.white) or 0) > 0 then
         state.rgb = { 255, 255, 255 }
       end
-    elseif item.kind == "cct" then
+    elseif shows == "cct" then
       state.ct = tointeger(status.ct)
     end
-    state.power, state.energy = metering(item.status[mainKey])
+    state.power, state.energy = Metering.read(item.status[mainKey])
     return state
   end
   local color, white = settled(item.status[colorKey]), settled(item.status[whiteKey])
@@ -299,10 +329,14 @@ function Lights.state(item)
     return nil
   end
   local colorOn, whiteOn = color.output == true, white.output == true
-  if colorOn ~= whiteOn then
-    item.white = whiteOn
-  end
   local showsWhite = item.white ~= false
+  if colorOn ~= whiteOn then
+    showsWhite = whiteOn
+    -- A status from before the last command is told as it is, but doesn't undo which part that command chose.
+    if not unanswered(item, colorKey) and not unanswered(item, whiteKey) then
+      setWhite(item, whiteOn)
+    end
+  end
   local part = showsWhite and white or color
   local state = {
     on = colorOn or whiteOn,
@@ -313,7 +347,7 @@ function Lights.state(item)
   else
     state.rgb = rgbOf(color)
   end
-  state.power, state.energy = metering(item.status[colorKey], item.status[whiteKey])
+  state.power, state.energy = Metering.read(item.status[colorKey], item.status[whiteKey])
   return state
 end
 
@@ -329,7 +363,7 @@ function Lights:tell(item)
     return
   end
   SendToProxy(item.bindingId, Protocol.STATE, {
-    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.minFadeMs, self.methods)),
+    light = SerializeSafe(Lights.info(item, self.maxFadeMs, self.minFadeMs, self.methods, self.fades)),
     state = SerializeSafe(state),
   }, "NOTIFY")
 end
@@ -339,6 +373,20 @@ end
 --- @return integer|nil
 local function levelOf(brightness)
   return brightness and math.max(1, math.min(100, math.floor(brightness + 0.5))) or nil
+end
+
+--- The level the other part of a joined light shows, for the part about to be lit: where its status says it will
+--- rest. Nil when the part to be lit is already on, which keeps its own, and when the other is fading to off.
+--- @param item ShellyLightItem
+--- @param lit string The component about to be lit.
+--- @param other string
+--- @return integer|nil
+local function levelShown(item, lit, other)
+  if Select(settled(item.status[lit]), "output") == true then
+    return nil
+  end
+  local shown = tonumber(Select(settled(item.status[other]), "brightness"))
+  return shown and shown > 0 and levelOf(shown) or nil
 end
 
 --- One component's call for a SET.
@@ -433,12 +481,25 @@ local function carried(item, key, field, named, set, on)
   return value
 end
 
---- Forget the level kept for a component: an off ends its fade, so a later on doesn't bring the level back.
+--- Keep whether a part of a joined light was told on or off. A part already there counts as shown at once, since the
+--- device may report nothing for a call that changes nothing.
+--- @param item ShellyLightItem
+--- @param key string The part's component.
+--- @param on boolean
+--- @param seconds number|nil The fade's time.
+local function sentOutput(item, key, on, seconds)
+  local there = not unanswered(item, key) and Select(settled(item.status[key]), "output") == on
+  sent(item, key, "output", on, seconds)
+  item.fading[key].output.seen = there
+end
+
+--- Forget the value kept for a component. An off ends its level's fade, so a later on doesn't bring the level back.
 --- @param item ShellyLightItem
 --- @param key string The component.
-local function endLevel(item, key)
+--- @param field "rgb"|"ct"|"brightness"
+local function endFade(item, key, field)
   if Select(item.fading, key) then
-    item.fading[key].brightness = nil
+    item.fading[key][field] = nil
   end
 end
 
@@ -470,6 +531,8 @@ local function heads(item, key, status)
   end
   local transition = status.transition
   local target = type(transition) == "table" and transition.target
+  -- A light of one component with color and whites keeps both in its status, so its mode says when it left one.
+  local hidden = item.kind == "rgbcct" and (settled(status).mode == "cct" and "rgb" or "ct") or nil
   for field, fade in pairs(kept) do
     local value
     if type(target) == "table" then
@@ -477,12 +540,10 @@ local function heads(item, key, status)
     elseif transition == nil then
       value = status[field]
     end
-    if value ~= nil then
-      if sameValue(fade.value, value) then
-        fade.seen = true
-      elseif fade.seen then
-        kept[field] = nil
-      end
+    if field ~= hidden and sameValue(fade.value, value) then
+      fade.seen = true
+    elseif fade.seen and (field == hidden or value ~= nil) then
+      kept[field] = nil
     end
   end
 end
@@ -513,23 +574,33 @@ function Lights:calls(item, set)
     if on then
       extra.brightness = carried(item, mainKey, "brightness", levelOf(set.brightness), set, on)
     else
-      endLevel(item, mainKey)
+      endFade(item, mainKey, "brightness")
     end
-    if item.kind == "rgb" or item.kind == "rgbw" then
+    if item.kind == "rgbcct" then
+      -- It shows a color or a white, never both, so a call names one and the other's fade is over.
+      if ct then
+        rgb = nil
+        endFade(item, mainKey, "rgb")
+      elseif rgb then
+        endFade(item, mainKey, "ct")
+      end
+    end
+    if SHOWS_COLOR[item.kind] then
       extra.rgb = carried(item, mainKey, "rgb", rgb, set, on)
       if extra.rgb and item.kind == "rgbw" then
         extra.white = 0
       end
-    elseif item.kind == "cct" then
+    end
+    if SHOWS_WHITES[item.kind] then
       extra.ct = carried(item, mainKey, "ct", ct, set, on)
     end
     add(item.kind, extra)
     return out
   end
   if ct then
-    item.white = true
+    setWhite(item, true)
   elseif rgb then
-    item.white = false
+    setWhite(item, false)
   end
   local white = item.white ~= false
   local lit, other, otherKind = white and whiteKey or colorKey, white and colorKey or whiteKey, white and "rgb" or "cct"
@@ -541,14 +612,13 @@ function Lights:calls(item, set)
     level = levelOf(set.brightness)
       or running(item, lit, "brightness", on)
       or running(item, other, "brightness", on)
-      or (Select(item.status, lit, "output") ~= true and levelOf(tonumber(Select(item.status, other, "brightness"))))
-      or nil
+      or levelShown(item, lit, other)
     level = carried(item, lit, "brightness", level, set, on)
   else
-    endLevel(item, lit)
+    endFade(item, lit, "brightness")
   end
   -- The part going dark keeps no level for its next on.
-  endLevel(item, other)
+  endFade(item, other, "brightness")
   if white then
     add("cct", { ct = carried(item, whiteKey, "ct", ct, set, on), brightness = level })
   else
@@ -558,9 +628,9 @@ function Lights:calls(item, set)
   if partLit(item, other) then
     local _, params = setCall(otherKind, item.id, { seconds = set.seconds }, false)
     out[#out + 1] = { method = SET_METHOD[otherKind], params = params }
-    sent(item, other, "output", false, set.seconds)
+    sentOutput(item, other, false, set.seconds)
   end
-  sent(item, lit, "output", on, set.seconds)
+  sentOutput(item, lit, on, set.seconds)
   return out
 end
 
@@ -688,7 +758,8 @@ function Lights:_add(key, kind, id, name)
     log:warn("%s: could not add its light connection", name)
     return nil
   end
-  local item = self.items[key] or { key = key, config = {}, status = {} }
+  local item = self.items[key]
+    or { key = key, config = {}, status = {}, white = Select(persist:get(LAST_LIT_PERSIST_KEY), key) }
   item.kind, item.id, item.name, item.bindingId = kind, id, name, binding.bindingId
   self.items[key] = item
   for _, part in ipairs(componentKeys(item)) do
@@ -717,7 +788,8 @@ end
 --- @return ShellyLightKind|nil kind
 --- @return integer|nil id
 local function keyKind(key)
-  return parseKey(key, KIND_ORDER)
+  local kind, id = parseKey(key, KEY_KINDS)
+  return kind and KEY_KINDS[kind], id
 end
 
 --- The lights' components whose own buttons drive them on the device: an input mode other than detached.
@@ -752,9 +824,14 @@ function Lights:detachedByDriver()
   return list
 end
 
---- Forget the input modes kept to put back, as when the driver is pointed at another Shelly.
-function Lights.forgetInputModes()
+--- Forget what is kept of the Shelly, as when the driver is pointed at another one: the input modes to put back, and
+--- which part of a joined light was last lit.
+function Lights:forget()
   persist:delete(INPUT_MODES_PERSIST_KEY)
+  persist:delete(LAST_LIT_PERSIST_KEY)
+  for _, item in pairs(self.items) do
+    item.white = nil
+  end
 end
 
 --- Set a component's input mode.
@@ -820,9 +897,10 @@ function Lights.found(config)
     local kind, id = split(key)
     if kind == "rgb" and seen["cct:" .. id] then
       local name = ownName(cfg.name) or ownName(Select(seen, "cct:" .. id, "name"))
-      list[#list + 1] = { key = "rgbcct:" .. id, kind = "rgbcct", id = id, name = name }
+      list[#list + 1] = { key = "rgbcct:" .. id, kind = "joined", id = id, name = name }
     elseif not (kind == "cct" and seen["rgb:" .. id]) then
-      list[#list + 1] = { key = key, kind = kind, id = id, name = ownName(cfg.name) }
+      list[#list + 1] =
+        { key = kind == "rgbcct" and "native:" .. id or key, kind = kind, id = id, name = ownName(cfg.name) }
     end
   end
   table.sort(list, function(a, b)
@@ -862,6 +940,9 @@ function Lights:sync(config, status)
       end
       log:info("The Shelly no longer has %s; removing its light connection", key)
       bindings:retireBinding(Lights.BINDINGS_NAMESPACE, key)
+      if item then
+        setWhite(item, nil)
+      end
       self.items[key] = nil
     end
   end

@@ -197,6 +197,19 @@ do
     T.eq("stopped part way", status["cover:0"].state, "stopped")
     T.eq("its position", status["cover:0"].current_pos, 40)
     T.eq("it can be positioned", status["cover:0"].pos_control, true)
+    raw.rollers[1].power = 94
+    raw.meters = { { power = 94, total = 6000, is_valid = true }, { power = 0, total = 3000, is_valid = true } }
+    status = Gen1.status(raw, settings, SHELLY_25)
+    T.eq("the motor's power", status["cover:0"].apower, 94)
+    T.eq("and what both its meters counted, one for each direction, in Wh", status["cover:0"].aenergy, { total = 150 })
+    raw.meters = { { power = 94, total = 6000, is_valid = true } }
+    status = Gen1.status(raw, settings, { type = "SHSW-21", num_meters = 1 })
+    T.eq("or its one meter", status["cover:0"].aenergy, { total = 100 })
+    raw.meters = { { power = 94, total = 6000, is_valid = true }, { total = 3000, is_valid = false } }
+    status = Gen1.status(raw, settings, SHELLY_25)
+    T.eq("with none while one of them can't read", status["cover:0"].aenergy, nil)
+    local moving = Gen1.cover({ state = "open", positioning = true, current_pos = 40, target_pos = 70 })
+    T.eq("where it is and where it goes, as a Gen2 cover says", { moving.current_pos, moving.target_pos }, { 40, 70 })
     T.eq("opening", Gen1.cover({ state = "open", positioning = true, current_pos = 40 }).state, "opening")
     T.eq("closing", Gen1.cover({ state = "close", positioning = true, current_pos = 40 }).state, "closing")
     T.eq("open at 100", Gen1.cover({ state = "stop", positioning = true, current_pos = 100 }).state, "open")
@@ -205,6 +218,40 @@ do
     local raw0 = Gen1.cover({ state = "stop", positioning = false, current_pos = 0 })
     T.eq("an uncalibrated roller has no position", raw0.current_pos, nil)
     T.eq("and says only stopped", raw0.state, "stopped")
+  end
+
+  T.section("a roller's position told from the level it goes to")
+  do
+    local function at(state, pos, target, more)
+      local roller = { state = state, positioning = true, current_pos = pos, target_pos = target, given_pos = target }
+      for k, v in pairs(more or {}) do
+        roller[k] = v
+      end
+      return roller
+    end
+    local function read(now, before, sent)
+      local roller = Gen1.roller(now, before, sent)
+      return { roller.current_pos, roller.target_pos }
+    end
+    local FIFTY, OTHER = { pos = 50 }, {}
+    T.eq("the first of a connection is where it says", read(at("open", 50)), { 50 })
+    T.eq("and so is one at rest", read(at("stop", 50), at("open", 0, 50), FIFTY), { 50 })
+    T.eq("sent by the driver, it goes there", read(at("open", 50), at("stop", 0), FIFTY), { 0, 50 })
+    T.eq("sent by another, too", read(at("open", 50), at("stop", 0)), { 0, 50 })
+    T.eq("and still does at the next", read(at("open", 50), at("open", 0, 50)), { 0, 50 })
+    T.eq("sent on the same way to another level", read(at("open", 80), at("open", 0, 50)), { 0, 80 })
+    T.eq("opened or closed, it is where it was last", read(at("close", 100), at("stop", 100)), { 100 })
+    T.eq("turned, it is where it turned", read(at("close", 47), at("open", 0)), { 47 })
+    T.eq("with no level left to go to", read(at("close", 47), at("open", 0, 80), { pos = 80 }), { 47 })
+    T.eq("unless the driver sent it there", read(at("close", 50), at("open", 20, 80), FIFTY), { 20, 50 })
+    T.eq("opened by the driver on its way to a level", read(at("open", 50), at("open", 0, 50), OTHER), { 0 })
+    T.eq(
+      "not calibrated, it is left as it is",
+      read(at("open", 50, nil, { positioning = false }), at("stop", 0)),
+      { 50 }
+    )
+    T.eq("nor while it calibrates", read(at("open", 50, nil, { calibrating = true }), at("stop", 0)), { 50 })
+    T.eq("a reading with no roller in it is none", Gen1.roller(nil, at("stop", 0)), nil)
   end
 
   T.section("dimmer")
@@ -877,6 +924,7 @@ do
       id = 0,
       current_C = 19.4,
       target_C = 21.5,
+      target_unit = "C",
       pos = 23,
       battery = 87,
       boost_minutes = 0,
@@ -914,6 +962,25 @@ do
     T.eq("its own default without one", request("TRV.SetBoost", { id = 0 }), "/thermostats/0?boost_minutes=30")
     T.eq("stopping it", request("TRV.ClearBoost", { id = 0 }), "/thermostats/0?boost_minutes=0")
     T.eq("a calibration", request("TRV.Calibrate", { id = 0 }), "/calibrate")
+
+    raw.calibrated = true
+    raw.thermostats[1].tmp = { value = 67.1, units = "F", is_valid = true }
+    raw.thermostats[1].target_t = { enabled = true, value = 70.7, units = "F" }
+    status = Gen1.status(raw, settings, shelly)
+    T.eq("a valve set to Fahrenheit: its temperature in Celsius", round(status["trv:0"].current_C, 3), 19.5)
+    T.eq("and its target", round(status["trv:0"].target_C, 3), 21.5)
+    T.eq(
+      "a target goes to it in Fahrenheit",
+      request("TRV.SetTarget", { id = 0, target_C = 21 }),
+      "/settings/thermostats/0?target_t=69.8"
+    )
+    T.eq(
+      "kept to what it takes",
+      request("TRV.SetTarget", { id = 0, target_C = 40 }),
+      "/settings/thermostats/0?target_t=87.8"
+    )
+    raw.thermostats[1].tmp = { value = 999, units = "F", is_valid = false }
+    T.eq("a reading it calls invalid is none", Gen1.trv(raw).current_C, nil)
   end
 end
 
