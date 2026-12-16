@@ -73,6 +73,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 --- @field controllerAddress fun(): string The controller's address, which the webhooks call.
 --- @field deviceAddress fun(): string The address the driver has for the device.
 --- @field deviceMac fun(): string|nil The MAC of the driver's device, as 12 lowercase hex digits; nil until it is known.
+--- @field shared fun(mac: string|nil): boolean Whether another driver in the project is set up for the device.
 --- @field follow fun(address: string) Called when the device reports from another address.
 --- @field onFailure fun() Called when failure changes.
 --- @field onNoRoom fun() Called when whether the device had room for every webhook changes.
@@ -635,7 +636,7 @@ function Battery:setUp()
       local key = self:key()
       local mac = Discovery.macOf(Select(conn.info, "mac"))
       local wanted = Wake.wanted(conn.status, self.owner, self:base(), key, mac, supported)
-      local plan = Wake.plan(list and list.hooks, wanted, self.owner, key)
+      local plan = Wake.plan(list and list.hooks, wanted, self.owner, key, self.opts.shared(mac))
       for _, want in ipairs(plan.skipped) do
         log:warn("No room on the Shelly for the webhook %s", want.name)
       end

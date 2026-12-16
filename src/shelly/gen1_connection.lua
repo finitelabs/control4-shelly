@@ -153,7 +153,7 @@ Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 
 --- Create a connection. accepts gets /shelly and says whether the device is the driver's, before any login is sent to
 --- it; it stops the connection to one that isn't.
---- @param opts table { timerPrefix: string, onStatus, accepts?: fun(shelly: table): boolean, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(mac: string): string|nil, knownMac?: fun(): string|nil }
+--- @param opts table { timerPrefix: string, onStatus, accepts?: fun(shelly: table): boolean, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(mac: string): string|nil, knownMac?: fun(): string|nil, shared?: fun(mac: string): boolean }
 --- @return ShellyGen1Connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -1377,16 +1377,17 @@ end
 --- What to do with one action: set it to the driver's URL, rewrite the driver's own URL in it, or leave it.
 --- A URL that carries the driver's key is the driver's, from an older address or port, and one a removed Shelly driver
 --- left gives way to it; any other is someone else's, and stays as it is. Each URL keeps its time window.
+--- @param shared boolean Whether another driver in the project is set up for the device, so no URL counts as left.
 --- @param urls table[] The action's URLs as { url, int } records.
 --- @param url string The driver's URL now.
 --- @param key string The driver's key.
 --- @param fill boolean Whether an empty action gets the driver's URL.
 --- @return table[]|nil urls The action's new URLs as records, or nil to leave it.
 --- @return boolean ours Whether it has a URL of the driver's now.
-local function actionUrls(urls, url, key, fill)
+local function actionUrls(urls, url, key, fill, shared)
   local kept, ours, stale, empty = {}, false, false, nil
   for _, u in ipairs(urls) do
-    if Wake.carries(u.url, key) or Wake.leftover(u.url, url) then
+    if Wake.carries(u.url, key) or not shared and Wake.leftover(u.url, url) then
       stale = stale or u.url ~= url
       if not ours then
         kept[#kept + 1] = { url = url, int = u.int }
@@ -1488,6 +1489,7 @@ function Gen1Connection:_runActions(fill)
   local unit = Select(self.settings, "sensors", "temperature_unit") == "F" and "F" or "C"
   return self:_get("/settings/actions"):next(function(body)
     local due = {}
+    local shared = self.opts.shared ~= nil and self.opts.shared(Select(self.info, "mac"))
     local actions = Select(body, "actions") or {}
     if urlObjects(actions) then
       self.urlObjects = true
@@ -1502,7 +1504,7 @@ function Gen1Connection:_runActions(fill)
         end
         for _, entry in ipairs(entries) do
           local urls = type(entry) == "table" and type(entry.urls) == "table" and entry.urls or {}
-          local new, ours = actionUrls(urlRecords(urls), own, key, fill == true)
+          local new, ours = actionUrls(urlRecords(urls), own, key, fill == true, shared)
           if new then
             due[#due + 1] = { name = name, index = tointeger(entry.index) or 0, urls = new, own = own, ours = ours }
           end
