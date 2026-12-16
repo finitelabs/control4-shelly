@@ -79,7 +79,7 @@ end
 
 -- Companion setups asked for, answered with `result`.
 local setups = {}
-local result = { kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} }
+local result = { kept = 0, rebound = 0, spares = 0, added = 1, unwanted = 0, failed = 0, missing = {} }
 function C4:GetDeviceDisplayName()
   return "Kitchen Shelly"
 end
@@ -208,7 +208,7 @@ T.eq("by its id", s.sent[#s.sent].params, { id = 0 })
 s:reply(nil)
 
 T.section("a setup that fails")
-result = { kept = 1, rebound = 0, spares = 0, added = 0, failed = 1, missing = {} }
+result = { kept = 1, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 1, missing = {} }
 configChanged(7)
 config["cover:1"] = { id = 1 }
 s:reply(config)
@@ -220,7 +220,7 @@ ExecuteCommand("Refresh_Device", {})
 s:reply(config)
 s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
 T.eq("but at the next sync", #setups, 4)
-result = { kept = 3, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} }
+result = { kept = 3, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
 ExecuteCommand("Refresh_Device", {})
 s:reply(config)
 s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })

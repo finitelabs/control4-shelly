@@ -144,7 +144,7 @@ local driver = S.driver("shelly", function()
   end
   require("lib.companions").setup = function(_, needs, options)
     setups[#setups + 1] = { needs = needs, options = options }
-    local done = { kept = 0, rebound = 0, spares = 0, added = #needs, failed = 0, missing = {} }
+    local done = { kept = 0, rebound = 0, spares = 0, added = #needs, unwanted = 0, failed = 0, missing = {} }
     return require("deferred").new():resolve(done)
   end
 end)

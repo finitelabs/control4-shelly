@@ -89,12 +89,13 @@ function Setup:run(group)
   local options = { spares = group.spares ~= false and "room" or nil, wanted = wanted }
   companions:setup(needs, options):next(function(result)
     log:print(
-      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
+      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d not needed, %d failed",
       group.Plural,
       result.kept,
       result.rebound,
       result.spares,
       result.added,
+      result.unwanted,
       result.failed
     )
     if again then

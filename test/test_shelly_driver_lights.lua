@@ -102,7 +102,7 @@ local companions = require("lib.companions")
 
 -- Light setups asked for, answered with `result`.
 local setups = {}
-local result = { kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} }
+local result = { kept = 0, rebound = 0, spares = 0, added = 1, unwanted = 0, failed = 0, missing = {} }
 function companions:setup(needs, options)
   setups[#setups + 1] = { needs = needs, options = options }
   return deferred.new():resolve(result)
@@ -172,7 +172,7 @@ T.eq("a SET goes to the device as Light.Set", s.sent[#s.sent].method, "Light.Set
 T.eq("for its component", s.sent[#s.sent].params, { id = 0, on = true, brightness = 20, transition_duration = 0 })
 
 T.section("a profile change")
-result = { kept = 1, rebound = 0, spares = 0, added = 0, failed = 1, missing = {} }
+result = { kept = 1, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 1, missing = {} }
 s.message(
   s,
   '{"src":"dev","method":"NotifyEvent","params":{"ts":2,"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":2,"cfg_rev":7}]}}'
@@ -186,7 +186,7 @@ ExecuteCommand("Refresh_Device", {})
 s:reply(config)
 s:reply({ ["light:0"] = { id = 0, output = true }, ["light:1"] = { id = 1, output = false } })
 T.eq("a setup that failed for one runs at the next sync", #setups, 3)
-result = { kept = 2, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} }
+result = { kept = 2, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
 ExecuteCommand("Set_Up_Connected_Devices", {})
 T.eq("Set Up Connected Devices runs it on asking", #setups, 4)
 
@@ -221,7 +221,15 @@ do
   local _, _, said = T.capture(function()
     ExecuteCommand("Set_Up_Connected_Devices", {})
     companions.running = false
-    pending:resolve({ kept = 0, rebound = 0, spares = 0, added = 0, failed = 0, missing = { "shelly_light.c4z" } })
+    pending:resolve({
+      kept = 0,
+      rebound = 0,
+      spares = 0,
+      added = 0,
+      unwanted = 0,
+      failed = 0,
+      missing = { "shelly_light.c4z" },
+    })
   end)
   log:setLogMode("Print")
   T.contains("is named with Log Mode off", said, "Could not put shelly_light.c4z on the controller, so no light was")

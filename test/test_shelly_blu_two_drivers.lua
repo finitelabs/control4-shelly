@@ -36,8 +36,10 @@ local function shelly(ip, mac, count, first)
       status = { id = 199 + i, rssi = -60, battery = 90, packet_id = 1, last_updated_ts = 1797000000 },
     }
   end
+  device.blu = components
   device.answers = {
     ["Shelly.GetComponents"] = function()
+      components = device.blu
       return { components = components, total = #components, offset = 0, cfg_rev = 1 }
     end,
     ["BTHomeDevice.GetKnownObjects"] = function()
@@ -119,6 +121,19 @@ do
   project:shelly(GARAGE, "Garage", garage(2))
   project:run(60000)
   T.eq("the second driver adds only the other one's", blus(project), oneEach(2))
+  project:stop()
+end
+
+T.section("devices deleted from the Shelly before their turn")
+do
+  local project = Project.new()
+  local device = hall(3)
+  project:shelly(HALL, "Hall", device)
+  project:run(1000)
+  device.blu = {}
+  project.drivers[HALL].G.ExecuteCommand("Refresh_Device", {})
+  project:run(60000)
+  T.eq("get no Shelly BLU", #project:blus(), 1)
   project:stop()
 end
 

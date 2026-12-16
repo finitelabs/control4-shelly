@@ -955,15 +955,18 @@ function Blu:needs()
   return needs
 end
 
---- Whether a device still needs a Shelly BLU now that its turn to be added came: none in the project has its address,
---- and no other Shelly driver is adding one. C4:SendToDevice runs the other driver's handler, and that one's answer,
---- before it returns, so of two drivers the first to claim the device adds it.
+--- Whether a device still needs a Shelly BLU now that its turn to be added came: this Shelly still has it, none in the
+--- project has its address, and no other Shelly driver is adding one. C4:SendToDevice runs the other driver's handler,
+--- and that one's answer, before it returns, so of two drivers the first to claim the device adds it.
 --- @param need ShellyBluNeed
 --- @return boolean wanted
 --- @return integer|nil again When another driver is adding one, how long until it has, or gave up, in milliseconds.
 function Blu:wanted(need)
-  local addr = need.addr
-  if Protocol.find(addr) then
+  local addr, present = need.addr, false
+  for _, device in pairs(self.devices) do
+    present = present or device.addr == addr
+  end
+  if not present or Protocol.find(addr) then
     return false
   end
   self.claims[addr] = C4:GetTime() + CLAIM_MS
