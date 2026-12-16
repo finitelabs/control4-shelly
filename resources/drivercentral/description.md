@@ -31,8 +31,9 @@ valve, and a driver for each Shelly BLU Bluetooth device added to it.
   triple and long press events for Control4 programming
 - Power and energy metering, three-phase meters included, with In Use and Idle
   events for each output
-- Flood, door and window, motion, presence, smoke and gas sensors as connections,
-  variables and events, and temperature and humidity as connections and variables
+- Flood, door and window, motion, presence, smoke and gas sensors as
+  connections, variables and events, and temperature and humidity as connections
+  and variables
 - Shelly BLU buttons and sensors heard through every Shelly in range that can
   host them, with one driver per device however many hear it
 - Find and Add Shellys, firmware updates from Composer, and automatic driver
@@ -104,8 +105,8 @@ One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
 - Control4 OS 3.3+
 - Shelly devices on the controller's local network, each with a fixed IP address
   from a DHCP reservation
-- For Shelly BLU devices, a Gen2 Pro, Gen3 or Gen4 Shelly with Zigbee off to host
-  them. A Gen2 Plus Shelly and the original BLU Gateway can't
+- For Shelly BLU devices, a Gen2 Pro, Gen3 or Gen4 Shelly with Zigbee off to
+  host them. A Gen2 Plus Shelly and the original BLU Gateway can't
 
 ## Compatibility
 
