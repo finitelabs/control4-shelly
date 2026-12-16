@@ -2,7 +2,8 @@
 --- meters itself, and owns the suite's companions: a Shelly Light, Shelly Shade or Shelly Thermostat binds to the
 --- light, shade or valve connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol,
 --- shelly.thermostat_protocol), and each Shelly BLU, found by its address, is sent the reports of the BLU devices the
---- Shelly hears (shelly.blu_protocol). In the OSS build it also updates every driver of the suite.
+--- Shelly hears (shelly.blu_protocol). It keeps the project's companions at its own version, and in the OSS build it
+--- updates every driver of the suite.
 
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
@@ -46,6 +47,7 @@ local System = require("shelly.system")
 local Virtuals = require("shelly.virtuals")
 local PropertyList = require("shelly.property_list")
 local updateSettings = require("lib.update-settings")
+local driverFilenames = require("lib.driver-filenames")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local deferred = require("deferred")
@@ -53,7 +55,6 @@ local supportCode = require("lib.support-code")
 local diagnostics = require("lib.diagnostics")
 --#endif
 --#ifndef DRIVERCENTRAL
-local driverFilenames = require("lib.driver-filenames")
 local githubUpdater = require("lib.github-updater")
 --#endif
 
@@ -930,7 +931,21 @@ driver.battery = Battery:new({
   end,
 })
 
---- Connect, and list the Shellys on the network in Device when the driver has no address yet.
+--- Whether this is the Shelly item with the lowest id, the one that updates drivers for the whole project.
+--- @return boolean
+local function isUpdateLeader()
+  local lowest
+  for id, _ in pairs(C4:GetDevicesByC4iName(driverFile()) or {}) do
+    id = tointeger(id)
+    if id and (lowest == nil or id < lowest) then
+      lowest = id
+    end
+  end
+  return lowest == nil or lowest == C4:GetDeviceID()
+end
+
+--- Connect, list the Shellys on the network in Device when the driver has no address yet, and bring the project's
+--- companions to this driver's version.
 local function start()
   if not (PropertyLists and PropertyLists[DEVICE]) then
     PropertyList.show(DEVICE, { SELECT_OPTION, REFRESH_OPTION }, SELECT_OPTION)
@@ -948,6 +963,10 @@ local function start()
   connectDevice()
   if ipAddress() == "" then
     search()
+  end
+  -- Every Shelly item starts after an update, and one is enough to update the companions.
+  if isUpdateLeader() then
+    Setup.updateCompanions(driverFilenames)
   end
 end
 
@@ -967,19 +986,6 @@ function UpdateDrivers(forceUpdate)
     end, function(err)
       log:error("An error occurred updating drivers: %s", err)
     end)
-end
-
---- Whether this is the Shelly item with the lowest id, the one that checks for updates.
---- @return boolean
-local function isUpdateLeader()
-  local lowest
-  for id, _ in pairs(C4:GetDevicesByC4iName(C4:GetDriverFileName()) or {}) do
-    id = tointeger(id)
-    if id and (lowest == nil or id < lowest) then
-      lowest = id
-    end
-  end
-  return lowest == nil or lowest == C4:GetDeviceID()
 end
 --#endif
 

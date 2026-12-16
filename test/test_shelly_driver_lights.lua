@@ -214,7 +214,7 @@ T.eq("with all three lights", #setups[6].needs, 3)
 companions.running = false
 pending:resolve(result)
 
-T.section("a companion's file that isn't on the controller")
+T.section("a companion's file that can't be put on the controller")
 do
   local log = require("lib.logging")
   log:setLogMode("Off")
@@ -224,8 +224,8 @@ do
     pending:resolve({ kept = 0, rebound = 0, spares = 0, added = 0, failed = 0, missing = { "shelly_light.c4z" } })
   end)
   log:setLogMode("Print")
-  T.contains("is named with Log Mode off", said, "The controller has no shelly_light.c4z, so no light was added")
-  T.contains("with what to do", said, "install every .c4z file of the download, then run Set Up Connected Devices")
+  T.contains("is named with Log Mode off", said, "Could not put shelly_light.c4z on the controller, so no light was")
+  T.contains("with what to do", said, "install it from the download, then run Set Up Connected Devices")
 end
 
 T.section("buttons detached from the lights")

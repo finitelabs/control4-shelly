@@ -2,8 +2,10 @@
 --- BLU for each BLU device and a Shelly Thermostat for each valve. The parts come in groups, one for each kind. A group
 --- is set up once its parts are first known and again when they change, as its parts' signature() tells, and
 --- remembered under its key once every part has a companion. One setup runs at a time; the next group due, or asked
---- for, runs once it ends.
+--- for, runs once it ends. This driver's package carries every companion's driver file, and the project's companions are
+--- kept at this driver's version.
 
+require("lib.utils")
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local companions = require("lib.companions")
@@ -12,7 +14,7 @@ local companions = require("lib.companions")
 --- @field signature fun(self: ShellySetupParts): string What names the parts, in one string that changes when the
 ---   device's set of them does; empty when there are none.
 --- @field needs fun(self: ShellySetupParts, itemName: string): CompanionNeed[] The companions the parts need, each
----   kind by its own rule; itemName is this driver's name in the project.
+---   kind by its own rule and all from one file; itemName is this driver's name in the project.
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
@@ -51,6 +53,21 @@ function Setup:group(parts)
   error("no setup group for those parts")
 end
 
+--- Bring the project's companions to this driver's version. A file with no companion in the project is left out, as
+--- InstallDrivers would put a copy nothing uses in the controller's store.
+--- @param files string[] Driver files; one this driver's package doesn't carry, as its own, is left alone.
+function Setup.updateCompanions(files)
+  local packages = {}
+  for _, file in ipairs(files) do
+    if not IsEmpty(C4:GetDevicesByC4iName(file) or {}) then
+      packages[#packages + 1] = { name = file }
+    end
+  end
+  InstallDrivers(packages):next(nil, function(err)
+    log:warn("Could not update the companion drivers: %s", tostring(err))
+  end)
+end
+
 --- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one.
 --- @param group ShellySetupGroup
 function Setup:run(group)
@@ -82,7 +99,7 @@ function Setup:run(group)
     )
     if #result.missing > 0 then
       log:print(
-        "The controller has no %s, so no %s was added: install every .c4z file of the download, then run"
+        "Could not put %s on the controller, so no %s was added: install it from the download, then run"
           .. " Set Up Connected Devices",
         table.concat(result.missing, ", "),
         group.noun
@@ -90,6 +107,10 @@ function Setup:run(group)
     elseif result.failed == 0 and group.removals == removals then
       -- A connection that went while this ran took its binding, so the next due() runs the group again.
       persist:set(group.key, signature)
+    end
+    if result.added > 0 then
+      -- A copy the store already had has no known version until a companion is made from it.
+      Setup.updateCompanions({ needs[1].file })
     end
     -- A sync while this setup ran found it running and set nothing up.
     self:due(false)
