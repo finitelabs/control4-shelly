@@ -96,10 +96,10 @@ Works with Shelly's radiator valves.
 1. The Shelly driver adds a **Shelly Thermostat** for each radiator valve on the
    device and binds it. If one is missing, run the Shelly driver's **Set Up
    Connected Devices** action.
-1. To add one by hand, use the "Search" tab to find "Shelly Thermostat" and add
-   it to the room, then bind its [Shelly](#shelly-consumer) connection to the
-   valve's connection on the Shelly driver, named for the valve or **Thermostat
-   N**.
+1. To add one by hand, install `shelly_thermostat.c4z` from the Shelly driver's
+   download, use the "Search" tab to find "Shelly Thermostat" and add it to the
+   room, then bind its [Shelly](#shelly-consumer) connection to the valve's
+   connection on the Shelly driver, named for the valve or **Thermostat N**.
 
 ## Driver Properties
 
