@@ -1041,6 +1041,7 @@ do
     T.eq("asked again", #s.sent, asked + 1)
     s:fail(-114, "Method Shelly.GetComponents failed: No handler")
     T.eq("a device with none answers an error, and is left connected", h.conn:isConnected(), true)
+    T.eq("and one that listed some keeps them", #(h.components or {}), 2)
     T.falsy("and isn't asked again", timerPending("Components"))
     h.conn:setSleepy(true)
     h.conn:loadComponents()

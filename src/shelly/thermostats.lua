@@ -46,7 +46,7 @@ Thermostats.BINDINGS_NAMESPACE = "thermostat"
 local UNSENT_PERSIST_KEY = "ShellyThermostatUnsent"
 
 --- How long a BLU TRV may go unheard before its gateway is asked again, and the valve shown as not heard if the
---- gateway still has nothing newer. Shelly's docs give no report interval, so this is generous.
+--- gateway still has nothing newer. Generous, as a valve's report interval isn't known.
 Thermostats.STALE_S = 30 * 60
 
 --- How far from a Gen1 TRV's target one it reports may be and still be that target: a valve set to Fahrenheit may

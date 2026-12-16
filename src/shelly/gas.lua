@@ -238,6 +238,11 @@ end
 --- The alarm and the sensor's state stay, as programming may still wait for an alarm to clear.
 function Gas:forget()
   self.selfTest = nil
+  local kept = persist:get(STATE_PERSIST_KEY)
+  if kept and kept.selfTest ~= nil then
+    kept.selfTest = nil
+    persist:set(STATE_PERSIST_KEY, kept)
+  end
 end
 
 --- Show a component's new status, when it is the gas sensor's or its valve's.

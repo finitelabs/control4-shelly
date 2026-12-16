@@ -261,7 +261,8 @@ function S.start(devices, opts)
       net.sent = net.sent + 1
       local d = deferred.new()
       local wait = (options and options.timeout or 10) * 1000
-      requests[#requests + 1] = { url = url, d = d, expires = clock.now() + wait }
+      local checked = not options or options.ssl_verify_peer ~= false
+      requests[#requests + 1] = { url = url, d = d, expires = clock.now() + wait, checked = checked }
       return d
     end,
   }
@@ -313,9 +314,7 @@ function S.start(devices, opts)
   --- Answer a request to a Shelly's web server.
   local function web(device, target)
     local path, query = target:match("^([^?]*)%??(.*)$")
-    if device.encrypted then
-      return nil
-    elseif path == "/shelly" and device.info then
+    if path == "/shelly" and device.info then
       return device.info
     elseif device.info then
       return nil
@@ -413,14 +412,16 @@ function S.start(devices, opts)
         -- One the Shelly fell asleep at is lost, though it wakes again.
         r.lost = r.lost or (device and dozes(device, target))
         device = not r.lost and device or nil
-        local body = device and web(device, target)
+        -- The controller follows an encrypted one's redirect to HTTPS itself, and refuses the Shelly's own certificate.
+        local refused = device and device.encrypted and r.checked
+        local body = device and not refused and web(device, target)
         if body then
           busy = true
           r.d:resolve({ code = 200, body = JSON:encode(body) })
         elseif device or clock.now() >= r.expires then
           busy = true
-          local code = device and (device.encrypted and 307 or 404) or 0
-          r.d:reject({ code = code, error = device and "HTTP " .. code or "timeout" })
+          local code = device and not refused and 404 or 0
+          r.d:reject({ code = code, error = refused and "SSL" or device and "HTTP 404" or "timeout" })
         else
           requests[#requests + 1] = r
         end

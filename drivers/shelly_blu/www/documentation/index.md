@@ -257,6 +257,12 @@ Lists every Shelly that hosts the device, by its driver's name, with the signal
 each last heard. The strongest signal is first. Each of them reports the device,
 whichever Shelly this driver is bound to.
 
+The battery and readings are the latest that any of them heard, going by the
+Shellys' own clocks, so each Shelly needs to reach its time server. A clock that
+is wrong is allowed for once its Shelly reports a change. From a Shelly whose
+clock isn't set, only a change counts, so an old reading can show until it next
+changes.
+
 #### Signal (read-only)
 
 Displays the signal from the device's most recent report, in dBm, as heard by

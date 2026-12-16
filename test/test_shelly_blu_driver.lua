@@ -21,6 +21,12 @@ local now = 1000000
 ShimSetClock(function()
   return now
 end)
+-- The time by the controller's clock.
+local T0 = 1797000000
+local wall, realTime = T0, os.time
+os.time = function(t)
+  return t and realTime(t) or wall
+end
 
 local proxied = {}
 function C4:SendToProxy(idBinding, command, params)
@@ -105,8 +111,8 @@ local function state(host, over)
   end
   from(host, Protocol.STATE, body)
 end
-local function press(host, packet, event)
-  from(host, Protocol.EVENT, { event = event or "single_push", idx = 0, packet = packet, rssi = -65 })
+local function press(host, packet, event, idx)
+  from(host, Protocol.EVENT, { event = event or "single_push", idx = idx or 0, packet = packet, rssi = -65 })
 end
 
 local ok, err = start()
@@ -156,6 +162,27 @@ T.eq("and fires Opened", firedCount("sensor:45:0:opened"), 1)
 T.eq("with Window Open true", Variables["Window Open"], "1")
 state(HOST_B, { readings = { { obj = 45, idx = 0, value = true } } })
 T.eq("the same reading from another Shelly changes nothing", firedCount("sensor:45:0:opened"), 1)
+
+T.section("a reading older than the one shown")
+wall = T0 + 200
+local function doorAt(open, at)
+  return { { obj = 45, idx = 0, value = open, at = at } }
+end
+state(HOST_A, { readings = doorAt(true, T0 + 100), heard = T0 + 100 })
+devices = {}
+state(HOST_B, { readings = doorAt(false, T0), heard = T0 + 90 })
+T.eq("from another Shelly, isn't shown", Variables["Window Open"], "1")
+T.eq("nor asked about, when that Shelly heard nothing since", #devices, 0)
+state(HOST_B, { readings = doorAt(false, T0), heard = T0 + 160 })
+local ask = devices[1]
+T.eq("one that heard the device since is asked", ask and (ask.to .. " " .. ask.command), HOST_B .. " " .. Protocol.ASK)
+T.eq("to read its Shelly again", Select(ask, "body", "read"), true)
+T.eq("for this device", Select(ask, "body", "addr"), ADDR)
+state(HOST_B, { readings = doorAt(false, T0), heard = T0 + 160 })
+T.eq("once", #devices, 1)
+T.eq("and no other", firedCount("sensor:45:0:closed"), 0)
+state(HOST_B, { readings = doorAt(false, T0 + 160), heard = T0 + 160 })
+T.eq("and what it then says counts", firedCount("sensor:45:0:closed"), 1)
 
 T.section("a press heard by two Shellys")
 proxied = {}
@@ -429,7 +456,8 @@ Properties["Log Mode"] = "Print"
 DEBUGPRINT = true
 devices, proxied, shown = {}, {}, {}
 start()
-state(HOST_B, { battery = 77, keyed = false, unreadable = false, heard = 90 })
+wall = T0 + 300
+state(HOST_B, { battery = 77, keyed = false, unreadable = false, heard = T0 + 290 })
 T.eq("a device every Shelly reads needs none", shown["Driver Status"], "Online")
 devices = {}
 state(HOST_A, {
@@ -507,7 +535,8 @@ state(HOST_A, { keyed = true, unreadable = true, heard = 104, keyCheck = "waitin
 T.eq("while a Shelly still shows the report it couldn't read", shown["Driver Status"], WAITING)
 state(HOST_B, { keyed = true, unreadable = false, heard = 92, keyCheck = "fits" })
 T.eq("and while another has yet to say", shown["Driver Status"], WAITING)
-state(HOST_A, { battery = 50, keyed = true, unreadable = false, heard = 105, keyCheck = "fits" })
+wall = T0 + 400
+state(HOST_A, { battery = 50, keyed = true, unreadable = false, heard = T0 + 400, keyCheck = "fits" })
 T.eq("once each Shelly's driver says the key fits, it is Online", shown["Driver Status"], "Online")
 T.eq("and its battery shows", Variables["Battery"], "50")
 
@@ -614,6 +643,35 @@ T.eq("once", #keysSent(), 1)
 state(HOST_A, { keyed = false, unreadable = true, heard = 121, keyCheck = "wrong", misfit = true, keyId = secondId })
 T.eq("and not once it has tried that one", #keysSent(), 1)
 T.eq("which is then wrong", shown["Driver Status"], WRONG)
+
+-- A Shelly says nothing of a second wrong key, so its driver still waits on that one when it comes back.
+typeKey(SECRET)
+local silentId = Select(keysSent(), #keysSent(), "body", "keyId")
+ExecuteCommand(Protocol.GONE, { body = SerializeSafe({ addr = ADDR, host = HOST_A, hostName = "Hall Shelly" }) })
+typeKey(OTHER)
+local heldId = Select(keysSent(), #keysSent(), "body", "keyId")
+devices = {}
+local silent = { keyed = true, unreadable = true, heard = 121, keyCheck = "waiting", misfit = true, keyId = silentId }
+state(HOST_A, silent)
+sent, sentTo = keysSent()
+T.eq("a Shelly back still waiting on an earlier key is given the one held", sentTo, tostring(HOST_A))
+T.eq("as the key it is", Select(sent, 1, "body", "key"), OTHER)
+state(HOST_A, silent)
+T.eq("once", #keysSent(), 1)
+silent.keyId = heldId
+state(HOST_A, silent)
+T.eq("and not while it waits on that one", #keysSent(), 1)
+devices = {}
+typeKey(SECRET)
+local lastId = Select(keysSent(), 1, "body", "keyId")
+devices = {}
+state(HOST_A, silent)
+T.eq("nor is one just given a key, whose driver is yet to say it took it", #keysSent(), 0)
+typeKey(OTHER)
+secondId = Select(keysSent(), 1, "body", "keyId")
+T.truthy("each has its own id", lastId and lastId ~= secondId)
+state(HOST_A, { keyed = false, unreadable = true, heard = 121, keyCheck = "wrong", misfit = true, keyId = secondId })
+devices = {}
 ShimRestartDirector()
 devices, proxied, shown = {}, {}, {}
 start()
@@ -709,4 +767,99 @@ T.falsy("no key was logged through any of it", logged(SECRET) or logged(OTHER))
 DEBUGPRINT = false
 print = realPrint
 
+T.section("temperature, humidity and rotation")
+local function climate(over)
+  local at = { ["69:0"] = 21.5, ["69:1"] = 4.96, ["46:0"] = 44.44, ["63:0"] = -12.34 }
+  for key, value in pairs(over or {}) do
+    at[key] = value
+  end
+  local readings = {}
+  for key, value in pairs(at) do
+    local obj, idx = key:match("^(%d+):(%d+)$")
+    readings[#readings + 1] = { obj = tonumber(obj), idx = tonumber(idx), value = value }
+  end
+  state(HOST_A, { readings = readings, keyed = false, heard = 400 })
+end
+local function measurement(key)
+  return bindings:getDynamicBinding("measurement", key)
+end
+proxied = {}
+climate()
+T.eq("Temperature C, to 0.1", Variables["Temperature C"], "21.5")
+T.eq("Temperature F, to 0.1", Variables["Temperature F"], "70.7")
+T.eq("a second temperature is numbered", Variables["Temperature 2 C"], "5")
+T.eq("Humidity, to 0.1", Variables["Humidity"], "44.4")
+T.eq("Rotation, to 0.1", Variables["Rotation"], "-12.3")
+local warm, cold, humid = measurement("69:0"), measurement("69:1"), measurement("46:0")
+T.eq(
+  "a TEMPERATURE_VALUE connection",
+  warm and (warm.displayName .. " " .. warm.class),
+  "Temperature TEMPERATURE_VALUE"
+)
+T.eq("and one for the second", cold and (cold.displayName .. " " .. cold.class), "Temperature 2 TEMPERATURE_VALUE")
+T.eq("a HUMIDITY_VALUE connection", humid and (humid.displayName .. " " .. humid.class), "Humidity HUMIDITY_VALUE")
+T.eq("none for rotation", measurement("63:0"), nil)
+--- The params of each VALUE_CHANGED a connection was sent.
+local function valuesTo(binding)
+  local out = {}
+  for _, p in ipairs(proxied) do
+    if p.id == binding.bindingId and p.command == "VALUE_CHANGED" then
+      out[#out + 1] = p.params
+    end
+  end
+  return out
+end
+T.eq("a connection is told its reading once", #valuesTo(warm), 1)
+T.eq("in Celsius", valuesTo(warm)[1].CELSIUS, 21.5)
+T.eq("and Fahrenheit", valuesTo(warm)[1].FAHRENHEIT, 70.7)
+T.eq("the second its own", valuesTo(cold)[1].CELSIUS, 5)
+T.eq("humidity in percent", valuesTo(humid)[1].VALUE .. " " .. valuesTo(humid)[1].SCALE, "44.4 PERCENT")
+climate({ ["69:0"] = 21.52 })
+T.eq("the same to 0.1 isn't told again", #valuesTo(warm), 1)
+climate({ ["69:0"] = 22 })
+T.eq("a change is", Select(valuesTo(warm)[2], "CELSIUS"), 22)
+
+T.section("a measurement asked for")
+proxied = {}
+now = now + 5000
+OBC[warm.bindingId](warm.bindingId, warm.class, true)
+T.eq("a bind is told the reading", #valuesTo(warm), 1)
+ReceivedFromProxy(warm.bindingId, "GET_SENSOR_VALUE", {})
+T.eq("an ask with the bind is answered by it", #valuesTo(warm), 1)
+now = now + 1500
+ReceivedFromProxy(warm.bindingId, "GET_SENSOR_VALUE", {})
+T.eq("a later ask is answered", Select(valuesTo(warm)[2], "CELSIUS"), 22)
+
+T.section("a device with several buttons")
+local function buttonName(idx)
+  return Select(bindings:getDynamicBinding("button", tostring(idx)), "displayName")
+end
+local function pressedName(idx)
+  return Select(events:getEvents(), "blu", "button:" .. idx .. ":pressed", "name")
+end
+T.eq("one alone is Button", buttonName(0), "Button")
+local firstLink, firstEvent = button.bindingId, eventId("button:0:pressed")
+state(HOST_A, { buttons = { 0, 1, 2, 3 }, keyed = false, heard = 401 })
+T.eq(
+  "several are numbered",
+  table.concat({ buttonName(0), buttonName(1), buttonName(2), buttonName(3) }, ","),
+  "Button 1,Button 2,Button 3,Button 4"
+)
+T.eq("the first too, in its events", pressedName(0), "Button 1 Pressed")
+T.eq("on the connection it had", Select(bindings:getDynamicBinding("button", "0"), "bindingId"), firstLink)
+T.eq("and the same event, so its programming stays", eventId("button:0:pressed"), firstEvent)
+fired, proxied = {}, {}
+now = now + 5000
+press(HOST_A, nil, nil, 1)
+T.eq("a press fires its own button's event", pressedName(1), "Button 2 Pressed")
+T.eq("once", firedCount("button:1:pressed"), 1)
+T.eq("and no other's", firedCount("button:0:pressed"), 0)
+local taps = {}
+for _, p in ipairs(proxied) do
+  taps[#taps + 1] = p.id .. " " .. p.command
+end
+local secondLink = Select(bindings:getDynamicBinding("button", "1"), "bindingId")
+T.eq("on its own link", table.concat(taps, ","), secondLink .. " DO_PUSH," .. secondLink .. " DO_CLICK")
+
+os.time = realTime
 T.finish()

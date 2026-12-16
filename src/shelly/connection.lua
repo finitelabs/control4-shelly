@@ -739,6 +739,11 @@ function Connection:loadComponents()
     end
     if tostring(err.message):find("No handler", 1, true) then
       log:debug("The Shelly has no dynamic components: %s", err.message)
+      local mac = Select(self.info, "mac")
+      if mac ~= self.componentsMac then
+        self.components, self.componentsMac = {}, mac
+        self.opts.onComponents(self)
+      end
       return nil
     end
     self:_readLater("Components", "dynamic components", err, self.loadComponents)

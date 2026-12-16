@@ -1427,10 +1427,15 @@ function EC.Set_Up_Connected_Devices()
   end
 end
 
---- A Shelly BLU started and asks after its device.
+--- A Shelly BLU started and asks after its device, or has the Shelly read again for a reading that may be out of date.
 EC[BluProtocol.ASK] = function(params)
   log:trace("EC.%s(%s)", BluProtocol.ASK, params)
-  blu:ask(BluProtocol.read(params))
+  local body = BluProtocol.read(params)
+  if Select(body, "read") == true then
+    driver.connection:loadComponents()
+  else
+    blu:ask(body)
+  end
 end
 
 --- A Shelly BLU let go of a device's connection, being another device's: set the BLU devices up again soon, after the

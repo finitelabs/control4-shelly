@@ -342,6 +342,7 @@ function Gen1Connection:connect()
       return
     end
     if self.opts.accepts and not self.opts.accepts(shelly) then
+      self.waking = false
       return
     end
     if not Gen1.supported(shelly.type) then
@@ -950,9 +951,14 @@ function Gen1Connection:_write(key, method, params)
   local replaced = slot.held
   slot.held = { write }
   for _, before in ipairs(replaced) do
-    if WRITES[method] == "light" and before.method == method and params.on and before.params.on then
-      -- A light's write names only what it changes, so what the other one names still holds.
-      write.params = TableMerge(before.params, params)
+    if WRITES[method] == "light" and before.method == method then
+      -- A light's write names only what it changes, so what the other one names still holds: its level only while both
+      -- leave it on.
+      local kept = TableMerge(before.params, {})
+      if not (params.on and before.params.on) then
+        kept.brightness = nil
+      end
+      write.params = TableMerge(kept, write.params)
     end
     before.d:resolve()
   end

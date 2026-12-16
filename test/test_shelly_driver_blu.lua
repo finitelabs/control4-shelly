@@ -253,7 +253,7 @@ s:notify("NotifyStatus", { ["bthomedevice:200"] = { id = 200, packet_id = 41 } }
 s:notify("NotifyEvent", { events = { { component = "bthomedevice:200", id = 200, event = "single_push", idx = 0 } } })
 local press = toldTo(COMPANION, Protocol.EVENT)[1]
 T.eq("a press goes to its Shelly BLU", Select(press, "event"), "single_push")
-T.eq("naming the packet", Select(press, "packet"), 41)
+T.eq("naming no packet, as the Shelly's event names none", Select(press, "packet"), nil)
 T.eq("from this Shelly", Select(press, "host"), C4:GetDeviceID())
 T.falsy("and isn't taken for an input's", Select(events:getEvents(), "input", "input:200:single"))
 told = {}
@@ -264,6 +264,9 @@ T.section("a Shelly BLU asks after a start")
 told = {}
 ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION }) })
 T.eq("is told the device", #toldTo(COMPANION, Protocol.STATE), 1)
+local lists0 = #s:calls("Shelly.GetComponents")
+ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION }) })
+T.eq("with no read of the Shelly", #s:calls("Shelly.GetComponents"), lists0)
 
 T.section("a Shelly BLU gives its device's key")
 local secret = "0123456789abcdef0123456789abcdef"
@@ -362,6 +365,24 @@ s:answer("Shelly.GetComponents", {
 })
 T.eq("and never that it is gone", #toldTo(COMPANION, Protocol.GONE), 0)
 T.truthy("its connection stays", bindings:getDynamicBinding(Blu.NAMESPACE, HALL))
+
+T.section("a Shelly BLU asks for a reading that may be out of date")
+told = {}
+local lists0 = #s:calls("Shelly.GetComponents")
+ExecuteCommand(Protocol.ASK, { body = SerializeSafe({ addr = HALL, device = COMPANION, read = true }) })
+T.eq("the Shelly is read again", #s:calls("Shelly.GetComponents"), lists0 + 1)
+T.eq("before anything is told", #told, 0)
+s:answer("Shelly.GetComponents", {
+  components = listed(
+    "bthomedevice:200",
+    "bthomedevice:201",
+    "bthomesensor:200",
+    "bthomesensor:201",
+    "bthomesensor:202"
+  ),
+  offset = 0,
+  total = 5,
+})
 for _, frame in ipairs(s:calls("BTHomeDevice.GetKnownObjects")) do
   if not frame.answered then
     frame.answered = true

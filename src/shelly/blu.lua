@@ -24,7 +24,7 @@ require("lib.utils")
 --- @field heard integer|nil When the Shelly had last heard the device, as the Shelly counts time.
 --- @field packet integer|nil That report's packet id.
 --- @field unreadable boolean Whether the Shelly couldn't read it.
---- @field misfit boolean|nil Whether that was for a key that didn't fit; nil in one kept by an older version.
+--- @field misfit boolean Whether that was for a key that didn't fit.
 
 --- @class BluHosted
 --- @field key string Its component key, bthomedevice:N.
@@ -34,8 +34,6 @@ require("lib.utils")
 --- @field rssi number|nil
 --- @field battery number|nil
 --- @field packet integer|nil The packet id the Shelly last reported for it.
---- @field packetAt number|nil When that packet id came, by C4:GetTime(); nil for one read at a sync.
---- @field sentPacket integer|nil The packet id sent with its last press or turn.
 --- @field buttons table<integer, boolean> The idx of each button it reports.
 --- @field readings table<string, BluReading> By bthomesensor key.
 --- @field bindingId integer|nil Its SHELLY_BLU connection.
@@ -73,7 +71,8 @@ require("lib.utils")
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
 --- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
 --- @field adding table<string, boolean> Each reading the Shelly is making a sensor for, or refused one, as
---- "addr/obj:idx", until the Shelly lists the sensor; a refused one isn't asked for again until the driver restarts.
+--- "addr/obj:idx", until the Shelly lists the sensor or no longer has the device; a refused one isn't asked for again
+--- before that or a restart of the driver.
 --- @field added table<string, boolean> The addresses of the devices this driver added.
 --- @field busyUntil number|nil When the Shelly's last scan ends, by C4:GetTime(); it can't be cut short.
 --- @field cantHost boolean|nil Whether the Shelly said, at the last scan, that it has no BLU gateway.
@@ -99,12 +98,12 @@ local WAITS_PERSIST_KEY = "ShellyBluKeyWaits"
 --- Where which key each device's Shelly last took is kept, by device address: its keyId, never the key.
 local KEY_IDS_PERSIST_KEY = "ShellyBluKeyIds"
 
---- How long before a press its status's packet id may come and still be the press's own. A Shelly can send the status
---- after the event too; that press goes without one, and the Shelly BLU tells it from another Shelly's by time.
-local PACKET_FRESH_MS = ONE_SECOND
-
 --- The error a Shelly gives for a method it doesn't have.
 local NO_HANDLER = 404
+
+--- The errors that are no refusal by the Shelly, so the call is worth making again: the connection dropped, the login
+--- or too many calls stopped it, it ran out of time, or the Shelly couldn't just then.
+local NOT_REFUSED = { [-1] = true, [401] = true, [429] = true, [-104] = true, [-114] = true }
 
 --- What a Shelly says to a Bluetooth call while its Bluetooth is off.
 local BLUETOOTH_STOPPED = "Bluetooth is stopped"
@@ -192,7 +191,16 @@ local function newerThan(base, heard, packet, unreadable, misfit)
   if now ~= was then
     return now > was
   end
-  return packet ~= base.packet or unreadable ~= base.unreadable or (misfit and base.misfit == false)
+  return packet ~= base.packet or unreadable ~= base.unreadable or (misfit and not base.misfit)
+end
+
+--- Whether a device's status is from before the one held, by when the Shelly heard the device. One from a Shelly that
+--- restarted and doesn't know the time yet isn't.
+--- @param device BluHosted
+--- @param heard integer|nil
+--- @return boolean
+local function isOlder(device, heard)
+  return heard ~= nil and device.heard ~= nil and heard >= Protocol.CLOCK_SET_S and heard < device.heard
 end
 
 --- Take from a device's status whether the Shelly has its key, whether it can read it, when it last heard it, and
@@ -206,7 +214,7 @@ end
 --- @return boolean changed Whether any of them did, or the Shelly heard a device again that it can't read.
 local function takeKeyState(device, status, whole)
   local heard = tointeger(Select(status, "last_updated_ts"))
-  if not whole and heard and device.heard and heard < device.heard then
+  if not whole and isOlder(device, heard) then
     return false
   end
   local keyed = nil
@@ -234,6 +242,18 @@ local function takeKeyState(device, status, whole)
   if check ~= "waiting" then
     device.keyBase = nil
   end
+  return changed
+end
+
+--- Take the signal and battery from a device's whole status. A Shelly that restarted has neither until it hears the
+--- device again, and one kept from before would be told with no time, as a new one.
+--- @param device BluHosted
+--- @param status table|nil The bthomedevice component's status.
+--- @return boolean changed Whether the Shelly now has another of either.
+local function takeLevels(device, status)
+  local rssi, battery = tofinite(tonumber(Select(status, "rssi"))), tofinite(tonumber(Select(status, "battery")))
+  local changed = (rssi ~= nil and rssi ~= device.rssi) or (battery ~= nil and battery ~= device.battery)
+  device.rssi, device.battery = rssi, battery
   return changed
 end
 
@@ -412,7 +432,7 @@ function Blu:refused(body)
   end
   local key = addr .. ">" .. id
   if self.refusals[key] then
-    log:warn(
+    log:print(
       "BLU device %s can't get a Shelly BLU of its own while Shelly BLU %s, which is BLU device %s, is bound to no"
         .. " Shelly driver: remove that one if %s is gone, then run Set Up Connected Devices",
       addr,
@@ -475,17 +495,13 @@ function Blu:_readStatus(device)
     if self.devices[device.key] ~= device or type(status) ~= "table" then
       return done()
     end
-    local heard = tointeger(status.last_updated_ts)
-    if heard and device.heard and heard < device.heard then
-      -- Older than what is held, which then stays, in the status held too.
+    if isOlder(device, tointeger(status.last_updated_ts)) then
+      -- What is held then stays, in the status held too.
       return done()
     end
     local couldnt = device.unreadable
-    local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
     local changed = self:_keyState(device, status)
-    if changed or (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) then
-      device.rssi = rssi or device.rssi
-      device.battery = battery or device.battery
+    if takeLevels(device, status) or changed then
       self:_tell(device)
     end
     if couldnt and not device.unreadable then
@@ -672,6 +688,11 @@ function Blu:_addSensor(device, obj, idx)
       Protocol.READINGS[obj],
       tostring(Select(err, "message") or err)
     )
+    local code = Select(err, "code")
+    -- One with no code never left the driver.
+    if code == nil or NOT_REFUSED[code] then
+      self.adding[key] = nil
+    end
     return nil
   end)
 end
@@ -722,7 +743,12 @@ function Blu:sync(config, status)
     if device and obj == BUTTON_OBJECT then
       device.buttons[idx] = true
     elseif device and obj and obj ~= BATTERY_OBJECT then
-      device.readings[key] = { obj = obj, idx = idx, value = Select(status, key, "value") }
+      device.readings[key] = {
+        obj = obj,
+        idx = idx,
+        value = Select(status, key, "value"),
+        at = tointeger(Select(status, key, "last_updated_ts")),
+      }
     end
   end
 
@@ -750,19 +776,22 @@ function Blu:sync(config, status)
   if forgot then
     persist:set(KEY_IDS_PERSIST_KEY, self.keyIds)
   end
+  for key in pairs(self.adding) do
+    if not byAddr[key:match("^[^/]+")] then
+      self.adding[key] = nil
+    end
+  end
   for addr in pairs(bindings:getDynamicBindings(Blu.NAMESPACE)) do
     if not byAddr[addr] then
-      bindings:deleteBinding(Blu.NAMESPACE, addr)
+      -- Its id stays its own: the next device given it would be given this one's Shelly BLU too.
+      bindings:retireBinding(Blu.NAMESPACE, addr)
     end
   end
 
   for key, device in pairs(self.devices) do
     local s = status[key]
-    device.rssi = tofinite(tonumber(Select(s, "rssi")))
-    device.battery = tofinite(tonumber(Select(s, "battery")))
-    -- A packet read at a sync isn't a press's: none is sent until the next.
+    takeLevels(device, s)
     device.packet = tointeger(Select(s, "packet_id"))
-    device.packetAt = nil
     local unreadable, misfit = unreadableIn(s)
     local lost = Select(s, "key") == false and unreadable and not misfit
     if device.keyCheck == nil and self.waits[device.addr] and not lost then
@@ -793,31 +822,28 @@ function Blu:sync(config, status)
   end
 end
 
---- Tell a device's Shelly BLU a reading or the device's signal or battery changed.
+--- Tell a device's Shelly BLU a reading or the device's signal or battery changed, or that a device with readings was
+--- heard again.
 --- @param key string
---- @param status table|nil
+--- @param status table|nil The component's whole status.
 function Blu:changed(key, status)
   if type(status) ~= "table" then
     return
   end
   local device = self.devices[key]
   if device then
-    local packet = tointeger(status.packet_id)
-    if packet and packet ~= device.packet then
-      device.packet = packet
-      device.packetAt = C4:GetTime()
-    end
+    device.packet = tointeger(status.packet_id) or device.packet
     if device.unreadable then
       if not device.replacing then
         self:_readStatus(device)
       end
       return
     end
-    local rssi, battery = tofinite(tonumber(status.rssi)), tofinite(tonumber(status.battery))
-    local told = self:_keyState(device, status)
-    if (rssi and rssi ~= device.rssi) or (battery and battery ~= device.battery) or told then
-      device.rssi = rssi or device.rssi
-      device.battery = battery or device.battery
+    local was = device.heard
+    local changed = self:_keyState(device, status)
+    -- A Shelly says nothing of a reading it heard again unchanged, only that it heard the device.
+    changed = changed or (device.heard ~= was and next(device.readings) ~= nil)
+    if takeLevels(device, status) or changed then
       self:_tell(device)
     end
     return
@@ -825,8 +851,10 @@ function Blu:changed(key, status)
   for _, each in pairs(self.devices) do
     local reading = each.readings[key]
     if reading then
-      if status.value ~= nil and status.value ~= reading.value then
-        reading.value = status.value
+      local at = tointeger(status.last_updated_ts)
+      -- The same value heard later is told too: it can be news to a Shelly BLU that another Shelly told otherwise.
+      if status.value ~= nil and (status.value ~= reading.value or at ~= reading.at) then
+        reading.value, reading.at = status.value, at
         self:_tell(each)
       end
       self:_heardWaiting(each)
@@ -858,23 +886,11 @@ function Blu:event(event)
   if event.event == "new_objects" then
     self:_knownObjects(device)
   elseif EVENTS[event.event] then
-    -- An event that names no packet takes the status's, only when it came just before and no press had it yet.
-    local packet = tointeger(event.packet_id)
-    if
-      not packet
-      and device.packet ~= device.sentPacket
-      and device.packetAt
-      and C4:GetTime() - device.packetAt <= PACKET_FRESH_MS
-    then
-      packet = device.packet
-    end
-    if packet then
-      device.sentPacket = packet
-    end
     self:_send(device, Protocol.EVENT, {
       event = event.event,
       idx = tointeger(event.idx) or 0,
-      packet = packet,
+      -- Never the status's: a Shelly tells a device's status seconds late, so that one can be an earlier press's.
+      packet = tointeger(event.packet_id),
       rssi = device.rssi,
     })
     self:_heardWaiting(device)
@@ -1175,7 +1191,7 @@ function Blu:add(found)
         break
       end
     end
-    -- The table says key, and every example gives added.
+    -- The new component's key comes back as added or as key.
     return Select(result, "added") or Select(result, "key")
   end, function(err)
     return deferred
