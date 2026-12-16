@@ -9,12 +9,12 @@
 -- A battery device sleeps between reports, so for one the connection shows
 -- Sleeping instead of retrying, and connects again only when told it woke.
 --
--- A unit that shipped with firmware 2.x accepts only encrypted connections and
--- answers a plain WebSocket upgrade with a redirect to HTTPS. The connection
--- then opens wss on the port the redirect names, without checking the device's
--- certificate, which Shelly signs with its own CA for each unit. After a few
--- failed wss attempts in a row it tries plain once, so a unit updated or
--- replaced by one that takes plain connections is found again.
+-- Some units accept only encrypted connections and answer a plain WebSocket
+-- upgrade with a redirect to HTTPS. The connection then opens wss on the port
+-- the redirect names, without checking the device's certificate, which Shelly
+-- signs with its own CA for each unit. After a few failed wss attempts in a row
+-- it tries plain once, so a unit updated or replaced by one that takes plain
+-- connections is found again.
 
 require("lib.utils")
 require("drivers-common-public.global.timer")
@@ -30,15 +30,17 @@ local Https = require("shelly.https")
 
 local NULL = RpcClient.NULL
 
---- Seconds between reconnects, doubling up to the cap.
+--- Seconds between reconnects, or between tries of a read the device answered with an error, doubling up to the cap.
 local RECONNECT_FIRST_S = 5
 local RECONNECT_CAP_S = 300
 
 --- Failed wss attempts in a row before one plain try, for a unit updated or replaced by one that takes plain
---- connections. With the backoff above that is about 35 seconds, longer than a Shelly takes to reboot.
+--- connections. With the backoff above that is about 35 seconds, longer than a Shelly takes to reboot. One that sleeps
+--- is tried once a wake.
 local WSS_TRIES_BEFORE_PLAIN = 3
 
---- Seconds to wait for the WebSocket upgrade before giving up on an attempt.
+--- Seconds an attempt may take, from opening the socket to the device answering the whole first sync, before it is
+--- dropped and tried again. It covers the sync too, so a device that takes the WebSocket but never answers is retried.
 local HANDSHAKE_TIMEOUT_S = 15
 
 --- Seconds to wait after the device answers 429 to too many failed logins.
@@ -65,8 +67,10 @@ local STATUS = {
 --- @field status table<string, table> Current status by component key.
 --- @field components table[] The device's dynamic components, as Shelly.GetComponents lists them, once read.
 --- @field componentsMac string|nil The MAC of the device the components are from.
+--- @field readStatus table<string, boolean> The components whose status a read changed, until the driver is told.
 --- @field connected boolean Whether the device answered the last full sync.
 --- @field tlsPort integer|nil The port the device takes encrypted connections on, once it pointed there.
+--- @field knownTlsPort integer|nil The tlsPort the driver's own device is known by: as configured, or as it last synced.
 --- @field secure boolean Whether the current connection is an encrypted one.
 --- @field synced boolean Whether the current connection got through a full sync.
 --- @field wssFailures integer Encrypted connections in a row that ended before a sync.
@@ -81,6 +85,8 @@ local STATUS = {
 --- @field connectAfterClose boolean Whether to connect once the old socket has closed.
 --- @field generation integer Counts sockets, so callbacks from an old one are ignored.
 --- @field delay integer Seconds before the next reconnect.
+--- @field readWaits table<string, integer> Seconds before the next try of each read that failed, by its timer's name.
+--- @field reloadDue boolean Whether the settings changed while the device was being read, so are read once more.
 --- @field sleepy boolean Whether the device sleeps between reports, so a lost connection means asleep.
 --- @field held boolean Whether a refused login holds it until a new password, a refresh or the lockout's end.
 local Connection = {}
@@ -128,8 +134,9 @@ local function same(a, b)
   return true
 end
 
---- Create a connection.
---- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onSync?: fun(conn: ShellyConnection, connected: boolean), onComponents?: fun(conn: ShellyConnection), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
+--- Create a connection. accepts says whether the device that answered is the driver's, before any login is sent to it;
+--- it stops the connection to one that isn't.
+--- @param opts table { src: string, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(info: table): boolean, onSync?: fun(conn: ShellyConnection, connected: boolean), onComponents?: fun(conn: ShellyConnection), onChange?: fun(key: string, status: table|nil), onEvent?: fun(event: table), onLost?: fun(), newSocket?: fun(url: string): WebSocket }
 --- @return ShellyConnection connection A new connection.
 function Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -146,8 +153,10 @@ function Connection:new(opts)
   instance.config = {}
   instance.status = {}
   instance.components = {}
+  instance.readStatus = {}
   instance.connected = false
   instance.tlsPort = nil
+  instance.knownTlsPort = nil
   instance.secure = false
   instance.synced = false
   instance.wssFailures = 0
@@ -157,6 +166,8 @@ function Connection:new(opts)
   instance.connectAfterClose = false
   instance.generation = 0
   instance.delay = RECONNECT_FIRST_S
+  instance.readWaits = {}
+  instance.reloadDue = false
   instance.sleepy = false
   instance.held = false
   instance.rpc = RpcClient:new({
@@ -170,7 +181,11 @@ function Connection:new(opts)
       return instance.passwordText
     end,
     onNotify = function(method, params)
-      instance:_notify(method, params)
+      -- A change told before the sync's full status would pass for a component's whole status, and that one has it
+      -- anyway. An event is told only once.
+      if instance.connected or method == "NotifyEvent" then
+        instance:_notify(method, params)
+      end
     end,
   })
   return instance
@@ -185,7 +200,13 @@ end
 function Connection:_closeSocket()
   self.generation = self.generation + 1
   CancelTimer(self.timerPrefix .. "Handshake")
+  for name in pairs(self.readWaits) do
+    CancelTimer(self.timerPrefix .. name)
+  end
+  self.readWaits = {}
+  self.reloadDue = false
   self.rpc:failAll("disconnected")
+  self.readStatus = {}
   local socket = self.socket
   self.socket = nil
   if socket then
@@ -219,6 +240,7 @@ function Connection:configure(host, password, tlsPort)
   self.held = false
   self.rpc:resetAuth()
   self.tlsPort = tonumber(tlsPort)
+  self.knownTlsPort = self.tlsPort
   self.wssFailures = 0
   self.plainTry = false
   self.delay = RECONNECT_FIRST_S
@@ -274,17 +296,17 @@ function Connection:connect()
     s.upgradeAnswer = s.buf
     return parse(s, ...)
   end
-  socket:SetEstablishedFunction(function()
+  local function established()
     if current() then
       -- The handshake timer runs on until the device answers the sync, so one that never answers is tried again.
       self:_sync()
     end
-  end)
-  socket:SetProcessMessageFunction(function(_, data)
+  end
+  local function message(_, data)
     if current() then
       self.rpc:handleMessage(data)
     end
-  end)
+  end
   local function dropped()
     if current() then
       if self:_redirectedToHttps(socket) then
@@ -295,8 +317,18 @@ function Connection:connect()
       self:_scheduleReconnect()
     end
   end
-  socket:SetOfflineFunction(dropped)
-  socket:SetClosedByRemoteFunction(dropped)
+  local offline, closed = dropped, dropped
+  --#ifdef DRIVERCENTRAL
+  -- The module catches what these raise and says nothing of it.
+  established = diagnostics:wrap(established, "Shelly.WsEstablished")
+  message = diagnostics:wrap(message, "Shelly.WsMessage")
+  offline = diagnostics:wrap(offline, "Shelly.WsOffline")
+  closed = diagnostics:wrap(closed, "Shelly.WsClosedByRemote")
+  --#endif
+  socket:SetEstablishedFunction(established)
+  socket:SetProcessMessageFunction(message)
+  socket:SetOfflineFunction(offline)
+  socket:SetClosedByRemoteFunction(closed)
   self:_setStatus(STATUS.CONNECTING, false)
   SetTimer(self.timerPrefix .. "Handshake", HANDSHAKE_TIMEOUT_S * ONE_SECOND, function()
     if current() then
@@ -325,7 +357,6 @@ function Connection:_redirectedToHttps(socket)
   self.tlsPort = port
   self.plainTry = false
   self.wssFailures = 0
-  self.delay = RECONNECT_FIRST_S
   self:connect()
   return true
 end
@@ -335,19 +366,22 @@ function Connection:_handshakeTimedOut(socket)
   if self:_redirectedToHttps(socket) then
     return
   end
-  log:info("No WebSocket answer from %s", self.host)
+  log:info("No answer from %s", self.host)
   self:_closeSocket()
   self:_scheduleReconnect()
 end
 
 --- @private
+--- Wait for a device that sleeps to say it woke.
+function Connection:_sleep()
+  CancelTimer(self.timerPrefix .. "Reconnect")
+  self.delay = RECONNECT_FIRST_S
+  self:_setStatus(STATUS.SLEEPING, false)
+end
+
+--- @private
+--- A connection ended or never came: try again later, or at the next wake of a device that sleeps.
 function Connection:_scheduleReconnect()
-  if self.sleepy then
-    CancelTimer(self.timerPrefix .. "Reconnect")
-    self.delay = RECONNECT_FIRST_S
-    self:_setStatus(STATUS.SLEEPING, false)
-    return
-  end
   if self.synced then
     self.wssFailures = 0
   elseif self.plainTry then
@@ -359,6 +393,10 @@ function Connection:_scheduleReconnect()
       self.wssFailures = 0
       self.plainTry = true
     end
+  end
+  if self.sleepy then
+    self:_sleep()
+    return
   end
   local wait = self.delay
   self.delay = math.min(self.delay * 2, RECONNECT_CAP_S)
@@ -398,6 +436,38 @@ function Connection:_failed(err)
   self:_scheduleReconnect()
 end
 
+--- Stop and show why when the device refuses the login while connected, as after its password changes: it checks each
+--- request on its own. A 429 is left to the caller, as another client's failed logins bring it too.
+--- @private
+--- @param err any What the call was rejected with.
+--- @param generation integer The generation the call was made in.
+--- @return boolean refused Whether it was the login.
+function Connection:_refused(err, generation)
+  if generation ~= self.generation or Select(err, "code") ~= 401 then
+    return false
+  end
+  self:_failed(err)
+  return true
+end
+
+--- Try a read the device answered with an error again later, as nothing else asks for it until the next reconnect.
+--- @private
+--- @param name string The name of its timer.
+--- @param what string What it reads, for the log.
+--- @param err RpcError
+--- @param read fun(self: ShellyConnection)
+function Connection:_readLater(name, what, err, read)
+  local wait = self.readWaits[name]
+  if not wait then
+    wait = RECONNECT_FIRST_S
+    log:warn("Could not read the Shelly's %s, trying again until it answers: %s", what, tostring(err.message))
+  end
+  self.readWaits[name] = math.min(wait * 2, RECONNECT_CAP_S)
+  SetTimer(self.timerPrefix .. name, wait * ONE_SECOND, function()
+    read(self)
+  end)
+end
+
 --- Carry the dynamic components' entries from the table a fresh GetConfig or GetStatus result replaces, which leaves
 --- them out, so they stay as last known until the next read of them says otherwise. A config not known yet, after a
 --- restart, comes from the components restored.
@@ -407,7 +477,7 @@ end
 --- @param restored? boolean Whether to fall back on the restored components' config.
 --- @return table result The same table.
 function Connection:_withComponents(result, previous, restored)
-  -- Another device answering at the address is turned away; it doesn't get this one's components.
+  -- Another device, as at an address the driver is given next, doesn't get this one's components.
   if Select(self.info, "mac") ~= self.componentsMac then
     return result
   end
@@ -430,68 +500,95 @@ function Connection:restoreComponents(mac, components)
 end
 
 --- @private
-function Connection:_sync()
+--- @param config table|nil A Shelly.GetConfig result.
+function Connection:_takeConfig(config)
+  CancelTimer(self.timerPrefix .. "Settings")
+  self.readWaits.Settings = nil
+  self.config = self:_withComponents(config or {}, self.config, true)
+end
+
+--- Read the device's settings, then its full status. An error ends the connection, and the next one reads them.
+--- @private
+--- @param done fun() Called once both are read.
+function Connection:_read(done)
   local generation = self.generation
   local function onFail(err)
     if generation == self.generation then
       self:_failed(err)
     end
   end
-  self.rpc:call("Shelly.GetDeviceInfo"):next(function(info)
+  self.rpc:call("Shelly.GetConfig"):next(function(config)
     if generation ~= self.generation then
       return
     end
-    self.info = info or {}
-    return self.rpc:call("Shelly.GetConfig"):next(function(config)
-      if generation ~= self.generation then
-        return
-      end
-      self.config = self:_withComponents(config or {}, self.config, true)
-      return self.rpc:call("Shelly.GetStatus"):next(function(status)
-        if generation ~= self.generation then
-          return
-        end
+    self:_takeConfig(config)
+    self.rpc:call("Shelly.GetStatus"):next(function(status)
+      if generation == self.generation then
         self.status = self:_withComponents(status or {}, self.status)
-        self.connected = true
-        self.synced = true
-        self.wssFailures = 0
-        if not self.secure then
-          -- A plain answer means the unit takes plain connections now.
-          self.tlsPort = nil
-        end
-        self.plainTry = false
-        self.delay = RECONNECT_FIRST_S
-        CancelTimer(self.timerPrefix .. "Handshake")
-        self:_setStatus(STATUS.CONNECTED, true)
-        if self.opts.onSync then
-          self.opts.onSync(self, true)
-        end
-        self:loadComponents()
-      end, onFail)
+        done()
+      end
     end, onFail)
   end, onFail)
 end
 
---- Read the full status again, as after a reconnect.
+--- @private
+function Connection:_sync()
+  local generation = self.generation
+  -- Without the login, as another device may answer here now. The challenge is kept for the calls after it: a Shelly
+  -- counts each one it gave for an hour, and takes no login while it has too many.
+  self.rpc:call("Shelly.GetDeviceInfo", nil, true):next(function(info)
+    if generation ~= self.generation then
+      return
+    end
+    info = info or {}
+    if self.opts.accepts and not self.opts.accepts(info) then
+      -- A redirect that led to this one says nothing of the driver's own, which may wake at the address next.
+      self.tlsPort = self.knownTlsPort
+      return
+    end
+    self.info = info
+    self:_read(function()
+      self.connected = true
+      self.synced = true
+      self.wssFailures = 0
+      if not self.secure then
+        -- A plain answer means the unit takes plain connections now.
+        self.tlsPort = nil
+      end
+      self.knownTlsPort = self.tlsPort
+      self.plainTry = false
+      self.delay = RECONNECT_FIRST_S
+      CancelTimer(self.timerPrefix .. "Handshake")
+      self:_setStatus(STATUS.CONNECTED, true)
+      if self.opts.onSync then
+        self.opts.onSync(self, true)
+      end
+      if self.reloadDue then
+        self.reloadDue = false
+        self:reloadConfig()
+      else
+        self:loadComponents()
+      end
+    end)
+  end, function(err)
+    if generation == self.generation then
+      self:_failed(err)
+    end
+  end)
+end
+
+--- Read the settings and the full status again, as after a reconnect.
 function Connection:refresh()
   if not (self.socket and self.connected) then
     self.held = false
     self:connect()
     return
   end
-  local generation = self.generation
-  self.rpc:call("Shelly.GetStatus"):next(function(status)
-    if generation == self.generation then
-      self.status = self:_withComponents(status or {}, self.status)
-      if self.opts.onSync then
-        self.opts.onSync(self, false)
-      end
-      self:loadComponents()
+  self:_read(function()
+    if self.opts.onSync then
+      self.opts.onSync(self, false)
     end
-  end, function(err)
-    if generation == self.generation then
-      self:_failed(err)
-    end
+    self:loadComponents()
   end)
 end
 
@@ -508,18 +605,23 @@ function Connection:call(method, params)
   if not self:isConnected() then
     return deferred.new():reject({ code = -1, message = "not connected" })
   end
-  return self.rpc:call(method, params)
+  local generation = self.generation
+  return self.rpc:call(method, params):next(nil, function(err)
+    self:_refused(err, generation)
+    return deferred.new():reject(err)
+  end)
 end
 
 --- Read the device's settings again, as after it reports a change to them.
 function Connection:reloadConfig()
   if not self:isConnected() then
+    self.reloadDue = self.socket ~= nil
     return
   end
   local generation = self.generation
   self.rpc:call("Shelly.GetConfig"):next(function(config)
     if generation == self.generation then
-      self.config = self:_withComponents(config or {}, self.config)
+      self:_takeConfig(config)
       if self.opts.onSync then
         self.opts.onSync(self, false)
       end
@@ -527,8 +629,8 @@ function Connection:reloadConfig()
     end
     return nil
   end, function(err)
-    if generation == self.generation then
-      log:warn("Could not read the Shelly's settings again: %s", tostring(err and err.message))
+    if not self:_refused(err, generation) and generation == self.generation then
+      self:_readLater("Settings", "changed settings", err, self.reloadConfig)
     end
     return nil
   end)
@@ -537,12 +639,13 @@ end
 --- Read the device's dynamic components, such as the virtual ones made in its app, a page at a time, then hand them to
 --- onComponents. Their config and status join the rest, and a change to which there are or to their config syncs
 --- again: GetConfig and GetStatus leave out the dynamic ones, such as BLU devices and presence zones. A device that
---- sleeps isn't asked, so it can go back to sleep, and one whose firmware has no dynamic components answers with an
---- error, which leaves them unread.
+--- sleeps isn't asked, so it can go back to sleep, and one whose firmware has no dynamic components answers that it has
+--- no handler for this, which leaves them unread. Any other error is tried again.
 function Connection:loadComponents()
   if not self.opts.onComponents or self.sleepy or not self:isConnected() then
     return
   end
+  CancelTimer(self.timerPrefix .. "Components")
   local generation = self.generation
   -- A newer load, after a component is added while this one runs, wins over this one.
   self.componentLoads = (self.componentLoads or 0) + 1
@@ -562,6 +665,15 @@ function Connection:loadComponents()
             -- A BLU device's key is its Shelly BLU's to hold; none is kept here, should a Shelly ever send it.
             component.config.key = nil
           end
+          if type(component.status) == "table" then
+            -- Taken as its page comes: what the device reports before the last page is newer, and may hold only what
+            -- changed.
+            local status = RpcClient.stripNulls(component.status)
+            if not same(self.status[component.key], status) then
+              self.status[component.key] = status
+              self.readStatus[component.key] = true
+            end
+          end
           found[#found + 1] = component
         end
       end
@@ -571,7 +683,6 @@ function Connection:loadComponents()
         return page(after)
       end
       local changed = false
-      local statusChanged = {}
       local now = {}
       for _, component in ipairs(found) do
         now[component.key] = true
@@ -583,17 +694,23 @@ function Connection:loadComponents()
           end
         end
         if type(component.status) == "table" then
-          local status = RpcClient.stripNulls(component.status)
-          if not same(self.status[component.key], status) then
-            self.status[component.key] = status
-            statusChanged[#statusChanged + 1] = component.key
-          end
+          component.status = self.status[component.key]
         end
       end
+      local read = self.readStatus
+      self.readStatus = {}
+      self.readWaits.Components = nil
       for _, component in ipairs(self.components) do
         if not now[component.key] then
           self.config[component.key] = nil
           self.status[component.key] = nil
+          changed = true
+        end
+      end
+      for key in pairs(read) do
+        -- Listed by a read that didn't get to its end, and gone since.
+        if not now[key] then
+          self.status[key] = nil
           changed = true
         end
       end
@@ -603,17 +720,28 @@ function Connection:loadComponents()
       if changed and self.opts.onSync then
         self.opts.onSync(self, false)
       elseif self.opts.onChange then
-        for _, key in ipairs(statusChanged) do
-          self.opts.onChange(key, self.status[key])
+        for _, component in ipairs(found) do
+          if read[component.key] then
+            self.opts.onChange(component.key, self.status[component.key])
+          end
         end
       end
       return nil
     end)
   end
   page(0):next(nil, function(err)
-    if generation == self.generation then
-      log:debug("Could not read the Shelly's dynamic components: %s", tostring(Select(err, "message")))
+    if type(err) ~= "table" then
+      -- An error raised in what the driver does with them, which a retry would only raise again.
+      error(err, 0)
     end
+    if self:_refused(err, generation) or generation ~= self.generation or load ~= self.componentLoads then
+      return nil
+    end
+    if tostring(err.message):find("No handler", 1, true) then
+      log:debug("The Shelly has no dynamic components: %s", err.message)
+      return nil
+    end
+    self:_readLater("Components", "dynamic components", err, self.loadComponents)
     return nil
   end)
 end
@@ -623,7 +751,7 @@ end
 function Connection:setSleepy(sleepy)
   self.sleepy = sleepy == true
   if self.sleepy and not self.held and not self.socket and Timer[self.timerPrefix .. "Reconnect"] then
-    self:_scheduleReconnect()
+    self:_sleep()
   end
 end
 

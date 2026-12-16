@@ -62,7 +62,7 @@ gInitialized = false
 --- Static event ids from driver.xml.
 local EVENT = {
   CONNECTED = 1,
-  LOST_CONNECTION = 2,
+  DISCONNECTED = 2,
   FIRMWARE_UPDATE_AVAILABLE = 3,
 }
 
@@ -86,6 +86,15 @@ local SEARCHING_OPTION = " --  Searching..."
 local FOLLOW_FIRST_MS = 30 * ONE_SECOND
 local FOLLOW_MAX_MS = 10 * ONE_MINUTE
 local FOLLOW_TIMER = "ShellyFollow"
+--- How long until a search that got no turn on the mDNS port tries again, at least and at most.
+local FOLLOW_TURN_FROM_MS, FOLLOW_TURN_TO_MS = 2500, 5500
+--- How many searches in a row may get no turn before they count after all, as something else may hold the port for good.
+local FOLLOW_TURN_TRIES = 30
+
+--- While a different Shelly answers at the driver's address, how often to try the address again: a search sees
+--- neither every Shelly nor where a host name leads, so it can't always tell when the driver's own is back there.
+local WRONG_DEVICE_RETRY_MS = 5 * ONE_MINUTE
+local WRONG_DEVICE_TIMER = "ShellyWrongDevice"
 
 --- The devices the last search found, by the item Device shows for each.
 --- @type table<string, ShellyFound>
@@ -100,13 +109,19 @@ local gFollowing = false
 --- How long until the next follow search.
 local gFollowDelay = FOLLOW_FIRST_MS
 
+--- How many follow searches in a row got no turn on the mDNS port.
+local gTurnsMissed = 0
+
 --- The name each device gave when last asked, by key, for searches that don't ask.
 --- @type table<string, string>
 local gNames = {}
 
---- Whether a different Shelly than the driver's answered at its address, so the driver stopped
---- talking to it.
-local gWrongDevice = false
+--- The MAC of a different Shelly that answered at the driver's address, until the driver's own answers.
+--- @type string|nil
+local gWrongMac = nil
+
+--- Whether the driver is going, for an update or a delete: its connection closes, though the Shelly lost nothing.
+local gStopping = false
 
 --- Driver Status while another Shelly answers at the driver's address.
 local WRONG_DEVICE_STATUS = "A different Shelly (%s) answers at this address"
@@ -127,21 +142,24 @@ local function macDisplay(mac)
   return (mac:upper():gsub("(%x%x)", "%1:"):sub(1, -2))
 end
 
---- Remember the MAC of the device that answered, when the driver has none yet.
---- @param info table|nil Shelly.GetDeviceInfo's result.
---- @return string|nil other The MAC of a different device than the one remembered, when one answered.
-local function learnMac(info)
-  local mac = Discovery.macOf(info and info.mac)
-  if not mac then
-    return nil
-  end
-  local remembered = persist:get(MAC_PERSIST_KEY)
-  if IsEmpty(remembered) then
-    persist:set(MAC_PERSIST_KEY, mac)
-  elseif remembered ~= mac then
+--- The MAC of the device that answered, when it isn't the one this driver is set up for.
+--- @param info table|nil Shelly.GetDeviceInfo's result, or a Gen1 device's /shelly.
+--- @return string|nil other
+local function otherMac(info)
+  local mac, remembered = Discovery.macOf(Select(info, "mac")), persist:get(MAC_PERSIST_KEY)
+  if mac and not IsEmpty(remembered) and remembered ~= mac then
     return mac
   end
   return nil
+end
+
+--- Remember the MAC of the device the driver got through to, when it has none yet.
+--- @param info table|nil The device's info.
+local function learnMac(info)
+  local mac = Discovery.macOf(Select(info, "mac"))
+  if mac and IsEmpty(persist:get(MAC_PERSIST_KEY)) then
+    persist:set(MAC_PERSIST_KEY, mac)
+  end
 end
 
 --- A device version as released versions read: some builds append a build tag, as 1.2.2-i4g3prod0,
@@ -359,21 +377,23 @@ local function showRestartNeeded(needed)
 end
 
 --- Connect to the device at IP Address, as its saved generation and port say to.
-local function connectDevice()
-  log:trace("connectDevice()")
+--- @param ask boolean|nil Whether to ask who answers there too, as another Shelly did last.
+local function connectDevice(ask)
+  log:trace("connectDevice(%s)", ask)
   --#ifdef DRIVERCENTRAL
   if not drivercentral:licensed() then
     log:warn("Not connecting: no active license")
     return
   end
   --#endif
-  gWrongDevice = false
+  CancelTimer(WRONG_DEVICE_TIMER)
   driver.connection:configure(
-    Properties["IP Address"],
+    ipAddress(),
     Properties["Password"],
     persist:get(TLS_PORT_PERSIST_KEY),
     tointeger(persist:get(GEN_PERSIST_KEY)),
-    Properties["Username"]
+    Properties["Username"],
+    ask
   )
 end
 
@@ -416,8 +436,8 @@ local function follow(found)
     return
   end
   for _, device in ipairs(found) do
-    if device.mac == mac then
-      if device.ip ~= ip or gWrongDevice then
+    if Discovery.matches(device, mac) then
+      if device.ip ~= ip or gWrongMac then
         -- How it answers where it is now, as the search saw it; a plain try that's redirected finds it otherwise.
         keepTlsPort(device.tlsPort or (device.port == 443 and 443 or nil))
       end
@@ -426,7 +446,7 @@ local function follow(found)
         log:info("The Shelly answers at %s now; following it", device.ip)
         UpdateProperty("IP Address", device.ip)
         connectDevice()
-      elseif gWrongDevice then
+      elseif gWrongMac then
         log:info("The Shelly answers at %s again", ip)
         connectDevice()
       end
@@ -442,6 +462,9 @@ local function search(names)
   return Discovery.search({ names = names ~= false }):next(function(found)
     showFound(found)
     follow(found)
+    if names ~= false and Discovery.portTaken then
+      log:print("Another Shelly driver was searching too, so a Gen1 Shelly may be missing; if one is, search again")
+    end
     return found
   end, function(err)
     log:warn("Could not look for Shellys: %s", tostring(err))
@@ -470,13 +493,25 @@ end
 local function stopFollowing()
   gFollowing = false
   CancelTimer(FOLLOW_TIMER)
+  CancelTimer(WRONG_DEVICE_TIMER)
 end
 
---- Search for the driver's device, and schedule the next search further out.
+--- Search for the driver's device, and schedule the next search further out. A search for a Gen1 Shelly that got no
+--- turn on the mDNS port doesn't count and runs again in a few seconds, a time that differs by driver. Drivers that
+--- lose their Shellys together, as in a power cut, would otherwise meet at that port every time, and one always win.
 local function followTick()
-  search(false)
-  SetTimer(FOLLOW_TIMER, gFollowDelay, followTick)
-  gFollowDelay = math.min(gFollowDelay * 2, FOLLOW_MAX_MS)
+  local wait = gFollowDelay
+  SetTimer(FOLLOW_TIMER, wait, followTick)
+  gFollowDelay = math.min(wait * 2, FOLLOW_MAX_MS)
+  search(false):next(function()
+    local mayBeGen1 = (persist:get(GEN_PERSIST_KEY) or 1) == 1
+    gTurnsMissed = Discovery.portTaken and gTurnsMissed + 1 or 0
+    if gFollowing and mayBeGen1 and gTurnsMissed > 0 and gTurnsMissed <= FOLLOW_TURN_TRIES then
+      gFollowDelay = wait
+      local spread = (tointeger(C4:GetDeviceID()) or 0) * 370 % (FOLLOW_TURN_TO_MS - FOLLOW_TURN_FROM_MS)
+      SetTimer(FOLLOW_TIMER, FOLLOW_TURN_FROM_MS + spread, followTick)
+    end
+  end)
 end
 
 --- Look for the driver's device now, and again with a growing wait while it cannot be reached.
@@ -486,6 +521,7 @@ local function startFollowing()
   end
   gFollowing = true
   gFollowDelay = FOLLOW_FIRST_MS
+  gTurnsMissed = 0
   followTick()
 end
 
@@ -515,7 +551,52 @@ end)
 
 local coiot = Coiot:new()
 
+--- Whether the device that answered is the driver's. Another one is let go and the driver's looked for, as it may have
+--- moved and this one taken its address.
+--- @param info table|nil The device's info, or a Gen1 device's /shelly.
+--- @return boolean accepted
+local function accepts(info)
+  local other = otherMac(info)
+  if not other then
+    return true
+  end
+  driver.connection:stop()
+  showConnectionStatus(string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
+  gLost = true
+  if other ~= gWrongMac then
+    log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
+    gWrongMac = other
+    -- It may be looked for already, with the next search minutes away: this starts over with one now.
+    stopFollowing()
+  end
+  SetTimer(WRONG_DEVICE_TIMER, WRONG_DEVICE_RETRY_MS, function()
+    connectDevice(true)
+  end)
+  startFollowing()
+  return false
+end
+
+--- Give one part of the driver its share of what the Shelly reported. An error in it is logged here, so the parts
+--- after it still get theirs.
+--- @param name string What the log calls the part.
+--- @param fn function
+--- @param ... any What fn takes.
+--- @return boolean ok
+--- @return any result What fn returned; nil after an error.
+local function part(name, fn, ...)
+  local args, n = { ... }, select("#", ...)
+  local ok, result = xpcall(function()
+    return fn(unpack(args, 1, n))
+  end, debug.traceback)
+  if not ok then
+    ON_HANDLER_ERROR("Shelly." .. name, result)
+    return false, nil
+  end
+  return true, result
+end
+
 local callbacks = {
+  accepts = accepts,
   onStatus = function(text, _connected)
     if text == Connection.STATUS.SLEEPING and driver.battery.failure then
       text = driver.battery.failure
@@ -531,17 +612,12 @@ local callbacks = {
     end
   end,
   onSync = function(conn, connected)
-    local other = learnMac(conn.info)
-    if other then
-      -- The driver's device may have moved, and this one taken its address.
-      log:warn("A different Shelly (%s) answers at %s; looking for this driver's", other, ipAddress())
-      gWrongDevice = true
-      conn:stop()
-      showConnectionStatus(string.format(WRONG_DEVICE_STATUS, macDisplay(other)))
-      gLost = true
-      startFollowing()
+    -- A Gen1 device keeps no connection open, so another one may answer between two reads.
+    if not accepts(conn.info) then
       return
     end
+    gWrongMac = nil
+    learnMac(conn.info)
     -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
     keepTlsPort(conn.tlsPort)
     local gen = tointeger(Select(conn.info, "gen"))
@@ -553,30 +629,38 @@ local callbacks = {
       showRestartNeeded(Select(conn.status, "sys", "restart_required"))
     end
     showSignal(conn.status.wifi)
-    system:sync(conn.info, conn.config, conn.status, connected)
-    outputs:sync(conn.config, conn.status)
-    inputs:sync(conn.config, conn.status)
-    power:sync(conn.config, conn.status)
-    meters:sync(conn.config, conn.status)
-    gas:sync(conn.config, conn.status)
-    sensors:sync(conn.config, conn.status)
-    floodSettings:sync(conn.config)
-    blu:sync(conn.config, conn.status)
-    bluList:show(blu.found)
-    bluList:showProperties(conn.config.bthome ~= nil and not system.zigbee)
-    lights:sync(conn.config, conn.status)
-    if shades:sync(conn.config, conn.status) then
+    part("system", system.sync, system, conn.info, conn.config, conn.status, connected)
+    part("outputs", outputs.sync, outputs, conn.config, conn.status)
+    part("inputs", inputs.sync, inputs, conn.config, conn.status)
+    part("power", power.sync, power, conn.config, conn.status)
+    part("meters", meters.sync, meters, conn.config, conn.status)
+    part("gas", gas.sync, gas, conn.config, conn.status)
+    part("sensors", sensors.sync, sensors, conn.config, conn.status)
+    part("floodSettings", floodSettings.sync, floodSettings, conn.config)
+    local bluOk = part("blu", blu.sync, blu, conn.config, conn.status)
+    part("bluList", function()
+      bluList:show(blu.found)
+      bluList:showProperties(conn.config.bthome ~= nil and not system.zigbee)
+    end)
+    local lightsOk = part("lights", lights.sync, lights, conn.config, conn.status)
+    local shadesOk, shadesRemoved = part("shades", shades.sync, shades, conn.config, conn.status)
+    if shadesRemoved then
       setup:removed(shades)
     end
-    if thermostats:sync(conn.config, conn.status) then
+    local thermostatsOk, thermostatsRemoved =
+      part("thermostats", thermostats.sync, thermostats, conn.config, conn.status)
+    if thermostatsRemoved then
       setup:removed(thermostats)
     end
-    setup:due(true)
+    -- A part that failed may know only some of what the Shelly has, so the setup waits for a sync that takes it all.
+    if bluOk and lightsOk and shadesOk and thermostatsOk then
+      part("setup", setup.due, setup, true)
+    end
     if connected then
       C4:FireEventByID(EVENT.CONNECTED)
     end
-    driver.battery:synced(conn, connected)
-    showDeviceActions()
+    part("battery", driver.battery.synced, driver.battery, conn, connected)
+    part("actions", showDeviceActions)
   end,
   onChange = function(key, status)
     if key == "wifi" then
@@ -584,29 +668,34 @@ local callbacks = {
     elseif key == "sys" then
       showRestartNeeded(Select(status, "restart_required"))
     end
-    system:changed(key, status)
-    outputs:changed(key, status)
-    inputs:changed(key, status)
-    power:changed(key, status)
-    meters:changed(key, status)
-    gas:changed(key, status)
+    part("system", system.changed, system, key, status)
+    part("outputs", outputs.changed, outputs, key, status)
+    part("inputs", inputs.changed, inputs, key, status)
+    part("power", power.changed, power, key, status)
+    part("meters", meters.changed, meters, key, status)
+    part("gas", gas.changed, gas, key, status)
     if key == Gas.VALVE_KEY then
-      showDeviceActions()
+      part("actions", showDeviceActions)
     end
-    sensors:changed(key, status)
-    blu:changed(key, status)
-    lights:changed(key, status)
-    virtuals:changed(key, status)
-    thermostats:changed(key, status)
-    if shades:changed(key, status) then
-      if shades:sync(driver.connection.config, driver.connection.status) then
+    part("sensors", sensors.changed, sensors, key, status)
+    part("blu", blu.changed, blu, key, status)
+    part("lights", lights.changed, lights, key, status)
+    part("virtuals", virtuals.changed, virtuals, key, status)
+    part("thermostats", thermostats.changed, thermostats, key, status)
+    local _, shadesDue = part("shades", shades.changed, shades, key, status)
+    if shadesDue then
+      local shadesOk, shadesRemoved =
+        part("shades", shades.sync, shades, driver.connection.config, driver.connection.status)
+      if shadesRemoved then
         setup:removed(shades)
       end
-      setup:due(false)
+      if shadesOk then
+        part("setup", setup.due, setup, false)
+      end
     end
   end,
   onComponents = function(conn)
-    virtuals:sync(conn.components)
+    part("virtuals", virtuals.sync, virtuals, conn.components)
     local kept = {}
     for _, component in ipairs(conn.components) do
       kept[#kept + 1] = { key = component.key, config = component.config }
@@ -628,12 +717,12 @@ local callbacks = {
   end,
   onLost = function()
     UpdateProperty("Encrypted Connection", "No")
-    blu:lost()
-    lights:lost()
-    shades:lost()
-    thermostats:lost()
-    if not gWrongDevice and not driver.battery.battery then
-      C4:FireEventByID(EVENT.LOST_CONNECTION)
+    part("blu", blu.lost, blu)
+    part("lights", lights.lost, lights)
+    part("shades", shades.lost, shades)
+    part("thermostats", thermostats.lost, thermostats)
+    if not gStopping and not driver.battery.battery then
+      C4:FireEventByID(EVENT.DISCONNECTED)
     end
   end,
   onHeard = function()
@@ -677,6 +766,7 @@ driver.connection = Link:new({
   })),
   timerPrefix = "Shelly",
   onStatus = callbacks.onStatus,
+  accepts = accepts,
   onGen = function(gen)
     keepGen(gen)
     if gen ~= 1 then
@@ -817,6 +907,7 @@ end
 
 function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
+  gStopping = true
   stopFollowing()
   Discovery.stop()
   driver.connection:stop()
@@ -939,6 +1030,8 @@ function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address('%s')", propertyValue)
   if gInitialized then
     persist:delete(MAC_PERSIST_KEY)
+    -- The other Shelly drivers read it to tell which Shellys have a driver.
+    UpdateProperty("MAC Address", "")
     persist:delete(TLS_PORT_PERSIST_KEY)
     keepGen(nil)
     Lights.forgetInputModes()
@@ -987,6 +1080,7 @@ function OPC.Device(propertyValue)
   else
     persist:delete(MAC_PERSIST_KEY)
   end
+  UpdateProperty("MAC Address", (device.mac or ""):upper())
   keepTlsPort(device.tlsPort)
   keepGen(device.gen)
   gLost = false
@@ -1011,6 +1105,7 @@ end
 
 function OnServerStatusChanged(nPort, strStatus)
   log:debug("OnServerStatusChanged(%s, %s)", nPort, strStatus)
+  Discovery.serverStatus(nPort, strStatus)
   driver.battery:serverStatus(tonumber(nPort), strStatus)
 end
 
@@ -1019,7 +1114,7 @@ function OnServerConnectionStatusChanged(nHandle, _nPort, strStatus)
 end
 
 function OnServerDataIn(nHandle, strData, strClientAddress, strPort, identifier)
-  if identifier == Discovery.LISTENER then
+  if Discovery.hears(strPort, identifier) then
     Discovery.heard(strData, strClientAddress, strPort)
     return
   end
@@ -1186,7 +1281,6 @@ function OPC.BLU_Device(propertyValue)
       log:print("It encrypts its reports: type its key in BLU Key on its Shelly BLU, so the Shelly can read them")
     end
     bluList:show(blu.found)
-    driver.connection:reloadConfig()
     driver.connection:refresh()
   end, function(reason)
     log:print("%s", tostring(reason))
@@ -1264,7 +1358,6 @@ EC[BluProtocol.SPREAD] = function(params)
     bluList:show(blu.found)
     if result == "added" then
       log:print("Added the BLU device %s, as its Shelly BLU asked", addr)
-      driver.connection:reloadConfig()
       driver.connection:refresh()
     end
     answer(result)
@@ -1302,7 +1395,11 @@ function EC.Refresh_Device()
     return
   end
   --#endif
-  driver.connection:refresh()
+  if gWrongMac then
+    connectDevice(true)
+  else
+    driver.connection:refresh()
+  end
 end
 
 --- Whether the driver may act on the device now, saying why not.
@@ -1330,7 +1427,7 @@ function EC.Update_Firmware()
   end
 end
 
---- Tests whether the driver is connected to its Shelly, the state its Connected and Lost Connection events report.
+--- Tests whether the driver is connected to its Shelly, the state its Connected and Disconnected events report.
 --- @param strConditionName string
 --- @param tParams table VALUE ("Connected" or "Disconnected") and LOGIC.
 --- @return boolean result

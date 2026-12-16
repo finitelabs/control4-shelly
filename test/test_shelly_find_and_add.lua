@@ -45,6 +45,11 @@ function FakeSocket:replyError(code)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", error = { code = code, message = "" } }))
 end
+function FakeSocket:challenge()
+  local last = self.sent[#self.sent]
+  local message = JSON:encode({ auth_type = "digest", nonce = "Tk9OQ0U=", realm = "shelly", algorithm = "SHA-256" })
+  self.message(self, JSON:encode({ id = last.id, src = "dev", error = { code = 401, message = message } }))
+end
 function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
@@ -282,8 +287,6 @@ do
   T.eq("reconnects to the same address", s3.url, "ws://192.0.2.41/rpc")
   s3.established(s3)
   s3:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
-  s3:reply({ sys = {} })
-  s3:reply({})
   T.contains("names the other Shelly", Properties["Driver Status"], "02:00:00:00:C0:DE")
   T.truthy("stops talking to it", s3.deleted)
   T.eq("keeps the driver's MAC", persist:get("ShellyMac"), "02000000beef")
@@ -295,10 +298,9 @@ do
   local again = socket()
   again.established(again)
   again:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
-  again:reply({ sys = {} })
-  again:reply({})
   network = { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.97", port = 80, gen = 2 } }
-  clock.run(30000)
+  -- The other Shelly was known to be there, so the searches keep their growing wait.
+  clock.run(60000)
   T.eq("followed the driver's device", Properties["IP Address"], "192.0.2.97")
   local s4 = socket()
   T.eq("and connects there", s4.url, "ws://192.0.2.97/rpc")
@@ -306,6 +308,58 @@ do
   s4:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
   s4:reply({ sys = {} })
   s4:reply({})
+  T.eq("connected", Properties["Driver Status"], "Connected")
+end
+
+T.section("another Shelly that has a password isn't taken for the driver's")
+for i, password in ipairs({ "", "pw" }) do
+  local name = password == "" and "with no password here: " or "with another password here: "
+  T.capture(function()
+    Properties["Password"] = password
+    OnPropertyChanged("Password")
+  end)
+  local s = socket()
+  s.established(s)
+  s:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
+  if password ~= "" then
+    s:challenge()
+    T.truthy("the driver's own Shelly is sent the login", s.sent[#s.sent].auth)
+  end
+  s:reply({ sys = {} })
+  s:reply({})
+  network = {}
+  s.offline(s)
+  clock.run(5000)
+  local other = socket()
+  other.established(other)
+  T.eq(name .. "it is asked who it is", #other.sent == 1 and other.sent[1].method, "Shelly.GetDeviceInfo")
+  T.eq(name .. "without a login", other.sent[1].auth, nil)
+  local before = searches
+  other:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4", auth_en = true })
+  T.eq(name .. "and nothing more", #other.sent, 1)
+  T.eq(name .. "the driver's is looked for at once", searches, before + 1)
+  T.truthy(name .. "its connection is closed", other.deleted)
+  T.eq(
+    name .. "Driver Status names it",
+    Properties["Driver Status"],
+    "A different Shelly (02:00:00:00:C0:DE) answers at this address"
+  )
+  local ip = "192.0.2." .. (97 + i)
+  network = { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = ip, port = 80, gen = 2 } }
+  clock.run(30000)
+  T.eq(name .. "the driver's Shelly is followed once found", Properties["IP Address"], ip)
+  T.eq(name .. "and connected to", socket().url, "ws://" .. ip .. "/rpc")
+end
+do
+  T.capture(function()
+    Properties["Password"] = ""
+    OnPropertyChanged("Password")
+  end)
+  local s = socket()
+  s.established(s)
+  s:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" })
+  s:reply({ sys = {} })
+  s:reply({})
   T.eq("connected", Properties["Driver Status"], "Connected")
 end
 
@@ -332,7 +386,7 @@ do
     ExecuteCommand("Find_and_Add_Shellys", {})
     ShimAnswerAdds()
   end)
-  T.eq("IP Address kept", Properties["IP Address"], "192.0.2.97")
+  T.eq("IP Address kept", Properties["IP Address"], "192.0.2.99")
 end
 
 T.section("a typed address is for whichever Shelly answers there")
@@ -345,6 +399,7 @@ do
   local s = socket()
   s.established(s)
   s:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  T.eq("no MAC is learned before the driver gets through", persist:get("ShellyMac"), nil)
   s:reply({ sys = {} })
   s:reply({})
   T.eq("the MAC that answered is learned", persist:get("ShellyMac"), "02000000c0de")
@@ -369,6 +424,60 @@ do
   T.eq("then two minutes", searches, before + 3)
 end
 
+T.section("a search for a Gen1 Shelly while another driver's has the mDNS port doesn't count")
+do
+  local plain, taken, at = Discovery.search, true, {}
+  Discovery.search = function(opts)
+    at[#at + 1] = clock.now()
+    Discovery.portTaken = taken
+    return plain(opts)
+  end
+  network = {}
+  local getDeviceID = C4.GetDeviceID
+  --- Lose the Shelly as the driver with this id, and give the waits between its next searches.
+  local function waits(id, gen, ms)
+    T.capture(function()
+      C4.GetDeviceID = function()
+        return id
+      end
+      Properties["IP Address"] = "192.0.2.10"
+      OnPropertyChanged("IP Address")
+      local s = socket()
+      s.established(s)
+      s:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+      s:reply({ sys = {} })
+      s:reply({})
+      persist:set("ShellyGen", gen)
+      at = {}
+      s.offline(s)
+      clock.run(ms)
+      C4.GetDeviceID = getDeviceID
+    end)
+    local out = {}
+    for i = 2, #at do
+      out[#out + 1] = at[i] - at[i - 1]
+    end
+    return out
+  end
+  local one, other = waits(101, 1, 12000), waits(102, 1, 12000)
+  T.truthy("it searches again in a few seconds, until it has a turn", #one >= 2 and one[1] == one[2] and one[1] < 6000)
+  T.truthy("not as soon as the other search ends", one[1] > 2000, one[1])
+  T.neq("and not when another driver does", one[1], other[1])
+  taken = true
+  local held = waits(101, 1, 600000)
+  T.truthy("nor goes on for good where the port never comes free", #held < 40 and held[#held] > 60000, held)
+  T.eq("a later Shelly answers without that port, so its searches wait as before", waits(101, 2, 30000), { 30000 })
+  taken = false
+  T.eq("as do those that had a turn", waits(101, 1, 90000), { 30000, 60000 })
+  taken = true
+  local _, _, out = T.capture(function()
+    Properties["Device"] = " --  Refresh List"
+    OnPropertyChanged("Device")
+  end)
+  T.contains("a search the integrator asks for says what it may have missed", out, "a Gen1 Shelly may be missing")
+  Discovery.search, Discovery.portTaken = plain, false
+end
+
 T.section("a host name in IP Address is the installer's, and is kept")
 do
   T.capture(function()
@@ -390,6 +499,103 @@ do
     lists["Device"],
     "Porch Light (192.0.2.55)"
   )
+end
+
+T.section("the address is tried again while another Shelly answers there, as a search may never see the driver's")
+do
+  -- It would run in the hours played here, and this build has no drivers to check for.
+  CancelTimer("UpdateCheck")
+  local fired = {}
+  local fire = C4.FireEventByID
+  function C4:FireEventByID(id)
+    fired[#fired + 1] = id
+  end
+  local OWN = { id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4" }
+  local OTHER = { id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" }
+  local function connect(s)
+    s.established(s)
+    s:reply(OWN)
+    s:reply({ sys = {} })
+    s:reply({})
+  end
+  local cases = {
+    { "an address outside the search: ", "192.0.2.61", {} },
+    -- The search sees the driver's Shelly, but not whether the host name leads to it.
+    {
+      "a host name: ",
+      "garage.local",
+      { { key = GARAGE.key, id = GARAGE.id, mac = GARAGE.mac, ip = "192.0.2.61", port = 80, gen = 2 } },
+    },
+  }
+  for _, case in ipairs(cases) do
+    local name = case[1]
+    network = {}
+    T.capture(function()
+      Properties["IP Address"] = case[2]
+      OnPropertyChanged("IP Address")
+      connect(socket())
+      network = case[3]
+      socket().offline(socket())
+      clock.run(5000)
+      socket().established(socket())
+      socket():reply(OTHER)
+    end)
+    T.contains(name .. "another Shelly answers", Properties["Driver Status"], "A different Shelly")
+    local opened, searched = #sockets, searches
+    local _, _, out = T.capture(function()
+      for _ = 1, 12 do
+        clock.run(300000)
+        socket().established(socket())
+        socket():reply(OTHER)
+      end
+    end)
+    T.eq(name .. "it is asked again every 5 minutes", #sockets, opened + 12)
+    T.truthy(name .. "the searches keep growing apart", searches - searched <= 10, searches - searched)
+    T.excludes(name .. "the log names it once", out, "A different Shelly")
+    T.contains(name .. "Driver Status still names it", Properties["Driver Status"], "A different Shelly")
+    fired = {}
+    T.capture(function()
+      clock.run(300000)
+      connect(socket())
+    end)
+    T.eq(name .. "the driver's own back there connects", Properties["Driver Status"], "Connected")
+    opened, searched = #sockets, searches
+    clock.run(1200000)
+    T.eq(name .. "and is left alone", #sockets .. " " .. searches, opened .. " " .. searched)
+    T.capture(function()
+      socket().offline(socket())
+    end)
+    T.eq(name .. "its next loss fires Disconnected", fired, { 1, 2 })
+    T.capture(function()
+      clock.run(5000)
+      connect(socket())
+    end)
+  end
+
+  -- Refresh Device gets through on its own, before the next try.
+  T.capture(function()
+    socket().offline(socket())
+    clock.run(5000)
+    socket().established(socket())
+    socket():reply(OTHER)
+    ExecuteCommand("Refresh_Device", {})
+    connect(socket())
+    fired = {}
+    socket().offline(socket())
+  end)
+  T.eq("after Refresh Device too, the next loss fires Disconnected", fired, { 2 })
+  T.capture(function()
+    clock.run(5000)
+    socket().established(socket())
+    socket():reply(OTHER)
+    Properties["IP Address"] = "192.0.2.62"
+    OnPropertyChanged("IP Address")
+    connect(socket())
+  end)
+  local opened = #sockets
+  clock.run(1200000)
+  T.eq("a typed address ends the tries at the one before", #sockets, opened)
+  C4.FireEventByID = fire
 end
 
 T.section("Find and Add Shellys")
@@ -663,6 +869,89 @@ end)
 T.contains("says so", none, "already has a driver")
 T.eq("adds nothing", ShimPendingAdds(), 0)
 
+T.section("a Gen1 Shelly with a short id isn't added twice")
+do
+  local SHED = { key = "shellyswitch25-00b001", id = "shellyswitch25-00B001", ip = "192.0.2.71", port = 80, gen = 1 }
+  ShimSetDevices({
+    [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 },
+    [OTHER] = { deviceName = "Shed", driverFileName = "example.c4z", roomId = 3 },
+  })
+  network = { SHED }
+  for _, ip in ipairs({ "192.0.2.70", "shed.local" }) do
+    deviceProps[OTHER] = { ["IP Address"] = ip, ["MAC Address"] = "02000000B001" }
+    T.capture(function()
+      ExecuteCommand("Find_and_Add_Shellys", {})
+    end)
+    T.eq("when its driver has " .. ip, ShimPendingAdds(), 0)
+  end
+  deviceProps[OTHER]["MAC Address"] = "02000000B002"
+  T.eq("one with another's MAC doesn't count", #Finder.missing(network, Finder.known("example.c4z", ME)), 1)
+end
+
+T.section("a Shelly at the address of another driver's, which isn't that driver's Shelly, has none")
+do
+  ShimSetDevices({
+    [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 },
+    [OTHER] = { deviceName = "Garage", driverFileName = "example.c4z", roomId = 3 },
+  })
+  deviceProps[OTHER] = { ["IP Address"] = KITCHEN.ip, ["MAC Address"] = "02000000BEEF" }
+  network = { KITCHEN }
+  T.capture(function()
+    Properties["Device"] = " --  Refresh List"
+    OnPropertyChanged("Device")
+  end)
+  T.eq("Device lists it", items()[3], "Kitchen  Island (192.0.2.12)")
+  deviceProps[OTHER]["MAC Address"] = ""
+  T.capture(function()
+    ExecuteCommand("Find_and_Add_Shellys", {})
+  end)
+  T.eq("one with no MAC yet still counts by its address", ShimPendingAdds(), 0)
+  deviceProps[OTHER]["MAC Address"] = "02000000BEEF"
+  local _, _, out = T.capture(function()
+    ExecuteCommand("Find_and_Add_Shellys", {})
+    ShimAnswerAdds()
+  end)
+  T.contains("and it gets a driver", out, "Added 1 Shelly driver(s)")
+end
+
+T.section("MAC Address, which the other drivers read, is never the last Shelly's")
+do
+  T.capture(function()
+    Properties["IP Address"] = "192.0.2.10"
+    OnPropertyChanged("IP Address")
+  end)
+  local s = socket()
+  s.established(s)
+  s:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  s:reply({ sys = {} })
+  s:reply({})
+  T.eq("the connected Shelly's", Properties["MAC Address"], "02000000C0DE")
+  ShimSetDevices({ [ME] = { deviceName = "Porch Light", driverFileName = "example.c4z", roomId = 7 } })
+  network = {
+    KITCHEN,
+    { key = "shellyswitch25-00b001", id = "shellyswitch25-00B001", ip = "192.0.2.71", port = 80, gen = 1 },
+  }
+  T.capture(function()
+    Properties["Device"] = " --  Refresh List"
+    OnPropertyChanged("Device")
+    Properties["Device"] = "Kitchen  Island (192.0.2.12)"
+    OnPropertyChanged("Device")
+  end)
+  T.eq("a picked one's, before it answers", Properties["MAC Address"], "02000000F00D")
+  T.capture(function()
+    Properties["Device"] = "shellyswitch25-00B001 (192.0.2.71)"
+    OnPropertyChanged("Device")
+  end)
+  T.eq("none for a picked one that gives only part of its own", Properties["MAC Address"], "")
+  T.capture(function()
+    Properties["Device"] = "Kitchen  Island (192.0.2.12)"
+    OnPropertyChanged("Device")
+    Properties["IP Address"] = "192.0.2.10"
+    OnPropertyChanged("IP Address")
+  end)
+  T.eq("none for a typed address, until its Shelly answers", Properties["MAC Address"], "")
+end
+
 T.section("a device another driver adds meanwhile is skipped")
 do
   local BASEMENT = {
@@ -735,6 +1024,44 @@ do
   T.capture(function()
     ShimAnswerAdds()
   end)
+end
+
+T.section("another Shelly that has a password, at its address as the driver starts")
+do
+  T.capture(function()
+    Properties["IP Address"] = "192.0.2.10"
+    OnPropertyChanged("IP Address")
+  end)
+  local s = socket()
+  s.established(s)
+  s:reply({ id = PORCH.id, mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+  s:reply({ sys = {} })
+  s:reply({})
+  network = {}
+  local search = Discovery.search
+  OnDriverDestroyed()
+  ShimResetEvents()
+  ShimRestartDirector()
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    -- The build loads the driver's modules afresh.
+    Discovery = require("shelly.discovery")
+    Discovery.search = search
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  s = socket()
+  s.established(s)
+  s:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4", auth_en = true })
+  T.eq(
+    "Driver Status names it",
+    Properties["Driver Status"],
+    "A different Shelly (02:00:00:00:BE:EF) answers at this address"
+  )
+  network = { { key = PORCH.key, id = PORCH.id, mac = PORCH.mac, ip = "192.0.2.77", port = 80, gen = 2 } }
+  clock.run(30000)
+  T.eq("and the driver's is followed", Properties["IP Address"], "192.0.2.77")
 end
 
 T.section("destroyed")

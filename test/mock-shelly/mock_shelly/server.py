@@ -37,7 +37,7 @@ ACTIONS = {
     "profile": "{name} changes the Gen2+ profile, as the app would, with a reboot",
     "mode": "{mode} changes the Gen1 mode, with a reboot",
     "password": "{password} sets the device password; null turns auth off",
-    "enhanced_security": "{} turns enhanced security on, as a factory 2.x unit has it",
+    "enhanced_security": "{} turns enhanced security on, as some units leave the factory",
     "expire_nonces": "{} ages every digest nonce past its hour",
     "reboot": "{} reboots the device",
     "updates": "{stable?: {version}, beta?: {version}} sets the firmware the update server offers"

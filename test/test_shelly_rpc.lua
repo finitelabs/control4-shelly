@@ -123,6 +123,10 @@ do
   T.truthy("resolved after auth", out.ok and out.ok.ok)
   client:call("Shelly.GetConfig")
   T.eq("later calls carry the next nc", sent[3].auth.nc, "00000002")
+  client:call("Shelly.GetDeviceInfo", nil, true)
+  T.eq("but an open one goes without the login", sent[4].auth, nil)
+  client:handleMessage(challengeFrame(3))
+  T.eq("unless the device asks for it", sent[5].auth and sent[5].auth.nc, "00000003")
 end
 
 do
@@ -132,6 +136,18 @@ do
   client:handleMessage(challengeFrame(1))
   T.eq("a second 401 is not retried", #sent, 2)
   T.eq("rejected with 401", out.err and out.err.code, 401)
+  client:call("Shelly.GetStatus")
+  T.eq("and the next call waits to be asked for the login", sent[3].auth, nil)
+end
+
+do
+  local client, sent = newClient("wrong")
+  local out = outcome(client:call("Shelly.GetStatus"))
+  client:handleMessage(challengeFrame(1))
+  client:handleMessage(JSON:encode({ id = 1, error = { code = 429, message = "Too many failed attempts" } }))
+  T.eq("a login that brings the lockout is rejected with it", out.err and out.err.code, 429)
+  client:call("Shelly.GetStatus")
+  T.eq("and the next call waits to be asked for the login too", sent[3].auth, nil)
 end
 
 do

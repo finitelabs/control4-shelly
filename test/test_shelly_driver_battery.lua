@@ -226,7 +226,7 @@ do
   T.eq("shows Sleeping", Properties["Driver Status"], "Sleeping")
   T.eq("no reconnect timer", Timer["ShellyReconnect"], nil)
   T.eq("keeps the last reading", Variables["Temperature C"], "21")
-  T.eq("fires no Lost Connection", #fired, lostBefore)
+  T.eq("fires no Disconnected", #fired, lostBefore)
 
   T.section("a restart it waits for")
   webhook("c=humidity:0&e=change&rh=48")
@@ -286,7 +286,9 @@ do
 
   T.section("a refresh while awake")
   EC.Refresh_Device()
-  T.eq("reads the status", s:last().method, "Shelly.GetStatus")
+  T.eq("reads the settings", s:last().method, "Shelly.GetConfig")
+  s:reply(CONFIG)
+  T.eq("then the status", s:last().method, "Shelly.GetStatus")
   s:reply(STATUS)
   T.eq("and doesn't list the webhooks again", s:last().method, "Shelly.GetStatus")
 
@@ -611,6 +613,7 @@ do
     self.sent[#self.sent + 1] = JSON:decode(text)
   end
   function FakeSocket:delete(onComplete)
+    self.deleted = true
     if onComplete then
       onComplete()
     end
@@ -755,6 +758,79 @@ do
     local before = #fired
     T.eq("answers the alarm off", webhook("c=flood:0&e=alarm_off"), "200")
     T.eq("fires Flood Cleared", fired[before + 1], eventId("flood:0:cleared"))
+  end
+
+  T.section("a Gen1 Shelly at its address while it sleeps")
+  do
+    local http, persist = require("lib.http"), require("lib.persist")
+    local get, asked = http.get, {}
+    function C4:UpdateProperty(name, value)
+      Properties[name] = value
+    end
+    function http.get(_, url)
+      local d = require("deferred").new()
+      asked[#asked + 1] = { url = url, d = d }
+      return d
+    end
+    --- Answer every /shelly asked for, as the Gen1 Shelly, or as one that accepts only encrypted connections.
+    local function answer(gen1)
+      local waiting = asked
+      asked = {}
+      for _, r in ipairs(waiting) do
+        T.eq("only who it is is asked", r.url, "http://192.0.2.17/shelly")
+        if gen1 then
+          r.d:resolve({ code = 200, body = { type = "SHSW-25", mac = "02000000B0FF", auth = false } })
+        else
+          r.d:reject({ code = 307, error = "HTTP 307" })
+        end
+      end
+    end
+    for _, port in ipairs({ false, 443 }) do
+      local url = port and "wss://192.0.2.17/rpc" or "ws://192.0.2.17/rpc"
+      for _, back in ipairs({
+        {
+          "a webhook",
+          function()
+            webhook("c=flood:0&e=alarm_off")
+          end,
+        },
+        {
+          "a webhook, once nobody answered a try of the address",
+          function()
+            ShimFireTimers("ShellyWrongDevice")
+            answer(false)
+            socket().offline(socket())
+            T.eq("shown sleeping", Properties["Driver Status"], "Sleeping")
+            webhook("c=flood:0&e=alarm_off")
+          end,
+        },
+        {
+          "Refresh Device",
+          function()
+            ExecuteCommand("Refresh_Device", {})
+            answer(false)
+          end,
+        },
+      }) do
+        local name = string.format("%s over %s: ", back[1], url:match("^%a+"))
+        restart()
+        persist:set("ShellyTlsPort", port or nil)
+        ShimLateInit()
+        answer(true)
+        T.eq(
+          name .. "the Gen1 Shelly is named",
+          Properties["Driver Status"],
+          "A different Shelly (02:00:00:00:B0:FF) answers at this address"
+        )
+        T.truthy(name .. "and let go of", socket().deleted)
+        back[2]()
+        T.eq(name .. "the driver's own, back there, is connected to as before", socket().url, url)
+        T.falsy(name .. "at once", socket().deleted)
+        wake()
+        T.eq(name .. "and read while it is awake", Properties["Driver Status"], "Connected")
+      end
+    end
+    http.get = get
   end
 end
 

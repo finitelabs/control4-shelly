@@ -2,7 +2,9 @@
 -- Gen2+ device over its WebSocket, a Gen1 device over HTTP. The generation is
 -- the one the driver knew, or else the device's /shelly tells it, which no
 -- device of either generation keeps behind its password. Until it does, the
--- Gen2+ connection tries. Until the driver first reaches a device at a new
+-- Gen2+ connection tries. A /shelly answer from another device than the driver's
+-- changes nothing: the connection stays the one for the driver's, which may wake
+-- at the address next. Until the driver first reaches a device at a new
 -- address, it asks every second for a while and connects the moment the device
 -- answers, so a sleeping device is caught in the seconds it is awake.
 --
@@ -63,7 +65,8 @@ Link.__index = function(self, key)
   return rawget(self, "active")[key]
 end
 
---- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
+--- accepts gets a /shelly answer and says whether the device is the driver's; it stops the link to one that isn't.
+--- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(shelly: table): boolean, onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
 --- @return ShellyLink
 function Link:new(opts)
   local instance = {
@@ -204,6 +207,9 @@ function methods:_probe(why)
     end
     log:info("%s is a Gen%d Shelly", self._host, gen)
     self.probeDelay = PROBE_FIRST_S
+    if self.opts.accepts and not self.opts.accepts(shelly) then
+      return
+    end
     if self.opts.onGen then
       self.opts.onGen(gen)
     end
@@ -265,7 +271,9 @@ end
 --- @param tlsPort? integer For a Gen2+ unit that takes only encrypted connections.
 --- @param gen? integer The device's generation, when known.
 --- @param username? string A Gen1 device's login name.
-function methods:configure(host, password, tlsPort, gen, username)
+--- @param ask? boolean Whether to ask who answers too, as another device did last. One of another generation would only
+---   fail the connection.
+function methods:configure(host, password, tlsPort, gen, username, ask)
   self._host = host or ""
   self._password = password or ""
   self._tlsPort = tlsPort
@@ -286,7 +294,8 @@ function methods:configure(host, password, tlsPort, gen, username)
   end
   if not self.reached then
     self:_firstContactNow()
-  elseif self.gen == nil then
+  elseif self.gen == nil or (ask and gen ~= 1) then
+    -- The Gen1 connection asks on its own, before anything else.
     self:_probe("unknown")
   end
 end

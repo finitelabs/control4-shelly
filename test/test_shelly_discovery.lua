@@ -249,6 +249,18 @@ do
   T.eq("an id too short for a MAC has none", found[3].mac, nil)
   T.eq("and is keyed by its id", found[3].key, OLD_GEN1)
 
+  T.section("which device has a MAC")
+  do
+    local long, short = found[2], found[3]
+    T.eq("its own", Discovery.matches(long, "02000000beef"), true)
+    T.eq("another's", Discovery.matches(long, "0200000000ef"), false)
+    T.eq("a short id, by the MAC's last 6 digits", Discovery.matches(short, "0200000a1b2c"), true)
+    T.eq("another's", Discovery.matches(short, "0200000a1b2d"), false)
+    T.eq("no MAC to compare", Discovery.matches(long, nil), nil)
+    T.eq("fewer digits tell nothing", Discovery.matches({ id = "shelly1-1b2c", gen = 1 }, "0200000a1b2c"), nil)
+    T.eq("nor does a later device's", Discovery.matches({ id = "shellyplus1-0a1b2c", gen = 2 }, "0200000a1b2c"), nil)
+  end
+
   T.section("a Gen2 device seen only under HTTP keeps its generation")
   found = Discovery.devices({ answers[2] })
   T.eq("found", #found, 1)
@@ -562,6 +574,29 @@ do
   T.eq("both callers get the names", first and first[1].name, "Porch Light")
   T.eq("the same answer", second, first)
 
+  T.section("the log says why a device gave no info")
+  do
+    local getInfo = Discovery.getInfo
+    local debug, log = {}, require("lib.logging")
+    local logDebug = log.debug
+    log.debug = function(_, text, ...)
+      debug[#debug + 1] = string.format(text, ...)
+    end
+    -- As lib.http rejects, and as getInfo itself does.
+    for _, why in ipairs({ { code = 0, error = "Timeout was reached" }, "redirected to another host" }) do
+      Discovery.getInfo = function()
+        return deferred.new():reject(why)
+      end
+      queued[1] = answers[1]
+      Discovery.search()
+      clock.run(2000)
+      local want = "No device info from 192.0.2.10: " .. (type(why) == "table" and why.error or why)
+      T.contains(want, table.concat(debug, "\n"), want)
+    end
+    log.debug = logDebug
+    Discovery.getInfo = getInfo
+  end
+
   T.section("only answers from the mDNS port count")
   asked = {}
   queued[1] = { ip = "192.0.2.80", port = 40000, data = answers[1].data }
@@ -651,6 +686,22 @@ do
     clock.run(2000)
     T.truthy("and the search still answers", found)
     T.eq("and nothing to close", closedGroup, 0)
+    T.eq("and says it had no turn there", Discovery.portTaken, true)
+
+    Discovery.openGroup = function()
+      return true
+    end
+    Discovery.search({ names = false })
+    Discovery.serverStatus("5353", "ONLINE")
+    Discovery.serverStatus(40001, "OFFLINE")
+    clock.run(2000)
+    T.eq("one with the port to itself doesn't", Discovery.portTaken, false)
+    Discovery.serverStatus(5353, "OFFLINE")
+    T.eq("nor once the port is let go after it", Discovery.portTaken, false)
+    Discovery.search({ names = false })
+    Discovery.serverStatus(5353, "OFFLINE")
+    clock.run(2000)
+    T.eq("a controller may refuse the port only after taking it", Discovery.portTaken, true)
   end
 
   clock.restore()

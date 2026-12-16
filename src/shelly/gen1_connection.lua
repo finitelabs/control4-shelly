@@ -118,8 +118,9 @@ Gen1Connection.ACTION_PATH = "/gen1"
 --- stays awake.
 Gen1Connection.PRESS_READ_MS = 10 * ONE_SECOND
 
---- Create a connection.
---- @param opts table { timerPrefix: string, onStatus, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil, knownMac?: fun(): string|nil }
+--- Create a connection. accepts gets /shelly and says whether the device is the driver's, before any login is sent to
+--- it; it stops the connection to one that isn't.
+--- @param opts table { timerPrefix: string, onStatus, accepts?: fun(shelly: table): boolean, onSync?, onChange?, onEvent?, onLost?, onHeard?, get?: fun(url: string, headers: table): Deferred, coiotPeer?: fun(): string|nil, onPeer?: fun(text: string), actionUrl?: fun(): string|nil, knownMac?: fun(): string|nil }
 --- @return ShellyGen1Connection
 function Gen1Connection:new(opts)
   local instance = setmetatable({}, self)
@@ -260,7 +261,8 @@ function Gen1Connection:_failed(err)
   self:_scheduleReconnect()
 end
 
---- Read the device in full now.
+--- Read the device in full now. It is asked who it is first, without a login, so a login refused while connected comes
+--- back here before it is shown: another Shelly may have taken the address.
 function Gen1Connection:connect()
   self:_drop()
   if IsEmpty(self.host) then
@@ -289,6 +291,9 @@ function Gen1Connection:connect()
       if self.onRefused then
         self.onRefused()
       end
+      return
+    end
+    if self.opts.accepts and not self.opts.accepts(shelly) then
       return
     end
     if not Gen1.supported(shelly.type) then
@@ -377,9 +382,14 @@ function Gen1Connection:_wakeKnown()
     end
     self:_connected(shelly, settings, raw)
   end, function(err)
-    if generation == self.generation then
-      self:_failed(err)
+    if generation ~= self.generation then
+      return
     end
+    if Select(err, "code") == 401 then
+      self:connect()
+      return
+    end
+    self:_failed(err)
   end)
 end
 
@@ -447,8 +457,26 @@ local function patched(entry, patch)
 end
 
 --- @private
+--- Whether an answer is from another Shelly, which took the address between two reads. If so, connects again, which
+--- asks it who it is, so the driver turns it away.
+--- @param answer table /shelly or /status
+--- @return boolean another
+function Gen1Connection:_another(answer)
+  local mac, own = macKey(Select(answer, "mac")), macKey(self.shelly.mac)
+  if mac == "" or own == "" or mac == own then
+    return false
+  end
+  log:info("Another Shelly (%s) answers at %s now", mac, self.host)
+  self:connect()
+  return true
+end
+
+--- @private
 --- Take a new reading of /status: each part that changed is told, then each button press.
 function Gen1Connection:_take(raw)
+  if self:_another(raw) then
+    return
+  end
   local events = Gen1.events(self.raw, raw)
   local restarted = tonumber(Select(raw, "uptime"))
     and tonumber(Select(self.raw, "uptime"))
@@ -570,6 +598,9 @@ function Gen1Connection:read()
       self.readAgain = true
     else
       self:_take(raw)
+      if generation ~= self.generation then
+        return
+      end
     end
     if self.opts.onHeard then
       self.opts.onHeard()
@@ -584,14 +615,18 @@ function Gen1Connection:read()
     if generation ~= self.generation then
       return
     end
-    if self:_calibrating() and Select(err, "code") ~= 401 then
+    if Select(err, "code") == 401 then
+      self:connect()
+      return
+    end
+    if self:_calibrating() then
       log:debug("%s doesn't answer while a cover calibrates: %s", self.host, tostring(err.message))
       self.reading, self.readAgain = false, false
       self:_schedulePoll()
       return
     end
     self.readFailures = self.readFailures + 1
-    if not self.sleepy and Select(err, "code") ~= 401 and self.readFailures < Gen1Connection.READ_FAILURES then
+    if not self.sleepy and self.readFailures < Gen1Connection.READ_FAILURES then
       log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
       self.reading, self.readAgain = false, false
       self:_schedulePoll()
@@ -649,15 +684,16 @@ end
 --- Read /shelly and the settings again, as after a restart between readings, which may have brought new firmware or
 --- a reset.
 --- @param restarted? boolean After a restart: the CoIoT peer and action URLs are set up again too.
+--- @return Deferred done Resolves once both are read, or couldn't be.
 function Gen1Connection:reloadAll(restarted)
   if not self.connected then
-    return
+    return deferred.new():resolve()
   end
   local generation = self.generation
-  self
-    :_get("/shelly")
+  return self
+    :_get("/shelly", true)
     :next(function(shelly)
-      if generation ~= self.generation then
+      if generation ~= self.generation or self:_another(shelly) then
         return
       end
       if type(shelly) == "table" and type(shelly.type) == "string" then
@@ -668,7 +704,7 @@ function Gen1Connection:reloadAll(restarted)
           return
         end
         self:_takeSettings(settings, restarted == true)
-        if restarted and not self.sleepy then
+        if restarted and generation == self.generation and not self.sleepy then
           -- A reset device lost its peer and its action URLs; they are set up as after connecting.
           self.coiotHeard = false
           self:_setUpCoiot()
@@ -683,14 +719,16 @@ function Gen1Connection:reloadAll(restarted)
     end)
 end
 
---- Read the device in full again.
+--- Read the device in full again: its settings, then its status in the mode they say.
 function Gen1Connection:refresh()
   if not self.connected then
     self.held = false
     self:connect()
     return
   end
-  self:reloadAll()
+  self:reloadAll():next(function()
+    self:read()
+  end)
 end
 
 --- @param path string
@@ -704,7 +742,7 @@ function Gen1Connection:_command(path)
     return body
   end, function(err)
     if generation == self.generation and err.code == 401 then
-      self:_failed(err)
+      self:connect()
     end
     return deferred.new():reject(err)
   end)
@@ -790,7 +828,7 @@ function Gen1Connection:call(method, params)
         if code ~= 0 then
           -- An answer with a status is a refusal.
           if code == 401 and generation == self.generation then
-            self:_failed(err)
+            self:connect()
           end
           return deferred.new():reject(err)
         end

@@ -285,7 +285,7 @@ do
   h.conn:read()
   h.answer("/status$", nil, 0)
   T.truthy("Offline after the third", h.status():find("^Offline"), h.status())
-  T.eq("with Lost Connection once", h.lost, 1)
+  T.eq("told of the loss once", h.lost, 1)
   T.truthy("and a retry", Timer["B1Reconnect"])
   h.conn:stop()
 end

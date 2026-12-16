@@ -106,17 +106,19 @@ local config = {
   ["input:1"] = { id = 1, type = "switch" },
   sys = {},
 }
-local s = socket()
-s.established(s)
-s:reply({ id = "shellypro2pm-020000000001", mac = "020000000001", gen = 2, app = "Pro2PM", ver = "1.4.4" })
-s:reply(config)
+local INFO = { id = "shellypro2pm-020000000001", mac = "020000000001", gen = 2, app = "Pro2PM", ver = "1.4.4" }
 -- Output 1 meters power as the mock's switch does; output 2 doesn't, as one whose profile says "pm": false.
-s:reply({
+local STATUS = {
   ["switch:0"] = { id = 0, output = false, apower = 0.0, voltage = 120.0, current = 0.0, aenergy = { total = 0.0 } },
   ["switch:1"] = { id = 1, output = true },
   ["input:0"] = { id = 0 },
   ["input:1"] = { id = 1, state = false },
-})
+}
+local s = socket()
+s.established(s)
+s:reply(INFO)
+s:reply(config)
+s:reply(STATUS)
 
 T.section("connections")
 local relay0 = bindings:getDynamicBinding("relay", "switch:0")
@@ -138,6 +140,21 @@ s.message(
   '{"src":"dev","method":"NotifyEvent","params":{"ts":1,"events":[{"component":"input:0","id":0,"event":"btn_down","ts":1}]}}'
 )
 T.eq("a button event reaches its link", lastTo(link.bindingId), "DO_PUSH")
+
+T.section("a press while the Shelly is read again after a drop")
+s.offline(s)
+ShimFireTimers("ShellyReconnect")
+s = socket()
+s.established(s)
+s:reply(INFO)
+proxied = {}
+s.message(
+  s,
+  '{"src":"dev","method":"NotifyEvent","params":{"ts":1,"events":[{"component":"input:0","id":0,"event":"btn_down","ts":1}]}}'
+)
+T.eq("still reaches its link", lastTo(link.bindingId), "DO_PUSH")
+s:reply(config)
+s:reply(STATUS)
 
 T.section("power")
 T.eq("a metering output's power on sync", tonumber(Variables["Output 1 Power"]), 0)

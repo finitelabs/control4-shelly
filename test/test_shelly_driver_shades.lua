@@ -168,6 +168,7 @@ T.eq("named after this driver and each shade", setups[1].needs[2].name, "Kitchen
 T.eq("from the Shelly Shade driver", setups[1].needs[1].file, "shelly_shade.c4z")
 T.eq("taking a Shelly Shade left in this room", setups[1].options.spares, "room")
 ExecuteCommand("Refresh_Device", {})
+s:reply(config)
 s:reply({ ["cover:0"] = coverStatus(0, { slat_pos = 30 }) })
 T.eq("not again while the shades stay the same", #setups, 1)
 ExecuteCommand("Set_Up_Connected_Devices", {})
@@ -214,13 +215,16 @@ T.eq("for all three shades", #setups[3].needs, 3)
 T.eq("the new one numbered after the first", setups[3].needs[3].name, "Kitchen Shelly Shade 2")
 T.eq("and a failed one is not run again straight away", #setups, 3)
 ExecuteCommand("Refresh_Device", {})
+s:reply(config)
 s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
 T.eq("but at the next sync", #setups, 4)
 result = { kept = 3, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} }
 ExecuteCommand("Refresh_Device", {})
+s:reply(config)
 s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
 T.eq("until it succeeds", #setups, 5)
 ExecuteCommand("Refresh_Device", {})
+s:reply(config)
 s:reply({ ["cover:0"] = coverStatus(0), ["cover:1"] = coverStatus(1) })
 T.eq("after which it is done", #setups, 5)
 
@@ -379,5 +383,38 @@ T.section("a lost connection")
 proxied = {}
 s.closedByRemote(s)
 T.eq("each shade is told", told(lift) .. " " .. told(tilt), "UPDATE_DISCONNECT UPDATE_DISCONNECT")
+
+T.section("a change told before the first full status, after a restart")
+do
+  local early = '{"src":"dev","method":"NotifyStatus","params":{"cover:0":{"aenergy":{"total":12.5}}}}'
+  ShimResetEvents()
+  ShimRestartDirector()
+  local restarted, restartErr = T.capture(function()
+    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+    OnDriverInit()
+    ShimLateInit()
+  end)
+  T.truthy("loads again", restarted, restartErr)
+  bindings = require("lib.bindings")
+  proxied, before = {}, #setups
+  s = socket()
+  s.established(s)
+  s:reply({ id = "shelly2pmg4-02000000a00f", mac = "02000000A00F", gen = 4, app = "S2PMG4", ver = "1.6.0" })
+  s.message(s, early)
+  T.truthy("the lift stays", bindings:getDynamicBinding("shade", "cover:0"))
+  T.truthy("and the tilt", bindings:getDynamicBinding("shade", "cover:0:tilt"))
+  s:reply(config)
+  s.message(s, early)
+  T.truthy("the tilt stays once the settings are read too", bindings:getDynamicBinding("shade", "cover:0:tilt"))
+  T.eq("no shade is told it is offline", { lastTo(lift.bindingId), lastTo(tilt.bindingId) }, {})
+  s:reply({
+    ["cover:0"] = coverStatus(0, { slat_pos = 30 }),
+    ["cover:1"] = coverStatus(1),
+    ["cover:2"] = coverStatus(2),
+    ["light:0"] = { id = 0, output = false, brightness = 50 },
+  })
+  T.eq("the full status is then told", select(2, told(lift)).level, 40)
+  T.eq("and no setup runs again", #setups, before)
+end
 
 T.finish()

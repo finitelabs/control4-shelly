@@ -125,9 +125,11 @@ do
   T.eq("signal follows a wifi delta", lastValue("Signal Strength"), "-71 dBm")
   local before = #s.sent
   ExecuteCommand("Refresh_Device", {})
-  T.eq("Refresh Device reads status", #s.sent == before + 1 and s.sent[#s.sent].method, "Shelly.GetStatus")
+  T.eq("Refresh Device reads the settings", #s.sent == before + 1 and s.sent[#s.sent].method, "Shelly.GetConfig")
+  s:reply({ sys = {} })
+  T.eq("then the status", #s.sent == before + 2 and s.sent[#s.sent].method, "Shelly.GetStatus")
   s.offline(s)
-  T.eq("Lost Connection event fired", fired[#fired], 2)
+  T.eq("Disconnected event fired", fired[#fired], 2)
 end
 
 T.section("password")
@@ -148,14 +150,39 @@ T.capture(function()
 end)
 T.eq("asks for a device", lastValue("Driver Status"), "Not configured: pick a Shelly in Device or enter its IP Address")
 
+T.section("spaces around a typed address")
+for _, typed in ipairs({ "192.0.2.12 ", " 192.0.2.12", "\t192.0.2.12 " }) do
+  T.capture(function()
+    Properties["IP Address"] = typed
+    OnPropertyChanged("IP Address")
+  end)
+  T.eq(string.format("%q connects to the address itself", typed), socket().url, "ws://192.0.2.12/rpc")
+end
+do
+  local opened = #sockets
+  T.capture(function()
+    Properties["IP Address"] = "  "
+    OnPropertyChanged("IP Address")
+  end)
+  T.eq("nothing but spaces connects to nothing", #sockets, opened)
+  T.contains("and asks for a device", lastValue("Driver Status"), "Not configured")
+end
+
 T.section("destroyed")
 T.capture(function()
   Properties["IP Address"] = "192.0.2.10"
   OnPropertyChanged("IP Address")
 end)
 local live = socket()
+live.established(live)
+live:reply({ id = "shellyplus1pm-02000000c0de", mac = "02000000C0DE", gen = 2, app = "Plus1PM", ver = "1.4.4" })
+live:reply({ sys = {} })
+live:reply({})
+T.eq("connected", lastValue("Driver Status"), "Connected")
+local firedBefore = #fired
 OnDriverDestroyed()
-T.truthy("removing the driver closes the socket", live.deleted)
+T.truthy("removing or updating the driver closes the socket", live.deleted)
+T.eq("which fires no Disconnected, as the Shelly lost nothing", #fired, firedBefore)
 T.falsy("and stops the reconnects", Timer["ShellyReconnect"] ~= nil)
 
 T.section("updates in the OSS build")
@@ -216,6 +243,10 @@ end
 T.section("a conditional for the connection")
 do
   T.contains("in programming", xml, "<name>SHELLY_CONNECTED</name>")
+  for id, state in ipairs({ "true_text", "false_text" }) do
+    local event = xml:match("<event>%s*<id>" .. id .. "</id>%s*<name>(.-)</name>")
+    T.eq("and the event for it has the same name", event, xml:match("<" .. state .. ">(.-)</" .. state .. ">"))
+  end
 
   T.eq(
     "Disconnected while not connected",

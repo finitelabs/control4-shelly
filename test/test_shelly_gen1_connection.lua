@@ -233,7 +233,10 @@ do
   w.conn:wake()
   T.eq("and a wake reads again", #w.requests, sent + 1)
   w.answer(nil, 401)
-  T.eq("a login refused while connected", w.status(), "Username or Password Incorrect")
+  T.truthy("a login refused while connected asks who answers", w.last().url:find("/shelly$"))
+  T.eq("without a login", w.answer(SHELLY).headers.Authorization, nil)
+  w.answer(nil, 401)
+  T.eq("and shows it when it is the same Shelly", w.status(), "Username or Password Incorrect")
   sent = #w.requests
   w.conn:wake()
   T.eq("is held too", #w.requests, sent)
@@ -248,6 +251,8 @@ do
   h.conn:setSleepy(true)
   h.connect()
   h.conn:read()
+  h.answer(nil, 401)
+  h.answer(SHELLY)
   h.answer(nil, 401)
   T.eq("refused", h.status(), "Username or Password Incorrect")
   local sent = #h.requests
@@ -324,7 +329,10 @@ do
   p.connect("192.0.2.1:45001")
   p.conn:read()
   p.answer(nil, 401)
-  T.eq("a refused login stops at once", p.status(), Connection.STATUS.PASSWORD_REQUIRED)
+  p.answer(SHELLY)
+  p.answer(nil, 401)
+  T.eq("a refused login isn't retried", p.status(), Connection.STATUS.PASSWORD_REQUIRED)
+  T.falsy("however often it was read before", timerPending("Reconnect") or timerPending("Poll"))
 end
 
 T.section("commands")
@@ -630,9 +638,92 @@ do
     conn:stop()
   end
   h.connect("192.0.2.1:45999")
-  for _, r in ipairs(h.requests) do
-    T.falsy("nothing sent to it: " .. r.url, r.url:find("coiot_peer") or r.url:find("actions"))
+  local again = newHarness({ peer = "192.0.2.1:45001" })
+  again.connect("192.0.2.1:45001")
+  again.conn.opts.onSync = h.conn.opts.onSync
+  again.conn:read()
+  local restarted = status(false, 0)
+  restarted.uptime = 3
+  again.answer(restarted)
+  again.answer(SHELLY)
+  again.answer(settings("192.0.2.1:45999"))
+  T.falsy("stopped as it was read after a restart", again.conn:isConnected())
+  for _, c in ipairs({ h, again }) do
+    for _, r in ipairs(c.requests) do
+      T.falsy("nothing sent to it: " .. r.url, r.url:find("coiot_peer") or r.url:find("actions"))
+    end
   end
+end
+
+T.section("another Shelly at the address is told apart by any read")
+do
+  local other = { type = "SHSW-25", mac = "02000000B0FF", auth = true }
+  local function connected()
+    local h = newHarness({ password = "pw" })
+    h.conn.opts.accepts = function(shelly)
+      if shelly.mac == SHELLY.mac then
+        return true
+      end
+      h.turnedAway = shelly.mac
+      h.conn:stop()
+      return false
+    end
+    h.connect()
+    h.changes, h.heard = {}, 0
+    return h
+  end
+  local reading = status(true, 5)
+  reading.mac, reading.uptime = other.mac, 90000
+  for _, case in ipairs({
+    {
+      "a poll's",
+      function(h)
+        h.conn:read()
+        h.answer(reading)
+      end,
+    },
+    {
+      "a light's",
+      function(h)
+        h.conn:call("Light.GetStatus", { id = 0 })
+        h.answer(reading)
+      end,
+    },
+    {
+      "a refused calibration",
+      function(h)
+        h.conn:call("Cover.Calibrate", { id = 0 })
+        h.answer(nil, 401)
+      end,
+    },
+    {
+      "a sleeping device's as it wakes",
+      function(h)
+        h.conn:setSleepy(true)
+        h.conn:read()
+        h.answer(nil, 0)
+        h.conn:wake()
+        T.truthy("the wake reads /status first", h.last().url:find("/status$"))
+        h.answer(nil, 401)
+      end,
+    },
+  }) do
+    local h = connected()
+    case[2](h)
+    local asked = h.answer(other)
+    T.truthy(case[1] .. " read asks who answers", asked.url:find("/shelly$"))
+    T.eq(case[1] .. " without a login", asked.headers.Authorization, nil)
+    T.eq(case[1] .. " and the driver turns it away", h.turnedAway, other.mac)
+    T.eq(case[1] .. " with nothing it reported taken", { #h.changes, #h.events }, { 0, 0 })
+    T.eq(case[1] .. " nor the device heard", h.heard, 0)
+    T.eq(case[1] .. " and nothing more asked", #h.waiting(), 0)
+    T.falsy(case[1] .. " then or later", timerPending("Poll") or timerPending("Reconnect"))
+  end
+  local h = connected()
+  reading.mac = "02:00:00:00:b0:01"
+  h.conn:read()
+  h.answer(reading)
+  T.truthy("its own MAC written another way is still its own", h.conn:isConnected())
 end
 
 T.section("CoIoT on a sleeping device that is awake when it is picked")
@@ -1110,7 +1201,15 @@ do
   h.answer(updated)
   h.answer(settings())
   T.eq("and is a plain read, so Connected doesn't fire", h.syncs[#h.syncs], false)
-  T.eq("which sets nothing up again on a device that didn't restart", #h.waiting(), 0)
+  T.eq("which then reads the status, and nothing more", h.waiting(), { "http://192.0.2.21/status" })
+  local switched = status(true, 0)
+  switched.uptime = 400
+  h.answer(switched)
+  T.eq("so a change the driver missed shows at once", h.conn.status["switch:0"].output, true)
+  T.eq("and nothing is set up again on a device that didn't restart", #h.waiting(), 0)
+  h.conn:refresh()
+  h.answer(nil, 0)
+  T.eq("the status is read though the settings couldn't be", h.waiting(), { "http://192.0.2.21/status" })
   h.conn:stop()
 end
 

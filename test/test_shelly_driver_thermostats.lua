@@ -183,6 +183,7 @@ T.eq("from the Shelly Thermostat driver", setups[1].needs[1].file, "shelly_therm
 T.eq("named as this driver, its one valve", setups[1].needs[1].name, "Kitchen Shelly")
 T.eq("taking a Shelly Thermostat left in this room", setups[1].options.spares, "room")
 ExecuteCommand("Refresh_Device", {})
+s:reply(config)
 s:reply({ ["blutrv:200"] = trvStatus() })
 T.eq("not again while the valves stay the same", #setups, 1)
 ExecuteCommand("Set Up Connected Devices", {})
