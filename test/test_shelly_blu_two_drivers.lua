@@ -1,0 +1,189 @@
+-- Tests for the Shelly BLU of a device that two Shellys have, with the real drivers (shelly_project): whichever Shelly
+-- driver comes to it first adds one, and the other adds it when the first doesn't after all.
+--
+-- Run from the driver root:
+--   make test
+-- or:
+--   ./test/run_test.sh test_shelly_blu_two_drivers.lua
+
+local T = require("testlib")
+local S = require("shelly_fixtures")
+local Project = require("shelly_project")
+
+local HALL, GARAGE = 500, 502
+
+--- A powered Shelly that has the first few of the BLU devices.
+--- @param ip string
+--- @param mac string
+--- @param count integer
+--- @return FakeShelly
+local function shelly(ip, mac, count)
+  local device = S.plus1(ip, mac)
+  device.config.bthome, device.status.bthome = {}, {}
+  local components = {}
+  for i = 1, count do
+    components[i] = {
+      key = "bthomedevice:" .. 199 + i,
+      config = { id = 199 + i, addr = "7c:c6:b6:00:00:0" .. i, name = "BLU " .. i },
+      status = { id = 199 + i, rssi = -60, battery = 90, packet_id = 1, last_updated_ts = 1797000000 },
+    }
+  end
+  device.answers = {
+    ["Shelly.GetComponents"] = function()
+      return { components = components, total = count, offset = 0, cfg_rev = 1 }
+    end,
+    ["BTHomeDevice.GetKnownObjects"] = function()
+      return { objects = {} }
+    end,
+  }
+  return device
+end
+
+local function hall(count)
+  return shelly("192.0.2.21", "020000000021", count)
+end
+local function garage(count)
+  return shelly("192.0.2.22", "020000000022", count)
+end
+
+--- What each device's one Shelly BLU shows.
+--- @param count integer
+--- @return string[]
+local function oneEach(count)
+  local out = {}
+  for i = 1, count do
+    out[i] = "7c:c6:b6:00:00:0" .. i .. " bound: Online"
+  end
+  return out
+end
+
+--- @param project table
+--- @return string[] blus Each Shelly BLU, sorted by address.
+local function blus(project)
+  local out = project:blus()
+  table.sort(out)
+  return out
+end
+
+-- Find and Add starts them some 5 s apart, as far apart as a driver's own adds; a controller's start, together.
+for _, gap in ipairs({ 0, 300, 1000, 5500, 7000 }) do
+  T.section(string.format("three BLU devices on two Shellys, the second's driver %d ms after the first's", gap))
+  local project = Project.new()
+  project:shelly(HALL, "Hall", hall(3))
+  project:run(gap)
+  project:shelly(GARAGE, "Garage", garage(3))
+  project:run(60000)
+  T.eq("each device gets one Shelly BLU", blus(project), oneEach(3))
+  local both = 0
+  for _, driver in pairs(project.drivers) do
+    local heardBy = driver.G.Properties["Heard By"] or ""
+    both = both + (heardBy:find("Hall") and heardBy:find("Garage") and 1 or 0)
+  end
+  T.eq("which both Shellys report to", both, 3)
+  project:stop()
+end
+
+T.section("a new Shelly BLU that is told its device only after its driver adds the next one")
+do
+  local project = Project.new()
+  project.messageMs = 4000
+  project:shelly(HALL, "Hall", hall(2))
+  project:run(7000)
+  T.eq("it doesn't know its device yet", #project:blus() .. " " .. project:blus()[1]:sub(1, 1), "2  ")
+  project:shelly(GARAGE, "Garage", garage(2))
+  project:run(60000)
+  T.eq("the second driver leaves it to the first", blus(project), oneEach(2))
+  project:stop()
+end
+
+--- Both drivers come to one device together, and the Hall's is first. The controller refuses the add that one asks for,
+--- and then `meanwhile` happens.
+--- @param meanwhile? fun(project: table, net: table)
+--- @return table project
+local function refused(meanwhile)
+  local project = Project.new()
+  local asked = {}
+  project.adds = function(from)
+    asked[#asked + 1] = from
+    return #asked > 1
+  end
+  local net = project:shelly(HALL, "Hall", hall(1))
+  project:shelly(GARAGE, "Garage", garage(1))
+  project:run(1000)
+  T.eq("only the first driver asks for it", asked, { HALL })
+  if meanwhile then
+    meanwhile(project, net)
+  end
+  project:run(30000)
+  project.asked = asked
+  return project
+end
+
+T.section("the first driver's add fails")
+do
+  local project = refused()
+  T.eq("the other waits while the first may still add it", project:blus(), {})
+  project:run(10000)
+  T.eq("then it adds the Shelly BLU", project:blus(), oneEach(1))
+  T.eq("once", project.asked, { HALL, GARAGE })
+  project:run(120000)
+  T.eq("and there it stays", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.section("the first driver is deleted before it adds one")
+do
+  local project = refused(function(project)
+    project:remove(HALL)
+  end)
+  project:run(10000)
+  T.eq("the other adds it", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.section("the first driver is updated before it adds one")
+do
+  local project = refused(function(_, net)
+    net.restart("update")
+  end)
+  T.eq("it adds it once it's back", project:blus(), oneEach(1))
+  T.eq("by itself", project.asked, { HALL, HALL })
+  project:run(120000)
+  T.eq("and the other adds no second one", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.section("the other driver is updated while it waits")
+do
+  local project = refused(function(project)
+    project.drivers[GARAGE].net.restart("update")
+  end)
+  project:run(40000)
+  T.eq("it still adds the Shelly BLU the first didn't", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.section("a Shelly BLU that was deleted, set up again from both drivers")
+do
+  local project = Project.new()
+  project:shelly(HALL, "Hall", hall(1))
+  project:shelly(GARAGE, "Garage", garage(1))
+  project:run(60000)
+  for id, device in pairs(project.devices) do
+    if device.driverFileName == "shelly_blu.c4z" then
+      project:remove(id)
+      break
+    end
+  end
+  project.adds = function(from)
+    return from ~= HALL
+  end
+  for _, id in ipairs({ HALL, GARAGE }) do
+    project.drivers[id].G.ExecuteCommand("Set_Up_Connected_Devices", {})
+  end
+  project:run(40000)
+  T.eq("the other adds it when the first doesn't", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.finish()

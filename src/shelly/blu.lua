@@ -63,6 +63,9 @@ require("lib.utils")
 --- @field encrypted boolean Whether its reports are encrypted, so it needs its key.
 --- @field rssi number|nil Its signal as the Shelly heard it.
 
+--- @class ShellyBluNeed : CompanionNeed
+--- @field addr string The device's Bluetooth address.
+
 --- @class ShellyBlu
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the Shelly.
 --- @field replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
@@ -77,6 +80,8 @@ require("lib.utils")
 --- @field scanId integer|nil Which scan was asked for last.
 --- @field links integer|nil How many BTHomeControl links the Shelly had at the last sync.
 --- @field refusals table<string, boolean> Each Shelly BLU that refused a device's connection, as "addr>id".
+--- @field claims table<string, number> By device address, until when this driver counts as adding its Shelly BLU, by
+--- C4:GetTime().
 --- @field adding table<string, boolean> Each reading the Shelly is making a sensor for, or refused one, as
 --- "addr/obj:idx", until the Shelly lists the sensor or no longer has the device; a refused one isn't asked for again
 --- before that or a restart of the driver.
@@ -97,6 +102,10 @@ Blu.NAMESPACE = "blu"
 Blu.SCAN_SECONDS = Protocol.SCAN_SECONDS
 local SCAN_GRACE_MS = 5 * ONE_SECOND
 local SCAN_TIMER = "ShellyBluScan"
+
+--- How long a driver counts as adding a device's Shelly BLU: the longest an add can take to answer, and some time for
+--- the new Shelly BLU to show its address.
+local CLAIM_MS = 35 * ONE_SECOND
 
 --- The addresses of the devices this driver added to the Shelly, the only ones it makes sensors for.
 local ADDED_PERSIST_KEY = "ShellyBluAdded"
@@ -282,6 +291,7 @@ function Blu:new(call, host, replace, connected)
   instance.scanning = false
   instance.links = nil
   instance.refusals = {}
+  instance.claims = {}
   instance.adding = {}
   local added = persist:get(ADDED_PERSIST_KEY)
   instance.added = type(added) == "table" and added or {}
@@ -919,7 +929,7 @@ function Blu:signature()
 end
 
 --- A Shelly BLU for each device that no Shelly BLU in the project has the address of, named after the device.
---- @return CompanionNeed[] needs
+--- @return ShellyBluNeed[] needs
 function Blu:needs()
   local list = {}
   for _, device in pairs(self.devices) do
@@ -939,9 +949,51 @@ function Blu:needs()
       consumer = Protocol.CONSUMER_BINDING,
       class = Protocol.CLASS,
       name = device.name,
+      addr = device.addr,
     }
   end
   return needs
+end
+
+--- Whether a device still needs a Shelly BLU now that its turn to be added came: none in the project has its address,
+--- and no other Shelly driver is adding one. C4:SendToDevice runs the other driver's handler, and that one's answer,
+--- before it returns, so of two drivers the first to claim the device adds it.
+--- @param need ShellyBluNeed
+--- @return boolean wanted
+--- @return integer|nil again When another driver is adding one, how long until it has, or gave up, in milliseconds.
+function Blu:wanted(need)
+  local addr = need.addr
+  if Protocol.find(addr) then
+    return false
+  end
+  self.claims[addr] = C4:GetTime() + CLAIM_MS
+  for host in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
+    host = tointeger(host)
+    if host ~= self.host then
+      Protocol.send(host, Protocol.ADDING, { addr = addr, host = self.host })
+    end
+    if not self.claims[addr] then
+      log:print("%s is being added by another Shelly driver", need.name)
+      return false, CLAIM_MS
+    end
+  end
+  return true
+end
+
+--- Another Shelly driver is about to add a Shelly BLU for a device: tell it when this one is adding it.
+--- @param body table|nil
+function Blu:othersAdd(body)
+  local addr, host = addrOf(Select(body, "addr")), tointeger(Select(body, "host"))
+  local till = self.claims[addr or ""]
+  if host and till and C4:GetTime() < till then
+    Protocol.send(host, Protocol.ADDING_TOO, { addr = addr })
+  end
+end
+
+--- Another Shelly driver is adding the Shelly BLU this one was about to.
+--- @param body table|nil
+function Blu:yield(body)
+  self.claims[addrOf(Select(body, "addr")) or ""] = nil
 end
 
 -- Adding devices ----------------------------------------------------------------------------------------------------

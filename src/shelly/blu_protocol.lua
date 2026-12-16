@@ -17,6 +17,8 @@
 --- Shelly driver to Shelly driver:
 ---   BLU_ADOPT   { addr } By device id, to every Shelly driver: one that has addr binds its Shelly BLU when that is
 ---               bound to none.
+---   BLU_ADDING  { addr, host } By device id, to every other Shelly driver: host is about to add a Shelly BLU for addr.
+---   BLU_ADDING_TOO { addr } Back to host, inside its send: this Shelly driver is adding one already.
 ---   BLU_REFRESH { addr, device, read } To every Shelly driver, by device id, after a start: each one that has the
 ---               device sends BLU_STATE to `device`. With read, to one whose reading may be out of date: it reads its
 ---               Shelly again and sends what changed.
@@ -86,6 +88,8 @@ BluProtocol.REFRESH = "REFRESH_STATE"
 BluProtocol.ASK = "BLU_REFRESH"
 BluProtocol.REFUSED = "BLU_REFUSED"
 BluProtocol.ADOPT = "BLU_ADOPT"
+BluProtocol.ADDING = "BLU_ADDING"
+BluProtocol.ADDING_TOO = "BLU_ADDING_TOO"
 BluProtocol.SPREAD = "BLU_SPREAD"
 BluProtocol.KEY = "BLU_KEY"
 --- How long a Shelly listens for BLU devices, in seconds.

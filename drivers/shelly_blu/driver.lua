@@ -135,7 +135,7 @@ local PRIMARY_TIMER = "ShellyBluPrimary"
 local PRIMARY_CHECK_MS = 60 * ONE_SECOND
 
 --- See whether another Shelly BLU has this device's address with a lower id, which the Shelly drivers report to
---- instead. A setup on two Shellys at once can add two; deleting the first makes the other the one.
+--- instead. Two can be added by hand; deleting the first makes the other the one.
 local function checkPrimary()
   gCheckedAt = C4:GetTime()
   local first = device.addr and Protocol.find(device.addr)
