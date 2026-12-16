@@ -1509,8 +1509,8 @@ end
 
 --- @class ShellyActionsResult How setting the actions went.
 --- @field set integer How many were set.
---- @field blocked boolean|nil Whether someone else's URLs kept the driver's out of an action a sleeping device reports
----   on; nil when the actions weren't read.
+--- @field blocked boolean|nil Whether the driver's URL can't go in an action a sleeping device reports on, which holds
+---   someone else's; nil when that isn't known, as when the actions weren't read or a write got no answer.
 --- @field problem string|nil Why an action may still lack the driver's URL as it is now. Firmware without action URLs
 ---   has none, nor has an empty action the device refuses to set.
 
@@ -1662,6 +1662,8 @@ function Gen1Connection:_runActions(fill)
         local silent = Select(err, "code") == 0
         if silent then
           problem = a.name .. " isn't set"
+          -- Not known for this one, as the device may have fallen asleep; another may be blocked all the same.
+          blocked = blocked or nil
         else
           refused()
         end

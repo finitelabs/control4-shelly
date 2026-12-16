@@ -342,19 +342,20 @@ for _, case in ipairs({
     "it holds as many URLs as it takes",
   },
   { "switched off", false, { SIREN }, "it is switched off" },
-  { "one it won't change", true, { SIREN }, "Could not set the Shelly's flood_detected_url" },
+  { "one it won't change", true, { SIREN }, "Could not set the Shelly's flood_detected_url", "refuses" },
+  { "one it leaves as it is", true, { SIREN }, "The Shelly didn't keep the driver's URL", "ignores" },
 }) do
-  local name, enabled, urls, why = unpack(case)
+  local name, enabled, urls, why, how = unpack(case)
   T.section("a Gen1 Flood with an action the driver can't put its URL in: " .. name)
   local a = S.gen1Flood(IP, MAC)
   local action = a.actions.flood_detected_url[1]
   action.enabled, action.urls = enabled, TableDeepCopy(urls)
-  a.refuses = name == "one it won't change" and "name=flood_detected_url" or nil
+  a[how or "refuses"] = how and "name=flood_detected_url"
   local net = S.start({ a }, { ip = IP })
   net.wake(a, 5)
-  T.eq("says so", Properties["Driver Status"], "Connected: an action on the Shelly is full or switched off")
+  T.eq("says so", Properties["Driver Status"], "Connected: an action on the Shelly can't take the driver's URL")
   net.run(60)
-  T.eq("asleep too", Properties["Driver Status"], "Sleeping: an action on the Shelly is full or switched off")
+  T.eq("asleep too", Properties["Driver Status"], "Sleeping: an action on the Shelly can't take the driver's URL")
   T.eq("the action is as it was", { action.enabled, action.urls }, { enabled, urls })
   T.contains("the log names it", table.concat(net.printed, "\n"), "flood_detected_url")
   T.contains("and says why", table.concat(net.printed, "\n"), why)
@@ -364,7 +365,14 @@ for _, case in ipairs({
   net.run(30)
   T.contains("still so after a restart", Properties["Driver Status"], "an action on the Shelly")
 
-  action.enabled, action.urls, a.refuses = true, { SIREN }, nil
+  if how then
+    a.awake, a.sleepsAt = true, "name=flood_detected_url"
+    net.report(a, "report_url", "temp=20.00")
+    net.run(60)
+    T.contains("and after a wake that ends as it is set", Properties["Driver Status"], "Sleeping: an action on")
+  end
+
+  action.enabled, action.urls, a.refuses, a.ignores = true, { SIREN }, nil, nil
   ExecuteCommand("Refresh_Device", {})
   net.run(60)
   net.wake(a, 3)
@@ -392,7 +400,7 @@ do
   T.eq("with its one URL", #detected.urls, 1)
   T.eq("with another system's too, it stays off", gone, { index = 0, enabled = false, urls = kept })
   net.run(60)
-  T.eq("which shows", Properties["Driver Status"], "Sleeping: an action on the Shelly is full or switched off")
+  T.eq("which shows", Properties["Driver Status"], "Sleeping: an action on the Shelly can't take the driver's URL")
 
   net.pick("Webhook Port", "41500")
   a.awake = true
