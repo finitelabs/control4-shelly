@@ -16,13 +16,15 @@ local LIGHT = "example_light.c4z"
 local KITCHEN, OFFICE = 10, 11
 local OTHER_HUB = 200
 
-local refreshed, shown = 0, {}
+local refreshed, shown, given = 0, {}, {}
 function RefreshNavs()
   refreshed = refreshed + 1
 end
 function C4:SendToDevice(id, command, params)
   if command == "SET_DEVICE_HIDDEN_STATE" then
     shown[#shown + 1] = string.format("%d %d %s", id, params.DEVICE_ID, tostring(params.IS_HIDDEN))
+  elseif command == "SET_UPDATE_SETTING" then
+    given[#given + 1] = string.format("%d %s=%s", id, params.Name, params.Value)
   end
 end
 
@@ -59,7 +61,7 @@ local function project(devices)
   ShimSetRoom(KITCHEN)
   ShimSetDriverFiles({ LIGHT })
   companions:reset()
-  refreshed, shown = 0, {}
+  refreshed, shown, given = 0, {}, {}
 end
 
 --- A companion already in the project.
@@ -88,7 +90,7 @@ local function run(needs, options)
   return result
 end
 
---- Whether a proxy was shown in the kitchen's Navigators and hidden in the office's.
+--- Whether the kitchen, which doesn't list a proxy here, was told to show it and the office told nothing of it.
 --- @param proxy integer
 --- @return boolean
 local function shownOnlyInKitchen(proxy)
@@ -97,7 +99,7 @@ local function shownOnlyInKitchen(proxy)
     seen[line] = true
   end
   return seen[string.format("%d %d false", KITCHEN, proxy)] == true
-    and seen[string.format("%d %d true", OFFICE, proxy)] == true
+    and seen[string.format("%d %d true", OFFICE, proxy)] == nil
 end
 
 local function consumerOf(binding)
@@ -113,11 +115,39 @@ T.eq("it is bound to the binding", light and C4:GetBoundProviderDevice(light, 50
 T.eq("its proxy has the need's name", light and C4:GetDeviceDisplayName(light + 1), "Kitchen Pendant")
 T.eq("it is in this driver's room", light and C4:GetDevices({ DeviceIds = tostring(light) })[light].roomId, KITCHEN)
 table.sort(shown)
-T.eq("it is shown in the kitchen and hidden in the office", shown, {
+T.eq("its room, which doesn't list it, is told to show it, and no other room is told", shown, {
   string.format("%d %d false", KITCHEN, light + 1),
-  string.format("%d %d true", OFFICE, light + 1),
 })
 T.eq("Navigators are refreshed once", refreshed, 1)
+
+T.section("A new light, which shows in its own room only, is told nothing, so it can be moved")
+do
+  local addDevice, new = C4.AddDevice, nil
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(id, ...)
+      new = id
+      return done(id, ...)
+    end)
+  end
+  ShimSetUIRequest(function(room, request)
+    return room == KITCHEN and request == "GET_LIGHT_DEVICES" and new and "<id>" .. new + 1 .. "</id>" or ""
+  end)
+  for _, late in ipairs({ false, true }) do
+    project()
+    companions:setup({ need(5012) })
+    if late then
+      ShimFireTimers()
+    end
+    ShimAnswerAdds()
+    ShimFireTimers()
+    local when = late and "added after its timeout" or "added in time"
+    T.truthy(when .. ": it is on its binding", consumerOf(5012))
+    T.eq(when .. ": no room is told", shown, {})
+    T.eq(when .. ": Navigators are refreshed", refreshed, 1)
+  end
+  C4.AddDevice = addDevice
+  ShimSetUIRequest(nil)
+end
 
 T.section("A need's own room is where a new one goes")
 project()
@@ -228,6 +258,29 @@ ShimAnswerAdds()
 ShimFireTimers()
 T.eq("both are added", done and done.added, 2)
 
+T.section("A new companion starts with this driver's update settings, and no other is sent them")
+project({ [500] = existing("Island", KITCHEN), [510] = existing("Pantry", KITCHEN) })
+Bind(ME, 5010, 500, 5002, "EXAMPLE_LIGHT")
+Properties["Automatic Updates"], Properties["Update Channel"] = "Off", "Prerelease"
+companions:setup({ need(5010), need(5011), need(5012), need(5013) }, { spares = "room" })
+ShimAnswerAdds()
+light = consumerOf(5012)
+table.sort(given)
+T.eq("as soon as it is added", given, {
+  string.format("%d Automatic Updates=Off", light),
+  string.format("%d Update Channel=Prerelease", light),
+})
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("the next one too", #given, 4)
+Properties["Update Channel"] = nil
+project()
+run({ need(5012) })
+T.eq("but for one this driver doesn't have", given, { string.format("%d Automatic Updates=Off", consumerOf(5012)) })
+Properties["Automatic Updates"] = nil
+
 T.section("A second setup while one runs is refused")
 project()
 local refused
@@ -247,8 +300,66 @@ local function lights()
   return n
 end
 
+T.section("'wanted' is asked just before each add, and a need it turns down is passed over")
+project({ [500] = existing("Island", KITCHEN), [510] = existing("Pantry", KITCHEN) })
+Bind(ME, 5010, 500, 5002, "EXAMPLE_LIGHT")
+local needs = {}
+for i, name in ipairs({ "Island", "Pantry", "Porch", "Desk", "Stairs", "Hall" }) do
+  needs[i] = need(5009 + i, name)
+  needs[i].spot = name:lower()
+end
+local asked, steps = {}, {}
+result = run(needs, {
+  spares = "room",
+  wanted = function(asking)
+    asked[#asked + 1] = string.format("%s with %d in the project", asking.spot, lights())
+    return asking.spot ~= "porch" and asking.spot ~= "hall"
+  end,
+  progress = function(at, total)
+    steps[#steps + 1] = string.format("%d/%d", at, total)
+  end,
+})
+T.eq("it is asked for each need about to get a new one, after the add before it", asked, {
+  "porch with 2 in the project",
+  "desk with 2 in the project",
+  "stairs with 3 in the project",
+  "hall with 4 in the project",
+})
+T.eq("the others get their companions, and nothing counts as failed", result, {
+  kept = 1,
+  rebound = 0,
+  spares = 1,
+  added = 2,
+  unwanted = 2,
+  failed = 0,
+  missing = {},
+})
+T.truthy("the ones wanted are bound", consumerOf(5013) and consumerOf(5014))
+T.eq("the ones turned down have nothing", consumerOf(5012) or consumerOf(5015), nil)
+T.eq("nothing was added for them", lights(), 4)
+T.eq("progress counts every need", steps, { "1/6", "2/6", "3/6", "4/6", "5/6", "6/6" })
+result = run({ need(5012, "Porch") })
+T.eq("a later setup that wants it adds it", result and result.added, 1)
+
+T.section("'wanted' is not asked again for a driver file the controller doesn't have")
+project()
+ShimSetDriverFiles({})
+asked = {}
+result = run({ need(5012), need(5013) }, {
+  wanted = function(asking)
+    asked[#asked + 1] = asking.binding
+    return true
+  end,
+})
+T.eq("it is asked for the first only", asked, { 5012 })
+T.eq("the file is reported missing, and no need as not wanted", result and { result.missing, result.unwanted }, {
+  { LIGHT },
+  0,
+})
+
 T.section("An add that answers after its timeout fails, the next goes on, and the late one takes its binding")
 project()
+Properties["Automatic Updates"] = "Off"
 done = nil
 companions:setup({ need(5012), need(5013) }):next(function(r)
   done = r
@@ -261,6 +372,13 @@ T.eq("one failed and one was added", done and { done.failed, done.added }, { 1, 
 light = consumerOf(5012)
 T.truthy("the late one is bound to the first binding", light)
 T.truthy("and shown only in its room", light and shownOnlyInKitchen(light + 1))
+table.sort(given)
+local other = consumerOf(5013)
+T.eq("both start with this driver's update settings", given, {
+  string.format("%d Automatic Updates=Off", math.min(light, other)),
+  string.format("%d Automatic Updates=Off", math.max(light, other)),
+})
+Properties["Automatic Updates"] = nil
 result = run({ need(5012), need(5013) })
 T.eq("a second setup keeps both", result and { result.kept, result.added }, { 2, 0 })
 T.eq("the project has two", lights(), 2)
