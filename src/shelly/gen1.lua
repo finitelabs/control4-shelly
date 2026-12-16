@@ -539,7 +539,8 @@ end
 --- @param roller table The roller's part of /status, or /roller/<id>.
 --- @param before table|nil The reading before, as this gave it; nil for the first of a connection.
 --- @param sent ShellyRollerSent|nil The driver's last command to it, while a reading may still show it.
---- @return table roller The same, with target_pos while it goes to a level and current_pos where it was last known to be.
+--- @return table roller The same, with target_pos while it goes to a level, current_pos where it was last known to be,
+---   and given_pos, the current_pos the roller gave.
 function Gen1.roller(roller, before, sent)
   local pos, was = tonumber(Select(roller, "current_pos")), tonumber(Select(before, "current_pos"))
   local state = Select(roller, "state")
@@ -554,12 +555,12 @@ function Gen1.roller(roller, before, sent)
     target = pos
   elseif turned then
     return roller
-  elseif pos ~= (tonumber(before.target_pos) or was) then
+  elseif pos ~= (tonumber(before.given_pos) or was) then
     target = pos
   elseif not sent or sent.pos then
     target = before.target_pos
   end
-  return TableMerge(roller, { current_pos = was, target_pos = target })
+  return TableMerge(roller, { current_pos = was, target_pos = target, given_pos = pos })
 end
 
 --- A roller's state, as a Gen2 cover's: moving says which way, and stopped says where when it knows.

@@ -264,6 +264,32 @@ do
   )
 end
 
+T.section("opened or closed all the way while it goes to a level that way")
+for _, case in ipairs({
+  { "open", 0, 50, 100, { "moving 0>50", "moving 0>100", "stopped 100" } },
+  { "close", 100, 50, 0, { "moving 100>50", "moving 100>0", "stopped 0" } },
+}) do
+  local state, from, level, final = case[1], case[2], case[3], case[4]
+  local b = bench(from)
+  T.eq(
+    state .. ": the level it was sent to first doesn't come back",
+    b.play({
+      { 0, state, level, 0, "stop" },
+      { 0, to(level) },
+      { 590, state, level, 89.33, "stop" },
+      { 1500, state, level, 89.07, "stop" },
+      { 1500, to(final) },
+      { 2400, state, level, 89.15, "stop" },
+      { 3500, state, level, 89.07, "stop" },
+      { 4600, state, level, 88.98, "stop" },
+      { 5700, state, level, 88.77, "stop" },
+      { 6800, state, level, 89.02, "stop" },
+      { 9000, "stop", final, 0, state },
+    }),
+    case[5]
+  )
+end
+
 T.section("opened by Control4, then sent to 50 and closed a second apart")
 do
   local b = bench(0)
