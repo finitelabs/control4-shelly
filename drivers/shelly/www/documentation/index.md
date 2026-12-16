@@ -336,8 +336,10 @@ Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
 report to the same **Shelly BLU**, and a press heard by several Shellys acts
 only once. Removing a device from a Shelly leaves its **Shelly BLU** in the
-project. `Update Firmware` updates the Shelly only; for a BLU device's own
-firmware, see the **Shelly BLU** driver's documentation.
+project, which works again if the device is added back. A device that replaces
+it gets a **Shelly BLU** of its own, so delete the old one once its programming
+and connections are moved. `Update Firmware` updates the Shelly only; for a BLU
+device's own firmware, see the **Shelly BLU** driver's documentation.
 
 A BLU button linked to the Shelly's outputs in the Shelly app acts on them
 directly, and can work against programming on the same outputs.
@@ -471,8 +473,9 @@ the search can't see. The driver follows the Shelly if the router moves it.
 
 To use the driver for another Shelly, pick that one in [Device](#device) or type
 its address. The driver then ignores what the last one still sends to the
-controller. [Model](#model-read-only), [MAC Address](#mac-address-read-only) and
-[Firmware](#firmware-read-only) are blank until the new one answers.
+controller. [Model](#model-read-only) and [Firmware](#firmware-read-only) are
+blank until the new one answers, and so is [MAC Address](#mac-address-read-only)
+when its address was typed.
 
 After typing a [battery Shelly](#battery-shellys)'s address, wake the Shelly
 before changing a setting kept on it, such as

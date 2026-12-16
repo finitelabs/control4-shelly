@@ -99,8 +99,16 @@ local function asks(net)
   return net.sent - before > 5
 end
 
+--- An H&T Gen3 that takes only encrypted connections.
+local function encryptedHt(...)
+  local device = S.ht(...)
+  device.encrypted = true
+  return device
+end
+
 for _, case in ipairs({
   { "an H&T Gen3", S.ht, 1, "^Webhook%.List$" },
+  { "an H&T Gen3 that takes only encrypted connections", encryptedHt, 1, "^Webhook%.List$" },
   { "a Flood Gen4, with one of its two webhooks set", S.flood, 2, "^Webhook%.Create$", 1 },
   { "a Gen1 Flood", S.gen1Flood, 3, "^/settings/actions$" },
   { "a Gen1 Flood, with one of its three actions set", S.gen1Flood, 3, "^/settings/actions%?", 1 },

@@ -18,7 +18,12 @@
 --- A press sends DO_PUSH then DO_CLICK on its connection, and a long press DO_PUSH then DO_RELEASE, as a keypad
 --- button's tap and hold. Several Shellys can hear one press, so each press is acted on once: a report naming a packet
 --- already acted on is dropped, and so is the same press from another Shelly within PRESS_WINDOW_MS when either report
---- names no packet; two that name different packets are two presses. Readings take the latest report from any Shelly.
+--- names no packet; two that name different packets are two presses.
+---
+--- A Shelly's driver tells all it holds of the device each time, however long ago the Shelly heard it, so the battery
+--- and each reading go by when each Shelly says it heard them, and one older than what is shown is no news. The Shellys'
+--- clocks can be wrong, and the controller's too, so how far each is from the controller's is taken from the changes its
+--- driver tells (_clockTime).
 ---
 --- A device that encrypts its reports is read only by a Shelly that has its key. The key is kept here, for the one
 --- device, and given to every Shelly that has the device when it is typed, and to one that says it has none: once
@@ -54,8 +59,14 @@ require("lib.utils")
 --- @field name string
 --- @field bindingId integer|nil
 
+--- @class BluNewest The latest the battery or a reading was heard, by any Shelly.
+--- @field at integer When, by the controller's clock.
+--- @field value any
+--- @field from integer The Shelly driver last taken.
+
 --- @class BluHost
 --- @field name string
+--- @field since number When its driver began to tell of the device, by C4:GetTime().
 --- @field rssi number|nil
 --- @field keyed boolean|nil Whether its Shelly has a key for the device; nil when it doesn't say.
 --- @field unreadable boolean|nil Whether its Shelly can't read the device's reports.
@@ -66,6 +77,9 @@ require("lib.utils")
 --- @field givenHeard integer|nil What `heard` was when it was last given the key.
 --- @field resends integer|nil How often it was given the key again after saying it had none.
 --- @field replaced boolean|nil Whether it was given the key held now in place of another that didn't fit.
+--- @field told table<string, table>|nil What it last said of each reading, by obj:idx, and of the battery, by BATTERY,
+--- each as { value, at }.
+--- @field readAt integer|nil What `heard` was when its driver was last asked to read it again.
 
 --- @class ShellyBluDevice
 --- @field addr string|nil Its Bluetooth address, lowercase.
@@ -75,11 +89,15 @@ require("lib.utils")
 --- @field sensors table<string, BluDeviceSensor> By obj:idx.
 --- @field battery number|nil
 --- @field batteryLow boolean|nil
+--- @field newest table<string, BluNewest> By a reading's obj:idx, and BATTERY; kept.
+--- @field ahead table<string, integer> How many seconds each Shelly's clock is ahead of the controller's, where they
+--- aren't close, by driver id as a string, since a table with a few large integer keys isn't kept; kept.
 --- @field recent table[] The presses acted on lately, newest last.
 --- @field key string|nil The device's key, as 32 hex digits, for one that encrypts its reports.
 --- @field keyCount integer How many keys have been typed, so each has an id of its own (keyId); kept.
 --- @field keyFits boolean|nil Whether a Shelly has read the device with the key held now.
 --- @field onKey fun(host: integer, key: string)|nil Gives one Shelly driver the key.
+--- @field onStale fun(host: integer)|nil Has one Shelly driver read its Shelly again.
 local BluDevice = {}
 BluDevice.__index = BluDevice
 
@@ -98,6 +116,18 @@ BluDevice.PRESS_WINDOW_MS = 1500
 --- How often a Shelly that still says it has no key is given the one held again.
 BluDevice.KEY_RESENDS = 3
 local PACKET_MEMORY_MS = 30 * ONE_SECOND
+
+--- How far apart the clocks of two Shellys may be, in seconds, and both count as right.
+local CLOCKS_APART_S = 3
+--- How late a change a Shelly hears is told at most, in seconds. A clock that seems less wrong than that may be right.
+local CHANGE_TOLD_S = 10
+--- How late one can come while the connection to its Shelly holds, in seconds: a ping finds a broken one within 40.
+local CHANGE_LATE_S = 60
+--- How long after a Shelly's driver begins to tell of the device a change may be one it read, heard at any time before.
+local READ_MS = 10 * ONE_SECOND
+
+--- The battery's key among the readings'.
+local BATTERY = "battery"
 
 local STATE_PERSIST_KEY = "ShellyBluDevice"
 
@@ -189,6 +219,8 @@ function BluDevice:new(onStatus, onHost)
   instance.hosts = {}
   instance.buttons = {}
   instance.sensors = {}
+  instance.newest = {}
+  instance.ahead = {}
   instance.recent = {}
   instance.keyCount = 0
   return instance
@@ -293,6 +325,74 @@ function BluDevice:_button(idx)
 end
 
 -- Readings ------------------------------------------------------------------------------------------------------------
+
+--- When a Shelly heard something, by the controller's clock.
+--- @param host integer
+--- @param at any When, as the Shelly gave it.
+--- @param justNow boolean|nil Whether it heard it just now, which shows how far its clock is from the controller's.
+--- @return integer|nil at nil when its clock isn't set, or is ahead and not yet known by how much.
+function BluDevice:_clockTime(host, at, justNow)
+  at = tointeger(at)
+  if not at or at < Protocol.CLOCK_SET_S then
+    return nil
+  end
+  local id = tostring(host)
+  if justNow then
+    local ahead = at - os.time()
+    if ahead > CHANGE_TOLD_S or ahead < -CHANGE_LATE_S then
+      self.ahead[id] = ahead
+    elseif ahead >= -CHANGE_TOLD_S then
+      self.ahead[id] = nil
+    end
+  end
+  at = at - (self.ahead[id] or 0)
+  return at <= os.time() + CHANGE_TOLD_S and at or nil
+end
+
+--- Whether what a Shelly says of the battery or a reading is to be shown: it is the Shelly that said what is shown; or
+--- it heard it later than that; or it tells a change as it comes, heard at most CLOCKS_APART_S earlier, as its clock may
+--- be behind. Of one whose clock says nothing, only a change is: what it heard again, or held from before it was last
+--- reached, can be older than what another said.
+--- @param host integer
+--- @param key string
+--- @param value any
+--- @param at any When the Shelly heard it.
+--- @return boolean
+function BluDevice:_isNews(host, key, value, at)
+  if value == nil then
+    return false
+  end
+  local entry, newest = self.hosts[host], self.newest[key]
+  entry.told = entry.told or {}
+  local was = entry.told[key]
+  entry.told[key] = { value = value, at = at }
+  if was and was.value == value and was.at == at then
+    -- Told again with other news.
+    return false
+  end
+  local changed = was ~= nil and was.value ~= value
+  local settled = C4:GetTime() - entry.since >= READ_MS
+  local justNow = changed and settled
+  -- With no time, the same value told before with one is heard since the Shelly restarted, and a first one told once its
+  -- driver has read the Shelly is heard now.
+  local heardSince = (tointeger(at) or 0) < Protocol.CLOCK_SET_S and (was ~= nil or settled)
+  -- A Shelly tells the battery with the rest of the device's status, up to a minute after it heard it.
+  at = self:_clockTime(host, at, justNow and key ~= BATTERY)
+  -- Nothing was heard later than now: the controller's own clock was ahead when that was kept.
+  local last = newest and math.min(newest.at, os.time())
+  if newest and host ~= newest.from then
+    if not at then
+      if not changed and not heardSince then
+        return false
+      end
+    elseif at <= last and not (justNow and os.time() - at <= CHANGE_TOLD_S and last - at <= CLOCKS_APART_S) then
+      return false
+    end
+  end
+  -- Never set back: what another Shelly said before this, by a clock ahead of this one's, stays old.
+  self.newest[key] = { at = math.max(at or os.time(), last or 0), value = value, from = host }
+  return true
+end
 
 --- @param item BluDeviceSensor
 --- @param idBinding integer
@@ -409,20 +509,25 @@ function BluDevice:_reading(item, value)
 end
 
 --- Match the readings a Shelly reports to this device's, adding a connection for each new one. Ordered by object id
---- then idx, so a second of a kind is always the same one.
---- @param readings BluReading[]
-function BluDevice:_readings(readings)
+--- then idx, so a second of a kind is always the same one. A Shelly that says otherwise than what is shown, and heard
+--- the device after that, may have heard the reading again too, which it doesn't tell: it is read again, once for each
+--- time it heard the device.
+--- @param host integer
+--- @param body BluState
+function BluDevice:_readings(host, body)
   local list = {}
-  for _, reading in ipairs(type(readings) == "table" and readings or {}) do
+  for _, reading in ipairs(type(body.readings) == "table" and body.readings or {}) do
     local obj, idx = tointeger(Select(reading, "obj")), tointeger(Select(reading, "idx"))
     if obj and idx and OBJECTS[obj] then
-      list[#list + 1] = { key = obj .. ":" .. idx, obj = obj, idx = idx, kind = OBJECTS[obj], value = reading.value }
+      list[#list + 1] =
+        { key = obj .. ":" .. idx, obj = obj, idx = idx, kind = OBJECTS[obj], value = reading.value, at = reading.at }
     end
   end
   table.sort(list, function(a, b)
     return a.obj < b.obj or (a.obj == b.obj and a.idx < b.idx)
   end)
   local counts = {}
+  local heard, stale = self:_clockTime(host, body.heard), false
   for _, reading in ipairs(list) do
     counts[reading.kind] = (counts[reading.kind] or 0) + 1
     local item = self.sensors[reading.key]
@@ -439,7 +544,19 @@ function BluDevice:_readings(readings)
       log:info("The device reports %s; adding it", item.name)
       connect(item)
     end
-    self:_reading(item, reading.value)
+    local newest = self.newest[item.key]
+    if self:_isNews(host, item.key, reading.value, reading.at) then
+      self:_reading(item, reading.value)
+    elseif heard and newest and reading.value ~= nil and reading.value ~= newest.value and heard > newest.at then
+      stale = true
+    end
+  end
+  local entry = self.hosts[host]
+  if stale and entry.readAt ~= body.heard then
+    entry.readAt = body.heard
+    if self.onStale then
+      self.onStale(host)
+    end
   end
 end
 
@@ -481,7 +598,7 @@ function BluDevice:_heard(body)
   end
   local was = self:online()
   local rssi = tofinite(tonumber(body.rssi))
-  local entry = self.hosts[host] or {}
+  local entry = self.hosts[host] or { since = C4:GetTime() }
   entry.name = type(body.hostName) == "string" and body.hostName or entry.name or tostring(host)
   entry.rssi = rssi or entry.rssi
   self.hosts[host] = entry
@@ -552,8 +669,8 @@ end
 
 --- Take what a Shelly says of the device's key, and give that Shelly the key when it has none and needs one: it
 --- can't read the device, or hasn't heard it yet. A Shelly paired with the device reads it and says it has no key. One
---- whose key doesn't fit is given the one held once, when that isn't the one it took: it couldn't be reached when the
---- key was typed, say.
+--- whose key doesn't fit, or is still waited on, is given the one held once, when that isn't the one it took: it
+--- couldn't be reached when the key was typed, say.
 --- @param host integer
 --- @param body BluState
 function BluDevice:_keyed(host, body)
@@ -571,9 +688,12 @@ function BluDevice:_keyed(host, body)
   -- A key held since before keys had ids counts as the one a Shelly took when it fits. When it doesn't, the Shelly is
   -- given the one held once, as it may have missed it.
   local unnamed = body.keyId == nil or (body.keyId == "" and self.keyCount == 0)
+  -- A Shelly says nothing of a second wrong key, so a wait on one never ends. One just given the key is left: its
+  -- driver waits before it says the Shelly took it.
+  local missed = entry.check == "wrong" or (entry.check == "waiting" and not entry.sent)
   if entry.check == "fits" and (ours or unnamed) or entry.check == nil and ours and entry.heard and reads then
     self.keyFits = true
-  elseif entry.check == "wrong" and self.key and not ours and body.keyId ~= nil then
+  elseif missed and self.key and not ours and body.keyId ~= nil then
     if not entry.replaced then
       entry.replaced = true
       markGiven(entry, true)
@@ -624,8 +744,10 @@ function BluDevice:state(body)
     end
   end
   if body.unreadable ~= true then
-    self:_battery(body.battery)
-    self:_readings(body.readings)
+    if self:_isNews(host, BATTERY, body.battery, body.heard) then
+      self:_battery(body.battery)
+    end
+    self:_readings(host, body)
   end
   self:_save()
 end
@@ -739,7 +861,7 @@ end
 --- Keep the device's address, buttons, readings and battery, so a restart picks them up.
 function BluDevice:_save()
   local state = { addr = self.addr, buttons = {}, sensors = {}, battery = self.battery, low = self.batteryLow }
-  state.keyCount = self.keyCount
+  state.keyCount, state.newest, state.ahead = self.keyCount, self.newest, self.ahead
   for idx in pairs(self.buttons) do
     state.buttons[#state.buttons + 1] = idx
   end
@@ -774,6 +896,8 @@ function BluDevice:restore()
   state = type(state) == "table" and state or {}
   self.addr = type(state.addr) == "string" and state.addr or nil
   self.keyCount = tointeger(state.keyCount) or 0
+  self.newest = type(state.newest) == "table" and state.newest or {}
+  self.ahead = type(state.ahead) == "table" and state.ahead or {}
   self.battery = tonumber(state.battery)
   if type(state.low) == "boolean" then
     self.batteryLow = state.low

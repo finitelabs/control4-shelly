@@ -86,7 +86,9 @@ function Link:new(opts)
   }
   instance.probe = opts.probe
     or function(host, timeout)
-      return http:get("http://" .. host .. "/shelly", nil, { timeout = timeout }):next(function(response)
+      -- One that takes only encrypted connections sends it on to its own certificate. No login goes with it.
+      local options = { timeout = timeout, ssl_verify_peer = false, ssl_verify_host = false }
+      return http:get("http://" .. host .. "/shelly", nil, options):next(function(response)
         local body = response.body
         if type(body) == "string" then
           local ok, decoded = pcall(JSON.decode, JSON, body)

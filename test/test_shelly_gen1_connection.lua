@@ -704,6 +704,28 @@ do
   end
 end
 
+T.section("a sleeping Shelly that wakes after another one answered at its address")
+do
+  local h = newHarness({ password = "" })
+  h.conn.opts.accepts = function(shelly)
+    return shelly.mac == SHELLY.mac
+  end
+  h.connect()
+  h.conn:setSleepy(true)
+  h.conn:read()
+  h.answer(nil, 0)
+  local other = status(false)
+  other.mac = "02000000B0FF"
+  h.conn:coiot(coap(1, '{"G":[[0,1101,1]]}'), "192.0.2.21")
+  h.answer(other)
+  h.answer({ type = "SHSW-1", mac = other.mac, auth = false, fw = SHELLY.fw })
+  T.eq("the other is turned away", #h.waiting(), 0)
+  local sent = #h.requests
+  h.conn:coiot(coap(2, '{"G":[[0,1101,1]]}'), "192.0.2.21")
+  T.truthy("its own report has it read again", #h.requests > sent)
+  h.conn:stop()
+end
+
 T.section("another Shelly at the address is told apart by any read")
 do
   local other = { type = "SHSW-25", mac = "02000000B0FF", auth = true }
@@ -1621,6 +1643,12 @@ do
   send(h, ends, "dim", "RGBW.Set", { id = 0, on = true, brightness = 10 })
   h.answer({})
   T.contains("and an on after it has only its own level", waiting(h)[1], "gain=10")
+  send(h, ends, "picked", "RGBW.Set", { id = 0, on = true, rgb = { 5, 6, 7 }, brightness = 30 })
+  send(h, ends, "then off", "RGBW.Set", { id = 0, on = false })
+  h.answer({})
+  T.contains("an off after a color that waits", waiting(h)[1], "turn=off")
+  T.contains("takes the color with it, for the next on", waiting(h)[1], "red=5&green=6&blue=7")
+  T.excludes("but not its level", waiting(h)[1], "gain")
   send(h, ends, "late", "RGBW.Set", { id = 0, on = true, brightness = 20 })
   h.conn:call("Shelly.SetProfile", { name = "white" })
   local dim, mode = h.requests[#h.requests - 1], h.requests[#h.requests]

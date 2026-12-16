@@ -109,6 +109,12 @@ local function sendKey(host, key)
 end
 device.onKey = sendKey
 
+--- Have one Shelly driver read its Shelly again.
+--- @param host integer
+device.onStale = function(host)
+  Protocol.send(host, Protocol.ASK, { addr = device.addr, device = tointeger(C4:GetDeviceID()), read = true })
+end
+
 --- Ask every Shelly driver for the device.
 local function askHosts()
   if not device.addr then

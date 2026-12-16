@@ -6,8 +6,8 @@
 ---
 --- Shelly driver to Shelly BLU, each with addr = its address and host = the Shelly driver's device id:
 ---   BLU_ASSIGN  { name } Over the binding, at a bind and in answer to REFRESH_STATE: this connection's device.
----   BLU_STATE   BluState What the Shelly last heard of the device: at each sync, when it changes, and in answer
----               to BLU_REFRESH.
+---   BLU_STATE   BluState What the Shelly last heard of the device: at each sync, when it changes, when a device with
+---               readings is heard again, and in answer to BLU_REFRESH.
 ---   BLU_EVENT   BluEvent A button press or turn, as the Shelly reported it.
 ---   BLU_GONE    {} This Shelly no longer has the device, can't be reached, or its driver was removed.
 --- Shelly BLU to Shelly driver:
@@ -17,8 +17,9 @@
 --- Shelly driver to Shelly driver:
 ---   BLU_ADOPT   { addr } By device id, to every Shelly driver: one that has addr binds its Shelly BLU when that is
 ---               bound to none.
----   BLU_REFRESH { addr, device } To every Shelly driver, by device id, after a start: each one that has the device
----               sends BLU_STATE to `device`.
+---   BLU_REFRESH { addr, device, read } To every Shelly driver, by device id, after a start: each one that has the
+---               device sends BLU_STATE to `device`. With read, to one whose reading may be out of date: it reads its
+---               Shelly again and sends what changed.
 --- Shelly BLU to every Shelly driver, and back:
 ---   BLU_SPREAD  { addr, device } Look for the device and add it, when the Shelly can hear it and doesn't have it.
 ---   BLU_SPREAD_RESULT { addr, host, hostName, result } To `device`: how that went, one of BluProtocol.SPREAD_RESULTS.
@@ -52,6 +53,8 @@
 --- @field obj integer Its BTHome object id.
 --- @field idx integer Its index among the device's objects of that id.
 --- @field value any What it reads.
+--- @field at integer|nil When the Shelly last heard it, as the Shelly counts time. A Shelly tells a reading only when it
+--- changes, so it may have heard the same since; nil or 0 from one whose clock isn't set.
 
 --- @class BluEvent
 --- @field addr string
@@ -61,8 +64,7 @@
 --- @field event string single_push, double_push, triple_push, long_push, long_double_push, long_triple_push,
 --- rotate_left or rotate_right.
 --- @field idx integer The button's idx.
---- @field packet integer|nil The press's packet id: the event's own, else the device's status packet id when it came
---- just before the event and no earlier event had it; nil otherwise.
+--- @field packet integer|nil The packet id the Shelly's own event names; nil when it names none.
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -108,6 +110,9 @@ BluProtocol.CONSUMER_BINDING = 5001
 
 --- The variable a Shelly BLU keeps its address in, which each Shelly driver reads to find it.
 BluProtocol.ADDRESS_VARIABLE = "Address"
+
+--- 2020, in seconds: a time a Shelly gives from before that is from one whose clock isn't set.
+BluProtocol.CLOCK_SET_S = 1577836800
 
 --- The readings a Shelly BLU shows, by BTHome object id. For a device it added itself, the Shelly driver has the
 --- Shelly make a sensor for any of these the device lacks.

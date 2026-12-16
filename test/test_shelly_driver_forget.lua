@@ -280,12 +280,31 @@ do
   net.run(31)
   T.eq("one it runs is", net.count(passed), 1)
   net.stop()
+
+  a, b = gas(IP_A, "02000000B001", "running"), gas(IP_B, "02000000B002", "completed")
+  net = S.start({ a, b }, { ip = IP_A })
+  net.run(5)
+  b.awake = false
+  net.pickDevice(b)
+  net.restart()
+  b.awake = true
+  net.run(60)
+  T.eq("shows after a restart before it answered", Variables["Gas Self Test"], "completed")
+  T.eq("and isn't one that just passed either", net.count(net.event("gas", "gas:0:test")), 0)
+  net.stop()
 end
 
 T.section("the last Shelly's virtual components")
+local plain = S.plus1(IP_B, MAC_B)
+plain.answers = {
+  ["Shelly.GetComponents"] = function()
+    return nil, { code = 404, message = "No handler for Shelly.GetComponents" }
+  end,
+}
 for _, next in ipairs({
   { "a Gen1 Shelly", S.shelly1(IP_B, "02000000B001"), kept = false },
   { "a battery Shelly", S.ht(IP_B, "02000000A006", 21), kept = false },
+  { "a Shelly that knows no such components", plain, kept = false },
   { "the same Shelly, at another address", nil, kept = true },
 }) do
   local a = S.plus1(IP_A, MAC_A)
