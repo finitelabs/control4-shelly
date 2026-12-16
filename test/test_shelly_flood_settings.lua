@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 local F = require("c4_fixtures")
 local deferred = require("deferred")
@@ -146,6 +147,7 @@ do
   T.eq("calls nothing while it sleeps", #calls, 0)
   T.eq("shows the pick", Properties[MODE], "Flood: Normal")
 
+  S.freshPersist()
   local restarted = make()
   connected = false
   restarted:restore()

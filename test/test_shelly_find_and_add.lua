@@ -9,9 +9,9 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
 local deferred = require("deferred")
-local Discovery = require("shelly.discovery")
 
 local clock = F.virtualClock()
 
@@ -54,13 +54,6 @@ function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
 local function socket()
   return sockets[#sockets]
 end
@@ -68,15 +61,27 @@ end
 -- What the network answers: set per section.
 local network = {}
 local searches, lastOpts = 0, nil
-Discovery.search = function(opts)
-  searches = searches + 1
-  lastOpts = opts
-  local copy = {}
-  for i, d in ipairs(network) do
-    copy[i] = d
+local Discovery
+
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  Discovery = require("shelly.discovery")
+  Discovery.search = function(opts)
+    searches = searches + 1
+    lastOpts = opts
+    local copy = {}
+    for i, d in ipairs(network) do
+      copy[i] = d
+    end
+    return deferred.new():resolve(copy)
   end
-  return deferred.new():resolve(copy)
-end
+end)
 
 local PORCH = {
   key = "02000000c0de",
@@ -130,11 +135,7 @@ function C4:UpdateProperty(name, value)
   Properties[name] = value
 end
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 
 local function items()
   local out = {}
@@ -1026,8 +1027,8 @@ do
   end)
 end
 
-T.section("another Shelly that has a password, at its address as the driver starts")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("another Shelly that has a password, at its address after a driver " .. how)
   T.capture(function()
     Properties["IP Address"] = "192.0.2.10"
     OnPropertyChanged("IP Address")
@@ -1038,19 +1039,8 @@ do
   s:reply({ sys = {} })
   s:reply({})
   network = {}
-  local search = Discovery.search
-  OnDriverDestroyed()
-  ShimResetEvents()
-  ShimRestartDirector()
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    -- The build loads the driver's modules afresh.
-    Discovery = require("shelly.discovery")
-    Discovery.search = search
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.start))
   s = socket()
   s.established(s)
   s:reply({ id = GARAGE.id, mac = "02000000BEEF", gen = 2, app = "Pro2", ver = "1.4.4", auth_en = true })

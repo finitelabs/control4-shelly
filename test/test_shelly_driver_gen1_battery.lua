@@ -8,6 +8,7 @@
 local T = require("testlib")
 
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 -- Tests for drivers/shelly/driver.lua with a Gen1 H&T, which sleeps: read while awake, its sensors' connections and
 -- variables, the driver's URL set in its report action, Sleeping once it doesn't answer, a report call's readings
@@ -16,19 +17,8 @@ do
   local F = require("c4_fixtures")
   local deferred = require("deferred")
 
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
-
   -- Every HTTP request, answered by the test as the device.
   local requests = {}
-  package.loaded["lib.http"] = {
-    get = function(_, url, headers)
-      local d = deferred.new()
-      requests[#requests + 1] = { url = url, headers = headers, d = d }
-      return d
-    end,
-  }
   local function answer(pattern, body, code)
     for _, r in ipairs(requests) do
       if not r.done and r.url:find(pattern) then
@@ -93,13 +83,6 @@ do
       onComplete()
     end
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      local s = setmetatable({ url = url }, FakeSocket)
-      sockets[#sockets + 1] = s
-      return s
-    end,
-  }
 
   local listening, sent = {}, {}
   function C4:CreateServer(port, _, udp)
@@ -126,6 +109,28 @@ do
     Properties[name] = value
   end
 
+  local driver = S.driver("shelly", function()
+    -- The controller closes what the driver before had open, and nothing answers what it had asked.
+    listening, requests = {}, {}
+    package.loaded["lib.http"] = {
+      get = function(_, url, headers)
+        local d = deferred.new()
+        requests[#requests + 1] = { url = url, headers = headers, d = d }
+        return d
+      end,
+    }
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        local s = setmetatable({ url = url }, FakeSocket)
+        sockets[#sockets + 1] = s
+        return s
+      end,
+    }
+    require("shelly.discovery").openUdp = function()
+      return nil
+    end
+  end)
+
   local root = F.repoRoot()
   local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
   F.seedProperties(xml)
@@ -134,10 +139,10 @@ do
   Properties["Log Level"] = "6 - Ultra"
   Properties["Log Mode"] = "Print"
 
-  local bindings = require("lib.bindings")
-  local persist = require("lib.persist")
   local KEY = "0123456789abcdef0123456789abcdef"
-  persist:set("ShellyWebhookSecret", KEY, true)
+  require("lib.persist"):set("ShellyWebhookSecret", KEY, true)
+  -- So the driver reads it from storage.
+  driver.stop("restart")
 
   local SHELLY = { type = "SHHT-1", mac = "02000000B010", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
   local SETTINGS = {
@@ -178,11 +183,7 @@ do
     return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
   end
 
-  local ok, err = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+  local ok, err = T.capture(driver.start)
 
   T.section("an H&T woken to be added")
   T.truthy("loads and starts", ok, err)
@@ -192,8 +193,8 @@ do
   answer("/status$", STATUS)
   T.eq("connected while awake", Properties["Driver Status"], "Connected")
   T.eq("model", Properties["Model"], "ShellyHT (Gen1)")
-  T.truthy("a temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
-  T.truthy("and a humidity one", bindings:getDynamicBinding("measurement", "humidity:0"))
+  T.truthy("a temperature connection", require("lib.bindings"):getDynamicBinding("measurement", "temperature:0"))
+  T.truthy("and a humidity one", require("lib.bindings"):getDynamicBinding("measurement", "humidity:0"))
   T.eq("temperature read", Variables["Temperature C"], "22")
   T.eq("humidity read", Variables["Humidity"], "57")
   T.eq("battery read", Variables["Battery"], "71")
@@ -244,20 +245,15 @@ do
   T.eq("a call without the driver's key refused", call("k=wrong&u=C&a=report_url?hum=1&temp=1.00"), "403")
   T.eq("and changes nothing", Variables["Temperature C"], "19.5")
 
-  T.section("after a restart")
-  do
-    settle()
-    ShimResetEvents()
-    ShimRestartDirector()
-    listening = {}
-    local restarted, restartErr = T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-    end)
-    T.truthy("loads again", restarted, restartErr)
+  for i, how in ipairs(S.STOPS) do
+    T.section("after a driver " .. how)
+    driver.stop(how)
+    T.truthy("loads again", T.capture(driver.init))
     T.truthy("listens before the device is reached", port())
-    T.eq("a call is still taken", call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=18.00&id=x"), "200")
-    T.eq("its reading reaches its variable before the device is reached", Variables["Temperature C"], "18")
+    local temp = tostring(16 + i)
+    local query = "m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=" .. temp .. ".00&id=x"
+    T.eq("a call is still taken", call(query), "200")
+    T.eq("its reading reaches its variable before the device is reached", Variables["Temperature C"], temp)
     ShimLateInit()
     local first = waiting("/shelly$")
     if first then
@@ -290,7 +286,10 @@ do
       { "/settings/actions$", ACTIONS },
     })
     T.eq("read while awake", Properties["Driver Status"], "Connected")
-    T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
+    T.truthy(
+      "keeps its temperature connection",
+      require("lib.bindings"):getDynamicBinding("measurement", "temperature:0")
+    )
     T.eq("and its variable, as it last read", Variables["Temperature C"], "18")
     T.eq("the humidity still read", Variables["Humidity"], "58")
   end
@@ -304,17 +303,6 @@ do
       { "/status$", STATUS },
       { "/settings/actions", ACTIONS },
     }
-    local function restart()
-      OnDriverDestroyed()
-      ShimResetEvents()
-      ShimRestartDirector()
-      listening, requests = {}, {}
-      T.capture(function()
-        F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-        OnDriverInit()
-        ShimLateInit()
-      end)
-    end
     local function otherAnswers()
       local opened = #sockets
       answer("/shelly$", OTHER)
@@ -359,14 +347,15 @@ do
       },
     }) do
       local name = wakes[1] .. ": "
-      restart()
+      driver.stop("update")
+      T.truthy(name .. "loads again", T.capture(driver.start))
       otherAnswers()
       T.eq(
         name .. "the other Shelly is named",
         Properties["Driver Status"],
         "A different Shelly (02:00:00:00:C0:DE) answers at this address"
       )
-      T.eq(name .. "the driver's own keeps its generation", persist:get("ShellyGen"), 1)
+      T.eq(name .. "the driver's own keeps its generation", require("lib.persist"):get("ShellyGen"), 1)
       wakes[2]()
       serve(AWAKE)
       T.eq(name .. "the driver's own, back there, is read as it wakes", Properties["Driver Status"], "Connected")
@@ -421,19 +410,8 @@ do
   local F = require("c4_fixtures")
   local deferred = require("deferred")
 
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
-
   -- Every HTTP request, answered by the test as the device.
   local requests = {}
-  package.loaded["lib.http"] = {
-    get = function(_, url, headers)
-      local d = deferred.new()
-      requests[#requests + 1] = { url = url, headers = headers, d = d }
-      return d
-    end,
-  }
   local function answer(pattern, body, code)
     for _, r in ipairs(requests) do
       if not r.done and r.url:find(pattern) then
@@ -497,11 +475,6 @@ do
       onComplete()
     end
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      return setmetatable({ url = url }, FakeSocket)
-    end,
-  }
 
   local listening, sent = {}, {}
   function C4:CreateServer(port, _, udp)
@@ -533,6 +506,26 @@ do
     proxied[#proxied + 1] = { id = id, command = command }
   end
 
+  local driver = S.driver("shelly", function()
+    -- The controller closes what the driver before had open, and nothing answers what it had asked.
+    listening, requests = {}, {}
+    package.loaded["lib.http"] = {
+      get = function(_, url, headers)
+        local d = deferred.new()
+        requests[#requests + 1] = { url = url, headers = headers, d = d }
+        return d
+      end,
+    }
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        return setmetatable({ url = url }, FakeSocket)
+      end,
+    }
+    require("shelly.discovery").openUdp = function()
+      return nil
+    end
+  end)
+
   local root = F.repoRoot()
   local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
   F.seedProperties(xml)
@@ -541,10 +534,10 @@ do
   Properties["Log Level"] = "6 - Ultra"
   Properties["Log Mode"] = "Print"
 
-  local bindings = require("lib.bindings")
-  local persist = require("lib.persist")
   local KEY = "0123456789abcdef0123456789abcdef"
-  persist:set("ShellyWebhookSecret", KEY, true)
+  require("lib.persist"):set("ShellyWebhookSecret", KEY, true)
+  -- So the driver reads it from storage.
+  driver.stop("restart")
 
   local SHELLY = { type = "SHSM-01", mac = "02000000B032", auth = false, fw = "20230913-112003/v1.14.0-gcb84623" }
   local SETTINGS = {
@@ -594,11 +587,7 @@ do
     return table.concat(out, ",")
   end
 
-  local ok, err = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+  local ok, err = T.capture(driver.start)
 
   T.section("a Smoke woken to be added")
   T.truthy("loads and starts", ok, err)
@@ -608,9 +597,9 @@ do
   answer("/status$", STATUS)
   T.eq("connected while awake", Properties["Driver Status"], "Connected")
   T.eq("model", Properties["Model"], "ShellySmoke (Gen1)")
-  local smoke = bindings:getDynamicBinding("sensor", "smoke:0")
+  local smoke = require("lib.bindings"):getDynamicBinding("sensor", "smoke:0")
   T.truthy("a smoke connection", smoke)
-  T.truthy("and a temperature one", bindings:getDynamicBinding("measurement", "temperature:0"))
+  T.truthy("and a temperature one", require("lib.bindings"):getDynamicBinding("measurement", "temperature:0"))
   T.eq("battery read", Variables["Battery"], "71")
   T.eq("no muted state, which it doesn't have", Variables["Smoke Muted"], nil)
   answer("/settings/actions$", ACTIONS)
@@ -633,7 +622,7 @@ do
   T.eq("its clear call answered", call("m=02000000b032&k=" .. KEY .. "&u=C&a=fire_gone_url"), "200")
   T.contains("and closes", proxiedTo(smoke.bindingId), "CLOSED")
 
-  T.section("a Button1's first press after a restart")
+  T.section("a Button1")
   do
     local ADDRESS = "192.0.2.63"
     local shelly = { type = "SHBTN-2", mac = "02000000B033", auth = false, fw = SHELLY.fw }
@@ -660,7 +649,7 @@ do
     Properties["IP Address"] = ADDRESS
     OPC.IP_Address(ADDRESS)
     serve(answers)
-    local link = bindings:getDynamicBinding("button", "input:0")
+    local link = require("lib.bindings"):getDynamicBinding("button", "input:0")
     T.truthy("set up with its button link", link)
     local function names()
       local out = {}
@@ -671,33 +660,30 @@ do
     end
     local declared = names()
 
-    settle()
-    ShimResetEvents()
-    ShimRestartDirector()
-    listening = {}
-    local restarted, restartErr = T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-    end)
-    T.truthy("loads again", restarted, restartErr)
-    T.eq("declares no event before its time", names(), {})
-    ShimLateInit()
-    T.eq("then the same ones", names(), declared)
-    for _, r in ipairs(requests) do
-      if not r.done then
-        r.done = true
-        r.d:reject({ code = 0, error = "asleep" })
+    for _, how in ipairs(S.STOPS) do
+      T.section("its first press after a driver " .. how)
+      driver.stop(how)
+      local kept = names()
+      T.truthy("loads again", T.capture(driver.init))
+      T.eq("declares no event before its time", names(), kept)
+      ShimLateInit()
+      T.eq("then the same ones", names(), declared)
+      for _, r in ipairs(requests) do
+        if not r.done then
+          r.done = true
+          r.d:reject({ code = 0, error = "asleep" })
+        end
       end
+      proxied, fired = {}, {}
+      T.eq("its press answered", call("m=02000000b033&k=" .. KEY .. "&a=shortpush_url", ADDRESS), "200")
+      T.eq("sends a tap on its link", proxiedTo(link.bindingId), "DO_PUSH,DO_CLICK")
+      T.eq("and fires its events", { declared[fired[1]], declared[fired[2]] }, { "Door Pressed", "Door Released" })
+      status.inputs[1].event_cnt = status.inputs[1].event_cnt + 1
+      serve(answers)
+      T.eq("read while awake", Properties["Driver Status"], "Connected")
+      T.eq("which doesn't tell the press again", proxiedTo(link.bindingId), "DO_PUSH,DO_CLICK")
+      T.eq("nor rename its events", names(), declared)
     end
-    proxied, fired = {}, {}
-    T.eq("its press answered", call("m=02000000b033&k=" .. KEY .. "&a=shortpush_url", ADDRESS), "200")
-    T.eq("sends a tap on its link", proxiedTo(link.bindingId), "DO_PUSH,DO_CLICK")
-    T.eq("and fires its events", { declared[fired[1]], declared[fired[2]] }, { "Door Pressed", "Door Released" })
-    status.inputs[1].event_cnt = 12
-    serve(answers)
-    T.eq("read while awake", Properties["Driver Status"], "Connected")
-    T.eq("which doesn't tell the press again", proxiedTo(link.bindingId), "DO_PUSH,DO_CLICK")
-    T.eq("nor rename its events", names(), declared)
   end
 end
 

@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_local")
+local S = require("shelly_fixtures")
 local deferred = require("deferred")
 
 local sent = {}
@@ -351,6 +352,7 @@ OBC[b1.bindingId](b1.bindingId, "RELAY", 0)
 T.eq("an unbind gets nothing", #sent, 0)
 
 T.section("restore")
+S.freshPersist()
 local again = Outputs:new(call)
 again:restore()
 T.truthy("saved outputs take commands before the device is reached", again.items["switch:1"])

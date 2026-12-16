@@ -16,21 +16,11 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local deferred = require("deferred")
-
-require("shelly.discovery").openUdp = function()
-  return nil
-end
 
 -- Every HTTP request, answered by the test as the device.
 local requests = {}
-package.loaded["lib.http"] = {
-  get = function(_, url, headers)
-    local d = deferred.new()
-    requests[#requests + 1] = { url = url, headers = headers, d = d }
-    return d
-  end,
-}
 local function answer(pattern, body)
   for _, r in ipairs(requests) do
     if not r.done and r.url:find(pattern) then
@@ -79,13 +69,28 @@ function FakeSocket:delete(onComplete)
     onComplete()
   end
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
+
+local driver = S.driver("shelly", function()
+  -- Nothing answers what the driver before had asked.
+  requests = {}
+  package.loaded["lib.http"] = {
+    get = function(_, url, headers)
+      local d = deferred.new()
+      requests[#requests + 1] = { url = url, headers = headers, d = d }
+      return d
+    end,
+  }
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+end)
 
 function C4:CreateServer()
   return true
@@ -149,19 +154,16 @@ local function status(calibrated, running, progress, brightness)
   }
 end
 
-local bindings = require("lib.bindings")
 local persist = require("lib.persist")
 -- What the driver kept of its device, so it reads it as Gen1 from the start.
 persist:set("ShellyGen", 1)
 persist:set("ShellyReachedHost", "192.0.2.25")
 persist:set("ShellyMac", "02000000b025")
 persist:set("ShellyWebhookSecret", "0123456789abcdef0123456789abcdef", true)
+-- So it reads them from storage.
+driver.stop("restart")
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 
 T.section("a Gen1 dimmer that hasn't learned its load")
 T.truthy("loads and starts", ok, err)
@@ -170,7 +172,7 @@ answer("/shelly$", SHELLY)
 answer("/settings$", SETTINGS)
 answer("/status$", status(false, 0, 0))
 T.eq("connected", Properties["Driver Status"], "Connected")
-local den = bindings:getDynamicBinding("light", "light:0")
+local den = require("lib.bindings"):getDynamicBinding("light", "light:0")
 T.truthy("a Shelly Light for its light", den)
 local binding = den and den.bindingId
 local info, state = stateTo(binding)
@@ -244,18 +246,14 @@ answer("/settings%?calibrate=1$", SETTINGS)
 answer("/status$", status(true, 0, 100, 10))
 T.eq("with no read left waiting", waiting("/status$") + waiting("calibrate"), 0)
 
-T.section("a Gen1 dimmer that doesn't say whether it has learned its load")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a Gen1 dimmer that doesn't say whether it has learned its load, after a driver " .. how)
   -- The driver starts again with a Dimmer as its device, which its /settings says isn't calibrated.
-  persist:set("ShellyMac", "02000000b026")
-  ShimRestartDirector()
+  require("lib.persist"):set("ShellyMac", "02000000b026")
+  driver.stop(how)
   proxied = {}
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+  T.truthy("loads again", T.capture(driver.start))
+  T.eq("takes its Shelly Light's commands before the device is reached", type(RFP[binding]), "function")
   answer("/shelly$", { type = "SHDM-1", mac = "02000000B026", auth = false, fw = "20230913-114008/v1.14.0-gcb84623" })
   answer("/settings$", {
     device = { hostname = "shellydimmer-02000000B026" },
@@ -266,7 +264,7 @@ do
   local raw = status(nil, nil, 0)
   answer("/status$", raw)
   T.eq("connected", Properties["Driver Status"], "Connected")
-  local light = bindings:getDynamicBinding("light", "light:0")
+  local light = require("lib.bindings"):getDynamicBinding("light", "light:0")
   T.truthy("its light keeps its connection", light and light.bindingId == binding)
   info, state = stateTo(binding)
   T.truthy("its Shelly Light is told where the light is", info and state)

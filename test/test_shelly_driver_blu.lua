@@ -11,11 +11,8 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
-
-require("shelly.discovery").openUdp = function()
-  return nil
-end
 
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
@@ -73,13 +70,6 @@ end
 function FakeSocket:notify(method, params)
   self.message(self, JSON:encode({ src = "dev", method = method, params = params }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
 
 local fired = {}
 function C4:FireEventByID(id)
@@ -138,28 +128,36 @@ local function toldTo(id, command)
   return out
 end
 
+-- Companion setups asked for, answered at once.
+local setups = {}
+
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+  require("lib.companions").setup = function(_, needs, options)
+    setups[#setups + 1] = { needs = needs, options = options }
+    local done = { kept = 0, rebound = 0, spares = 0, added = #needs, failed = 0, missing = {} }
+    return require("deferred").new():resolve(done)
+  end
+end)
+
 local bindings = require("lib.bindings")
-local deferred = require("deferred")
-local companions = require("lib.companions")
 local Protocol = require("shelly.blu_protocol")
 local Blu = require("shelly.blu")
 local events = require("lib.events")
 
--- Companion setups asked for, answered at once.
-local setups = {}
-function companions:setup(needs, options)
-  setups[#setups + 1] = { needs = needs, options = options }
-  return deferred.new():resolve({ kept = 0, rebound = 0, spares = 0, added = #needs, failed = 0, missing = {} })
-end
-
 local HALL, DOOR = "02:00:00:00:b0:01", "02:00:00:00:b0:02"
 local COMPANION = 9000
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 T.eq("BLU Device hidden until the Shelly says it can host", attribs["BLU Device"], 1)
 T.eq("and offers Scan from the start", lists["BLU Device"], "(Select), --  Scan")
@@ -658,24 +656,18 @@ ShimFireTimers()
 T.eq("the same refusal again sets nothing up", #setups, asked + 1)
 T.truthy("and says what to do", said("then run Set Up Connected Devices"))
 
-T.section("restart")
-do
-  OBC[hall.bindingId] = nil
-  RFP[hall.bindingId] = nil
-  ShimResetEvents()
-  ShimRestartDirector()
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.start))
+  bindings = require("lib.bindings")
   T.eq("the connection is back before the Shelly is reached", type(RFP[hall.bindingId]), "function")
   T.eq("still bound", C4:GetBoundProviderDevice(COMPANION, Protocol.CONSUMER_BINDING), C4:GetDeviceID())
   s = sockets[#sockets]
-  told = {}
+  told, before = {}, #setups
   sync(config, status)
   T.eq("and its Shelly BLU is told the device once it is", #toldTo(COMPANION, Protocol.STATE), 1)
+  T.eq("with nothing set up again", #setups, before)
 end
 
 T.section("a device removed from the Shelly")
@@ -719,19 +711,14 @@ T.eq(
 s:answer("Shelly.GetComponents", { components = {}, offset = 0, total = 0 })
 T.eq("until the components say it's gone", bindings:getDynamicBinding(Blu.NAMESPACE, HALL), nil)
 
-T.section("a dynamic-only device over a restart")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a dynamic-only device over a driver " .. how)
   sync(config, status)
   s:answer("Shelly.GetComponents", { components = components, offset = 0, total = #components })
   local before = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
-  ShimResetEvents()
-  ShimRestartDirector()
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.start))
+  bindings = require("lib.bindings")
   s = sockets[#sockets]
   sync(config, status)
   local after = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)

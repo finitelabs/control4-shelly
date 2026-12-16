@@ -281,17 +281,19 @@ do
   T.eq("one it runs is", net.count(passed), 1)
   net.stop()
 
-  a, b = gas(IP_A, "02000000B001", "running"), gas(IP_B, "02000000B002", "completed")
-  net = S.start({ a, b }, { ip = IP_A })
-  net.run(5)
-  b.awake = false
-  net.pickDevice(b)
-  net.restart()
-  b.awake = true
-  net.run(60)
-  T.eq("shows after a restart before it answered", Variables["Gas Self Test"], "completed")
-  T.eq("and isn't one that just passed either", net.count(net.event("gas", "gas:0:test")), 0)
-  net.stop()
+  for _, how in ipairs(S.STOPS) do
+    a, b = gas(IP_A, "02000000B001", "running"), gas(IP_B, "02000000B002", "completed")
+    net = S.start({ a, b }, { ip = IP_A })
+    net.run(5)
+    b.awake = false
+    net.pickDevice(b)
+    net.restart(how)
+    b.awake = true
+    net.run(60)
+    T.eq("shows after a driver " .. how .. " before it answered", Variables["Gas Self Test"], "completed")
+    T.eq("and isn't one that just passed either", net.count(net.event("gas", "gas:0:test")), 0)
+    net.stop()
+  end
 end
 
 T.section("the last Shelly's virtual components")
@@ -351,6 +353,20 @@ for _, address in ipairs({ "192.0.2.16", "192.0.2.46" }) do
   net.wake(a, 3)
   T.eq("and the Shelly takes it as it wakes", a.config["flood:0"].alarm_mode, "intense")
   T.eq("with nothing left to wait", Properties["Driver Status"], "Sleeping")
+  net.stop()
+end
+
+for _, how in ipairs(S.STOPS) do
+  T.section("such a change, with a driver " .. how .. " before the Shelly wakes at its new address")
+  local a = S.flood("192.0.2.16", "02000000A006")
+  local net = S.start({ a }, { ip = "192.0.2.16" })
+  waiting(net, a)
+  a.ip = "192.0.2.46"
+  net.pick("IP Address", a.ip)
+  net.restart(how)
+  net.run(60)
+  net.wake(a, 3)
+  T.eq("the Shelly takes it as it wakes", a.config["flood:0"].alarm_mode, "intense")
   net.stop()
 end
 
@@ -431,6 +447,11 @@ do
   net.run(60)
   net.pick("Device Specific Actions", USE)
   T.contains("waits for its next wake", Properties["CoIoT Peer"], "at its next wake")
+  for _, how in ipairs(S.STOPS) do
+    net.restart(how)
+    net.run(60)
+  end
+  T.eq("through a driver update and a restart", b.settings.coiot.peer, "")
   net.wake(b, 3)
   T.contains("which gives it the peer", b.settings.coiot.peer, "192.0.2.1:")
   T.eq("and restarts it to take it", asked(b, "/reboot"), 1)

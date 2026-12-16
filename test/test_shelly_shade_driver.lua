@@ -1,6 +1,6 @@
 -- Tests for drivers/shelly_shade/driver.lua's side of the Shelly connection that lib.blind's own tests leave out:
--- Calibrated, Calibrate and its Device Specific Actions entry, a tilt shown as a louver, and the shade online and
--- offline with the Shelly.
+-- Calibrated, Calibrate and its Device Specific Actions entry, a tilt shown as a louver, the shade online and offline
+-- with the Shelly, and its variables kept through a driver update and a restart.
 --
 -- Run from the driver root:
 --   make test
@@ -10,6 +10,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly_shade/driver.xml")):read("*a")
@@ -45,11 +46,8 @@ end
 
 local PROXY, SHELLY = 5001, 5002
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly_shade/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local driver = S.driver("shelly_shade")
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 T.eq("disconnected until the Shelly driver speaks", updates["Driver Status"], "Disconnected")
 T.eq("offline on its proxy", last(PROXY, "ONLINE_CHANGED").STATE, false)
@@ -217,5 +215,16 @@ ShimLateInit()
 proxied = {}
 tell({ aspect = "tilt", position = true, go = true, stop = true, ends = false, calibrated = true }, { level = 20 })
 T.eq("is shown as a louver", last(PROXY, "SET_TYPE").TYPE, 3)
+
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
+  tell(LIFT, { level = 40, moving = "stopped", power = 92, energy = 3.5 })
+  local had = S.declared().variables
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.init))
+  T.eq("its variables are back under their ids", S.declared().variables, had)
+  T.eq("with its last power and energy", { Variables["Power"], Variables["Energy"] }, { "92", "3.5" })
+  ShimLateInit()
+end
 
 T.finish()

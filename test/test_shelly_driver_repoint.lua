@@ -416,7 +416,7 @@ for _, how in ipairs({ "typed", "picked in Device" }) do
     b.awake = false
     local net = S.start({ a, b }, { ip = a.ip })
     net.run(130)
-    net.restart(function()
+    net.restart("update", function()
       net.held[OWN] = true
     end)
     net.run(5)

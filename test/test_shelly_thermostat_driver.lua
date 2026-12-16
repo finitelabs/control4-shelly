@@ -11,6 +11,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly_thermostat/driver.xml")):read("*a")
@@ -18,6 +19,8 @@ F.seedProperties(xml)
 F.answerConfig(xml)
 
 local clock = F.virtualClock()
+
+local driver = S.driver("shelly_thermostat")
 
 local proxied = {}
 function C4:SendToProxy(idBinding, command, params)
@@ -60,11 +63,7 @@ local PROXY, SHELLY = 5001, 5002
 local BLU = { minC = 4, maxC = 30, boostKnown = false }
 local GEN1 = { minC = 4, maxC = 31, boostKnown = true }
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly_thermostat/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 T.eq("waits for the Shelly driver", updates["Driver Status"], "Waiting for thermostat")
 T.eq("and asks it for the state", sentTo(SHELLY), { "REFRESH_STATE" })
@@ -215,12 +214,15 @@ T.eq("nor its boost, on a valve that doesn't say", Variables["Boost Active"], "0
 ReceivedFromProxy(PROXY, "SET_SETPOINT_HEAT", { CELSIUS = "31" })
 T.eq("a target is kept to the new valve's limits", sent().targetC, 30)
 
-T.section("a restart")
-tell(BLU, reading())
-ShimRestartDirector()
-OnDriverInit()
-T.eq("keeps the last Valve Position", Variables["Valve Position"], "40")
-T.eq("and Battery Level", Variables["Battery Level"], "90")
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
+  tell(BLU, reading())
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.init))
+  T.eq("keeps the last Valve Position", Variables["Valve Position"], "40")
+  T.eq("and Battery Level", Variables["Battery Level"], "90")
+  ShimLateInit()
+end
 
 clock.restore()
 T.finish()

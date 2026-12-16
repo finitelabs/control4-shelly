@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 local F = require("c4_fixtures")
 local deferred = require("deferred")
 
@@ -90,7 +91,7 @@ local function start()
   companion.onStale = function(host)
     shellys[host]:read()
   end
-  ShimPersistLand()
+  S.freshPersist()
   companion:restore()
   companion:assign(ADDR)
 end

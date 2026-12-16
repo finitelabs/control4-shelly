@@ -11,6 +11,7 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 
 local root = F.repoRoot()
 local xml = assert(io.open(root .. "/drivers/shelly_blu/driver.xml")):read("*a")
@@ -61,8 +62,8 @@ function C4:UpdateProperty(name, value)
   Properties[name] = value
 end
 
+local driver = S.driver("shelly_blu")
 local bindings = require("lib.bindings")
-local events = require("lib.events")
 local Protocol = require("shelly.blu_protocol")
 
 local ME, HOST_A, HOST_B = C4:GetDeviceID(), 501, 502
@@ -73,7 +74,7 @@ ShimSetDevices({
 })
 
 local function eventId(key)
-  return Select(events:getEvents(), "blu", key, "eventId")
+  return Select(require("lib.events"):getEvents(), "blu", key, "eventId")
 end
 local function firedCount(key)
   local id, n = eventId(key), 0
@@ -85,12 +86,13 @@ local function firedCount(key)
   return n
 end
 
-local function start()
-  return T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly_blu/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+--- The driver ends and starts again.
+--- @param how DriverStop
+local function restart(how)
+  driver.stop(how)
+  bindings = require("lib.bindings")
+  devices, proxied, shown = {}, {}, {}
+  T.truthy("loads again", T.capture(driver.start))
 end
 
 local function from(host, command, body)
@@ -115,7 +117,7 @@ local function press(host, packet, event, idx)
   from(host, Protocol.EVENT, { event = event or "single_push", idx = idx or 0, packet = packet, rssi = -65 })
 end
 
-local ok, err = start()
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 T.truthy("says it isn't set up", (shown["Driver Status"] or ""):find("Not set up", 1, true))
 T.eq("and asks the Shelly driver bound to it", sentTo(Protocol.CONSUMER_BINDING), Protocol.REFRESH)
@@ -240,15 +242,17 @@ T.eq("another device's report is not this one's", shown["Driver Status"], "Offli
 state(HOST_B)
 T.eq("back when one reports it", shown["Driver Status"], "Online")
 
-T.section("restart")
-do
+C4:Bind(ME, window.bindingId, 700, 1, "CONTACT_SENSOR")
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
   local saved = window.bindingId
-  OBC[saved] = nil
-  ShimResetEvents()
-  ShimRestartDirector()
-  devices, proxied, shown = {}, {}, {}
-  local restarted, restartErr = start()
-  T.truthy("loads again", restarted, restartErr)
+  local had = S.declared()
+  T.truthy(
+    "with a contact, an event and a variable to keep",
+    had.connections[saved] and next(had.events) and next(had.variables)
+  )
+  restart(how)
+  T.eq("Director has the driver's connections, events and variables as before", S.declared(), had)
   T.eq("keeps its address", Properties["Bluetooth Address"], ADDR)
   T.eq("and ADDRESS", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
   T.eq("offline until a Shelly reports", shown["Driver Status"], "Offline: no Shelly has the device")
@@ -260,7 +264,9 @@ do
   end
   T.eq("asks the Shelly drivers", asks, 2)
   T.eq("a saved contact answers its bind", type(OBC[saved]), "function")
-  if OBC[saved] then
+  -- Only Director's own start tells the driver of the connections it has.
+  if OBC[saved] and how == "update" then
+    T.eq("which no update makes", sentTo(saved), "")
     OBC[saved](saved, "CONTACT_SENSOR", true)
   end
   T.eq("with the state it had", sentTo(saved), "STATE_CLOSED")
@@ -355,9 +361,7 @@ ShimSetDevices({
     variables = { ["1001"] = { name = Protocol.ADDRESS_VARIABLE, value = ADDR } },
   },
 })
-ShimRestartDirector()
-shown = {}
-start()
+restart("restart")
 T.truthy("says to remove it", (shown["Driver Status"] or ""):find("remove this one", 1, true))
 fired = {}
 press(HOST_A, 99)
@@ -450,12 +454,9 @@ T.truthy(
   )
 )
 ShimSetDevices(HOSTS)
-ShimRestartDirector()
 Properties["Log Level"] = "6 - Ultra"
 Properties["Log Mode"] = "Print"
-DEBUGPRINT = true
-devices, proxied, shown = {}, {}, {}
-start()
+restart("restart")
 wall = T0 + 300
 state(HOST_B, { battery = 77, keyed = false, unreadable = false, heard = T0 + 290 })
 T.eq("a device every Shelly reads needs none", shown["Driver Status"], "Online")
@@ -671,10 +672,7 @@ typeKey(OTHER)
 secondId = Select(keysSent(), 1, "body", "keyId")
 T.truthy("each has its own id", lastId and lastId ~= secondId)
 state(HOST_A, { keyed = false, unreadable = true, heard = 121, keyCheck = "wrong", misfit = true, keyId = secondId })
-devices = {}
-ShimRestartDirector()
-devices, proxied, shown = {}, {}, {}
-start()
+restart("restart")
 state(HOST_A, { keyed = true, unreadable = true, heard = 121, keyCheck = "wrong", misfit = true, keyId = secondId })
 T.eq("nor after a restart, which keeps the id", #keysSent(), 0)
 state(HOST_B, { keyed = true, unreadable = true, heard = 203, keyCheck = "wrong", misfit = true, keyId = "" })
@@ -718,26 +716,24 @@ devices = {}
 state(HOST_A, { keyed = true, unreadable = false, heard = 117, keyCheck = "fits" })
 state(HOST_B, { keyed = true, unreadable = false, heard = 203, keyCheck = "fits" })
 
-T.section("BLU Key after a restart")
-ShimRestartDirector()
-devices, proxied, shown = {}, {}, {}
-start()
-T.eq("the key is kept, and not sent to every Shelly again", #keysSent(), 0)
-state(HOST_A, { keyed = true, unreadable = true, heard = 117, keyCheck = "wrong" })
-T.eq("a Shelly with a key that doesn't fit shows so at once", shown["Driver Status"], WRONG)
-T.eq("and isn't given the key again: it says no more of the device until it has another", #keysSent(), 0)
-state(HOST_A, { keyed = true, unreadable = false, heard = 118, keyCheck = "fits" })
-T.eq("a Shelly that has it is given nothing", #keysSent(), 0)
-state(HOST_B, { keyed = false, unreadable = true, heard = 204 })
-sent, sentTo = keysSent()
-T.eq("one that lacks it is given it when it reports the device", sentTo, tostring(HOST_B))
-T.eq("the key typed before the restart", Select(sent, 1, "body", "key"), OTHER)
-T.eq("and is waited on", shown["Driver Status"], WAITING)
+for _, how in ipairs(S.STOPS) do
+  T.section("BLU Key after a driver " .. how)
+  restart(how)
+  T.eq("the key is kept, and not sent to every Shelly again", #keysSent(), 0)
+  state(HOST_A, { keyed = true, unreadable = true, heard = 117, keyCheck = "wrong" })
+  T.eq("a Shelly with a key that doesn't fit shows so at once", shown["Driver Status"], WRONG)
+  T.eq("and isn't given the key again: it says no more of the device until it has another", #keysSent(), 0)
+  state(HOST_A, { keyed = true, unreadable = false, heard = 118, keyCheck = "fits" })
+  T.eq("a Shelly that has it is given nothing", #keysSent(), 0)
+  state(HOST_B, { keyed = false, unreadable = true, heard = 204 })
+  sent, sentTo = keysSent()
+  T.eq("one that lacks it is given it when it reports the device", sentTo, tostring(HOST_B))
+  T.eq("the key typed before", Select(sent, 1, "body", "key"), OTHER)
+  T.eq("and is waited on", shown["Driver Status"], WAITING)
+end
 
 T.section("BLU Key and a Shelly that reads the device without one")
-ShimRestartDirector()
-devices, proxied, shown = {}, {}, {}
-start()
+restart("restart")
 -- A Shelly paired with the device says it has no key and reads every report.
 state(HOST_A, { keyed = false, unreadable = false, heard = 300 })
 T.eq("a Shelly that has heard and read the device is given no key", #keysSent(), 0)
@@ -764,7 +760,6 @@ T.eq("and a Shelly that can't read the device has it asked for again", shown["Dr
 from(HOST_B, Protocol.GONE, {})
 T.eq("which stops once that Shelly no longer has the device", shown["Driver Status"], "Online")
 T.falsy("no key was logged through any of it", logged(SECRET) or logged(OTHER))
-DEBUGPRINT = false
 print = realPrint
 
 T.section("temperature, humidity and rotation")
@@ -835,7 +830,7 @@ local function buttonName(idx)
   return Select(bindings:getDynamicBinding("button", tostring(idx)), "displayName")
 end
 local function pressedName(idx)
-  return Select(events:getEvents(), "blu", "button:" .. idx .. ":pressed", "name")
+  return Select(require("lib.events"):getEvents(), "blu", "button:" .. idx .. ":pressed", "name")
 end
 T.eq("one alone is Button", buttonName(0), "Button")
 local firstLink, firstEvent = button.bindingId, eventId("button:0:pressed")

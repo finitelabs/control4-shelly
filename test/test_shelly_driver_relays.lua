@@ -10,14 +10,8 @@
 local T = require("testlib")
 require("c4_local")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
-
--- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
-local udpOpened = 0
-require("shelly.discovery").openUdp = function()
-  udpOpened = udpOpened + 1
-  return nil
-end
 
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
@@ -49,13 +43,20 @@ function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
+
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  -- No UDP, so a search for Shellys never reaches the network.
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+end)
 local function socket()
   return sockets[#sockets]
 end
@@ -91,11 +92,7 @@ end
 
 local bindings = require("lib.bindings")
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 T.eq("power levels hidden from the start", attribs["Output 1 In Use Level"], 1)
 
@@ -282,20 +279,19 @@ T.eq("nothing is shown on the relay", #proxied, proxyBefore)
 T.eq("the relay keeps its state", lastTo(relay0.bindingId), shown)
 T.eq("and no event fires", #fired, firedBefore)
 
-T.section("restart")
-do
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
   local onEventId = Select(require("lib.events"):getEvents(), "relay", "switch:0:on", "eventId")
-  RFP[relay0.bindingId] = nil
-  ShimResetEvents()
-  ShimRestartDirector()
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+  local had = S.declared()
+  T.truthy("with a relay and its variables to keep", had.connections[relay0.bindingId] and next(had.variables))
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.init))
+  T.eq("gives Director its connections before the device is reached", S.declared().connections, had.connections)
+  T.eq("and its variables, under the ids programming uses", S.declared().variables, had.variables)
   T.eq("a saved relay takes commands before the device is reached", type(RFP[relay0.bindingId]), "function")
   ShimLateInit()
   T.truthy("its saved events are declared again", onEventId and ShimEvents()[onEventId])
+  T.eq("every one, under its id", S.declared().events, had.events)
 end
 
 T.finish()

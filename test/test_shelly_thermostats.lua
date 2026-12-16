@@ -10,6 +10,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 local bindings = require("lib.bindings")
 local deferred = require("deferred")
@@ -332,6 +333,7 @@ T.eq("and leaves no check for a quiet valve running", Timer["ThermostatHeardblut
 T.section("a restart")
 local denId = den.bindingId
 RFP[denId] = nil
+S.freshPersist()
 thermostats = newThermostats()
 thermostats:restore()
 T.eq("the valves come back from the saved connections", thermostats:signature(), "blutrv:200")
@@ -527,6 +529,7 @@ refuse, refusal = true, timedOut
 setTarget(22.5, 28)
 refuse = false
 RFP[trv.bindingId] = nil
+S.freshPersist()
 local restarted = newThermostats()
 restarted:restore()
 T.eq("the driver knows it again", restarted.items["trv:0"].unsent, 22.5)
@@ -540,6 +543,7 @@ T.eq("sends it once the valve answers", targetsSince(before), { 22.5 })
 info, state, params = toldTo(trv.bindingId)
 T.eq("after which nothing waits", params.waiting, nil)
 RFP[trv.bindingId] = nil
+S.freshPersist()
 restarted = newThermostats()
 restarted:restore()
 T.eq("nor after the next restart", restarted.items["trv:0"].unsent, nil)
@@ -553,6 +557,7 @@ before = #calls
 restarted:heard()
 T.eq("a driver pointed at another Shelly sends it nothing of it", #calls, before)
 RFP[trv.bindingId] = nil
+S.freshPersist()
 restarted = newThermostats()
 restarted:restore()
 T.eq("after a restart either", restarted.items["trv:0"].unsent, nil)

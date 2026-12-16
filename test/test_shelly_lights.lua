@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 local bindings = require("lib.bindings")
 local deferred = require("deferred")
@@ -464,6 +465,7 @@ do
   T.eq("detaching sets that light's input mode", calls, {
     { method = "Light.SetConfig", params = { id = 0, config = { in_mode = "detached" } } },
   })
+  S.freshPersist()
   T.eq("and keeps the mode it had", persist:get("ShellyLightInputModes"), { ["light:0"] = "dim" })
   synced({ ["light:0"] = "detached", ["light:1"] = "detached" })
   T.eq("once the device says so, nothing is attached", dimmer:attached(), {})
@@ -1009,7 +1011,7 @@ do
 
   --- The driver starts again and reads the light, dark or lit.
   local function restart(status)
-    ShimPersistLand()
+    S.freshPersist()
     strips = build()
     strips:restore()
     strips:sync(stripConfig, status)
@@ -1133,6 +1135,7 @@ do
   ShimSetClock(nil)
 
   -- As after a restart, before the device is reached.
+  S.freshPersist()
   bulbs = build()
   bulbs:restore()
   bulbs:changed("rgbcct:5", bulbStatus({ mode = "cct", ct = 4500 }))

@@ -8,6 +8,7 @@
 
 local T = require("testlib")
 require("c4_local")
+local S = require("shelly_fixtures")
 
 local sent = {}
 function C4:SendToProxy(idBinding, command, params, message)
@@ -106,6 +107,7 @@ T.eq(
 )
 T.eq("and no change sends nothing", commandsTo(contact("input:3").bindingId), "")
 sent = {}
+S.freshPersist()
 Inputs:new():sync(configI4(), statusI4)
 T.eq("the first state after a restart is STATE_*, so nothing fires", commandsTo(r2.bindingId), "STATE_OPENED/NOTIFY")
 
@@ -328,6 +330,7 @@ do
     deleted[#deleted + 1] = name
     return delete(self, name)
   end
+  S.freshPersist()
   Inputs:new():sync(scaled, {
     ["input:0"] = { id = 0, counts = { total = 101, xtotal = 10.1 }, freq = 3 },
     ["input:1"] = { id = 1, percent = 25, xpercent = 1.9 },
@@ -367,12 +370,14 @@ do
   T.eq("and its rate", Variables["Counter 1 Frequency"], nil)
   T.eq("an analog input turned count loses Changed", eventOf("input:1:changed"), nil)
   T.eq("and gets Count Changed", eventOf("input:1:count").name, "Input 2 Count Changed")
+  S.freshPersist()
   Inputs:new():sync({ ["input:0"] = { id = 0, type = "switch" }, ["input:1"] = { id = 1, type = "switch" } }, {})
   T.eq("after a restart, a count input turned switch loses Count Changed", eventOf("input:1:count"), nil)
   T.eq("and its rate", Variables["Counter 2 Frequency"], nil)
 end
 
 T.section("restore")
+S.freshPersist()
 local again = Inputs:new()
 again:restore()
 T.truthy("saved contacts come back before the device is reached", again.contacts["input:0"])
@@ -380,6 +385,7 @@ do
   local config = { ["input:0"] = { id = 0, type = "switch" }, ["input:4"] = { id = 4, type = "button" } }
   Inputs:new():sync(config, {})
   local before = ShimEvents()[eventOf("input:4:pressed").eventId].name
+  S.freshPersist()
   local restored = Inputs:new()
   restored:restore()
   sent, fired = {}, {}
@@ -396,6 +402,7 @@ end
 T.section("a reading variable across a restart")
 Inputs:new():sync({ ["input:1"] = { id = 1, type = "count" } }, { ["input:1"] = { id = 1, counts = { total = 7 } } })
 T.eq("a count input's counter is set", Variables["Counter 2"], "7")
+S.freshPersist()
 Inputs:new():sync({ ["input:1"] = { id = 1, type = "switch" } }, {})
 T.eq("after a restart, a count input turned switch still loses its counter", Variables["Counter 2"], nil)
 

@@ -51,22 +51,24 @@ for _, case in ipairs({
   { "as the first is set", "^/settings/actions%?" },
   { "with one of three set", "name=flood_gone_url" },
 }) do
-  T.section("a new port on a sleeping Gen1 Shelly, whose wake ends " .. case[1])
-  local a, net = moved()
-  a.sleepsAt = case[2]
-  T.eq("its report is answered", wakes(net, a), "200")
-  net.run(60)
-  T.eq("asleep again", Properties["Driver Status"], "Sleeping")
-  T.eq("both ports stay open", net.ports(), { OWN, SET })
-  net.restart()
-  T.eq("after a restart too", net.ports(), { OWN, SET })
-  a.status.flood = true
-  T.eq("so its next report is answered", wakes(net, a), "200")
-  T.eq("which moves its actions", port(a, "report_url"), tostring(SET))
-  T.eq("every one", port(a, "flood_gone_url"), tostring(SET))
-  T.eq("and then the old port closes", net.ports(), { SET })
-  T.eq("its flood read", net.told("sensor", "flood:0"), "OPENED")
-  net.stop()
+  for _, how in ipairs(S.STOPS) do
+    T.section("a new port on a sleeping Gen1 Shelly, whose wake ends " .. case[1] .. ", and a driver " .. how)
+    local a, net = moved()
+    a.sleepsAt = case[2]
+    T.eq("its report is answered", wakes(net, a), "200")
+    net.run(60)
+    T.eq("asleep again", Properties["Driver Status"], "Sleeping")
+    T.eq("both ports stay open", net.ports(), { OWN, SET })
+    net.restart(how)
+    T.eq("as they do for the next driver", net.ports(), { OWN, SET })
+    a.status.flood = true
+    T.eq("so its next report is answered", wakes(net, a), "200")
+    T.eq("which moves its actions", port(a, "report_url"), tostring(SET))
+    T.eq("every one", port(a, "flood_gone_url"), tostring(SET))
+    T.eq("and then the old port closes", net.ports(), { SET })
+    T.eq("its flood read", net.told("sensor", "flood:0"), "OPENED")
+    net.stop()
+  end
 end
 
 T.section("a port that isn't a number")
@@ -77,7 +79,7 @@ do
     T.eq("the ports stay for '" .. text .. "'", net.ports(), { OWN, SET })
     T.eq("and the port set shows again", Properties["Webhook Port"], tostring(SET))
   end
-  net.restart()
+  net.restart("restart")
   T.eq("after a restart too", net.ports(), { OWN, SET })
   T.eq("its report is answered", wakes(net, a), "200")
   net.stop()
@@ -152,18 +154,18 @@ do
   net.stop()
 end
 
---- Every port a driver would take is held as it restarts, with its Shelly awake and staying so a while.
+--- Every port a driver would take is held as it updates, with its Shelly awake and staying so a while.
 for _, case in ipairs({
   { "Gen1", S.gen1Flood(IP, MAC), "report_url" },
   { "Gen3", S.ht(IP, MAC, 20), "temperature.change" },
 }) do
-  T.section("no port free at a restart while a " .. case[1] .. " Shelly is awake")
+  T.section("no port free at an update while a " .. case[1] .. " Shelly is awake")
   local a = case[2]
   local net = S.start({ a }, { ip = IP })
   net.wake(a, 5)
   net.run(60)
   a.awake = true
-  net.restart(function()
+  net.restart("update", function()
     for p = OWN, OWN + 4 do
       net.held[p] = true
     end
@@ -191,17 +193,17 @@ for _, case in ipairs({
     end,
   },
   {
-    "still held at a restart, as the controller says at once",
+    "still held at an update, as the controller says at once",
     function(net)
-      net.restart(function()
+      net.restart("update", function()
         net.held[OWN - 1] = true
       end)
     end,
   },
   {
-    "still held at a restart, as the controller says only later",
+    "still held at an update, as the controller says only later",
     function(net)
-      net.restart(function()
+      net.restart("update", function()
         net.heldLate[OWN - 1] = true
       end)
     end,
@@ -250,7 +252,7 @@ for _, case in ipairs({
   local net = S.start({ a }, { ip = IP })
   net.wake(a, 5)
   net.run(60)
-  net.restart(function()
+  net.restart("update", function()
     net.held[OWN] = true
   end)
   T.eq("the driver listens on the next port meanwhile", net.ports(), { OWN + 1 })
@@ -281,13 +283,13 @@ for _, case in ipairs({
   net.stop()
 end
 
---- A sleeping Shelly whose driver finds no port free at a restart.
+--- A sleeping Shelly whose driver finds no port free at an update.
 --- @return table net
 local function shutOut()
   local a = S.ht(IP, MAC, 20)
   local net = S.start({ a }, { ip = IP })
   net.wake(a, 5)
-  net.restart(function()
+  net.restart("update", function()
     for p = OWN, OWN + 4 do
       net.held[p] = true
     end
@@ -297,7 +299,7 @@ local function shutOut()
   return net
 end
 
-T.section("no free port at a restart, until one is")
+T.section("no free port at an update, until one is")
 do
   local net = shutOut()
   net.run(60)
@@ -309,7 +311,7 @@ do
   net.stop()
 end
 
-T.section("no free port at a restart, and another set by hand")
+T.section("no free port at an update, and another set by hand")
 do
   local net = shutOut()
   net.pick("Webhook Port", tostring(SET))
@@ -318,16 +320,16 @@ do
   net.stop()
 end
 
-T.section("no free port at a restart, with the port it calls to take back")
+T.section("no free port at an update, with the port it calls to take back")
 do
   local a = S.ht(IP, MAC, 20)
   local net = S.start({ a }, { ip = IP })
   net.wake(a, 5)
-  net.restart(function()
+  net.restart("update", function()
     net.held[OWN] = true
   end)
   T.eq("on the next meanwhile", net.ports(), { OWN + 1 })
-  net.restart(function()
+  net.restart("update", function()
     for p = OWN, OWN + 5 do
       net.held[p] = true
     end
@@ -359,15 +361,15 @@ local function switched(net, a)
   return net.report(a, a.status.relays[1].ison and "out_on_url" or "out_off_url") == "200"
 end
 
---- What happens to the driver's port as it restarts, and where it listens until then.
+--- What happens to the driver's port as it updates, and where it listens until then.
 for _, case in ipairs({
   { "its port still held", { OWN }, OWN + 1 },
   { "its port still held, as the controller says only later", {}, OWN + 1, { OWN } },
   { "its port and the next still held", { OWN, OWN + 1 }, OWN + 2 },
 }) do
-  T.section("a driver restart with a powered Gen1 Shelly, " .. case[1])
+  T.section("a driver update with a powered Gen1 Shelly, " .. case[1])
   local a, net = powered()
-  net.restart(function()
+  net.restart("update", function()
     for _, p in ipairs(case[2]) do
       net.held[p] = true
     end
@@ -389,14 +391,14 @@ for _, case in ipairs({
   net.stop()
 end
 
-T.section("a driver restart with a powered Gen1 Shelly, twice before its port is free")
+T.section("a driver update with a powered Gen1 Shelly, twice before its port is free")
 do
   local a, net = powered()
-  net.restart(function()
+  net.restart("update", function()
     net.held[OWN] = true
   end)
   net.run(5)
-  net.restart()
+  net.restart("update")
   net.run(5)
   T.eq("on the next port", net.ports(), { OWN + 1 })
   net.held = {}
@@ -406,10 +408,10 @@ do
   net.stop()
 end
 
-T.section("a driver restart with a powered Gen1 Shelly and no port free")
+T.section("a driver update with a powered Gen1 Shelly and no port free")
 do
   local a, net = powered()
-  net.restart(function()
+  net.restart("update", function()
     for p = OWN, OWN + 4 do
       net.held[p] = true
     end
@@ -449,7 +451,7 @@ end
 T.section("a powered Gen1 Shelly that is off as the driver goes back to its own port")
 do
   local a, net = powered()
-  net.restart(function()
+  net.restart("update", function()
     net.held[OWN] = true
   end)
   net.run(5)
@@ -483,7 +485,7 @@ end
 T.section("a driver stopped while it waits to go back to its own port")
 do
   local a, net = powered()
-  net.restart(function()
+  net.restart("update", function()
     net.held[OWN] = true
   end)
   net.run(5)
@@ -505,7 +507,7 @@ for _, case in ipairs({
   local net = S.start({ case[2] }, { ip = IP })
   net.wake(case[2], 130)
   case[2].awake = true
-  net.restart(function()
+  net.restart("update", function()
     local devices = { [345] = { driverFileName = "example.c4z", deviceName = "This one" } }
     for id = 346, 352 do
       devices[id] = { driverFileName = "example.c4z", deviceName = "Shelly " .. id }

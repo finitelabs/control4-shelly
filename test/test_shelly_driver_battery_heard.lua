@@ -9,15 +9,12 @@
 local T = require("testlib")
 
 require("c4_shim")
+local S = require("shelly_fixtures")
 
 do
   T.section("an H&T Gen3 loads, not yet known to sleep")
   local F = require("c4_fixtures")
   local JSON = require("JSON")
-
-  require("shelly.discovery").openUdp = function()
-    return nil
-  end
 
   -- The controller's clock, which the test moves.
   local realTime = os.time
@@ -66,13 +63,6 @@ do
   function FakeSocket:reply(result)
     self.message(self, JSON:encode({ id = self:last().id, src = "dev", result = result }))
   end
-  package.loaded["drivers-common-public.module.websocket"] = {
-    new = function(_, url)
-      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-      sockets[#sockets + 1] = s
-      return s
-    end,
-  }
   local function socket()
     return sockets[#sockets]
   end
@@ -108,6 +98,21 @@ do
     hidden[name] = attrib
   end
 
+  local driver = S.driver("shelly", function()
+    -- The controller closes what the driver before had open.
+    listening = {}
+    package.loaded["drivers-common-public.module.websocket"] = {
+      new = function(_, url)
+        local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+        sockets[#sockets + 1] = s
+        return s
+      end,
+    }
+    require("shelly.discovery").openUdp = function()
+      return nil
+    end
+  end)
+
   local root = F.repoRoot()
   local xml = assert(io.open(root .. "/drivers/shelly/driver.xml")):read("*a")
   F.seedProperties(xml)
@@ -115,8 +120,6 @@ do
   Properties["IP Address"] = "192.0.2.16"
   Properties["Log Level"] = "6 - Ultra"
   Properties["Log Mode"] = "Print"
-
-  local persist = require("lib.persist")
 
   local INFO = { id = "shellyhtg3-02000000a006", mac = "02000000A006", gen = 3, app = "HTG3", ver = "1.6.0" }
   local CONFIG = {
@@ -211,24 +214,15 @@ do
     return calls, awake
   end
 
-  local function restart()
-    ShimResetEvents()
-    ShimRestartDirector()
-    listening = {}
-    local ok, err = T.capture(function()
-      F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-      OnDriverInit()
-      ShimLateInit()
-    end)
-    T.truthy("loads again", ok, err)
+  --- The driver ends and starts again, with the device asleep.
+  --- @param how DriverStop
+  local function restart(how)
+    driver.stop(how)
+    T.truthy("loads again", T.capture(driver.start))
     socket().offline(socket())
   end
 
-  local ok, err = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-    ShimLateInit()
-  end)
+  local ok, err = T.capture(driver.start)
   T.truthy("loads and starts", ok, err)
   T.eq("Last Heard hides for a device not known to sleep", hidden["Last Heard"], 1)
 
@@ -241,7 +235,7 @@ do
     "as a date and a time to the minute",
     tostring(Properties["Last Heard"]):match("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d$")
   )
-  T.eq("kept for a restart", persist:get("ShellyLastHeard"), now)
+  T.eq("kept for a restart", require("lib.persist"):get("ShellyLastHeard"), now)
   T.eq("Driver Status has nothing to add", Properties["Driver Status"], "Connected")
   s.closedByRemote(s)
   T.eq("asleep", Properties["Driver Status"], "Sleeping")
@@ -260,13 +254,17 @@ do
   T.eq("one for an event the driver doesn't read is answered", webhook("c=sys:0&e=ota_begin"), "200")
   T.eq("and is the device's all the same", Properties["Last Heard"], shown())
 
-  T.section("after a restart")
   heard = shown()
-  pass(24 * 3600)
-  restart()
-  T.eq("Last Heard still shows", hidden["Last Heard"], 0)
-  T.eq("the time from before it", Properties["Last Heard"], heard)
-  T.eq("for a device that sleeps through it", Properties["Driver Status"], "Sleeping")
+  for _, how in ipairs(S.STOPS) do
+    T.section("after a driver " .. how)
+    pass(24 * 3600)
+    -- What the next driver shows is then its own, not what the property kept.
+    Properties["Last Heard"], hidden["Last Heard"] = "", nil
+    restart(how)
+    T.eq("Last Heard still shows", hidden["Last Heard"], 0)
+    T.eq("the time from before it", Properties["Last Heard"], heard)
+    T.eq("for a device that sleeps through it", Properties["Driver Status"], "Sleeping")
+  end
 
   T.section("a device with room for only one of the driver's webhooks")
   do
@@ -276,12 +274,14 @@ do
     T.eq("one is set, and the other has no room", calls, "Webhook.List,Webhook.Create")
     T.eq("Driver Status says so while awake", awake, "Connected: no room on the Shelly for a webhook")
     T.eq("and while asleep", Properties["Driver Status"], "Sleeping: no room on the Shelly for a webhook")
-    restart()
-    T.eq(
-      "and after a restart the device sleeps through",
-      Properties["Driver Status"],
-      "Sleeping: no room on the Shelly for a webhook"
-    )
+    for _, how in ipairs(S.STOPS) do
+      restart(how)
+      T.eq(
+        "and after a driver " .. how .. " the device sleeps through",
+        Properties["Driver Status"],
+        "Sleeping: no room on the Shelly for a webhook"
+      )
+    end
     calls, awake = wake()
     T.eq("the next wake finds the same", calls, "Webhook.List")
     T.eq("and says the same", awake, "Connected: no room on the Shelly for a webhook")
@@ -294,7 +294,7 @@ do
     T.eq("the next wake sets the one left out", calls, "Webhook.List,Webhook.Create")
     T.eq("and Driver Status drops the note", awake, "Connected")
     T.eq("asleep too", Properties["Driver Status"], "Sleeping")
-    restart()
+    restart("restart")
     T.eq("and after a restart", Properties["Driver Status"], "Sleeping")
   end
 
@@ -324,7 +324,7 @@ do
     OPC.IP_Address("192.0.2.99")
     socket().offline(socket())
     T.eq("which may be the same one until it answers, so Last Heard stays", Properties["Last Heard"], last)
-    restart()
+    restart("restart")
     T.eq("through a restart too", Properties["Last Heard"], last)
     T.contains("with the note", Properties["Driver Status"], "no room")
     hooks = {}
@@ -354,7 +354,7 @@ do
     s = sync(OTHER, PLAIN, POWERED)
     T.eq("on outside power it no longer sleeps, and needs no webhook", Properties["Driver Status"], "Connected")
     T.eq("so Last Heard hides", hidden["Last Heard"], 1)
-    T.eq("and the note isn't kept", persist:get("ShellyWebhookNoRoom"), nil)
+    T.eq("and the note isn't kept", require("lib.persist"):get("ShellyWebhookNoRoom"), nil)
   end
 
   os.time = realTime

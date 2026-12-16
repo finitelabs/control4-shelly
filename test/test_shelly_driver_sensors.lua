@@ -9,14 +9,8 @@
 local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
+local S = require("shelly_fixtures")
 local JSON = require("JSON")
-
--- No UDP, so a search for Shellys never reaches the network; counted to see when one runs.
-local udpOpened = 0
-require("shelly.discovery").openUdp = function()
-  udpOpened = udpOpened + 1
-  return nil
-end
 
 -- A fake WebSocket in place of the module, so the test can answer as the device.
 local sockets = {}
@@ -48,13 +42,20 @@ function FakeSocket:reply(result)
   local last = self.sent[#self.sent]
   self.message(self, JSON:encode({ id = last.id, src = "dev", result = result }))
 end
-package.loaded["drivers-common-public.module.websocket"] = {
-  new = function(_, url)
-    local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
-    sockets[#sockets + 1] = s
-    return s
-  end,
-}
+
+local driver = S.driver("shelly", function()
+  package.loaded["drivers-common-public.module.websocket"] = {
+    new = function(_, url)
+      local s = setmetatable({ url = url, sent = {}, buf = "" }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
+    end,
+  }
+  -- No UDP, so a search for Shellys never reaches the network.
+  require("shelly.discovery").openUdp = function()
+    return nil
+  end
+end)
 local function socket()
   return sockets[#sockets]
 end
@@ -98,11 +99,7 @@ end
 
 local bindings = require("lib.bindings")
 
-local ok, err = T.capture(function()
-  F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-  OnDriverInit()
-  ShimLateInit()
-end)
+local ok, err = T.capture(driver.start)
 T.truthy("loads and starts", ok, err)
 T.eq("power levels hidden from the start", attribs["Output 1 In Use Level"], 1)
 
@@ -148,16 +145,10 @@ T.eq("and its connection", lastTo(temperature.bindingId), "VALUE_CHANGED")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"wifi":{"rssi":-71}}}')
 T.eq("a pushed signal reaches its variable", Variables["Signal"], "-71")
 
-T.section("restart")
-do
-  RFP[temperature.bindingId] = nil
-  ShimResetEvents()
-  ShimRestartDirector()
-  local restarted, restartErr = T.capture(function()
-    F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
-    OnDriverInit()
-  end)
-  T.truthy("loads again", restarted, restartErr)
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how)
+  driver.stop(how)
+  T.truthy("loads again", T.capture(driver.init))
   T.eq(
     "a saved temperature connection answers before the device is reached",
     type(RFP[temperature.bindingId]),
