@@ -17,6 +17,8 @@ local companions = require("lib.companions")
 --- @field wanted? fun(self: ShellySetupParts, need: CompanionNeed): boolean, integer|nil Asked just before a need's
 ---   companion is added: false adds none. A second value says another driver is adding it, and how long until that one
 ---   is done or gave up, in milliseconds.
+--- @field unclaim? fun(self: ShellySetupParts) Called when the controller has no file to add the companions from, so no
+---   other driver waits for this one to add them.
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
@@ -102,6 +104,9 @@ function Setup:run(group)
       end)
     end
     if #result.missing > 0 then
+      if group.parts.unclaim then
+        group.parts:unclaim()
+      end
       log:print(
         "Could not put %s on the controller, so no %s was added: install it from the download, then run"
           .. " Set Up Connected Devices",

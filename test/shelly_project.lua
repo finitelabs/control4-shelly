@@ -136,8 +136,8 @@ function Project.new()
   project.nextId = 9000
   --- How long a message over a connection takes, so there is a time in which a new Shelly BLU doesn't know its device.
   project.messageMs = 100
-  --- Whether the controller adds the item a driver asks for; the test may put its own here.
-  --- @type fun(from: integer, file: string): boolean
+  --- Whether the controller adds the item a driver asks for, nil when it never answers; the test may put its own here.
+  --- @type fun(from: integer, file: string): boolean|nil
   project.adds = function()
     return true
   end
@@ -266,7 +266,11 @@ function Project:_join(G, id)
   function C4:AddDevice(file, room, name, callback)
     -- Done before any driver's next turn.
     project:after(0, function()
-      local added = project.adds(id, file) and project:_add(file, room, name) or 0
+      local adds = project.adds(id, file)
+      if adds == nil then
+        return
+      end
+      local added = adds and project:_add(file, room, name) or 0
       -- A driver that ended isn't called back.
       if project.drivers[id] and project.drivers[id].G == G then
         callback(added, {

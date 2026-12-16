@@ -96,16 +96,52 @@ do
   project:stop()
 end
 
---- Both drivers come to one device together, and the Hall's is first. The controller refuses the add that one asks for,
---- and then `meanwhile` happens.
+T.section("two devices, with the file gone from the controller after the first one's Shelly BLU")
+do
+  local project = Project.new()
+  project.messageMs = 4000
+  local asked = 0
+  project.adds = function()
+    asked = asked + 1
+    return asked ~= 2
+  end
+  project:shelly(HALL, "Hall", hall(2))
+  project:run(7000)
+  T.eq("the one added doesn't know its device yet", #project:blus() .. " " .. project:blus()[1]:sub(1, 1), "1  ")
+  project:shelly(GARAGE, "Garage", garage(2))
+  project:run(60000)
+  T.eq("the second driver adds only the other one's", blus(project), oneEach(2))
+  project:stop()
+end
+
+T.section("a controller with no shelly_blu.c4z")
+do
+  local project = Project.new()
+  project.adds = function()
+    return false
+  end
+  project:shelly(HALL, "Hall", hall(1))
+  project:run(1000)
+  local net = project:shelly(GARAGE, "Garage", garage(1))
+  project:run(10000)
+  local printed = table.concat(net.printed, "\n")
+  T.contains("the second driver names the missing file too", printed, "The controller has no shelly_blu.c4z")
+  T.excludes("and doesn't say that the first is adding one", printed, "is being added by another")
+  project:stop()
+end
+
+--- Both drivers come to one device together, and the Hall's is first. The controller never answers the add that one
+--- asks for, and then `meanwhile` happens.
 --- @param meanwhile? fun(project: table, net: table)
 --- @return table project
-local function refused(meanwhile)
+local function unanswered(meanwhile)
   local project = Project.new()
   local asked = {}
   project.adds = function(from)
     asked[#asked + 1] = from
-    return #asked > 1
+    if #asked > 1 then
+      return true
+    end
   end
   local net = project:shelly(HALL, "Hall", hall(1))
   project:shelly(GARAGE, "Garage", garage(1))
@@ -119,9 +155,9 @@ local function refused(meanwhile)
   return project
 end
 
-T.section("the first driver's add fails")
+T.section("the first driver's add is never answered")
 do
-  local project = refused()
+  local project = unanswered()
   T.eq("the other waits while the first may still add it", project:blus(), {})
   project:run(10000)
   T.eq("then it adds the Shelly BLU", project:blus(), oneEach(1))
@@ -133,7 +169,7 @@ end
 
 T.section("the first driver is deleted before it adds one")
 do
-  local project = refused(function(project)
+  local project = unanswered(function(project)
     project:remove(HALL)
   end)
   project:run(10000)
@@ -143,7 +179,7 @@ end
 
 T.section("the first driver is updated before it adds one")
 do
-  local project = refused(function(_, net)
+  local project = unanswered(function(_, net)
     net.restart("update")
   end)
   T.eq("it adds it once it's back", project:blus(), oneEach(1))
@@ -155,7 +191,7 @@ end
 
 T.section("the other driver is updated while it waits")
 do
-  local project = refused(function(project)
+  local project = unanswered(function(project)
     project.drivers[GARAGE].net.restart("update")
   end)
   project:run(40000)
