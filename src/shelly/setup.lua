@@ -2,8 +2,8 @@
 --- BLU for each BLU device and a Shelly Thermostat for each valve. The parts come in groups, one for each kind. A group
 --- is set up once its parts are first known and again when they change, as its parts' signature() tells, and
 --- remembered under its key once every part has a companion. One setup runs at a time; the next group due, or asked
---- for, runs once it ends. This driver's package carries every companion's driver file, and the project's companions are
---- kept at this driver's version.
+--- for, runs once it ends. This driver's package carries every companion's driver file, and the project's older
+--- companions are updated to this driver's version.
 
 require("lib.utils")
 local log = require("lib.logging")
@@ -53,8 +53,8 @@ function Setup:group(parts)
   error("no setup group for those parts")
 end
 
---- Bring the project's companions to this driver's version. A file with no companion in the project is left out, as
---- InstallDrivers would put a copy nothing uses in the controller's store.
+--- Update the project's companions that are older than this driver to its version. A file with no companion in the
+--- project is left out, as InstallDrivers would put a copy nothing uses in the controller's store.
 --- @param files string[] Driver files; one this driver's package doesn't carry, as its own, is left alone.
 function Setup.updateCompanions(files)
   local packages = {}

@@ -1,5 +1,5 @@
--- Tests for how the Shelly driver keeps the project's companions at its own version: one Shelly item does it when the
--- driver starts, and a setup that added companions checks the file it added them from.
+-- Tests for how the Shelly driver updates the project's older companions to its own version: one Shelly item does it
+-- when the driver starts, and a setup that added companions checks the file it added them from.
 --
 -- Run from the driver root:
 --   make test
