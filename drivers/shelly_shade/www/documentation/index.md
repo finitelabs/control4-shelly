@@ -45,6 +45,7 @@ other Control4 blind.
     - [Device Settings](#device-settings)
   - [Connections](#connections)
 - [Programming](#programming)
+  - [Variables](#variables)
   - [Commands](#commands)
 
 <!-- #ifdef DRIVERCENTRAL -->
@@ -67,6 +68,7 @@ other Control4 blind.
 
 - Open, close, stop and set a level
 - Slat tilt as its own shade
+- Power and energy variables on a Shelly that meters its covers
 - Calibration from Composer or programming
 - [Reverse Direction](#reverse-direction--no--yes--level-only-) for a motor
   wired the other way
@@ -222,7 +224,22 @@ Shelly app has that name on its connections in place of **Shade N**.
 # <span style="color:#4594D1">Programming</span>
 
 The shade's events, conditionals, variables and commands are Control4's own for
-a blind, with the command below as well.
+a blind, with the variables and command below as well.
+
+## Variables
+
+<div style="font-size: small">
+
+| Variable | Type   | Description                                                               |
+| -------- | ------ | ------------------------------------------------------------------------- |
+| `Power`  | NUMBER | The motor's power in watts, on a Shelly that meters its covers.           |
+| `Energy` | NUMBER | The energy the motor has used in kWh, on a Shelly that meters its covers. |
+
+</div>
+
+Only the Shelly Shade that raises and lowers the cover has them, not the one for
+its slats. Binding a cover that isn't metered in place of one that is sets both
+to 0.
 
 ## Commands
 

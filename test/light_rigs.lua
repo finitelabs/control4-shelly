@@ -1,6 +1,6 @@
 -- shelly_light's rigs for the conformance run (test/test_light_conformance.lua). Each loads the Shelly Light as it
 -- ships, bound to the Shelly driver's lights (src/shelly/lights.lua), and fakes only the device: a Shelly light
--- component that takes Light.Set, RGB.Set, RGBW.Set and CCT.Set, runs each change over its transition_duration, stops
+-- component that takes Light.Set, RGB.Set, RGBW.Set, CCT.Set and RGBCCT.Set, runs each change over its transition_duration, stops
 -- a level fade where it is when a call leaves the level out, and pushes its status as it starts and as it ends. The
 -- connection between the two drivers is carried on the case's clock, as Director carries it.
 
@@ -22,14 +22,17 @@ local SHELLY_BINDING, LIGHT_BINDING = 5002, 5013
 --- @param clock table
 local function component(kind, id, clock)
   local c = { kind = kind, id = id, output = false, brightness = 100, run = nil }
-  if kind == "rgb" or kind == "rgbw" then
+  if kind == "rgb" or kind == "rgbw" or kind == "rgbcct" then
     c.rgb = { 255, 255, 255 }
   end
   if kind == "rgbw" then
     c.white = 0
   end
-  if kind == "cct" then
+  if kind == "cct" or kind == "rgbcct" then
     c.ct = 4000
+  end
+  if kind == "rgbcct" then
+    c.mode = "cct"
   end
 
   --- The brightness the light shows now: a running change's place between its ends.
@@ -45,7 +48,7 @@ local function component(kind, id, clock)
   function c.status()
     local status = { id = id, source = "WS_in", output = c.output, brightness = c.brightness, apower = 0.0 }
     status.rgb = c.rgb and { c.rgb[1], c.rgb[2], c.rgb[3] } or nil
-    status.white, status.ct = c.white, c.ct
+    status.white, status.ct, status.mode = c.white, c.ct, c.mode
     return status
   end
   return c
@@ -55,13 +58,14 @@ end
 --- @param keys string[]
 --- @param clock table
 --- @param push fun(key: string, status: table)
-local function device(keys, clock, push)
+--- @param fades boolean Whether it runs a change over the time a call gives.
+local function device(keys, clock, push, fades)
   local d = { components = {}, config = {} }
   for _, key in ipairs(keys) do
     local kind, id = key:match("^(%a+):(%d+)$")
     d.components[key] = component(kind, tonumber(id), clock)
     d.config[key] = { id = tonumber(id), name = nil }
-    if kind == "cct" then
+    if kind == "cct" or kind == "rgbcct" then
       d.config[key].ct_range = { 2700, 6500 }
     end
   end
@@ -76,11 +80,20 @@ local function device(keys, clock, push)
 
   --- Take one Set call, as a Shelly does.
   function d.call(method, params)
-    local kind = ({ ["Light.Set"] = "light", ["RGB.Set"] = "rgb", ["RGBW.Set"] = "rgbw", ["CCT.Set"] = "cct" })[method]
+    local kind = ({
+      ["Light.Set"] = "light",
+      ["RGB.Set"] = "rgb",
+      ["RGBW.Set"] = "rgbw",
+      ["CCT.Set"] = "cct",
+      ["RGBCCT.Set"] = "rgbcct",
+    })[method]
     local key = kind and (kind .. ":" .. tostring(params.id))
     local c = key and d.components[key]
     if not c then
       return deferred.new():reject({ code = -105, message = "No such component" })
+    end
+    if params.rgb and params.ct then
+      return deferred.new():reject({ code = -103, message = "A color or a white, not both" })
     end
     local from = c.shown()
     -- A call that leaves the level out stops a level fade where it is (measured on a Pro RGBWW PM: 5 to 60 ended at
@@ -97,6 +110,9 @@ local function device(keys, clock, push)
     if params.ct then
       c.ct = params.ct
     end
+    if c.mode and (params.rgb or params.ct) then
+      c.mode = params.ct and "cct" or "rgb"
+    end
     if params.brightness then
       c.brightness = params.brightness
     end
@@ -104,7 +120,7 @@ local function device(keys, clock, push)
       c.output = params.on
     end
     local to = c.output and c.brightness or 0
-    local ms = math.floor((params.transition_duration or 0) * 1000 + 0.5)
+    local ms = fades and math.floor((params.transition_duration or 0) * 1000 + 0.5) or 0
     local run = ms > 0 and from ~= to and { from = from, to = to, start = clock.now(), ms = ms } or nil
     c.run = run
     local status = c.status()
@@ -139,7 +155,7 @@ local function lightState(d, keys)
   end
   local c = lit or d.components[keys[#keys]]
   local values = { on = lit ~= nil, level = (lit and c.shown() or c.brightness) / 100 }
-  if c.ct then
+  if c.ct and c.mode ~= "rgb" then
     values.color = { kelvin = c.ct }
   elseif c.rgb then
     local x, y = Color.rgbToXY(c.rgb[1] / 255, c.rgb[2] / 255, c.rgb[3] / 255)
@@ -169,10 +185,11 @@ local function place(d, keys, state)
     end
     if color then
       if c.ct and white then
-        c.ct = color.kelvin
+        c.ct, c.mode = color.kelvin, c.mode and "cct"
       elseif c.rgb and not white then
         local r, g, b = Color.xyToRGB(color.x, color.y)
         c.rgb = { math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5) }
+        c.mode = c.mode and "rgb"
       end
     end
   end
@@ -181,8 +198,9 @@ end
 --- A rig over a fake Shelly with the given light components.
 --- @param name string
 --- @param keys string[]
+--- @param fades boolean|nil false for a Gen1 light that takes no fade time.
 --- @return LightRig
-local function rig(name, keys)
+local function rig(name, keys, fades)
   --- @type LightRig
   local r = { name = name, folder = "shelly_light" }
 
@@ -193,7 +211,7 @@ local function rig(name, keys)
       if connected then
         lights:changed(key, status)
       end
-    end)
+    end, fades ~= false)
     if state then
       place(d, keys, state)
     end
@@ -230,6 +248,9 @@ local function rig(name, keys)
     end, function()
       return connected
     end)
+    if fades == false then
+      lights.maxFadeMs, lights.minFadeMs, lights.fades = 5000, 0, false
+    end
     lights:sync(d.config, d.statusAll())
     OBC[SHELLY_BINDING](SHELLY_BINDING, "SHELLY_LIGHT", true)
 
@@ -263,9 +284,11 @@ return {
   rigs = {
     shelly_light = {
       rig("shelly_light, a dimmer", { "light:0" }),
+      rig("shelly_light, a light that takes no fade time", { "light:0" }, false),
       rig("shelly_light, a tunable white", { "cct:0" }),
       rig("shelly_light, a color light", { "rgb:0" }),
       rig("shelly_light, color and tunable white as one light", { "rgb:0", "cct:0" }),
+      rig("shelly_light, color and tunable white in one component", { "rgbcct:0" }),
     },
   },
 }

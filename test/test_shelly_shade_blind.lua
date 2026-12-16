@@ -6,13 +6,15 @@
 -- or:
 --   ./test/run_test.sh test_shelly_shade_blind.lua
 
+local F = require("c4_fixtures")
+
 local HERE = debug.getinfo(1, "S").source:match("@(.*[/\\])") or "./"
 local SHADE = HERE .. "../drivers/shelly_shade/driver.lua"
 
 local load = dofile
 function dofile(path)
   if type(path) == "string" and path:match("blind_rig%.lua$") then
-    return load(SHADE)
+    return F.dofileBuild(SHADE, "oss")
   end
   return load(path)
 end

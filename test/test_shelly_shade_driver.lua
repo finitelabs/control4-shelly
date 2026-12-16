@@ -72,6 +72,12 @@ T.eq("connects the shade", updates["Driver Status"], "Connected")
 T.eq("online on its proxy", last(PROXY, "ONLINE_CHANGED").STATE, true)
 T.eq("shows it calibrated", updates["Calibrated"], "Yes")
 T.eq("and tells the proxy its level", last(PROXY, "STOPPED").LEVEL, 40)
+T.eq("with no power or energy on a cover that isn't metered", { Variables["Power"], Variables["Energy"] }, {})
+tell(LIFT, { level = 60, moving = "opening", power = 142.46, energy = 1.2346 }, "report")
+T.eq("its power in W to 0.1", Variables["Power"], "142.5")
+T.eq("its energy in kWh to 0.001", Variables["Energy"], "1.235")
+tell(LIFT, { level = 40, moving = "stopped" }, "report")
+T.eq("a state with no reading keeps both", { Variables["Power"], Variables["Energy"] }, { "142.5", "1.235" })
 local uncalibrated = { aspect = "lift", position = false, go = false, stop = true, ends = true, calibrated = false }
 tell(uncalibrated, { moving = "stopped" })
 T.eq("a cover that lost its position is not calibrated", updates["Calibrated"], "No")
@@ -146,6 +152,14 @@ T.eq("an unbind disconnects it too", updates["Driver Status"], "Disconnected")
 proxied = {}
 OBC[SHELLY](SHELLY, "SHELLY_SHADE", true)
 T.eq("a bind asks for the state", sentTo(SHELLY), { "REFRESH_STATE" })
+
+T.section("bound to another cover")
+tell(LIFT, { level = 40, moving = "stopped", power = 92, energy = 3.5 })
+T.eq("its own power and energy", { Variables["Power"], Variables["Energy"] }, { "92", "3.5" })
+OBC[SHELLY](SHELLY, "SHELLY_SHADE", false)
+OBC[SHELLY](SHELLY, "SHELLY_SHADE", true)
+tell(LIFT, { level = 40, moving = "stopped" })
+T.eq("not the last one's, when it isn't metered", { Variables["Power"], Variables["Energy"] }, { "0", "0" })
 
 T.section("a Gen1 roller, which gives a new position only once it stops")
 do

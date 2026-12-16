@@ -54,6 +54,14 @@ T.eq(
   Adapter:new(5002):declare({ kind = "light", maxFadeMs = 5000 }).fade.maxMs,
   5000
 )
+local instant = Adapter:new(5002)
+device = instant:declare({ kind = "light", fades = false, maxFadeMs = 5000 })
+T.eq(
+  "a light that doesn't fade changes at once, however long a fade the proxy asks",
+  device.fade,
+  { kind = "own", own = { onMs = 0, offMs = 0, changeMs = 0 }, maxMs = 5000 }
+)
+T.eq("while one that says it fades does", instant:declare({ kind = "light", fades = true }).fade.kind, "device")
 local strip = Adapter:new(5002)
 device = strip:declare({ kind = "rgbcct", color = true, minK = 2700, maxK = 6500 })
 T.eq("a strip has color and its Kelvin range", { device.color, device.cct }, { true, { minK = 2700, maxK = 6500 } })

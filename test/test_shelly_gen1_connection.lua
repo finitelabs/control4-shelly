@@ -398,8 +398,14 @@ do
   h.conn:call("Cover.GetStatus", { id = 0 }):next(function(result)
     cover = result
   end)
-  h.answer({ state = "open", positioning = true, current_pos = 30 })
+  h.conn.status["cover:0"] = { id = 0, state = "stopped", aenergy = { total = 150 } }
+  h.answer({ state = "open", positioning = true, current_pos = 30, power = 94 })
   T.eq("a roller read as a cover", cover and cover.state, "opening")
+  T.eq("with its power, and the energy last read, which its own answer lacks", { cover.apower, cover.aenergy }, {
+    94,
+    { total = 150 },
+  })
+  h.conn.status["cover:0"] = nil
   local failed
   h.conn:call("Switch.Set", { id = 0, on = true }):next(nil, function(err)
     failed = err

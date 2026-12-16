@@ -17,6 +17,10 @@ calib_progress 100 and calib_running 0 in one step, and the light is off at brig
 the calibration, calibrate_cancel=1 stops a run, and a run on a calibrated device forgets what was learned as it
 starts; those three are the mock's own reading of the parameters, not behaviour taken from a device.
 
+A roller travels end to end in the profile's cover_travel_s seconds (at once at 0), as the 2.5 does: sent to a
+level it gives that level as current_pos from the start, opened or closed it goes on giving its last position,
+and where it turns or stops it gives where that was. last_direction is the last finished move's.
+
 A battery device (the H&T, Flood, Door/Window, Smoke and Button1) sleeps and answers nothing while it does. It
 wakes on a change, calls the URLs of each enabled action the change stands for, then sleeps again. Its
 report_url call carries its readings after a ? of its own, added to the URL it was given even when that
@@ -58,6 +62,9 @@ class Gen1Device:
         self.calibrate_at = None
         # How many times a TRV was asked to calibrate.
         self.trv_calibrations = 0
+        # A roller's travel time, and the move each is on, by index.
+        self.travel_s = float(profile.get("cover_travel_s", 0))
+        self.runs = {}
         self.boot_at = clock()
         self.reboot_requests = []
         self.next_mode = None
@@ -131,6 +138,7 @@ class Gen1Device:
         self._settle_check()
         self._settle_self_test()
         self._settle_calibration()
+        self._settle_rollers()
         out = {
             "wifi_sta": {"connected": True, "ssid": "mock", "ip": self.ip, "rssi": -55},
             "cloud": {"enabled": False, "connected": False},
@@ -318,8 +326,34 @@ class Gen1Device:
             return items, None
         return items, items[idx]
 
+    def _rollers(self):
+        return copy.deepcopy(
+            deep_merge(self._part("status"), self.status_extra).get("rollers") or []
+        )
+
+    def _where(self, run):
+        """How far a roller's move has got."""
+        span = abs(run["to"] - run["from"])
+        if self.travel_s > 0:
+            span = min(span, (self.clock() - run["at"]) / self.travel_s * 100)
+        return run["from"] + (span if run["to"] >= run["from"] else -span)
+
+    def _settle_rollers(self):
+        """Stop each roller whose move has had its time."""
+        for idx, run in list(self.runs.items()):
+            if self._where(run) == run["to"]:
+                self._stop_roller(idx, run)
+
+    def _stop_roller(self, idx, run):
+        del self.runs[idx]
+        rollers = self._rollers()
+        if rollers[idx].get("positioning"):
+            rollers[idx]["current_pos"] = round(self._where(run))
+        rollers[idx].update(state="stop", power=0.0, last_direction=run["direction"])
+        self.status_extra["rollers"] = rollers
+
     def roller(self, idx, query):
-        """GET /roller/<id>?go=open|close|stop|to_pos&roller_pos=. Moves at once. Returns (roller, error)."""
+        """GET /roller/<id>?go=open|close|stop|to_pos&roller_pos=. Returns (roller, error)."""
         rollers, roller = self._channel("rollers", idx)
         if roller is None:
             return None, f"Bad roller index {idx}"
@@ -328,28 +362,39 @@ class Gen1Device:
             return roller, None
         if go not in ("open", "close", "stop", "to_pos"):
             return None, f"Bad go '{go}'"
-        if go == "to_pos":
-            if not roller.get("positioning"):
-                return None, "Roller is not calibrated"
-            try:
-                pos = int(query["roller_pos"])
-            except (KeyError, ValueError):
-                return None, "Bad roller_pos"
-            direction = "open" if pos > roller["current_pos"] else "close"
-            roller.update(current_pos=pos, last_direction=direction)
-        elif go in ("open", "close"):
-            roller.update(last_direction=go)
-            if roller.get("positioning"):
-                roller["current_pos"] = 100 if go == "open" else 0
-        roller.update(state="stop", stop_reason="normal", source="http")
+        known = roller.get("positioning")
+        if go == "to_pos" and not known:
+            return None, "Roller is not calibrated"
+        try:
+            to = {"open": 100, "close": 0}.get(go) if go != "to_pos" else int(query["roller_pos"])
+        except (KeyError, ValueError):
+            return None, "Bad roller_pos"
+        run, given = self.runs.get(idx), roller.get("current_pos")
+        here = given if known else 100 - (to or 0)
+        if run is not None:
+            here = self._where(run)
+            self._stop_roller(idx, run)
+            rollers = self._rollers()
+            roller = rollers[idx]
+        roller.update(stop_reason="normal", source="http")
+        if to is not None and to != here:
+            direction = "open" if to > here else "close"
+            if go == "to_pos":
+                roller["current_pos"] = to
+            elif run is not None and run["direction"] == direction:
+                roller["current_pos"] = given
+            roller.update(state=direction, power=90.0)
+            self.runs[idx] = {"from": here, "to": to, "at": self.clock(), "direction": direction}
         self.status_extra["rollers"] = rollers
+        self._settle_rollers()
         self._changed()
-        return roller, None
+        return self._rollers()[idx], None
 
     def calibrate(self, idx):
         rollers, roller = self._channel("rollers", idx)
         if roller is None:
             return f"Bad roller index {idx}"
+        self.runs.pop(idx, None)
         roller.update(calibrating=False, positioning=True, current_pos=0, state="stop")
         self.status_extra["rollers"] = rollers
         self._changed()
@@ -466,11 +511,12 @@ class Gen1Device:
         self._changed()
         return valve, None
 
-    # The targets a TRV takes, in Celsius.
-    TRV_TARGET = (4.0, 31.0)
+    # The targets a TRV takes, by the unit it is set to.
+    TRV_TARGET = {"C": (4.0, 31.0), "F": (39.2, 87.8)}
 
     def thermostat_settings(self, idx, query):
-        """GET /settings/thermostats/<id>?target_t= on a TRV. Takes the target at once. Returns (settings, error)."""
+        """GET /settings/thermostats/<id>?target_t= on a TRV, in the unit it is set to, which no TRV was read for.
+        Takes the target at once. Returns (settings, error)."""
         thermostats, thermostat = self._channel("thermostats", idx)
         if thermostat is None:
             return None, f"Bad thermostat index {idx}"
@@ -480,7 +526,8 @@ class Gen1Device:
                 target = float(query["target_t"])
             except ValueError:
                 return None, f"Bad target_t '{query['target_t']}'"
-            lo, hi = self.TRV_TARGET
+            units = (thermostat.get("target_t") or {}).get("units", "C")
+            lo, hi = self.TRV_TARGET[units]
             if not lo <= target <= hi:
                 return None, f"target_t {target} is out of range"
             thermostat["target_t"] = dict(thermostat.get("target_t") or {}, value=target)

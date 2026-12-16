@@ -198,6 +198,10 @@
     {
       "port": 18148,
       "profile": "pm-mini-gen3"
+    },
+    {
+      "port": 18149,
+      "profile": "rgbcct-bulb-gen3"
     }
   ]
 }

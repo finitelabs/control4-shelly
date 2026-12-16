@@ -13,6 +13,7 @@ local log = require("lib.logging")
 local values = require("lib.values")
 local Light = require("lib.light")
 local Adapter = require("shelly.light_adapter")
+local Metering = require("shelly.metering")
 local Protocol = require("shelly.light_protocol")
 local PropertyList = require("shelly.property_list")
 --#ifdef DRIVERCENTRAL
@@ -80,21 +81,6 @@ local function showCalibration(info)
   if gCalibration.calibrates then
     local shown = gCalibration.calibrating and "Calibrating" or (gCalibration.calibrated and "Yes" or "No")
     UpdateProperty("Calibrated", shown)
-  end
-end
-
---- Show the light's power and energy, on a light that meters. A state without a reading leaves the variable as it
---- was.
---- @param state ShellyLightState
-local function showMetering(state)
-  local readings = {
-    { name = "Power", value = tonumber(state.power), format = "%.1f" },
-    { name = "Energy", value = tonumber(state.energy), format = "%.3f" },
-  }
-  for _, reading in ipairs(readings) do
-    if reading.value then
-      values:update(reading.name, tonumber(string.format(reading.format, reading.value)), "NUMBER")
-    end
   end
 end
 
@@ -255,6 +241,7 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     return
   end
   light:declare(adapter:declare(info))
+  local first = not gConnected
   local before = gConnected and connectedStatus() or nil
   showCalibration(info)
   gConnected = true
@@ -263,7 +250,7 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     updateStatus(status)
   end
   light:report(adapter:report(state))
-  showMetering(state)
+  Metering.show(state, first)
 end
 
 RFP[Protocol.OFFLINE] = function(idBinding, strCommand)

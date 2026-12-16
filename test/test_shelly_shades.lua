@@ -76,7 +76,7 @@ local function lastCall()
   return calls[#calls]
 end
 
--- A cover's status as a calibrated Shelly gives it.
+-- A cover's status as a calibrated Shelly that doesn't meter it gives it.
 local function coverStatus(over)
   local status = {
     id = 0,
@@ -84,8 +84,6 @@ local function coverStatus(over)
     state = "stopped",
     current_pos = 40,
     pos_control = true,
-    apower = 0,
-    aenergy = { total = 0 },
   }
   for k, v in pairs(over or {}) do
     status[k] = v
@@ -169,6 +167,33 @@ T.eq("an end is the cover stopped there", state, { level = 100, moving = "stoppe
 shades:changed("cover:0", coverStatus({ state = "calibrating", current_pos = 100 }))
 _, state = toldTo(lift.bindingId)
 T.eq("while calibrating, nothing of its travel is told", state, {})
+
+T.section("a cover whose power is metered")
+local function metered(over)
+  local status = coverStatus({ apower = 142.5, aenergy = { total = 1234.5 }, slat_pos = 30 })
+  for k, v in pairs(over or {}) do
+    status[k] = v
+  end
+  return status
+end
+for _, case in ipairs({
+  { name = "opening", over = { state = "opening", target_pos = 80 } },
+  { name = "stopped", over = {} },
+  { name = "calibrating", over = { state = "calibrating" } },
+  { name = "without a position", over = { state = "open", pos_control = false } },
+}) do
+  shades:changed("cover:0", metered(case.over))
+  _, state = toldTo(lift.bindingId)
+  T.eq("the lift is told its power and its energy in kWh, " .. case.name, { state.power, state.energy }, {
+    142.5,
+    1.2345,
+  })
+  _, state = toldTo(tilt.bindingId)
+  T.eq("and its slats neither, so it isn't counted twice", { state.power, state.energy }, {})
+end
+shades:changed("cover:0", coverStatus({ slat_pos = 30 }))
+_, state = toldTo(lift.bindingId)
+T.eq("a cover that isn't metered has neither", { state.power, state.energy }, {})
 
 T.section("a calibration that stopped")
 local aborted = { "cal_abort:implausible_power_consumption_in_close_dir" }

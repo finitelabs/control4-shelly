@@ -10,7 +10,9 @@ require("drivers-common-public.global.timer")
 JSON = require("JSON")
 
 local log = require("lib.logging")
+local values = require("lib.values")
 local Blind = require("lib.blind")
+local Metering = require("shelly.metering")
 local Protocol = require("shelly.shade_protocol")
 local PropertyList = require("shelly.property_list")
 --#ifdef DRIVERCENTRAL
@@ -96,6 +98,7 @@ function OnDriverInit()
   log:setLogLevel(Properties["Log Level"])
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
+  values:restoreValues()
 end
 
 function OnDriverLateInit()
@@ -248,7 +251,8 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     log:error("RFP.%s called with invalid parameters: %s", strCommand, tParams)
     return
   end
-  if not gConnected then
+  local first = not gConnected
+  if first then
     gConnected = true
     updateStatus("Connected")
     SendToProxy(PROXY_BINDING, "ONLINE_CHANGED", { STATE = true }, "NOTIFY")
@@ -269,6 +273,7 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     partWay = state.partWay,
     answer = Select(tParams, "change") ~= "report",
   })
+  Metering.show(state, first)
 end
 
 RFP[Protocol.OFFLINE] = function(idBinding, strCommand)

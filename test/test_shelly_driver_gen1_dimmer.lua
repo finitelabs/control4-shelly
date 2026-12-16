@@ -277,4 +277,39 @@ do
   T.eq("and a CALIBRATE asks nothing of the device", asked("calibrate"), sent)
 end
 
+T.section("a Gen1 light swapped for another")
+for i, case in ipairs({
+  { type = "SHBVIN-1", fades = false },
+  { type = "SHVIN-1", fades = true },
+  { type = "SHBLB-1", fades = false, mode = "white" },
+  { type = "SHRGBW2", fades = true, mode = "white" },
+  { type = "SHRGBWW-01", fades = false, mode = "white" },
+}) do
+  local mac = "02000000B03" .. i
+  proxied = {}
+  UpdateProperty("IP Address", "192.0.2.3" .. i)
+  OnPropertyChanged("IP Address")
+  -- Asked its generation, then read as a Gen1 device.
+  for _ = 1, 2 do
+    answer("/shelly$", { type = case.type, mac = mac, auth = false, fw = "20230913-114008/v1.14.0-gcb84623" })
+  end
+  answer("/settings$", {
+    device = { hostname = "shelly-" .. mac },
+    mode = case.mode,
+    lights = { { name = "Lamp" } },
+    coiot = { enabled = true, peer = "" },
+  })
+  answer("/status$", {
+    lights = { { ison = true, mode = case.mode, brightness = 20, temp = 3000 } },
+    meters = { { power = 0, is_valid = true, total = 0 } },
+    inputs = {},
+    uptime = 400,
+  })
+  local told
+  for _, each in ipairs(proxied) do
+    told = each.command == "UPDATE_STATE" and DeserializeSafe(each.params.light) or told
+  end
+  T.eq(case.type .. (case.fades and " fades" or " changes at once"), told and told.fades, case.fades)
+end
+
 T.finish()

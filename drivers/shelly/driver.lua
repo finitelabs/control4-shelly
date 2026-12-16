@@ -76,6 +76,11 @@ local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 local GEN_PERSIST_KEY = "ShellyGen"
 --- The device's dynamic components' keys and config, with its MAC, for the first sync after a restart.
 local COMPONENTS_PERSIST_KEY = "ShellyComponents"
+--- The parts of each kind the last full setup gave a companion.
+local LIGHTS_SET_UP_PERSIST_KEY = "ShellyLightsSetUp"
+local SHADES_SET_UP_PERSIST_KEY = "ShellyShadesSetUp"
+local BLU_SET_UP_PERSIST_KEY = "ShellyBluSetUp"
+local THERMOSTATS_SET_UP_PERSIST_KEY = "ShellyThermostatsSetUp"
 
 --- The picker of found devices, and its idle item, so the same device can be picked again.
 local DEVICE = "Device"
@@ -246,7 +251,9 @@ local lights = Lights:new(call, isConnected, function(key, status)
   driver.connection:apply("NotifyFullStatus", { [key] = status })
 end)
 local shades = Shades:new(call, isConnected)
-local thermostats = Thermostats:new(call, isConnected)
+local thermostats = Thermostats:new(call, isConnected, function(key, status)
+  driver.connection.status[key] = status
+end)
 local sensors = Sensors:new()
 local floodSettings = FloodSettings:new(call, isConnected)
 local blu = Blu:new(call, nil, function(key, status)
@@ -296,8 +303,9 @@ end
 system.onShown = showDeviceActions
 
 --- Apply what the device's saved generation decides. Username and CoIoT Peer show only for a Gen1 device, the one
---- generation with a login name that can change and with CoIoT. A Gen1 light fades for at most 5 s, which its Shelly
---- Light offers and times its ramps by, and changes at once on a 0 fade; a later one refuses any fade under 0.5 s.
+--- generation with a login name that can change and with CoIoT. A Gen1 light that takes a fade time takes at most 5 s,
+--- which its Shelly Light offers and times its ramps by, and changes at once on a 0 fade; a later one refuses any fade
+--- under 0.5 s.
 local function applyGen()
   local gen1 = persist:get(GEN_PERSIST_KEY) == 1
   SetPropertyVisible("Username", gen1)
@@ -415,7 +423,7 @@ end
 
 --- Forget what is kept for the Shelly the driver had, as it has another now.
 local function forgetKept()
-  Lights.forgetInputModes()
+  lights:forget()
   floodSettings:forget()
   thermostats:forget()
   driver.battery:forget()
@@ -583,12 +591,12 @@ end
 
 --- The companions the driver gives the device's parts, with the persist key each kind is remembered under.
 local setup = Setup:new({
-  { parts = lights, key = "ShellyLightsSetUp", noun = "light", plural = "lights", Plural = "Lights" },
-  { parts = shades, key = "ShellyShadesSetUp", noun = "shade", plural = "shades", Plural = "Shades" },
+  { parts = lights, key = LIGHTS_SET_UP_PERSIST_KEY, noun = "light", plural = "lights", Plural = "Lights" },
+  { parts = shades, key = SHADES_SET_UP_PERSIST_KEY, noun = "shade", plural = "shades", Plural = "Shades" },
   -- No spares: one bound to nothing may be another device's, its Shelly driver gone.
   {
     parts = blu,
-    key = "ShellyBluSetUp",
+    key = BLU_SET_UP_PERSIST_KEY,
     noun = "BLU device",
     plural = "BLU devices",
     Plural = "BLU devices",
@@ -596,7 +604,7 @@ local setup = Setup:new({
   },
   {
     parts = thermostats,
-    key = "ShellyThermostatsSetUp",
+    key = THERMOSTATS_SET_UP_PERSIST_KEY,
     noun = "thermostat",
     plural = "thermostats",
     Plural = "Thermostats",
@@ -693,6 +701,7 @@ local callbacks = {
       bluList:show(blu.found)
       bluList:showProperties(conn.config.bthome ~= nil and not system.zigbee)
     end)
+    lights.fades = Gen1.fades(Select(conn.info, "model"))
     local lightsOk = part("lights", lights.sync, lights, conn.config, conn.status)
     local shadesOk, shadesRemoved = part("shades", shades.sync, shades, conn.config, conn.status)
     if shadesRemoved then

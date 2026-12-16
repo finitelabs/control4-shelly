@@ -89,9 +89,10 @@ local function reportOf(state, waits)
 end
 
 --- Show what the thermostat proxy doesn't: valve position, battery, boost and what the valve says is wrong.
+--- @param info ShellyThermostatInfo
 --- @param state ShellyThermostatState
 --- @param waiting number|nil
-local function updateReadings(state, waiting)
+local function updateReadings(info, state, waiting)
   -- -1 while the valve has no position, as when it isn't calibrated.
   values:update("Valve Position", state.valve and round(state.valve, 0) or -1, "NUMBER")
   if state.battery then
@@ -99,6 +100,9 @@ local function updateReadings(state, waiting)
   end
   if state.boosting ~= nil then
     values:update("Boost Active", state.boosting, "BOOL")
+  elseif info.boostKnown == false and values:getValue("Boost Active") then
+    -- Left from a valve bound before this one.
+    values:update("Boost Active", false, "BOOL")
   end
   local errors = {}
   for _, err in ipairs(state.errors or {}) do
@@ -161,6 +165,12 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
   values:restoreValues()
+  -- There to program before the valve first reports.
+  for _, name in ipairs({ "Valve Position", "Battery Level" }) do
+    if values:getValue(name) == nil then
+      values:update(name, -1, "NUMBER")
+    end
+  end
 end
 
 function OnDriverLateInit()
@@ -314,7 +324,7 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     updateStatus("Connected")
   end
   local waiting = tonumber(Select(tParams, "waiting"))
-  updateReadings(state, waiting)
+  updateReadings(info, state, waiting)
   thermostat:declare(deviceOf(info))
   thermostat:report(reportOf(state, waiting and gTargetId or nil))
   local refused = tointeger(Select(tParams, "refused"))

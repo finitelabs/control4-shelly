@@ -100,6 +100,23 @@ proxied = {}
 OBC[SHELLY](SHELLY, "SHELLY_LIGHT", true)
 T.eq("a bind asks for the state", lastTo(SHELLY), "REFRESH_STATE")
 
+T.section("bound to another light")
+local function metered()
+  return { Variables["Power"], Variables["Energy"] }
+end
+state({ power = 40.5, energy = 12.345 })
+ReceivedFromProxy(SHELLY, "UPDATE_DISCONNECT", {})
+T.eq("a light that can't be reached keeps its readings", metered(), { "40.5", "12.345" })
+state({ power = 40.5, energy = 12.345 })
+T.eq("and has them once back", metered(), { "40.5", "12.345" })
+OBC[SHELLY](SHELLY, "SHELLY_LIGHT", false)
+OBC[SHELLY](SHELLY, "SHELLY_LIGHT", true)
+state({ power = false, energy = false })
+T.eq("one that isn't metered doesn't show the last one's", metered(), { "0", "0" })
+state({ power = 7.06, energy = 1.2346 })
+state({ power = false, energy = false })
+T.eq("while one that stops reading still keeps its own", metered(), { "7.1", "1.235" })
+
 T.section("calibration")
 T.eq("Device Specific Actions holds Calibrate", lists["Device Specific Actions"], "(Select),Calibrate")
 state()

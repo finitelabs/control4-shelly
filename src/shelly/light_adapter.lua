@@ -27,21 +27,26 @@ end
 function Adapter:declare(info)
   self.info = info
   local minK, maxK = tointeger(info.minK), tointeger(info.maxK)
+  local maxMs = tointeger(info.maxFadeMs)
+  -- A Shelly stops a running fade when a call leaves its value out, so the Shelly driver names that value in each
+  -- call, and the fade then runs on over that call's time: a command for one aspect re-times the other.
+  local fade = {
+    kind = "device",
+    curve = "linear",
+    retimes = true,
+    maxMs = maxMs,
+    minMs = tointeger(info.minFadeMs),
+  }
+  if info.fades == false then
+    fade = { kind = "own", own = { onMs = 0, offMs = 0, changeMs = 0 }, maxMs = maxMs }
+  end
   return {
     dims = true,
     color = info.color == true,
     cct = minK and maxK and { minK = minK, maxK = maxK } or nil,
     colorWhileOff = "send",
     levelSteps = LEVEL_STEPS,
-    -- A Shelly stops a running fade when a call leaves its value out, so the Shelly driver names that value in each
-    -- call, and the fade then runs on over that call's time: a command for one aspect re-times the other.
-    fade = {
-      kind = "device",
-      curve = "linear",
-      retimes = true,
-      maxMs = tointeger(info.maxFadeMs),
-      minMs = tointeger(info.minFadeMs),
-    },
+    fade = fade,
   }
 end
 

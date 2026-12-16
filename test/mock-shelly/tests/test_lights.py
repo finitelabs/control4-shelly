@@ -41,3 +41,21 @@ async def test_rgbcct_lights_one_part_at_a_time(mock, rpc):
     first, second = await r.note(), await r.note()
     assert first["params"]["rgb:0"] == {"output": True, "rgb": [0, 255, 0], "source": "WS_in"}
     assert second["params"]["cct:0"] == {"output": False}
+
+
+async def test_one_component_shows_a_color_or_a_white(mock, rpc):
+    inst, client = await mock("rgbcct-bulb-gen3")
+    r = await rpc(client)
+    await r.call("RGBCCT.Set", {"id": 0, "on": True, "rgb": [0, 0, 255]})
+    note = await r.note()
+    assert note["params"]["rgbcct:0"] == {
+        "output": True,
+        "rgb": [0, 0, 255],
+        "mode": "rgb",
+        "source": "WS_in",
+    }
+    await r.call("RGBCCT.Set", {"id": 0, "ct": 3000})
+    status = (await r.call("Shelly.GetStatus"))["result"]["rgbcct:0"]
+    assert (status["mode"], status["ct"], status["rgb"]) == ("cct", 3000, [0, 0, 255])
+    reply = await r.call("RGBCCT.Set", {"id": 0, "ct": 3000, "rgb": [0, 0, 255]})
+    assert reply["error"]["code"] == INVALID_ARGUMENT

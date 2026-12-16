@@ -6,6 +6,7 @@
   "mac": "02000000B001",
   "ip": "192.0.2.21",
   "mode": "relay",
+  "cover_travel_s": 9.5,
   "status": {
     "meters": [
       {

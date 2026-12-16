@@ -211,21 +211,23 @@ learns, and `No` until it is calibrated.
 The Control4 `LIGHT_V2` proxy connection, which Navigator, keypads and
 programming use. Control4 shows the controls the light has:
 
-| Light                                  | Controls in Control4                                    |
-| -------------------------------------- | ------------------------------------------------------- |
-| Dimmer                                 | On, off and dimming                                     |
-| Color                                  | On, off, dimming and the color wheel                    |
-| Color with white                       | On, off, dimming and the color wheel                    |
-| Tunable white                          | On, off, dimming and color temperature                  |
-| A device in `RGB + Tunable White` mode | On, off, dimming, the color wheel and color temperature |
+| Light                    | Controls in Control4                                    |
+| ------------------------ | ------------------------------------------------------- |
+| Dimmer                   | On, off and dimming                                     |
+| Color                    | On, off, dimming and the color wheel                    |
+| Color with white         | On, off, dimming and the color wheel                    |
+| Tunable white            | On, off, dimming and color temperature                  |
+| Color with tunable white | On, off, dimming, the color wheel and color temperature |
 
 On a color light with white, picking a color turns the white channel off, and a
-light lit by its white channel alone shows as white.
+light lit by its white channel alone shows as white. A Shelly in
+`RGB + Tunable White` mode shows as one light, color with tunable white.
 
 A Gen2 or later Shelly fades over at least half a second, so a shorter rate,
 such as the default Click Rate Up of 250 ms, takes half a second. A Gen1 light
 fades for at most 5 seconds, and some change at once with no fade; see
-[Compatibility](#compatibility).
+[Compatibility](#compatibility). A light that changes at once shows no ramp, and
+can't be dimmed by holding a button: a hold takes it straight to full or off.
 
 ### Shelly (consumer)
 
@@ -253,6 +255,9 @@ with the variables and command below as well.
 | `Energy`    | NUMBER | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
 </div>
+
+Binding a light that isn't metered in place of one that is sets `Power` and
+`Energy` to 0.
 
 ## Commands
 

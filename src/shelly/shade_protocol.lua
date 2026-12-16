@@ -28,6 +28,8 @@
 --- @field target number|nil Where it is heading, while it travels to a level.
 --- @field moving "opening"|"closing"|"stopped"|nil
 --- @field partWay boolean|nil A cover with no level says it stopped at neither end.
+--- @field power number|nil The motor's power in watts, on a lift whose device meters it.
+--- @field energy number|nil kWh used since the device counted from, on a lift whose device meters it.
 
 --- @alias ShellyShadeChange
 --- | "snapshot" # Told at a sync.

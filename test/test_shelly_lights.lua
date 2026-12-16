@@ -86,6 +86,10 @@ local joined = Lights.found({ ["rgb:0"] = { id = 0 }, ["cct:0"] = { id = 0, name
 T.eq("color and white on one strip are one light", #joined, 1)
 T.eq("keyed as the joined light", joined[1].key, "rgbcct:0")
 T.eq("named from either part", joined[1].name, "Strip")
+local bulb = Lights.found({ ["rgbcct:0"] = { id = 0, name = "Bulb" }, ["light:0"] = { id = 0 }, sys = {} })
+T.eq("a component with color and whites is one light", #bulb, 2)
+local last = bulb[#bulb]
+T.eq("numbered after the dimmers", { last.key, last.kind, last.name }, { "native:0", "rgbcct", "Bulb" })
 local mixed = Lights.found({ ["rgb:0"] = { id = 0 }, ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } })
 T.eq("a color light beside dimmers is its own", #mixed, 3)
 T.eq("numbered after them", mixed[3].key .. " " .. mixed[3].name, "rgb:0 Light 3")
@@ -132,6 +136,11 @@ lights:tell(lights.items["light:0"])
 local limited = stateTo(dimmer.bindingId)
 T.eq("a Gen1 device's limit goes with it", limited and limited.maxFadeMs, 5000)
 lights.maxFadeMs = nil
+T.eq("a light fades", info.fades, true)
+lights.fades = false
+lights:tell(lights.items["light:0"])
+T.eq("unless its device takes no fade time", (stateTo(dimmer.bindingId) or {}).fades, false)
+lights.fades = true
 info, state = stateTo(strip.bindingId)
 T.eq("the strip shows color and whites", { info.color, info.minK, info.maxK }, { true, 3000, 6000 })
 T.eq("lit in color, from its color part", { state.on, state.brightness, state.rgb and state.rgb[1] }, { true, 80, 255 })
@@ -492,7 +501,7 @@ do
   )
   synced({ ["light:0"] = "detached" })
   persist:set("ShellyLightInputModes", { ["light:0"] = "dim" })
-  Lights.forgetInputModes()
+  dimmer:forget()
   T.eq("forgetting the modes leaves nothing to reattach", dimmer:detachedByDriver(), {})
 
   dimmer:sync(
@@ -537,13 +546,17 @@ local function lampLevel(lamp)
   if clock >= lamp.ends then
     return lamp.to
   end
-  return math.floor(lamp.from + (lamp.to - lamp.from) * (clock - lamp.starts) / (lamp.ends - lamp.starts) + 0.5)
+  local to = lamp.on and lamp.to or 0
+  return math.floor(lamp.from + (to - lamp.from) * (clock - lamp.starts) / (lamp.ends - lamp.starts) + 0.5)
 end
--- A lamp's status now, as a Shelly gives it: part way through a fade it shows where it is and names its end.
+-- A lamp's status now, as a Shelly gives it: part way through a fade it shows where it is and names its end, so one
+-- fading to off is still on until it gets there.
 local function lampStatus(lamp)
-  local status = lightStatus(lamp.id, { output = lamp.on, brightness = lampLevel(lamp), ct = lamp.ct, rgb = lamp.rgb })
-  if clock < lamp.ends then
-    status.transition = { target = { output = lamp.on, brightness = lamp.to } }
+  local running = clock < lamp.ends
+  local status =
+    lightStatus(lamp.id, { output = lamp.on or running, brightness = lampLevel(lamp), ct = lamp.ct, rgb = lamp.rgb })
+  if running then
+    status.transition = { target = { output = lamp.on, brightness = lamp.on and lamp.to or 0 } }
   end
   return status
 end
@@ -560,13 +573,13 @@ fades = Lights:new(function(method, params)
   local key = KINDS[method] .. ":" .. params.id
   local lamp = lamps[key]
   local level = lampLevel(lamp)
+  local lit = lamp.on or clock < lamp.ends
   lamp.on = params.on
+  lamp.from, lamp.starts = level, clock
+  lamp.ends = (lit or params.on) and clock + (params.transition_duration or 0) * 1000 or clock
   if params.on then
-    lamp.from, lamp.to = level, params.brightness or level
-    lamp.starts, lamp.ends = clock, clock + (params.transition_duration or 0) * 1000
-  else
     -- An off keeps the level the light was set to, for its next on.
-    lamp.from, lamp.starts, lamp.ends = lamp.to, clock, clock
+    lamp.to = params.brightness or level
   end
   lamp.ct, lamp.rgb = params.ct or lamp.ct, params.rgb or lamp.rgb
   -- Its answer, then its status with the change, as a Shelly sends them. The status is a moment behind the answer:
@@ -761,6 +774,37 @@ clock = clock + 100
 asked = fadeSet("rgbcct:8", { on = true })
 T.check("an off ends the lit part's fade too", asked[1].params.brightness ~= 65, asked[1].params.brightness)
 
+T.section("a white picked while the white part still fades out")
+local function bothReport()
+  fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
+  fades:changed("cct:8", lampStatus(lamps["cct:8"]))
+end
+fadeSet("rgbcct:8", { on = true, ct = 4000, brightness = 80 })
+clock = clock + 10000
+bothReport()
+fadeSet("rgbcct:8", { on = true, rgb = { 0, 0, 255 }, brightness = 80, seconds = 5 })
+clock = clock + 1000
+bothReport()
+fadeSet("rgbcct:8", { on = true, brightness = 20 })
+clock = clock + 2500
+bothReport()
+T.eq("the white part is still on, on its way to off", fades.items["rgbcct:8"].status["cct:8"].output, true)
+asked = fadeSet("rgbcct:8", { on = true, ct = 3000 })
+T.eq("takes the level the light shows, not the white part's old one", {
+  asked[1].method,
+  asked[1].params.brightness,
+}, { "CCT.Set", 20 })
+clock = clock + 10000
+bothReport()
+-- Off over a while, and a color on the way there.
+fadeSet("rgbcct:8", { on = false, seconds = 5 })
+clock = clock + 2500
+bothReport()
+asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 255, 0 } })
+T.eq("while a light on its way to off has no level to take", asked[1].params.brightness, nil)
+clock = clock + 10000
+bothReport()
+
 T.section("an on and a color sent before the Shelly's status is back")
 -- Each status the Shelly sent while held, in the order it sent them.
 local function statusesArrive()
@@ -829,6 +873,33 @@ fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
 fades:changed("cct:8", lampStatus(lamps["cct:8"]))
 asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 255, 0 } })
 T.eq("a part another hand lit since is turned off too", { #asked, asked[2] and asked[2].method }, { 2, "CCT.Set" })
+-- Lit in color; a status from before a white was picked arrives after it, as a power report does.
+clock = clock + 10000
+bothReport()
+fadeSet("rgbcct:8", { on = true, rgb = { 0, 0, 255 }, brightness = 80 })
+clock = clock + 10000
+bothReport()
+local earlier = lampStatus(lamps["rgb:8"])
+statusHeld = {}
+fadeSet("rgbcct:8", { on = true, ct = 3000 })
+fades:changed("rgb:8", earlier)
+local _, shown = stateTo(bindings:getDynamicBinding("light", "rgbcct:8").bindingId)
+T.eq("is told as the Shelly gave it", { shown.ct, shown.rgb }, { nil, { 0, 0, 255 } })
+asked = fadeSet("rgbcct:8", { on = true, brightness = 30 })
+T.eq("but a level right after the white still goes to the white part", {
+  #asked,
+  asked[1].method,
+  asked[1].params.on,
+  asked[1].params.brightness,
+}, { 1, "CCT.Set", true, 30 })
+statusesArrive()
+T.eq("which is the only one lit", partsLit(), { false, true })
+-- Another hand lights the color part, which the next level follows.
+clock = clock + 100
+lamps["rgb:8"].on, lamps["cct:8"].on = true, false
+bothReport()
+asked = fadeSet("rgbcct:8", { on = true, brightness = 40 })
+T.eq("a part another hand lit is the one a level then goes to", { #asked, asked[1].method }, { 1, "RGB.Set" })
 -- A status that never comes back: once it has had its time, the last status is what counts.
 clock = clock + 10000
 fades:changed("rgb:8", lampStatus(lamps["rgb:8"]))
@@ -842,6 +913,231 @@ statusHeld = nil
 clock = clock + 10000
 asked = fadeSet("rgbcct:8", { on = true, ct = 3000 })
 T.eq("an on whose status never came stops counting after its time", #asked, 1)
+
+T.section("a command that changes nothing, which the Shelly reports nothing for")
+-- Another hand, as the Shelly app, turns a part on or off.
+local function otherHand(key, on)
+  lamps[key].on = on
+  fades:changed(key, lampStatus(lamps[key]))
+end
+local answered = fades.call
+fades.call = function(method, params)
+  asked[#asked + 1] = { method = method, params = params }
+  return deferred.new():resolve(nil)
+end
+-- Finds the light lit in white, or dark after it, as when the Shelly connects, then sends it what it already has.
+local function sendAgain(body)
+  clock = clock + 20000
+  lamps["rgb:8"].on, lamps["cct:8"].on = false, true
+  fades:lost()
+  fades:sync(fadeConfig, { ["rgb:8"] = lampStatus(lamps["rgb:8"]), ["cct:8"] = lampStatus(lamps["cct:8"]) })
+  otherHand("cct:8", body.on)
+  fadeSet("rgbcct:8", body)
+  clock = clock + 900
+end
+for _, case in ipairs({
+  { name = "an off", body = { on = false, seconds = 10 } },
+  { name = "the white it shows", body = { on = true, ct = 3000, brightness = 50, seconds = 10 } },
+}) do
+  local function colorLit()
+    sendAgain(case.body)
+    if case.body.on then
+      otherHand("cct:8", false)
+    end
+    otherHand("rgb:8", true)
+  end
+  colorLit()
+  asked = fadeSet("rgbcct:8", { on = true, brightness = 30 })
+  T.eq("after " .. case.name .. ", a level goes to the color another hand lit", { #asked, asked[1].method }, {
+    1,
+    "RGB.Set",
+  })
+  colorLit()
+  clock = clock + 20000
+  asked = fadeSet("rgbcct:8", { on = true, brightness = 30 })
+  T.eq("also much later", { #asked, asked[1].method }, { 1, "RGB.Set" })
+  colorLit()
+  clock = clock + 20000
+  otherHand("rgb:8", false)
+  asked = fadeSet("rgbcct:8", { on = true })
+  T.eq("and once that hand turned it off, an on lights the color", { #asked, asked[1].method }, { 1, "RGB.Set" })
+end
+sendAgain({ on = false, seconds = 10 })
+otherHand("cct:8", true)
+asked = fadeSet("rgbcct:8", { on = true, rgb = { 0, 255, 0 } })
+T.eq(
+  "a color turns off the white another hand lit after an off",
+  { #asked, asked[2] and asked[2].method, asked[2] and asked[2].params.on },
+  { 2, "CCT.Set", false }
+)
+fades.call = answered
 ShimSetClock(nil)
+
+T.section("which part of a joined light was last lit, over a restart")
+do
+  local persist = require("lib.persist")
+  local sentTo = {}
+  local function build()
+    return Lights:new(function(method, params)
+      sentTo[#sentTo + 1] = { method = method, params = params }
+      return deferred.new():resolve(nil)
+    end)
+  end
+  local stripConfig = { ["rgb:3"] = { id = 3 }, ["cct:3"] = { id = 3, ct_range = { 2700, 6500 } } }
+  local function stripStatus(colorOn, whiteOn)
+    return {
+      ["rgb:3"] = lightStatus(3, { output = colorOn, rgb = { 0, 0, 255 }, brightness = 60 }),
+      ["cct:3"] = lightStatus(3, { output = whiteOn, ct = 4000, brightness = 60 }),
+    }
+  end
+  local binding
+  local function told()
+    local _, at = stateTo(binding.bindingId)
+    return at
+  end
+  local function on()
+    sentTo = {}
+    RFP[binding.bindingId](binding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ on = true }) })
+    return sentTo[1].method
+  end
+
+  local strips = build()
+  strips:sync(stripConfig, stripStatus(true, false))
+  binding = bindings:getDynamicBinding("light", "rgbcct:3")
+  strips:changed("rgb:3", stripStatus(false, false)["rgb:3"])
+  T.eq("off, it keeps the color it was lit in", { told().on, told().rgb, told().ct }, { false, { 0, 0, 255 }, nil })
+
+  --- The driver starts again and reads the light, dark or lit.
+  local function restart(status)
+    ShimPersistLand()
+    strips = build()
+    strips:restore()
+    strips:sync(stripConfig, status)
+  end
+  restart(stripStatus(false, false))
+  T.eq("and after a restart too", { told().on, told().rgb, told().ct }, { false, { 0, 0, 255 }, nil })
+  T.eq("so an on that names no color lights that part", on(), "RGB.Set")
+
+  local writes = 0
+  local set = persist.set
+  function persist:set(...)
+    writes = writes + 1
+    return set(self, ...)
+  end
+  for _ = 1, 3 do
+    strips:changed("rgb:3", stripStatus(true, false)["rgb:3"])
+  end
+  T.eq("a report that changes nothing of it saves nothing", writes, 0)
+  persist.set = set
+
+  restart(stripStatus(false, true))
+  strips:changed("cct:3", stripStatus(false, false)["cct:3"])
+  restart(stripStatus(false, false))
+  T.eq("its white is kept the same way", { told().ct, told().rgb }, { 4000, nil })
+
+  restart(stripStatus(true, false))
+  strips:forget()
+  strips:sync(stripConfig, stripStatus(false, false))
+  T.eq("another Shelly starts with neither", told().ct, 4000)
+  restart(stripStatus(false, false))
+  T.eq("also after a restart", told().ct, 4000)
+
+  restart(stripStatus(true, false))
+  strips:sync({}, {})
+  restart(stripStatus(false, false))
+  binding = bindings:getDynamicBinding("light", "rgbcct:3")
+  T.eq("and so does a light the Shelly no longer had", told().ct, 4000)
+end
+
+T.section("a light that is one component with color and whites")
+do
+  local sentTo = {}
+  local function build()
+    return Lights:new(function(method, params)
+      sentTo[#sentTo + 1] = { method = method, params = params }
+      return deferred.new():resolve(nil)
+    end)
+  end
+  local function bulbStatus(over)
+    local full = { output = true, brightness = 60, rgb = { 255, 0, 0 }, ct = 3000, mode = "rgb" }
+    for k, v in pairs(over or {}) do
+      full[k] = v
+    end
+    return lightStatus(5, full)
+  end
+  local bulbs = build()
+  bulbs:sync({ ["rgbcct:5"] = { id = 5, ct_range = { 2500, 6000 } } }, { ["rgbcct:5"] = bulbStatus() })
+  local binding = bindings:getDynamicBinding("light", "native:5")
+  T.truthy("has its light connection", binding)
+  T.eq("and needs a Shelly Light", #bulbs:needs("Bulb"), 1)
+  local told, at = stateTo(binding.bindingId)
+  T.eq("shows color and its own whites", { told.color, told.minK, told.maxK }, { true, 2500, 6000 })
+  T.eq("its color while it shows one, and no white", { at.rgb, at.ct }, { { 255, 0, 0 }, nil })
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "cct" }))
+  _, at = stateTo(binding.bindingId)
+  T.eq("its white while it shows that, and no color", { at.rgb, at.ct }, { nil, 3000 })
+
+  local function set(body)
+    sentTo = {}
+    RFP[binding.bindingId](binding.bindingId, "ENTITY_COMMAND", { body = SerializeSafe(body) })
+    return sentTo
+  end
+  local went = set({ on = true, rgb = { 0, 0, 255 }, brightness = 40, seconds = 4 })
+  T.eq("a color is one call", #went, 1)
+  T.eq("of the component's own", went[1], {
+    method = "RGBCCT.Set",
+    params = { id = 5, on = true, brightness = 40, rgb = { 0, 0, 255 }, transition_duration = 4 },
+  })
+  went = set({ on = true, ct = 9000, seconds = 4 })
+  T.eq("a white while the color still fades names no color", went[1].params.rgb, nil)
+  T.eq("and is kept to its range", went[1].params.ct, 6000)
+  went = set({ on = true, brightness = 80 })
+  T.eq(
+    "a level then names the white again, and not the color",
+    { went[1].params.ct, went[1].params.rgb },
+    { 6000, nil }
+  )
+  went = set({ on = true, rgb = { 0, 255, 0 }, seconds = 4 })
+  T.eq("a color names no white", { went[1].params.ct, went[1].params.rgb }, { nil, { 0, 255, 0 } })
+
+  -- Another hand, as the Shelly app, picks the other one while the one Control4 picked still fades.
+  ShimSetClock(function()
+    return clock
+  end)
+  clock = clock + 10000
+  set({ on = true, ct = 4000, brightness = 60, seconds = 5 })
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "cct", ct = 4000 }))
+  clock = clock + 1500
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "rgb", ct = 4000, rgb = { 0, 0, 255 } }))
+  clock = clock + 1500
+  went = set({ on = true, brightness = 30 })
+  T.eq("a level leaves a color another hand picked after a white", { went[1].params.ct, went[1].params.brightness }, {
+    nil,
+    30,
+  })
+  clock = clock + 10000
+  set({ on = true, rgb = { 255, 0, 0 }, seconds = 5 })
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "rgb", rgb = { 255, 0, 0 } }))
+  clock = clock + 1500
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "cct", ct = 4000, rgb = { 255, 0, 0 } }))
+  went = set({ on = true, brightness = 40 })
+  T.eq("and a white picked after a color", went[1].params.rgb, nil)
+  -- Reports on their way when a white is picked, from a light in color that keeps the same white from before.
+  clock = clock + 10000
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "rgb", ct = 4000 }))
+  set({ on = true, ct = 4000, seconds = 5 })
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "rgb", ct = 4000, apower = 4 }))
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "rgb", ct = 4000, apower = 5 }))
+  went = set({ on = true, brightness = 50 })
+  T.eq("while reports from before a white was picked don't drop it", went[1].params.ct, 4000)
+  ShimSetClock(nil)
+
+  -- As after a restart, before the device is reached.
+  bulbs = build()
+  bulbs:restore()
+  bulbs:changed("rgbcct:5", bulbStatus({ mode = "cct", ct = 4500 }))
+  _, at = stateTo(binding.bindingId)
+  T.eq("its kept connection still takes its status", at.ct, 4500)
+end
 
 T.finish()

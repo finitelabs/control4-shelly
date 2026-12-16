@@ -26,6 +26,16 @@
         "idx": 0
       },
       "status": {
+        "value": 21.0
+      }
+    },
+    "bthomesensor:201": {
+      "config": {
+        "addr": "28:68:47:f0:2a:b9",
+        "obj_id": 69,
+        "idx": 1
+      },
+      "status": {
         "value": 24.7
       }
     },
@@ -33,7 +43,7 @@
       "config": {
         "addr": "28:68:47:f0:2a:b9",
         "trv": "bthomedevice:200",
-        "temp_sensors": ["bthomesensor:200"]
+        "temp_sensors": ["bthomesensor:201"]
       },
       "status": {
         "target_C": 21.0,
