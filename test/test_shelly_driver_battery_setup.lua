@@ -241,6 +241,20 @@ for _, case in ipairs({
   T.eq("one that doesn't wake is still asked", asks(net), true)
   net.run(60)
   T.eq("until 10 minutes have passed", asks(net), false)
+  local sent = net.sent
+  net.run(3600)
+  T.eq("and then not once in an hour", net.sent - sent, 0)
+
+  for _, property in ipairs({ "Password", "Username" }) do
+    clear(a)
+    ExecuteCommand("Refresh_Device", {})
+    net.run(60)
+    net.pick(property, "new")
+    net.run(60)
+    net.wake(a, 3)
+    T.eq("a " .. property .. " given after it doesn't keep the next wake from setting it up", calls(a), case[3])
+    net.run(60)
+  end
   net.stop()
 end
 

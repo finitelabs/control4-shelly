@@ -272,6 +272,7 @@ function methods:_watch(conn, text)
   if text == STATUS.CONNECTED then
     self.failures = 0
     self.firstUntil = nil
+    self.gen = self.gen or (conn == self.gen1 and 1 or 2)
     self:_cancelProbe()
     if not self.reached then
       self.reached = true
@@ -313,13 +314,16 @@ end
 --- @param ask? boolean Whether to ask who answers too, as another device did last. One of another generation would only
 ---   fail the connection.
 function methods:configure(host, password, tlsPort, gen, username, ask)
+  -- A new password or username doesn't end what Refresh Device was run for.
+  local same = host == self._host
+  local refreshUntil, asking = same and self.refreshUntil or nil, same and self:_firstContact()
   self._host = host or ""
   self._password = password or ""
   self._tlsPort = tlsPort
   self._username = username or ""
   self.probeDelay = PROBE_FIRST_S
   self.failures = 0
-  self.firstUntil, self.refreshUntil = nil, nil
+  self.firstUntil, self.refreshUntil = nil, refreshUntil
   -- The generation is saved when the device first answers, which may be before the driver gets through to it.
   self.reached = not IsEmpty(self._host) and persist:get(REACHED_PERSIST_KEY) == self._host
   self.lastStatus = nil
@@ -333,6 +337,8 @@ function methods:configure(host, password, tlsPort, gen, username, ask)
   end
   if not self.reached then
     self:_firstContactNow()
+  elseif asking and refreshUntil then
+    self:_firstContactNow(refreshUntil)
   elseif self.gen == nil or (ask and gen ~= 1) then
     -- The Gen1 connection asks on its own, before anything else.
     self:_probe("unknown")

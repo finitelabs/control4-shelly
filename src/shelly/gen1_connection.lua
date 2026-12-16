@@ -4,9 +4,9 @@
 --
 -- A Gen1 device keeps no connection open. The driver hears of changes three
 -- ways, and reads /status again on each:
---   * CoIoT: the device sends a datagram to its peer on every change. The
---     driver sets itself as the peer when none is set; the device takes a new
---     peer when it next restarts.
+--   * CoIoT: the device sends a datagram to its peer on every change, or
+--     multicasts it when it has none. The driver sets itself as the peer only
+--     when asked to; the device takes a new peer when it next restarts.
 --   * Action URLs: when no CoIoT datagram arrives, the driver puts its own URL
 --     in each button and output action that has none. An action an installer
 --     set is left as it is.
