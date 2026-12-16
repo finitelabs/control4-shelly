@@ -125,10 +125,20 @@ end
 T.section("a list so long that the other driver's claim has ended when this one comes to the device")
 do
   local project = Project.new()
-  project:shelly(HALL, "Hall", hall(14))
-  project:shelly(GARAGE, "Garage", garage(14, 11))
-  project:run(200000)
-  T.eq("each device gets one Shelly BLU", blus(project), oneEach(14))
+  project:shelly(HALL, "Hall", hall(10))
+  project:run(1000)
+  -- It adds them in the order of their connections, 5 s apart.
+  local last, highest = nil, 0
+  local connections = project.drivers[HALL].G.require("lib.bindings"):getDynamicBindings("blu")
+  for i = 1, 10 do
+    local id = connections[addr(i)].bindingId
+    if id > highest then
+      last, highest = i, id
+    end
+  end
+  project:shelly(GARAGE, "Garage", garage(last, last))
+  project:run(90000)
+  T.eq("each device gets one Shelly BLU", blus(project), oneEach(10))
   project:stop()
 end
 
