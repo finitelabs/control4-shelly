@@ -50,6 +50,7 @@ local NULL = setmetatable({}, {
 --- @field nc integer The nonce count used with the current challenge.
 --- @field send fun(text: string) Sends one text frame to the device.
 --- @field password fun(): string Returns the device password, or "" for none.
+--- @field forgetful fun(): boolean|nil Whether the device may have refused the right password once.
 --- @field onNotify fun(method: string, params: table)|nil Receives the device's notifications.
 local RpcClient = {}
 RpcClient.__index = RpcClient
@@ -72,18 +73,16 @@ local function stripNulls(value)
 end
 RpcClient.stripNulls = stripNulls
 
---- How many challenges one call answers before its login counts as refused. A Shelly drops the nonces it gave about a
---- second after it wakes, without calling them stale, so the right password can be refused once.
-local ANSWERS = 2
-
---- Create a client.
---- @param opts table { src: string, send: fun(text: string), password: fun(): string, onNotify: fun(method: string, params: table) }
+--- Create a client. forgetful says whether the device may have refused the right password once, so a call answers a
+--- second challenge before its login counts as refused.
+--- @param opts table { src: string, send: fun(text: string), password: fun(): string, forgetful?: fun(): boolean, onNotify: fun(method: string, params: table) }
 --- @return RpcClient client A new client.
 function RpcClient:new(opts)
   local instance = setmetatable({}, self)
   instance.src = opts.src
   instance.send = opts.send
   instance.password = opts.password
+  instance.forgetful = opts.forgetful
   instance.onNotify = opts.onNotify
   instance.nextId = 1
   instance.pending = {}
@@ -143,7 +142,7 @@ function RpcClient:_answerChallenge(call, err)
       return false
     end
     call.staleRetried = true
-  elseif (call.answered or 0) >= ANSWERS then
+  elseif (call.answered or 0) >= (self.forgetful and self.forgetful() and 2 or 1) then
     return false
   else
     call.answered = (call.answered or 0) + 1
@@ -171,6 +170,11 @@ function RpcClient:handleMessage(text)
     if type(err) == "table" then
       if err.code == 401 and self:_answerChallenge(call, err) then
         return
+      end
+      if err.code == 429 and (call.answered or 0) > 1 then
+        -- This call's own refused login brought the lockout, so the password is wrong. Passed on as a lockout, it
+        -- would be sent again after each one.
+        err.code = 401
       end
       if err.code == 401 or err.code == 429 then
         -- Kept, it would make the next try send a refused login once more than it needs to, and the device counts each.

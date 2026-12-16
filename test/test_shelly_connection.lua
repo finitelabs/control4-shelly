@@ -448,12 +448,17 @@ do
   do
     local WRONG = "wrong password: "
     --- Refuse each login on the current socket, until the driver gives up.
-    --- @return integer logins How many it sent.
-    local function refuse(h)
+    --- @param room? integer How many the Shelly refuses before it takes no more for a while.
+    --- @return integer logins How many it refused.
+    local function refuse(h, room)
       local s, logins = h.socket(), 0
       while not s.deleted do
-        logins = logins + (s:last().auth and 1 or 0)
-        s:fail(401, challenge("Tk9OQ0Ut" .. logins))
+        if logins == room then
+          s:fail(429, "Too many failed attempts")
+        else
+          logins = logins + (s:last().auth and 1 or 0)
+          s:fail(401, challenge("Tk9OQ0Ut" .. logins))
+        end
       end
       return logins
     end
@@ -474,6 +479,11 @@ do
       T.eq(WRONG .. "as for Refresh Device " .. press, refuse(h), 2)
       T.eq(WRONG .. "which shows it again", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     end
+    h.conn:refresh()
+    greet(h)
+    T.eq(WRONG .. "its first refusal can bring the lockout", refuse(h, 1), 1)
+    T.eq(WRONG .. "which is shown as the password's", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+    T.falsy(WRONG .. "so it isn't sent after each lockout", timerPending("Reconnect"))
 
     -- Changed on the Shelly, where other clients' failed logins have nearly brought the lockout.
     h = newHarness()
@@ -490,7 +500,7 @@ do
     T.eq(WRONG .. "that brings the lockout waits", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
     ShimFireTimers()
     greet(h)
-    T.eq(WRONG .. "and is sent twice after it", refuse(h), 2)
+    T.eq(WRONG .. "and is sent once after it, as the Shelly took the password before", refuse(h), 1)
     T.eq(WRONG .. "then shown", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     T.falsy(WRONG .. "with no further try", timerPending("Reconnect"))
 
@@ -506,7 +516,7 @@ do
     T.eq(WRONG .. "that brings the lockout while connected stays so", h.status(), Connection.STATUS.CONNECTED)
     ShimFireTimers()
     T.eq(WRONG .. "the settings are asked for again", s:last().method, "Shelly.GetConfig")
-    T.eq(WRONG .. "which sends it twice", refuse(h), 2)
+    T.eq(WRONG .. "which sends it once", refuse(h), 1)
     T.eq(WRONG .. "and then shows it", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
   end
 
@@ -561,7 +571,6 @@ do
       s:fail(401, challenge())
       if case.password ~= "" then
         s:fail(401, challenge("Tk9OQ0UtMg=="))
-        s:fail(401, challenge("Tk9OQ0UtMw=="))
       end
       local name = string.format("%s refused while connected, with the password '%s'", what, case.password)
       T.eq(name, h.status(), case.status)
@@ -630,20 +639,25 @@ do
     T.eq("and a wake connects again after it", #h.sockets, 4)
   end
 
-  -- About a second after it wakes, a Shelly drops the nonces it gave, whatever was answered with them.
-  do
+  -- About a second after it wakes, a Shelly drops the nonces it gave, whatever was answered with them. At the first
+  -- contact nothing tells yet that it sleeps.
+  for _, case in ipairs({ { "a sleeping Shelly", true }, { "a Shelly reached for the first time", false } }) do
     local h = newHarness()
-    h.conn:setSleepy(true)
+    h.conn:setSleepy(case[2])
     h.conn:configure("192.0.2.10", "right")
     local s = h.socket()
     s.established(s)
     s:reply(INFO)
     s:fail(401, challenge())
     s:fail(401, challenge("Tk9OQ0UtMg=="))
-    T.eq("a nonce dropped while it was answered is answered anew", s:last().auth.nonce, "Tk9OQ0UtMg==")
+    T.eq(case[1] .. ": a nonce dropped while it was answered is answered anew", s:last().auth.nonce, "Tk9OQ0UtMg==")
     s:reply({ sys = {} })
     s:reply({})
-    T.eq("so the right password connects", h.status(), Connection.STATUS.CONNECTED)
+    T.eq(case[1] .. ": so the right password connects", h.status(), Connection.STATUS.CONNECTED)
+    h.conn:reloadConfig()
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
+    s:fail(401, challenge("Tk9OQ0UtNA=="))
+    T.eq(case[1] .. ": and later only one that sleeps is answered again", s.deleted ~= true, case[2])
   end
 
   do

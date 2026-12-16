@@ -95,6 +95,7 @@ local STATUS = {
 --- @field reloadDue boolean Whether the settings changed while the device was being read, so are read once more.
 --- @field sleepy boolean Whether the device sleeps between reports, so a lost connection means asleep.
 --- @field held boolean Whether a refused login holds it until a new password, a refresh or the lockout's end.
+--- @field accepted boolean Whether the device took the password since it was given.
 local Connection = {}
 Connection.__index = Connection
 
@@ -176,6 +177,7 @@ function Connection:new(opts)
   instance.reloadDue = false
   instance.sleepy = false
   instance.held = false
+  instance.accepted = false
   instance.rpc = RpcClient:new({
     src = opts.src,
     send = function(text)
@@ -185,6 +187,11 @@ function Connection:new(opts)
     end,
     password = function()
       return instance.passwordText
+    end,
+    -- A Shelly that sleeps drops the challenges it gave about a second after it wakes, without calling them stale.
+    -- Whether it sleeps isn't known until it takes the password.
+    forgetful = function()
+      return instance.sleepy or not instance.accepted
     end,
     onNotify = function(method, params)
       -- A change told before the sync's full status would pass for a component's whole status, and that one has it
@@ -244,6 +251,7 @@ function Connection:configure(host, password, tlsPort)
   self.host = host or ""
   self.passwordText = password or ""
   self.held = false
+  self.accepted = false
   self.rpc:resetAuth()
   self.tlsPort = tonumber(tlsPort)
   self.knownTlsPort = self.tlsPort
@@ -556,6 +564,7 @@ function Connection:_sync()
     self:_read(function()
       self.connected = true
       self.synced = true
+      self.accepted = true
       self.wssFailures = 0
       if not self.secure then
         -- A plain answer means the unit takes plain connections now.
