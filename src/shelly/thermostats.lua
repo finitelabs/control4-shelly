@@ -23,8 +23,8 @@ require("lib.utils")
 --- @field name string Its name: the device's, or Thermostat N.
 --- @field bindingId integer|nil Its SHELLY_THERMOSTAT connection.
 --- @field status table|nil Its last status.
---- @field room { value: number|nil, ts: number|nil }|nil What a BLU TRV's own sensor last told: the room temperature in
----   Celsius, and when the gateway heard it.
+--- @field room { read: boolean, value: number|nil, ts: number|nil }|nil A BLU TRV's own sensor: whether it was read yet,
+---   the room temperature in Celsius, and when the gateway heard it. Nil on a valve with no such sensor.
 --- @field wanted { target: number, id: integer|nil }|nil A Gen1 TRV's newest target, in Celsius, that it hasn't taken
 ---   yet, and the id of the command that asked for it.
 --- @field sending number|nil The target on its way to a Gen1 TRV.
@@ -128,7 +128,8 @@ local function unheardFor(item)
 end
 
 --- A valve's readings now, or nil before it has reported. A BLU TRV's room temperature is its sensor's: the gateway's
---- status of the valve keeps the one from the valve's last change of state, which can be hours old.
+--- status of the valve keeps the one from the valve's last change of state, which can be hours old. So until the sensor
+--- is read there is none, and the thermostat keeps what it shows.
 --- @param item ShellyThermostatItem
 --- @return ShellyThermostatState|nil state
 function Thermostats.state(item)
@@ -142,6 +143,11 @@ function Thermostats.state(item)
       errors[#errors + 1] = err
       calibrated = calibrated and err ~= "not_calibrated"
     end
+  end
+  local room = item.room
+  local currentC = room and room.value or nil
+  if not room or (room.read and not currentC) then
+    currentC = finite(status.current_C)
   end
   local unheard = unheardFor(item)
   if unheard and unheard > Thermostats.STALE_S then
@@ -162,7 +168,7 @@ function Thermostats.state(item)
     boosting = boost > 0
   end
   return {
-    currentC = finite(Select(item.room, "value")) or finite(status.current_C),
+    currentC = currentC,
     targetC = finite(status.target_C),
     valve = valve and valve >= 0 and math.min(100, valve) or nil,
     battery = InRange(battery, 0, 100),
@@ -398,10 +404,8 @@ function Thermostats:refresh(item, change)
     if self.items[item.key] ~= item then
       return
     end
-    if taken ~= self.taken[item.key] then
-      -- A report came first, and is newer. A BLU TRV's leaves the room temperature out.
-      again = again or (item.kind == "blutrv" and change or nil)
-    elseif type(status) == "table" then
+    -- A report that came first is newer.
+    if taken == self.taken[item.key] and type(status) == "table" then
       item.status = status
       self.put(item.key, status)
     end
@@ -529,10 +533,14 @@ local function trvSensors(config)
   return out
 end
 
---- @param status table|nil A room temperature sensor's status.
---- @return { value: number|nil, ts: number|nil }
+--- @param status table|nil A room temperature sensor's status, when it was read.
+--- @return { read: boolean, value: number|nil, ts: number|nil }
 local function roomOf(status)
-  return { value = finite(Select(status, "value")), ts = finite(Select(status, "last_updated_ts")) }
+  return {
+    read = type(status) == "table",
+    value = finite(Select(status, "value")),
+    ts = finite(Select(status, "last_updated_ts")),
+  }
 end
 
 --- Match the thermostats to the device's valves, then tell each Shelly Thermostat its valve's readings.

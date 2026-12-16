@@ -47,6 +47,11 @@ async def test_a_new_room_temperature_comes_on_the_trvs_sensor_alone(mock, rpc):
     assert await r.nothing()
     status = (await r.call("BluTrv.GetStatus", {"id": 200}))["result"]
     assert status["current_C"] == 24.7
+    change = {"key": "blutrv:200", "status": {"rsv": 52}}
+    assert (await client.post("/_mock/status", json=change)).status == 200
+    await r.note()
+    status = (await r.call("BluTrv.GetStatus", {"id": 200}))["result"]
+    assert status["current_C"] == 24.2
     change = {"key": "blutrv:200", "status": {"current_C": 24.0, "rsv": 53}}
     assert (await client.post("/_mock/status", json=change)).status == 200
     note = await r.note()

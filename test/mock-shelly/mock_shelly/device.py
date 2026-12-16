@@ -225,11 +225,7 @@ class Device:
         new = merge_status(old, patch)
         comp["status"] = new
         d = delta(old, new)
-        told = d
-        if key.startswith("blutrv:"):
-            told = self._trv_told(key, d)
-            if "current_C" in d and "rsv" not in d:
-                comp["status"] = {**new, "current_C": old.get("current_C")}
+        told = self._trv_told(key, old, d) if key.startswith("blutrv:") else d
         if told:
             self.notify("NotifyStatus", {key: told})
         return d
@@ -984,7 +980,10 @@ class Device:
     # The idx of the TRV's own BTHome temperature sensors, by the reading each has.
     TRV_SENSORS = {"target_C": 0, "current_C": 1}
 
-    def _trv_told(self, key, d):
+    # A TRV's readings that come with a change of its state, which the gateway reads it for.
+    TRV_STATE = {"target_C", "pos", "errors", "rsv"}
+
+    def _trv_told(self, key, old, d):
         """Tell a TRV's changed temperatures on its own BTHome sensors, and return what its NotifyStatus carries.
         Seen on a BLU Gateway Gen3 (2.0.3) with a TRV on 1.5.2: a new target comes on its sensor and then in the
         TRV's status; a new room temperature comes on its sensor alone. BluTrv.GetStatus keeps the one from the TRV's
@@ -1001,6 +1000,12 @@ class Device:
             if sensor and reading in d:
                 heard = self._bthome_heard_now(sensor)
                 self.set_status(sensor, {"value": d[reading], "last_updated_ts": heard})
+        room = sensors.get((addr, self.TRV_SENSORS["current_C"]))
+        if room:
+            # The sensor holds the live one; the status takes it with the next change of state.
+            live = self.components[room]["status"].get("value")
+            changed = self.TRV_STATE & d.keys()
+            self.components[key]["status"]["current_C"] = live if changed else old.get("current_C")
         return {k: v for k, v in d.items() if k != "current_C"}
 
     def blutrv_call(self, params, source):

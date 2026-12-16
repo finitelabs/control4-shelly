@@ -287,6 +287,10 @@ local heardAt = os.time() - 20
 -- The gateway's status of the valve still has the room temperature from hours ago.
 local old = bluStatus({ current_C = 22.5 })
 proxied = {}
+sensed:sync(sensedConfig, { ["blutrv:200"] = old })
+info, state = toldTo(den.bindingId)
+T.eq("before the sensor is read, no temperature is told rather than the gateway's old one", state.currentC, nil)
+T.eq("and the rest is", state.targetC, 21)
 sensed:sync(sensedConfig, {
   ["blutrv:200"] = old,
   ["bthomesensor:202"] = { id = 202, value = 22.9, last_updated_ts = heardAt },
