@@ -659,11 +659,12 @@ function Gen1Connection:_showCalibrating(key)
 end
 
 --- @private
---- Read /status. An answer without one fails, as a page does from a device that isn't a Shelly and has its address now.
+--- Read /status. An answer without one fails, as from a device that isn't a Shelly and has its address now: a page, or
+--- JSON without the MAC that the last reading had.
 --- @return Deferred
 function Gen1Connection:_readStatus()
   return self:_get("/status"):next(function(raw)
-    if next(raw) == nil then
+    if next(raw) == nil or macKey(raw.mac) == "" and macKey(Select(self.raw, "mac")) ~= "" then
       return deferred.new():reject({ code = 0, message = "no status in its answer" })
     end
     return raw

@@ -84,17 +84,22 @@ do
   net.stop()
 end
 
---- A web server that answers any path with a page.
+--- A web server that answers any path the same.
+--- @param body? table The JSON it answers with; a page when not given.
 --- @return FakeShelly
-local function webServer(ip)
-  return S.gen1({ ip = ip, awake = true, shelly = {}, settings = { coiot = {} }, status = {} })
+local function webServer(ip, body)
+  return S.gen1({ ip = ip, awake = true, shelly = body or {}, settings = { coiot = {} }, status = body or {} })
 end
 
-for _, how in ipairs({ "", "restart" }) do
-  T.section(
-    "the Shelly moved, and a web server took its address" .. (how ~= "" and ", before a Director restart" or "")
-  )
-  local a, other = S.shelly1(IP, MAC), webServer(IP)
+for _, case in ipairs({
+  { "a web server" },
+  { "a web server", "restart" },
+  { "a web server that answers with JSON", nil, { error = "not found" } },
+  { "a web server that answers with JSON", "restart", { error = "not found" } },
+}) do
+  local what, how, body = case[1], case[2], case[3]
+  T.section("the Shelly moved, and " .. what .. " took its address" .. (how and ", before a Director restart" or ""))
+  local a, other = S.shelly1(IP, MAC), webServer(IP, body)
   local net = S.start({ a }, { ip = IP })
   net.run(5)
   local function move()
@@ -102,7 +107,7 @@ for _, how in ipairs({ "", "restart" }) do
     a.status.wifi_sta.ip = a.ip
     net.devices[2], net.found = other, { S.found(a) }
   end
-  if how ~= "" then
+  if how then
     net.restart(how, move)
   else
     move()
