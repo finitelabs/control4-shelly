@@ -421,8 +421,19 @@ do
   T.eq("then a minute's wait", searches, before + 1)
   clock.run(1)
   T.eq("searched again", searches, before + 2)
-  clock.run(120000)
+  local log, plain = require("lib.logging"), Discovery.search
+  Discovery.search = function()
+    searches = searches + 1
+    return deferred.new():reject("Network is unreachable")
+  end
+  log:setLogMode("Off")
+  local _, _, out = T.capture(function()
+    clock.run(120000)
+  end)
+  log:setLogMode("Print")
+  Discovery.search = plain
   T.eq("then two minutes", searches, before + 3)
+  T.excludes("and one that fails prints nothing with Log Mode off", out, "Could not look for Shellys")
 end
 
 T.section("a search for a Gen1 Shelly while another driver's has the mDNS port doesn't count")
@@ -869,6 +880,41 @@ local _, _, none = T.capture(function()
 end)
 T.contains("says so", none, "already has a driver")
 T.eq("adds nothing", ShimPendingAdds(), 0)
+
+T.section("a search that finds none, or fails")
+do
+  local log = require("lib.logging")
+  local plain = Discovery.search
+  --- What Find and Add prints with Log Mode off.
+  local function said()
+    log:setLogMode("Off")
+    local _, _, out = T.capture(function()
+      ExecuteCommand("Find_and_Add_Shellys", {})
+    end)
+    log:setLogMode("Print")
+    return out
+  end
+  network = {}
+  local out = said()
+  T.contains("says it found none", out, "Found no Shellys: check that they are on the controller's local network")
+  T.excludes("and not that they have a driver", out, "already has a driver")
+  Discovery.search = function()
+    return deferred.new():reject("Network is unreachable")
+  end
+  out = said()
+  T.contains("one that fails says why", out, "Could not look for Shellys: Network is unreachable")
+  T.excludes("and not that it found any number", out, "Found")
+  log:setLogMode("Off")
+  _, _, out = T.capture(function()
+    Properties["Device"] = " --  Refresh List"
+    OnPropertyChanged("Device")
+  end)
+  log:setLogMode("Print")
+  T.contains("as does Refresh List", out, "Could not look for Shellys: Network is unreachable")
+  T.excludes("with no number either", out, "Found")
+  T.eq("which leaves the idle list", items(), { "(Select)", " --  Refresh List" })
+  Discovery.search = plain
+end
 
 T.section("a Gen1 Shelly with a short id isn't added twice")
 do
