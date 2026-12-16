@@ -31,8 +31,8 @@ valve, and a driver for each Shelly BLU Bluetooth device added to it.
   triple and long press events for Control4 programming
 - Power and energy metering, three-phase meters included, with In Use and Idle
   events for each output
-- Temperature, humidity, flood, door and window, motion, presence, smoke and gas
-  sensors as connections, variables and events
+- Flood, door and window, motion, presence, smoke and gas sensors as connections,
+  variables and events, and temperature and humidity as connections and variables
 - Shelly BLU buttons and sensors heard through every Shelly in range that can
   host them, with one driver per device however many hear it
 - Find and Add Shellys, firmware updates from Composer, and automatic driver
@@ -48,7 +48,7 @@ and BLU devices.
 
 - Relays, inputs and buttons as Control4 connections, with events and variables
 - Power, energy and three-phase metering
-- Sensor readings, and battery Shellys that report each time they wake
+- Sensor readings, and battery Shellys that sleep between reports
 - The device's virtual components as variables Control4 programming can set
 - Firmware checks and updates, device modes and restarts from Composer, with
   update and restart commands for Control4 programming
@@ -57,7 +57,8 @@ and BLU devices.
 
 A Control4 light for one dimmer, color or tunable white channel of a Shelly.
 
-- On, off and level, with ramps the light runs itself
+- On, off and level, with ramps the light runs itself. The Gen1 RGBW, Bulb and
+  first Vintage change at once
 - Full color and tunable white on a light that has them
 - Keypad button links with LEDs that follow the light
 - Power and energy variables on a Shelly that meters its lights
@@ -103,7 +104,8 @@ One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
 - Control4 OS 3.3+
 - Shelly devices on the controller's local network, each with a fixed IP address
   from a DHCP reservation
-- For Shelly BLU devices, a Shelly that can host them
+- For Shelly BLU devices, a Gen2 Pro, Gen3 or Gen4 Shelly with Zigbee off to host
+  them. A Gen2 Plus Shelly and the original BLU Gateway can't
 
 ## Compatibility
 
