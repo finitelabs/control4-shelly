@@ -435,13 +435,15 @@ function Gen1Connection:_wakeKnown()
       self:connect()
       return
     end
-    local running = Gen1.version(Select(raw, "update", "old_version"))
-    if running and running ~= Gen1.version(shelly.fw) then
-      -- Its firmware was updated since /shelly was read.
-      self:connect()
-      return
+    local fw = Select(raw, "update", "old_version")
+    local running = Gen1.version(fw)
+    local updated = running ~= nil and running ~= Gen1.version(shelly.fw)
+    self:_connected(updated and TableMerge(shelly, { fw = fw }) or shelly, settings, raw)
+    if updated then
+      -- Its firmware was updated since /shelly and /settings were read. What it just told is shown before they are read
+      -- again, as it may soon sleep.
+      self:reloadAll()
     end
-    self:_connected(shelly, settings, raw)
   end, function(err)
     if generation ~= self.generation then
       return

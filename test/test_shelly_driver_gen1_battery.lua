@@ -710,10 +710,43 @@ do
   T.excludes("a wake before it is updated reads only its status", wake(), "/shelly")
   a.shelly.fw = NEW
   a.status.update = { status = "idle", has_update = false, new_version = NEW, old_version = NEW }
-  wake()
+  local asked = wake()
   T.eq("its next wake shows the new one", Properties["Firmware"], "1.14.0")
+  T.contains("and reads the rest too", asked, "/shelly /settings")
   T.eq("with no update left", Properties["Firmware Update"], "Up to date")
   T.excludes("and the one after reads only its status again", wake(), "/shelly")
+
+  a.shelly.fw = OLD
+  a.status.update = { status = "idle", has_update = false, new_version = OLD, old_version = OLD }
+  a.status.bat.value, a.sleepsAt = 12, "^/shelly$"
+  wake()
+  net.run(60)
+  T.eq("a wake that ends before the rest is read keeps what it told", Variables["Battery"], "12")
+  T.eq("with the version", Properties["Firmware"], "1.10.4")
+  net.stop()
+end
+
+T.section("firmware too old for action URLs, updated")
+do
+  local a = S.gen1Flood("192.0.2.41", "02000000B011")
+  local NEW = a.shelly.fw
+  local OLD = "20200320-123338/v1.7.0-g8e2a9d2"
+  a.shelly.fw = OLD
+  a.status.update = { status = "pending", has_update = true, new_version = NEW, old_version = OLD }
+  a.settings.coiot.peer = "192.0.2.1:45345"
+  local net = S.start({ a }, { ip = a.ip })
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("none is set before", a.actions.report_url[1].urls, {})
+  a.shelly.fw = NEW
+  a.status.update = { status = "idle", has_update = false, new_version = NEW, old_version = NEW }
+  a.awake = true
+  T.eq("its next wake is heard", net.coiot(a), true)
+  net.run(3)
+  net.sleep(a)
+  for name, entries in pairs(a.actions) do
+    T.contains("and sets its " .. name, tostring(entries[1].urls[1]), "http://192.0.2.1:")
+  end
   net.stop()
 end
 
