@@ -341,6 +341,6 @@ OBC[SHELLY_BINDING] = function(_, _, bIsBound)
   if gInitialized then
     gConnected, gTargetId = false, nil
     updateStatus("Waiting for thermostat")
-    thermostat:reset()
+    thermostat:bound()
   end
 end

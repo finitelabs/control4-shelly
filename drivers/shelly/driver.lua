@@ -854,7 +854,7 @@ function OnDriverLateInit()
   gInitialized = true
   showDriverStatus("Online")
   --#ifdef DRIVERCENTRAL
-  drivercentral:startGate(function(licensed)
+  drivercentral:startGate(diagnostics:wrap(function(licensed)
     showDriverStatus(licensed and "Online" or drivercentral.UNLICENSED_STATUS)
     if licensed then
       driver.battery:restore()
@@ -865,7 +865,7 @@ function OnDriverLateInit()
       driver.battery:stop()
       coiot:close()
     end
-  end)
+  end, "LicenseGate"))
   --#endif
   start()
 end

@@ -19,6 +19,7 @@
 --- @field go boolean It takes a level.
 --- @field stop boolean It takes a stop.
 --- @field ends boolean It takes open and close of its own.
+--- @field motion boolean|nil It says opening or closing for as long as it moves; absent for slats, which never do.
 --- @field calibrated boolean The cover knows its travel, so has a position.
 --- @field calibrationStopped string|nil Why the cover's last calibration stopped, as the device gives it, until the next one starts or succeeds.
 
@@ -26,6 +27,7 @@
 --- @field level number|nil 0 closed to 100 open; absent while not known.
 --- @field target number|nil Where it is heading, while it travels to a level.
 --- @field moving "opening"|"closing"|"stopped"|nil
+--- @field partWay boolean|nil A cover with no level says it stopped at neither end.
 
 --- @alias ShellyShadeChange
 --- | "snapshot" # Told at a sync.

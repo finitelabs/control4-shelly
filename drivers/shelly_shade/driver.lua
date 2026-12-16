@@ -266,6 +266,7 @@ RFP[Protocol.STATE] = function(idBinding, strCommand, tParams)
     level = state.level,
     target = state.target,
     moving = state.moving,
+    partWay = state.partWay,
     answer = Select(tParams, "change") ~= "report",
   })
 end

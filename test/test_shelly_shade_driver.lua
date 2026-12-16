@@ -147,6 +147,56 @@ proxied = {}
 OBC[SHELLY](SHELLY, "SHELLY_SHADE", true)
 T.eq("a bind asks for the state", sentTo(SHELLY), { "REFRESH_STATE" })
 
+T.section("a Gen1 roller, which gives a new position only once it stops")
+do
+  local Gen1, Shades = require("shelly.gen1"), require("shelly.shades")
+  --- The shade told a Gen1 roller's status, as the Shelly driver tells it.
+  local function roller(status, change)
+    local item = { key = "cover:0", cover = "cover:0", aspect = "lift", id = 0, status = Gen1.cover(status, 0) }
+    tell(Shades.info(item), Shades.state(item), change)
+  end
+  --- What the proxy was told of moves since last asked, as "MOVING 0>100".
+  local function moves()
+    local out = {}
+    for _, p in ipairs(proxied) do
+      if p.id == PROXY and (p.command == "MOVING" or p.command == "STOPPED") then
+        local to = p.params.LEVEL_TARGET
+        out[#out + 1] = string.format("%s %s%s", p.command, tostring(p.params.LEVEL), to and (">" .. to) or "")
+      end
+    end
+    proxied = {}
+    return out
+  end
+  --- It moves for a while: its power changes from one status to the next, and each read finds it still on its way.
+  local function travels(state, from)
+    for i = 1, 4 do
+      roller({ state = state, positioning = true, current_pos = from, power = 90 + i }, "report")
+      ShimFireTimers("Blind5001Quiet")
+      roller({ state = state, positioning = true, current_pos = from, power = 95 + i }, "answer")
+    end
+  end
+
+  roller({ state = "stop", positioning = true, current_pos = 0, power = 0 }, "snapshot")
+  moves()
+  travels("open", 0)
+  roller({ state = "stop", positioning = true, current_pos = 100, power = 0 }, "report")
+  T.eq("opened at the wall, it moves once and stops once", moves(), { "MOVING 0>100", "STOPPED 100" })
+
+  ReceivedFromProxy(PROXY, "SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
+  travels("close", 100)
+  roller({ state = "stop", positioning = true, current_pos = 0, power = 0 }, "report")
+  T.eq("and so when Control4 closes it", moves(), { "MOVING 100>0", "STOPPED 0" })
+
+  roller({ state = "stop", positioning = false, power = 0 }, "snapshot")
+  moves()
+  ReceivedFromProxy(PROXY, "UP", {})
+  roller({ state = "open", positioning = false, power = 92 }, "report")
+  roller({ state = "stop", positioning = false, power = 0 }, "report")
+  ShimFireTimers("Blind5001Quiet")
+  roller({ state = "stop", positioning = false, power = 0 }, "answer")
+  T.eq("not calibrated, it is shown at the end it was sent to", moves()[2], "STOPPED 2")
+end
+
 T.section("a tilt")
 OnDriverInit()
 ShimLateInit()

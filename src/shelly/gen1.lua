@@ -525,6 +525,8 @@ function Gen1.cover(roller, id)
     state = state,
     pos_control = positioning,
     current_pos = positioning and pos or nil,
+    -- One that isn't calibrated says it stopped the same way at an end and part way.
+    ends_unknown = not positioning or nil,
     apower = tonumber(roller.power),
     last_direction = roller.last_direction,
   }
