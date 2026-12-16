@@ -64,7 +64,7 @@ function Setup:run(group)
   local needs = group.parts:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
   if #needs == 0 then
     persist:set(group.key, signature)
-    log:print("This Shelly has no %s to set up", group.plural)
+    log:print("This Shelly has no %s left to set up", group.plural)
     self:due(false)
     return
   end
