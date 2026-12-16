@@ -231,6 +231,11 @@ fades for at most 5 seconds, and some change at once with no fade; see
 [Compatibility](#compatibility). A light that changes at once shows no ramp, and
 can't be dimmed by holding a button: a hold takes it straight to full or off.
 
+> **Note:** A new color or tunable white light's **Color On Mode** is
+> Dim-To-Warm, so Control4 turns it on in its **On Color**, a warm white,
+> whatever color it last had. To have it come back on in its last color, set
+> **Color On Mode** to Previous in the light's properties.
+
 ### Shelly (consumer)
 
 A `SHELLY_LIGHT` connection. Bind it to a **Light N** connection of the
