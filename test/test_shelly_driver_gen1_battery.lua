@@ -75,6 +75,7 @@ do
     end
   end
 
+  local sockets = {}
   local FakeSocket = {}
   FakeSocket.__index = FakeSocket
   for _, name in ipairs({
@@ -94,7 +95,9 @@ do
   end
   package.loaded["drivers-common-public.module.websocket"] = {
     new = function(_, url)
-      return setmetatable({ url = url }, FakeSocket)
+      local s = setmetatable({ url = url }, FakeSocket)
+      sockets[#sockets + 1] = s
+      return s
     end,
   }
 
@@ -211,7 +214,7 @@ do
   ShimFireTimers()
   answer("/status$", nil, 0)
   T.eq("one read it doesn't answer shows Sleeping", Properties["Driver Status"], "Sleeping")
-  T.eq("which fires no Lost Connection", #fired, lost)
+  T.eq("which fires no Disconnected", #fired, lost)
   T.eq("keeps the last reading", Variables["Temperature C"], "22")
 
   T.section("its CoIoT peer, picked while it sleeps")
@@ -282,6 +285,98 @@ do
     T.truthy("keeps its temperature connection", bindings:getDynamicBinding("measurement", "temperature:0"))
     T.eq("and its variable, as it last read", Variables["Temperature C"], "18")
     T.eq("the humidity still read", Variables["Humidity"], "58")
+  end
+
+  T.section("a later Shelly at its address while it sleeps")
+  do
+    local OTHER = { id = "shellyplus1-02000000c0de", gen = 2, app = "Plus1", mac = "02000000C0DE", ver = "1.4.4" }
+    local AWAKE = {
+      { "/shelly$", SHELLY },
+      { "/settings$", SETTINGS },
+      { "/status$", STATUS },
+      { "/settings/actions", ACTIONS },
+    }
+    local function restart()
+      OnDriverDestroyed()
+      ShimResetEvents()
+      ShimRestartDirector()
+      listening, requests = {}, {}
+      T.capture(function()
+        F.dofileBuild(root .. "/drivers/shelly/driver.lua", "oss")
+        OnDriverInit()
+        ShimLateInit()
+      end)
+    end
+    local function otherAnswers()
+      local opened = #sockets
+      answer("/shelly$", OTHER)
+      answer("/shelly$", OTHER)
+      T.eq("the other Shelly isn't connected to", #sockets, opened)
+      T.falsy("nor asked anything more", waiting("/"))
+    end
+    for i, wakes in ipairs({
+      {
+        "an action's call",
+        function()
+          call("k=" .. KEY .. "&u=C&a=report_url?hum=40&temp=23.50&id=x")
+          T.eq("its reading reaches its variable", Variables["Temperature C"], "23.5")
+        end,
+      },
+      {
+        "an action's call, once nobody answered a try of the address",
+        function()
+          ShimFireTimers("ShellyWrongDevice")
+          answer("/shelly$", nil, 0)
+          T.eq("shown sleeping", Properties["Driver Status"], "Sleeping")
+          call("k=" .. KEY .. "&u=C&a=report_url?hum=40&temp=23.50&id=x")
+          T.eq("its reading reaches its variable", Variables["Temperature C"], "23.5")
+        end,
+      },
+      {
+        "a CoIoT report",
+        function()
+          T.capture(function()
+            OPC.Device_Specific_Actions("Gen1: Use This Controller for Updates")
+          end)
+          OnServerDataIn(1, '\80\30\0\0\255{"G":[[0,3103,60]]}', "192.0.2.99", "5683", "shelly-coiot")
+          T.falsy("one from another address connects nothing", waiting("/"))
+          OnServerDataIn(1, '\80\30\0\0\255{"G":[[0,3103,60]]}', "192.0.2.40", "5683", "shelly-coiot")
+        end,
+      },
+      {
+        "Refresh Device",
+        function()
+          ExecuteCommand("Refresh_Device", {})
+        end,
+      },
+    }) do
+      local name = wakes[1] .. ": "
+      restart()
+      otherAnswers()
+      T.eq(
+        name .. "the other Shelly is named",
+        Properties["Driver Status"],
+        "A different Shelly (02:00:00:00:C0:DE) answers at this address"
+      )
+      T.eq(name .. "the driver's own keeps its generation", persist:get("ShellyGen"), 1)
+      wakes[2]()
+      serve(AWAKE)
+      T.eq(name .. "the driver's own, back there, is read as it wakes", Properties["Driver Status"], "Connected")
+      T.eq(name .. "in full", Variables["Temperature C"], "22")
+      local actions = false
+      for _, r in ipairs(requests) do
+        actions = actions or r.url:find("/settings/actions$") ~= nil
+      end
+      T.truthy(name .. "and its actions are looked at while it is awake", actions)
+      local opened = #sockets
+      ShimFireTimers("ShellyGen1Poll")
+      answer("/status$", nil, 0)
+      T.eq(name .. "then it sleeps again", Properties["Driver Status"], "Sleeping")
+      call("k=" .. KEY .. "&u=C&a=report_url?hum=41&temp=" .. (23 + i) .. ".00&id=x")
+      serve(AWAKE)
+      T.eq(name .. "and its next wake is read too", Properties["Driver Status"], "Connected")
+      T.eq(name .. "with no connection tried as to a later one", #sockets, opened)
+    end
   end
 
   T.section("a sleeping device that moved")

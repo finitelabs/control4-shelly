@@ -167,6 +167,42 @@ do
     h.conn:stop()
   end
 
+  T.section("an error in what a socket's callback runs")
+  do
+    local diagnostics = require("lib.diagnostics")
+    local captured = {}
+    local capture = diagnostics.captureError
+    function diagnostics.captureError(_, message, _, source)
+      captured[#captured + 1] = source .. ": " .. tostring(message)
+    end
+    local function raise()
+      error("raised", 0)
+    end
+    local h = newHarness()
+    h.conn:configure("192.0.2.10", "")
+    local s = h.socket()
+    h.conn._sync = raise
+    pcall(s.established, s)
+    h.conn._sync = nil
+    sync(h)
+    h.conn.opts.onChange = raise
+    pcall(s.message, s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"output":true}}}')
+    h.conn.opts.onLost = raise
+    pcall(s.offline, s)
+    h.conn:connect()
+    sync(h)
+    pcall(h.socket().closedByRemote, h.socket())
+    diagnostics.captureError = capture
+    T.eq("is reported, as the WebSocket module drops it", captured, {
+      "Shelly.WsEstablished: raised",
+      "Shelly.WsMessage: raised",
+      "Shelly.WsOffline: raised",
+      "Shelly.WsClosedByRemote: raised",
+    })
+    h.conn.opts.onLost = nil
+    h.conn:stop()
+  end
+
   T.section("a device that opens the socket but never answers")
   do
     local h = newHarness()
@@ -235,10 +271,36 @@ do
     )
     T.eq("event delivered", h.events[1].event, "single_push")
     h.conn:refresh()
-    T.eq("refresh reads status", s:last().method, "Shelly.GetStatus")
+    T.eq("refresh reads the settings", s:last().method, "Shelly.GetConfig")
+    s:reply({ ["switch:0"] = { id = 0, name = "Gate" } })
+    T.eq("then the status", s:last().method, "Shelly.GetStatus")
     s:reply({ ["switch:0"] = { output = true } })
+    T.eq("refresh replaces the settings", h.conn.config["switch:0"].name, "Gate")
     T.eq("refresh replaces status", h.conn.status["switch:0"].output, true)
     T.eq("refresh is not a new connection", h.syncs[2], false)
+  end
+
+  T.section("what a device tells while it is being read")
+  do
+    local h = newHarness()
+    h.conn:configure("192.0.2.10", "")
+    local s = h.socket()
+    local early = '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"aenergy":{"total":7}}}}'
+    s.established(s)
+    s:reply(INFO)
+    s:notify(early)
+    s:reply({ sys = {} })
+    s:notify(early)
+    T.eq("a change isn't taken for the whole status", h.conn.status["switch:0"], nil)
+    T.eq("nor told to the driver", #h.changes, 0)
+    s:notify(
+      '{"src":"dev","method":"NotifyEvent","params":{"events":[{"component":"input:0","id":0,"event":"btn_down"}]}}'
+    )
+    T.eq("an event is, as the full status doesn't have it", Select(h.events, 1, "event"), "btn_down")
+    s:reply({ ["switch:0"] = { output = true, aenergy = { total = 7 } } })
+    T.eq("the full status has the change", h.conn.status["switch:0"].aenergy.total, 7)
+    s:notify(early)
+    T.eq("and changes are told from then on", #h.changes, 1)
   end
 
   T.section("reconnect")
@@ -340,6 +402,112 @@ do
     T.eq("and starts without a stale challenge", h.conn.rpc.challenge, nil)
   end
 
+  -- A Shelly tracks only so many of the challenges it gave, each for an hour, so one that drops often mustn't be made to
+  -- give a new one at each connect.
+  do
+    local h = newHarness()
+    h.conn:configure("192.0.2.10", "pw")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    T.eq("the first connect is asked for the login", s:last().auth, nil)
+    s:fail(401, challenge())
+    s:reply({ sys = {} })
+    s:reply({})
+    T.eq("connected", h.status(), Connection.STATUS.CONNECTED)
+    for drop = 1, 3 do
+      local nc = s:last().auth.nc
+      s.offline(s)
+      ShimFireTimers()
+      s = h.socket()
+      s.established(s)
+      T.eq("after drop " .. drop .. " who answers is asked without it", s:last().auth, nil)
+      s:reply(INFO)
+      local auth = s:last().auth
+      T.eq("and the rest answers the challenge from before", auth and auth.nonce, "Tk9OQ0U=")
+      T.truthy("with its count going on", auth and auth.nc > nc)
+      s:reply({ sys = {} })
+      s:reply({})
+      T.eq("so it connects", h.status(), Connection.STATUS.CONNECTED)
+    end
+    s.offline(s)
+    ShimFireTimers()
+    s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    T.eq("one the Shelly forgot, as in a restart, is answered anew", s:last().auth.nonce, "Tk9OQ0UtMg==")
+    s:reply({ sys = {} })
+    s:reply({})
+    T.eq("and it connects", h.status(), Connection.STATUS.CONNECTED)
+  end
+
+  -- A Shelly counts every login it refuses, and past some number takes none for a while, whoever sends it.
+  do
+    local WRONG = "wrong password: "
+    --- Refuse each login on the current socket, until the driver gives up.
+    --- @return integer logins How many it sent.
+    local function refuse(h)
+      local s, logins = h.socket(), 0
+      while not s.deleted do
+        logins = logins + (s:last().auth and 1 or 0)
+        s:fail(401, challenge("Tk9OQ0Ut" .. logins))
+      end
+      return logins
+    end
+    local function greet(h)
+      local s = h.socket()
+      s.established(s)
+      s:reply(INFO)
+      return s
+    end
+
+    local h = newHarness()
+    h.conn:configure("192.0.2.10", "wrong")
+    greet(h)
+    T.eq(WRONG .. "is sent once", refuse(h), 1)
+    for press = 1, 3 do
+      h.conn:refresh()
+      greet(h)
+      T.eq(WRONG .. "once for Refresh Device " .. press, refuse(h), 1)
+      T.eq(WRONG .. "which shows it again", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+    end
+
+    -- Changed on the Shelly, where other clients' failed logins have nearly brought the lockout.
+    h = newHarness()
+    h.conn:configure("192.0.2.10", "old")
+    local s = greet(h)
+    s:fail(401, challenge())
+    s:reply({ sys = {} })
+    s:reply({})
+    s.offline(s)
+    ShimFireTimers()
+    s = greet(h)
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(429, "Too many failed attempts")
+    T.eq(WRONG .. "that brings the lockout waits", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
+    ShimFireTimers()
+    greet(h)
+    T.eq(WRONG .. "and is sent once after it", refuse(h), 1)
+    T.eq(WRONG .. "then shown", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+    T.falsy(WRONG .. "with no further try", timerPending("Reconnect"))
+
+    h = newHarness()
+    h.conn:configure("192.0.2.10", "old")
+    s = greet(h)
+    s:fail(401, challenge())
+    s:reply({ sys = {} })
+    s:reply({})
+    h.conn:reloadConfig()
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(429, "Too many failed attempts")
+    T.eq(WRONG .. "that brings the lockout while connected stays so", h.status(), Connection.STATUS.CONNECTED)
+    ShimFireTimers()
+    T.eq(WRONG .. "the settings are asked for again", s:last().method, "Shelly.GetConfig")
+    T.eq(WRONG .. "which sends it once", refuse(h), 1)
+    T.eq(WRONG .. "and then shows it", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+  end
+
   do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "pw")
@@ -351,6 +519,79 @@ do
     T.truthy("retries after the lockout", timerPending("Reconnect"))
     ShimFireTimers()
     T.eq("reconnects after the wait", #h.sockets, 2)
+  end
+
+  -- The device checks each request on its own, so a password set or changed in its app refuses the next one.
+  for _, case in ipairs({
+    { password = "", status = Connection.STATUS.PASSWORD_REQUIRED },
+    { password = "old", status = Connection.STATUS.PASSWORD_INCORRECT },
+  }) do
+    local asks = {
+      {
+        "a command",
+        function(h)
+          h.conn:call("Switch.Set", { id = 0, on = true }):next(nil, function(err)
+            h.refused = err.code
+          end)
+        end,
+      },
+      {
+        "a read of the settings",
+        function(h)
+          h.conn:reloadConfig()
+        end,
+      },
+      {
+        "a read of the dynamic components",
+        function(h)
+          h.conn:loadComponents()
+        end,
+      },
+    }
+    for _, asked in ipairs(asks) do
+      local what, ask = asked[1], asked[2]
+      local h = newHarness({ components = true })
+      h.conn:configure("192.0.2.10", case.password)
+      sync(h)
+      local s = h.socket()
+      s:reply({ components = {}, offset = 0, total = 0 })
+      ask(h)
+      s:fail(401, challenge())
+      if case.password ~= "" then
+        s:fail(401, challenge("Tk9OQ0UtMg=="))
+      end
+      local name = string.format("%s refused while connected, with the password '%s'", what, case.password)
+      T.eq(name, h.status(), case.status)
+      T.eq("lets go of the Shelly", s.deleted and h.lost, 1)
+      if what == "a command" then
+        T.eq("and its caller hears why", h.refused, 401)
+      end
+      ShimFireTimers()
+      T.eq("and waits for a new password", #h.sockets, 1)
+      h.conn:configure("192.0.2.10", "new")
+      T.eq("which connects", #h.sockets, 2)
+      h.conn:stop()
+    end
+  end
+
+  do
+    local h = newHarness()
+    h.conn:configure("192.0.2.10", "pw")
+    sync(h)
+    local s, code = h.socket(), nil
+    h.conn:call("Switch.Set", { id = 0, on = true }):next(nil, function(err)
+      code = err.code
+    end)
+    s:fail(429, "Too many failed attempts")
+    T.eq("a command refused for another client's failed logins is told to its caller", code, 429)
+    T.eq("and leaves the driver connected", h.conn:isConnected(), true)
+    local old
+    h.conn:call("Switch.Set", { id = 0, on = true }):next(nil, function(err)
+      old = err.code
+    end)
+    s.offline(s)
+    T.eq("a command the drop cuts off fails", old, -1)
+    T.eq("which is no refusal", h.status(), string.format(Connection.STATUS.OFFLINE, 5))
   end
 
   -- A battery Shelly's webhook wakes the connection at each report; the device counts every refused login.
@@ -509,6 +750,8 @@ do
     h.socket().closedByRemote(h.socket())
     T.eq("that is redirected goes back to wss at once, on the port named", h.socket().url, "wss://192.0.2.10:9443/rpc")
     T.eq("which is kept", h.conn.tlsPort, 9443)
+    h.socket().offline(h.socket())
+    T.eq("and the waits go on growing, as nothing connected", h.status(), string.format(Connection.STATUS.OFFLINE, 40))
   end
 
   do
@@ -525,6 +768,83 @@ do
     h.socket().offline(h.socket())
     ShimFireTimers()
     T.eq("a drop after connecting doesn't count as a failed try", h.socket().url, "wss://192.0.2.10/rpc")
+  end
+
+  T.section("a sleeping device that takes plain connections, tried encrypted")
+  for _, case in ipairs({
+    { "after a redirect from something else at its address for a while", nil },
+    { "as it took only encrypted ones before", 443 },
+  }) do
+    local name = case[1] .. ": "
+    local h = newHarness()
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.10", "", case[2])
+    if not case[2] then
+      h.socket().upgradeAnswer = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+      h.socket().closedByRemote(h.socket())
+    end
+    for try = 1, 3 do
+      T.eq(name .. "encrypted try " .. try, h.socket().url, "wss://192.0.2.10/rpc")
+      h.socket().offline(h.socket())
+      T.eq(name .. "shown sleeping", h.status(), Connection.STATUS.SLEEPING)
+      T.falsy(name .. "which waits for a wake", timerPending("Reconnect"))
+      h.conn:wake()
+    end
+    T.eq(name .. "then plain", h.socket().url, "ws://192.0.2.10/rpc")
+    sync(h)
+    T.eq(name .. "which connects", h.status(), Connection.STATUS.CONNECTED)
+    h.socket().offline(h.socket())
+    h.conn:wake()
+    T.eq(name .. "and its next wake is tried plain", h.socket().url, "ws://192.0.2.10/rpc")
+    h.conn:stop()
+  end
+
+  T.section("another Shelly that accepts only encrypted connections, at a sleeping device's address for a while")
+  do
+    local REDIRECT = "HTTP/1.1 301 Moved Permanently\r\nLocation: https://192.0.2.10/rpc\r\n\r\n"
+    local function redirect(h)
+      local s = h.socket()
+      T.eq("a plain try", s.url, "ws://192.0.2.10/rpc")
+      s.upgradeAnswer = REDIRECT
+      s.closedByRemote(s)
+    end
+    for _, encrypted in ipairs({ false, true }) do
+      local h = newHarness()
+      h.conn.opts.accepts = function(info)
+        if info.mac ~= INFO.mac then
+          h.conn:stop()
+        end
+        return info.mac == INFO.mac
+      end
+      h.conn:setSleepy(true)
+      h.conn:configure("192.0.2.10", "")
+      if encrypted then
+        redirect(h)
+      end
+      sync(h)
+      h.socket().offline(h.socket())
+      T.eq("asleep", h.status(), Connection.STATUS.SLEEPING)
+
+      h.conn:refresh()
+      if not encrypted then
+        redirect(h)
+      end
+      local s = h.socket()
+      T.eq("the other one is reached encrypted", s.url, "wss://192.0.2.10/rpc")
+      s.established(s)
+      s:reply({ id = "shelly2pmg4-02000000beef", mac = "02000000BEEF", gen = 4 })
+      T.truthy("and turned away", s.deleted)
+
+      h.conn:wake()
+      T.eq(
+        encrypted and "the driver's own, encrypted before, is tried encrypted at its next wake"
+          or "the driver's own, plain before, is tried plain at its next wake",
+        h.socket().url,
+        encrypted and "wss://192.0.2.10/rpc" or "ws://192.0.2.10/rpc"
+      )
+      sync(h)
+      T.eq("and connects", h.status(), Connection.STATUS.CONNECTED)
+    end
   end
 
   T.section("handshake")
@@ -580,6 +900,32 @@ do
     T.eq("and tells the driver nothing", #h.syncs, syncs)
     T.truthy("the read was sent before the drop", #old.sent == sent + 1)
 
+    ShimFireTimers()
+    sync(h)
+    s = h.socket()
+    h.conn:reloadConfig()
+    s:fail(-103, "Busy")
+    T.eq("an error leaves the driver connected", h.conn:isConnected(), true)
+    sent = #s.sent
+    ShimFireTimers("TestSettings")
+    T.eq("and the settings are asked for again", #s.sent == sent + 1 and s:last().method, "Shelly.GetConfig")
+    syncs = #h.syncs
+    s:reply({ ["switch:0"] = { id = 0, name = "Back Door" } })
+    T.eq("until it answers with them", Select(h.conn.config, "switch:0", "name"), "Back Door")
+    T.eq("which the driver is told", #h.syncs, syncs + 1)
+    T.falsy("and no more then", timerPending("Settings"))
+    h.conn:reloadConfig()
+    s:fail(429, "Too many failed attempts")
+    T.eq("as after another client's failed logins", h.conn:isConnected() and timerPending("Settings"), true)
+    h.conn:refresh()
+    s:reply({ ["switch:0"] = { id = 0, name = "Shed" } })
+    T.falsy("a refresh that reads them first ends the wait", timerPending("Settings"))
+    s:reply({})
+    h.conn:reloadConfig()
+    s:fail(-103, "Busy")
+    s.offline(s)
+    T.falsy("as does a drop", timerPending("Settings"))
+
     local before = #h.socket().sent
     local waiting = 0
     for _ in pairs(h.conn.rpc.pending) do
@@ -592,6 +938,39 @@ do
       after = after + 1
     end
     T.eq("and no call is left waiting", after, waiting)
+  end
+
+  T.section("settings that change while the device is read")
+  do
+    local h = newHarness({ components = true })
+    h.conn:configure("192.0.2.10", "")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:reply({ ["input:0"] = { id = 0, type = "switch" } })
+    local status = s:last()
+    h.conn:reloadConfig()
+    T.eq("wait for the read to end", s:last(), status)
+    s:reply({ ["input:0"] = { id = 0, state = false } })
+    T.eq("and are then read again", s:last().method, "Shelly.GetConfig")
+    s:reply({ ["input:0"] = { id = 0, type = "button" } })
+    T.eq("so the driver has them", h.conn.config["input:0"].type, "button")
+    T.eq("and is told", h.syncs, { true, false })
+    T.eq("with the dynamic components after them", s:last().method, "Shelly.GetComponents")
+
+    s.offline(s)
+    ShimFireTimers()
+    s = h.socket()
+    s.established(s)
+    h.conn:reloadConfig()
+    s.offline(s)
+    ShimFireTimers()
+    sync(h)
+    T.eq(
+      "a drop forgets it, as the next connection reads them anyway",
+      h.socket():last().method,
+      "Shelly.GetComponents"
+    )
   end
 
   T.section("a sleeping device")
@@ -662,6 +1041,7 @@ do
     T.eq("asked again", #s.sent, asked + 1)
     s:fail(-114, "Method Shelly.GetComponents failed: No handler")
     T.eq("a device with none answers an error, and is left connected", h.conn:isConnected(), true)
+    T.falsy("and isn't asked again", timerPending("Components"))
     h.conn:setSleepy(true)
     h.conn:loadComponents()
     T.eq("a device that sleeps isn't asked", #s.sent, asked + 1)
@@ -684,6 +1064,7 @@ do
     T.eq("then the components", s:last().method, "Shelly.GetComponents")
     s:reply({ components = {}, offset = 0, total = 0 })
     h.conn:refresh()
+    s:reply({})
     s:reply({})
     T.eq("a refresh reads them too", s:last().method, "Shelly.GetComponents")
     s:reply({ components = {}, offset = 0, total = 0 })
@@ -735,6 +1116,7 @@ do
     s:notify('{"src":"dev","method":"NotifyStatus","params":{"presencezone:200":{"value":true,"num_objects":1}}}')
     local changes = #h.changes
     h.conn:refresh()
+    s:reply({ sys = {} })
     s:reply({ wifi = {} })
     T.eq(
       "a fresh GetStatus keeps its live status, not the last read's",
@@ -751,6 +1133,142 @@ do
     T.eq("one that's gone leaves the config", h.conn.config["presencezone:200"], nil)
     T.eq("and the status", h.conn.status["presencezone:200"], nil)
     T.eq("and syncs", #h.syncs, syncs + 5)
+  end
+  do
+    T.section("a read of the dynamic components the device answers with an error")
+    local gate = { key = "boolean:200", config = { id = 200, name = "Gate" }, status = { value = true } }
+    local bell = { key = "button:201", config = { id = 201, name = "Bell" }, status = {} }
+    local setTimer, waits = SetTimer, {}
+    SetTimer = function(name, ms, ...)
+      if name == "TestComponents" then
+        waits[#waits + 1] = ms / 1000
+      end
+      return setTimer(name, ms, ...)
+    end
+    local h = newHarness({ components = true })
+    h.conn:configure("192.0.2.25", "")
+    sync(h)
+    local s = h.socket()
+    for _ = 1, 8 do
+      s:fail(-103, "Busy")
+      ShimFireTimers("TestComponents")
+    end
+    T.eq("is tried again, less and less often", waits, { 5, 10, 20, 40, 80, 160, 300, 300 })
+    T.eq("over the same connection", h.conn:isConnected() and #h.sockets, 1)
+    s:reply({ components = { gate, bell }, offset = 0, total = 2 })
+    T.eq("until it answers", #(h.components or {}), 2)
+    T.falsy("and no more then", timerPending("Components"))
+
+    h.conn:loadComponents()
+    s:reply({ components = { gate }, offset = 0, total = 2 })
+    s:fail(-103, "Busy")
+    T.eq("an error on a later page keeps the last ones", #h.components, 2)
+    T.eq("and starts again at the first wait", waits[#waits], 5)
+    ShimFireTimers("TestComponents")
+    T.eq("from the first page", s:last().params.offset, 0)
+    local older = s:last()
+    h.conn:loadComponents()
+    s.message(s, JSON:encode({ id = older.id, src = "dev", error = { code = -103, message = "Busy" } }))
+    T.falsy("a read a newer one replaced isn't tried again", timerPending("Components"))
+    s:fail(-103, "Busy")
+    T.truthy("the newer one is", timerPending("Components"))
+    h.conn:loadComponents()
+    T.falsy("unless one is asked for meanwhile", timerPending("Components"))
+
+    s:fail(-103, "Busy")
+    s.offline(s)
+    T.falsy("nor is one once the connection drops", timerPending("Components"))
+    ShimFireTimers()
+    sync(h)
+    s = h.socket()
+    s:fail(-103, "Busy")
+    T.eq("a new connection starts at the first wait", waits[#waits], 5)
+    h.conn:loadComponents()
+    local zone = { key = "presencezone:200", config = { id = 200, name = "Room" }, status = { value = true } }
+    s:reply({ components = { gate, zone }, offset = 0, total = 3 })
+    s:fail(-103, "Busy")
+    ShimFireTimers("TestComponents")
+    s:reply({ components = { gate, bell }, offset = 0, total = 2 })
+    T.eq("one only an unfinished read listed leaves no status", h.conn.status["presencezone:200"], nil)
+
+    local rejected
+    local onRejection = ON_UNHANDLED_REJECTION
+    ON_UNHANDLED_REJECTION = function(err)
+      rejected = err
+    end
+    h.conn.opts.onComponents = function()
+      error("raised", 0)
+    end
+    h.conn:loadComponents()
+    s:reply({ components = { gate }, offset = 0, total = 1 })
+    ON_UNHANDLED_REJECTION = onRejection
+    T.eq("an error in what the driver does with them is reported", rejected, "raised")
+    T.falsy("and not tried again", timerPending("Components"))
+    SetTimer = setTimer
+    h.conn:stop()
+  end
+  do
+    T.section("a change reported between two pages of components")
+    local function zone(value, objects)
+      return {
+        key = "presencezone:200",
+        config = { id = 200, name = "Room" },
+        status = { id = 200, value = value, num_objects = objects },
+      }
+    end
+    local other = { key = "number:201", config = { id = 201, name = "Level" }, status = { value = 5 } }
+    local function load(h, value, objects, between)
+      local s = h.socket()
+      s:reply({ components = { zone(value, objects) }, offset = 0, total = 2 })
+      if between then
+        s:notify('{"src":"dev","method":"NotifyStatus","params":{"presencezone:200":' .. between .. "}}")
+      end
+      s:reply({ components = { other }, offset = 1, total = 2 })
+    end
+    local function changes(h, from)
+      local out = {}
+      for i = from + 1, #h.changes do
+        out[#out + 1] = h.changes[i].key
+      end
+      return out
+    end
+
+    local h = newHarness({ components = true })
+    h.conn:configure("192.0.2.21", "")
+    sync(h)
+    load(h, false, 0)
+    h.conn:loadComponents()
+    local from = #h.changes
+    load(h, false, 0, '{"value":true,"num_objects":1}')
+    T.eq("isn't undone by the first page", Select(h.conn.status, "presencezone:200", "value"), true)
+    T.eq("in the components handed on either", Select(h.components, 1, "status", "value"), true)
+    T.eq("and is told once", changes(h, from), { "presencezone:200" })
+
+    h.conn:loadComponents()
+    load(h, false, 0)
+    h.socket().offline(h.socket())
+    ShimFireTimers()
+    sync(h)
+    load(h, true, 2, '{"num_objects":3}')
+    T.eq(
+      "one that says only part goes over the page read after a reconnect",
+      h.conn.status["presencezone:200"],
+      { id = 200, value = true, num_objects = 3 }
+    )
+    local told = h.changes[#h.changes]
+    T.eq("and the driver is told all of it", told.key == "presencezone:200" and told.status.value, true)
+
+    h.conn:loadComponents()
+    from = #h.changes
+    local s = h.socket()
+    s:reply({ components = { zone(false, 0) }, offset = 0, total = 2 })
+    h.conn:loadComponents()
+    load(h, false, 0)
+    T.eq(
+      "a change only a replaced read saw is told by the one that replaced it",
+      changes(h, from),
+      { "presencezone:200" }
+    )
   end
   do
     T.section("a BLU device's key in what a Shelly lists is not kept")

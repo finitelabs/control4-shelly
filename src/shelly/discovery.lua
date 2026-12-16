@@ -52,6 +52,9 @@ local TIMER = "ShellyDiscovery"
 
 local Discovery = {}
 
+--- Whether the last search had no turn on the mDNS port, as another driver's held it, so it asked no Gen1 device.
+Discovery.portTaken = false
+
 --- The identifier OnServerDataIn sees for the mDNS port's answers, and the connection asked from it.
 Discovery.LISTENER = "shelly-mdns"
 -- Outside 6100-6199, where the device websocket takes its connection.
@@ -134,6 +137,24 @@ function Discovery.macOf(value)
     return value
   end
   return nil
+end
+
+--- Whether a found device is the one with this MAC. A Gen1 device may announce only the last 6 digits of its own.
+--- @param device ShellyFound
+--- @param mac string|nil 12 lowercase hex digits.
+--- @return boolean|nil same nil when the two can't be compared.
+function Discovery.matches(device, mac)
+  if not mac then
+    return nil
+  end
+  if device.mac then
+    return device.mac == mac
+  end
+  local tail = device.gen == 1 and device.id:lower():match("%-(%x+)$") or ""
+  if #tail ~= 6 then
+    return nil
+  end
+  return mac:sub(-6) == tail
 end
 
 --- @param value string|nil
@@ -224,7 +245,7 @@ local function named(found)
           device.ver = type(info.ver) == "string" and info.ver or device.ver
           settle()
         end, function(err)
-          log:debug("No device info from %s: %s", device.ip, tostring(err))
+          log:debug("No device info from %s: %s", device.ip, tostring(Select(err, "error") or err))
           settle()
         end)
       else
@@ -270,6 +291,18 @@ local function ask(udp, group)
   return sent ~= nil, err
 end
 
+--- Whether data arrived on the mDNS port. A controller that passes no identifier gives the port, which no webhook
+--- request comes from.
+--- @param port any The port the controller gave.
+--- @param identifier string|nil The listener's identifier, from a controller that passes one.
+--- @return boolean
+function Discovery.hears(port, identifier)
+  if identifier ~= nil then
+    return identifier == Discovery.LISTENER
+  end
+  return tonumber(port) == Mdns.PORT
+end
+
 --- An answer that came in on the mDNS port while a search runs.
 --- @param data any
 --- @param ip any
@@ -297,6 +330,7 @@ function Discovery.search(opts)
     return gSearch.done
   end
   local done = deferred.new()
+  Discovery.portTaken = false
   local udp = Discovery.openUdp()
   if not udp then
     return done:reject("UDP is not available")
@@ -305,6 +339,7 @@ function Discovery.search(opts)
   udp:setsockname("*", 0)
   local group = Discovery.openGroup()
   if not group then
+    Discovery.portTaken = true
     log:debug("Another driver's search holds the mDNS port; a Gen1 Shelly may not answer this one")
   end
   local sent, err = ask(udp, group)
@@ -355,6 +390,16 @@ function Discovery.search(opts)
     end)
   end, true)
   return done
+end
+
+--- The controller says how a server the driver opened stands, which may be how it refuses the mDNS port while another
+--- driver's search holds it.
+--- @param port any
+--- @param status string ONLINE, or why not.
+function Discovery.serverStatus(port, status)
+  if gSearch and tonumber(port) == Mdns.PORT and status ~= "ONLINE" then
+    Discovery.portTaken = true
+  end
 end
 
 --- End a search under way; its callers get no answer.

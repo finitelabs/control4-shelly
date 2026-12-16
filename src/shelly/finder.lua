@@ -1,9 +1,10 @@
 --- Adding a Shelly driver for each Shelly found that the project doesn't have yet.
 ---
---- A device counts as in the project when a Shelly driver shows its MAC Address or has its IP
---- Address. Each new driver goes in the room given, named from the device, and gets the device's
---- IP Address. Adds run one at a time, spaced so Director keeps up. A Gen1 model the driver doesn't
---- connect to yet is left out.
+--- A device counts as in the project when a Shelly driver shows its MAC Address or, when one of the
+--- two has no MAC to compare, has its IP Address: a driver whose Shelly lost its address to another
+--- one still shows its own MAC. Each new driver goes in the room given, named from the device, and
+--- gets the device's IP Address. Adds run one at a time, spaced so Director keeps up. A Gen1 model
+--- the driver doesn't connect to yet is left out.
 
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
@@ -71,18 +72,17 @@ end
 --- @param known ShellyKnown[] The Shelly drivers in the project.
 --- @return ShellyFound[] free In the order found.
 function Finder.free(found, known)
-  local macs, ips = {}, {}
-  for _, k in ipairs(known) do
-    if k.mac then
-      macs[k.mac] = true
-    end
-    if k.ip ~= "" then
-      ips[k.ip] = true
-    end
-  end
   local free = {}
   for _, device in ipairs(found) do
-    if not (device.mac and macs[device.mac]) and not ips[device.ip] then
+    local taken = false
+    for _, k in ipairs(known) do
+      local same = Discovery.matches(device, k.mac)
+      if same == nil then
+        same = k.ip ~= "" and k.ip == device.ip
+      end
+      taken = taken or same
+    end
+    if not taken then
       free[#free + 1] = device
     end
   end

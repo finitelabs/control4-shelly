@@ -37,7 +37,7 @@
     </event>
     <event>
       <id>2</id>
-      <name>Lost Connection</name>
+      <name>Disconnected</name>
       <description>When NAME loses its connection to its Shelly</description>
     </event>
     <event>

@@ -523,7 +523,7 @@ class Device:
         self.auth.set_password(password)
 
     def turn_on_enhanced_security(self):
-        """What a reboot after setting it does, or a unit that left the factory with 2.x."""
+        """What a reboot after setting it does, or a unit that left the factory with it on."""
         self.enhanced_security = True
         self.pending_secure = None
         self.components["sys"]["config"]["device"]["enhanced_security"] = True

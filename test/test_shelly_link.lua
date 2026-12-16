@@ -1,6 +1,6 @@
 -- Tests for src/shelly/link.lua: the generation known or asked, the probe retried while the
--- device doesn't answer, fast first contact with a device that sleeps, and calls and fields going to
--- the connection in use.
+-- device doesn't answer, fast first contact with a device that sleeps, another device at the address,
+-- and calls and fields going to the connection in use.
 --
 -- Run from the driver root:
 --   make test
@@ -42,6 +42,9 @@ local function fake(name)
   function c:isConnected()
     return self.connected
   end
+  function c:wake()
+    self.wakes = (self.wakes or 0) + 1
+  end
   function c:call(method)
     return deferred.new():resolve(name .. ":" .. method)
   end
@@ -56,6 +59,13 @@ local function harness()
     gen1 = h.gen1,
     timerPrefix = "L",
     onStatus = function() end,
+    accepts = function(shelly)
+      if h.own and shelly.mac ~= h.own then
+        h.link:stop()
+        return false
+      end
+      return true
+    end,
     onGen = function(gen)
       h.gens[#h.gens + 1] = gen
     end,
@@ -159,6 +169,51 @@ do
   T.eq("and connects", #h.gen1.configured, 1)
   h.gen2:say("Offline, retrying in 40 seconds")
   T.eq("the old connection's statuses count for nothing", #h.probes, 1)
+end
+
+T.section("another device's answer leaves the connection on the driver's own generation")
+for _, case in ipairs({
+  { own = "gen2", gen = 2, other = { type = "SHSW-25", mac = "02000000B0FF" } },
+  { own = "gen1", gen = 1, other = { gen = 2, mac = "02000000B0FF" } },
+}) do
+  local name = "the driver's " .. case.own .. " device: "
+  local h = harness()
+  h.own = "02000000B001"
+  reachedAt("192.0.2.21")
+  h.link:configure("192.0.2.21", "", nil, case.gen)
+  if case.gen == 1 then
+    h.gen1.onRefused()
+  else
+    for _ = 1, 3 do
+      h.gen2:say("Offline, retrying in 5 seconds")
+    end
+  end
+  h.probes[1].d:resolve(case.other)
+  T.eq(name .. "the other one's generation isn't told", h.gens, {})
+  T.eq(name .. "nor connected to", #h.gen1.configured + #h.gen2.configured, 1)
+  T.eq(name .. "which the driver stopped", h[case.own].stopped, 1)
+  T.falsy(name .. "and which isn't asked again", Timer["LProbe"] ~= nil)
+  h.link:wake()
+  T.eq(name .. "a wake goes to its own connection", h[case.own].wakes, 1)
+  h.link:refresh()
+  T.eq(name .. "and so does a refresh", h[case.own].refreshes, 1)
+end
+
+T.section("a device tried again after another one answered")
+do
+  local h = harness()
+  h.own = "02000000B001"
+  reachedAt("192.0.2.21")
+  h.link:configure("192.0.2.21", "", nil, 2, "", true)
+  T.eq("is connected to as its generation says", #h.gen2.configured, 1)
+  T.eq("while who answers is asked at once", #h.probes, 1)
+  h.probes[1].d:reject({ code = 307 })
+  T.falsy("no answer leaves the connection to keep trying", Timer["LProbe"] ~= nil)
+  h.link:configure("192.0.2.21", "", nil, 2, "", true)
+  h.probes[2].d:resolve({ gen = 2, mac = h.own })
+  T.eq("its own answer too", #h.gen2.configured + h.gen2.connects, 2)
+  h.link:configure("192.0.2.21", "", nil, 1, "", true)
+  T.eq("a Gen1 one isn't asked twice, as its connection asks first", #h.probes, 2)
 end
 
 T.section("a connect between failures starts the count again, and a failed check isn't retried")

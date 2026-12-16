@@ -1,7 +1,8 @@
 -- Gen2+ JSON-RPC 2.0 framing over any text transport. Matches replies to calls
 -- by id, answers digest challenges, and hands notifications to a callback.
--- Once the device has sent a challenge, every request carries an auth object
--- with the next nc, as the device checks each request on its own.
+-- Once the device has sent a challenge, every request but an open one carries
+-- an auth object with the next nc, as the device checks each request on its
+-- own.
 
 require("lib.utils")
 
@@ -77,7 +78,7 @@ end
 function RpcClient:_sendFrame(call)
   local frame = { id = call.id, src = self.src, method = call.method, params = call.params }
   local password = self.password() or ""
-  if self.challenge and password ~= "" then
+  if self.challenge and password ~= "" and not call.open then
     self.nc = self.nc + 1
     frame.auth = Digest.answer(self.challenge, password, self.nc, Digest.newCnonce())
   end
@@ -88,9 +89,10 @@ end
 --- Call a method on the device.
 --- @param method string The method, such as Shelly.GetStatus.
 --- @param params? table The method's params.
+--- @param open? boolean Sent without the login, for a method that needs none, unless the device asks for it.
 --- @return Deferred result Resolves with the result, rejects with an RpcError.
-function RpcClient:call(method, params)
-  local call = { id = self.nextId, method = method, params = params, d = deferred.new() }
+function RpcClient:call(method, params, open)
+  local call = { id = self.nextId, method = method, params = params, open = open, d = deferred.new() }
   self.nextId = self.nextId + 1
   self.pending[call.id] = call
   self:_sendFrame(call)
@@ -117,6 +119,7 @@ function RpcClient:_answerChallenge(call, err)
     return false
   end
   call[key] = true
+  call.open = false
   self:_sendFrame(call)
   return true
 end
@@ -139,6 +142,11 @@ function RpcClient:handleMessage(text)
     if type(err) == "table" then
       if err.code == 401 and self:_answerChallenge(call, err) then
         return
+      end
+      if err.code == 401 or err.code == 429 then
+        -- Kept, it would make the next try send a refused login twice, here and to the new challenge, and the device
+        -- counts each one.
+        self:resetAuth()
       end
       self.pending[frame.id] = nil
       call.d:reject({ code = tointeger(err.code) or 0, message = tostring(err.message or "") })
