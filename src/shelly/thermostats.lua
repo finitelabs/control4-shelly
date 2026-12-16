@@ -23,6 +23,8 @@ require("lib.utils")
 --- @field name string Its name: the device's, or Thermostat N.
 --- @field bindingId integer|nil Its SHELLY_THERMOSTAT connection.
 --- @field status table|nil Its last status.
+--- @field room { value: number|nil, ts: number|nil }|nil What a BLU TRV's own sensor last told: the room temperature in
+---   Celsius, and when the gateway heard it.
 --- @field wanted { target: number, id: integer|nil }|nil A Gen1 TRV's newest target, in Celsius, that it hasn't taken
 ---   yet, and the id of the command that asked for it.
 --- @field sending number|nil The target on its way to a Gen1 TRV.
@@ -35,7 +37,8 @@ require("lib.utils")
 --- @field connected fun(): boolean Whether the device is connected.
 --- @field put fun(key: string, status: table) Puts a valve's status, as read, in the device's.
 --- @field items table<string, ShellyThermostatItem> The valves, by component key.
---- @field sensors table<string, string> The BLU TRV each of its BTHome sensors is of, by the sensor's key.
+--- @field sensors table<string, { valve: string, room: boolean }> By BTHome sensor of a BLU TRV, the valve's key and
+---   whether it is the room temperature.
 --- @field taken table<string, integer> By valve, how many statuses were taken, so an older read's answer is dropped.
 local Thermostats = {}
 Thermostats.__index = Thermostats
@@ -117,11 +120,15 @@ end
 --- @param item ShellyThermostatItem
 --- @return number|nil
 local function unheardFor(item)
-  local ts = item.kind == "blutrv" and finite(Select(item.status, "last_updated_ts")) or nil
-  return ts and ts > 0 and os.time() - ts or nil
+  if item.kind ~= "blutrv" then
+    return nil
+  end
+  local ts = math.max(finite(Select(item.status, "last_updated_ts")) or 0, finite(Select(item.room, "ts")) or 0)
+  return ts > 0 and os.time() - ts or nil
 end
 
---- A valve's readings now, or nil before it has reported.
+--- A valve's readings now, or nil before it has reported. A BLU TRV's room temperature is its sensor's: the gateway's
+--- status of the valve keeps the one from the valve's last change of state, which can be hours old.
 --- @param item ShellyThermostatItem
 --- @return ShellyThermostatState|nil state
 function Thermostats.state(item)
@@ -155,7 +162,7 @@ function Thermostats.state(item)
     boosting = boost > 0
   end
   return {
-    currentC = finite(status.current_C),
+    currentC = finite(Select(item.room, "value")) or finite(status.current_C),
     targetC = finite(status.target_C),
     valve = valve and valve >= 0 and math.min(100, valve) or nil,
     battery = InRange(battery, 0, 100),
@@ -497,9 +504,13 @@ function Thermostats.trvDevices(config)
   return out
 end
 
+--- The BTHome object id of a temperature, and which of a BLU TRV's is the room's: its target is the first, and an
+--- external sensor's the third.
+local TEMPERATURE_OBJ_ID, ROOM_IDX = 69, 1
+
 --- The BLU TRV each of its BTHome sensors is of, by the sensor's key. They have the address of its BTHome device.
 --- @param config table<string, table>
---- @return table<string, string>
+--- @return table<string, { valve: string, room: boolean }>
 local function trvSensors(config)
   local valves, out = {}, {}
   for key, cfg in pairs(config) do
@@ -510,11 +521,18 @@ local function trvSensors(config)
   end
   for key, cfg in pairs(config) do
     local addr = type(key) == "string" and key:match("^bthomesensor:%d+$") and Select(cfg, "addr") or nil
-    if type(addr) == "string" then
-      out[key] = valves[addr:lower()]
+    local valve = type(addr) == "string" and valves[addr:lower()] or nil
+    if valve then
+      out[key] = { valve = valve, room = cfg.obj_id == TEMPERATURE_OBJ_ID and cfg.idx == ROOM_IDX }
     end
   end
   return out
+end
+
+--- @param status table|nil A room temperature sensor's status.
+--- @return { value: number|nil, ts: number|nil }
+local function roomOf(status)
+  return { value = finite(Select(status, "value")), ts = finite(Select(status, "last_updated_ts")) }
 end
 
 --- Match the thermostats to the device's valves, then tell each Shelly Thermostat its valve's readings.
@@ -530,7 +548,13 @@ function Thermostats:sync(config, status)
     if item then
       present[found.key] = true
       item.status = Select(status, found.key)
+      item.room = nil
       self.taken[found.key] = (self.taken[found.key] or 0) + 1
+    end
+  end
+  for key, sensor in pairs(self.sensors) do
+    if sensor.room and present[sensor.valve] then
+      self.items[sensor.valve].room = roomOf(Select(status, key))
     end
   end
   for key, _ in pairs(bindings:getDynamicBindings(Thermostats.BINDINGS_NAMESPACE)) do
@@ -556,13 +580,19 @@ function Thermostats:sync(config, status)
 end
 
 --- Tell a valve's Shelly Thermostat about its new status. A gateway tells a BLU TRV's new room temperature only on the
---- valve's BTHome sensors, so a change of one has the valve read.
+--- valve's BTHome sensor for it; a change of another of its sensors has the valve read.
 --- @param key string
 --- @param status table|nil The component's whole status.
 function Thermostats:changed(key, status)
-  local sensed = self.items[self.sensors[key]]
+  local sensor = self.sensors[key]
+  local sensed = sensor and self.items[sensor.valve]
   if sensed then
-    self:refresh(sensed, "report")
+    if sensor.room then
+      sensed.room = roomOf(status)
+      self:tell(sensed, "report")
+    else
+      self:refresh(sensed, "report")
+    end
     return
   end
   local item = self.items[key]

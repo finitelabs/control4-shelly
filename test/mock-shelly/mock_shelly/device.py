@@ -225,7 +225,11 @@ class Device:
         new = merge_status(old, patch)
         comp["status"] = new
         d = delta(old, new)
-        told = self._trv_told(key, d) if key.startswith("blutrv:") else d
+        told = d
+        if key.startswith("blutrv:"):
+            told = self._trv_told(key, d)
+            if "current_C" in d and "rsv" not in d:
+                comp["status"] = {**new, "current_C": old.get("current_C")}
         if told:
             self.notify("NotifyStatus", {key: told})
         return d
@@ -983,7 +987,8 @@ class Device:
     def _trv_told(self, key, d):
         """Tell a TRV's changed temperatures on its own BTHome sensors, and return what its NotifyStatus carries.
         Seen on a BLU Gateway Gen3 (2.0.3) with a TRV on 1.5.2: a new target comes on its sensor and then in the
-        TRV's status; a new room temperature comes on its sensor alone, though BluTrv.GetStatus has it at once.
+        TRV's status; a new room temperature comes on its sensor alone. BluTrv.GetStatus keeps the one from the TRV's
+        last change of state, which a new rsv tells of.
         """
         addr = self.components[key]["config"]["addr"]
         sensors = {
