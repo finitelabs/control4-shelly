@@ -395,6 +395,8 @@ do
     s:fail(401, challenge())
     T.eq("retried with auth", s:last().auth ~= nil, true)
     s:fail(401, challenge("Tk9OQ0UtMg=="))
+    T.eq("and once more when refused", h.status(), Connection.STATUS.CONNECTING)
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
     T.eq("password incorrect", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     T.falsy("no reconnect with a wrong password", timerPending("Reconnect"))
     h.conn:configure("192.0.2.10", "right")
@@ -446,12 +448,17 @@ do
   do
     local WRONG = "wrong password: "
     --- Refuse each login on the current socket, until the driver gives up.
-    --- @return integer logins How many it sent.
-    local function refuse(h)
+    --- @param room? integer How many the Shelly refuses before it takes no more for a while.
+    --- @return integer logins How many it refused.
+    local function refuse(h, room)
       local s, logins = h.socket(), 0
       while not s.deleted do
-        logins = logins + (s:last().auth and 1 or 0)
-        s:fail(401, challenge("Tk9OQ0Ut" .. logins))
+        if logins == room then
+          s:fail(429, "Too many failed attempts")
+        else
+          logins = logins + (s:last().auth and 1 or 0)
+          s:fail(401, challenge("Tk9OQ0Ut" .. logins))
+        end
       end
       return logins
     end
@@ -465,13 +472,18 @@ do
     local h = newHarness()
     h.conn:configure("192.0.2.10", "wrong")
     greet(h)
-    T.eq(WRONG .. "is sent once", refuse(h), 1)
+    T.eq(WRONG .. "is sent twice, as a Shelly can refuse the right one once", refuse(h), 2)
     for press = 1, 3 do
       h.conn:refresh()
       greet(h)
-      T.eq(WRONG .. "once for Refresh Device " .. press, refuse(h), 1)
+      T.eq(WRONG .. "as for Refresh Device " .. press, refuse(h), 2)
       T.eq(WRONG .. "which shows it again", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     end
+    h.conn:refresh()
+    greet(h)
+    T.eq(WRONG .. "its first refusal can bring the lockout", refuse(h, 1), 1)
+    T.eq(WRONG .. "which is shown as the password's", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
+    T.falsy(WRONG .. "so it isn't sent after each lockout", timerPending("Reconnect"))
 
     -- Changed on the Shelly, where other clients' failed logins have nearly brought the lockout.
     h = newHarness()
@@ -488,7 +500,7 @@ do
     T.eq(WRONG .. "that brings the lockout waits", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
     ShimFireTimers()
     greet(h)
-    T.eq(WRONG .. "and is sent once after it", refuse(h), 1)
+    T.eq(WRONG .. "and is sent twice after it", refuse(h), 2)
     T.eq(WRONG .. "then shown", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     T.falsy(WRONG .. "with no further try", timerPending("Reconnect"))
 
@@ -604,6 +616,7 @@ do
     s:reply(INFO)
     s:fail(401, challenge())
     s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
     T.eq("a sleeping device's wrong password", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     h.conn:wake()
     h.conn:wake()
@@ -615,7 +628,8 @@ do
     s.established(s)
     s:reply(INFO)
     s:fail(401, challenge())
-    s:fail(401, challenge("Tk9OQ0UtMw=="))
+    s:fail(401, challenge("Tk9OQ0UtNA=="))
+    s:fail(401, challenge("Tk9OQ0UtNQ=="))
     h.conn:wake()
     T.eq("and a second refusal holds again", #h.sockets, 2)
     h.conn:configure("192.0.2.10", "right")
@@ -623,6 +637,41 @@ do
     h.socket().offline(h.socket())
     h.conn:wake()
     T.eq("and a wake connects again after it", #h.sockets, 4)
+  end
+
+  -- About a second after it wakes, a Shelly drops the nonces it gave, whatever was answered with them. Until it is
+  -- connected, nothing tells whether it sleeps.
+  for _, case in ipairs({ { "a sleeping Shelly", true }, { "a Shelly not known to sleep", false } }) do
+    local h = newHarness()
+    h.conn:setSleepy(case[2])
+    h.conn:configure("192.0.2.10", "right")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge())
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    T.eq(case[1] .. ": a nonce dropped while it was answered is answered anew", s:last().auth.nonce, "Tk9OQ0UtMg==")
+    s:reply({ sys = {} })
+    s:reply({})
+    T.eq(case[1] .. ": so the right password connects", h.status(), Connection.STATUS.CONNECTED)
+    s.offline(s)
+    if case[2] then
+      h.conn:wake()
+    else
+      ShimFireTimers()
+    end
+    s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
+    s:fail(401, challenge("Tk9OQ0UtNA=="))
+    s:reply({ sys = {} })
+    s:reply({})
+    T.eq(case[1] .. ": as it does at a later connect", h.status(), Connection.STATUS.CONNECTED)
+    h.conn:reloadConfig()
+    s:fail(401, challenge("Tk9OQ0UtNQ=="))
+    s:fail(401, challenge("Tk9OQ0UtNg=="))
+    T.eq(case[1] .. ": once connected, only one that sleeps is answered twice", s.deleted ~= true, case[2])
   end
 
   do
@@ -708,6 +757,7 @@ do
     s:fail(401, challenge())
     T.eq("over wss, the password is answered the same way", s:last().auth ~= nil, true)
     s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
     T.eq("and a wrong one shows", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
   end
 

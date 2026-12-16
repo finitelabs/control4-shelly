@@ -186,6 +186,11 @@ function Connection:new(opts)
     password = function()
       return instance.passwordText
     end,
+    -- A Shelly drops the challenges it gave about a second after it wakes, without calling them stale. Until it has
+    -- taken the password, whether it sleeps isn't known, and one that doesn't may have just started.
+    forgetful = function()
+      return instance.sleepy or not instance.connected
+    end,
     onNotify = function(method, params)
       -- A change told before the sync's full status would pass for a component's whole status, and that one has it
       -- anyway. An event is told only once.

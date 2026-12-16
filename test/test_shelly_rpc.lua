@@ -39,7 +39,7 @@ T.eq("algorithm", answer.algorithm, "SHA-256")
 T.truthy("cnonce is eight hex digits", Digest.newCnonce():match("^%x%x%x%x%x%x%x%x$"))
 
 --- A client wired to a list of sent frames.
-local function newClient(password)
+local function newClient(password, forgetful)
   local sent, notes = {}, {}
   local client = RpcClient:new({
     src = "c4-test",
@@ -48,6 +48,9 @@ local function newClient(password)
     end,
     password = function()
       return password
+    end,
+    forgetful = forgetful and function()
+      return true
     end,
     onNotify = function(method, params)
       notes[#notes + 1] = { method = method, params = params }
@@ -138,6 +141,23 @@ do
   T.eq("rejected with 401", out.err and out.err.code, 401)
   client:call("Shelly.GetStatus")
   T.eq("and the next call waits to be asked for the login", sent[3].auth, nil)
+end
+
+-- A device that may have refused the right password once is asked a second time.
+for _, last in ipairs({ 401, 429 }) do
+  local client, sent = newClient("wrong", true)
+  local out = outcome(client:call("Shelly.GetStatus"))
+  client:handleMessage(challengeFrame(1))
+  client:handleMessage(challengeFrame(1))
+  T.eq("a forgetful device's second 401 is answered too", #sent, 3)
+  client:handleMessage(
+    last == 401 and challengeFrame(1)
+      or JSON:encode({ id = 1, error = { code = 429, message = "Too many failed attempts" } })
+  )
+  T.eq("a third answer isn't, after a " .. last, #sent, 3)
+  T.eq("which is the password's refusal, after a " .. last, out.err and out.err.code, 401)
+  client:call("Shelly.GetStatus")
+  T.eq("and the next call waits to be asked for the login, after a " .. last, sent[4].auth, nil)
 end
 
 do
