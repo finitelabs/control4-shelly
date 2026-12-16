@@ -500,7 +500,7 @@ do
     T.eq(WRONG .. "that brings the lockout waits", h.status(), string.format(Connection.STATUS.LOCKED_OUT, 60))
     ShimFireTimers()
     greet(h)
-    T.eq(WRONG .. "and is sent once after it, as the Shelly took the password before", refuse(h), 1)
+    T.eq(WRONG .. "and is sent twice after it", refuse(h), 2)
     T.eq(WRONG .. "then shown", h.status(), Connection.STATUS.PASSWORD_INCORRECT)
     T.falsy(WRONG .. "with no further try", timerPending("Reconnect"))
 
@@ -639,9 +639,9 @@ do
     T.eq("and a wake connects again after it", #h.sockets, 4)
   end
 
-  -- About a second after it wakes, a Shelly drops the nonces it gave, whatever was answered with them. At the first
-  -- contact nothing tells yet that it sleeps.
-  for _, case in ipairs({ { "a sleeping Shelly", true }, { "a Shelly reached for the first time", false } }) do
+  -- About a second after it wakes, a Shelly drops the nonces it gave, whatever was answered with them. Until it is
+  -- connected, nothing tells whether it sleeps.
+  for _, case in ipairs({ { "a sleeping Shelly", true }, { "a Shelly not known to sleep", false } }) do
     local h = newHarness()
     h.conn:setSleepy(case[2])
     h.conn:configure("192.0.2.10", "right")
@@ -654,10 +654,24 @@ do
     s:reply({ sys = {} })
     s:reply({})
     T.eq(case[1] .. ": so the right password connects", h.status(), Connection.STATUS.CONNECTED)
-    h.conn:reloadConfig()
+    s.offline(s)
+    if case[2] then
+      h.conn:wake()
+    else
+      ShimFireTimers()
+    end
+    s = h.socket()
+    s.established(s)
+    s:reply(INFO)
     s:fail(401, challenge("Tk9OQ0UtMw=="))
     s:fail(401, challenge("Tk9OQ0UtNA=="))
-    T.eq(case[1] .. ": and later only one that sleeps is answered again", s.deleted ~= true, case[2])
+    s:reply({ sys = {} })
+    s:reply({})
+    T.eq(case[1] .. ": as it does at a later connect", h.status(), Connection.STATUS.CONNECTED)
+    h.conn:reloadConfig()
+    s:fail(401, challenge("Tk9OQ0UtNQ=="))
+    s:fail(401, challenge("Tk9OQ0UtNg=="))
+    T.eq(case[1] .. ": once connected, only one that sleeps is answered twice", s.deleted ~= true, case[2])
   end
 
   do

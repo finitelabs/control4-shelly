@@ -172,7 +172,7 @@ function RpcClient:handleMessage(text)
         return
       end
       if err.code == 429 and (call.answered or 0) > 1 then
-        -- This call's own refused login brought the lockout, so the password is wrong. Passed on as a lockout, it
+        -- The device refused this call's login and then began its lockout. Passed on as a lockout, a wrong password
         -- would be sent again after each one.
         err.code = 401
       end
