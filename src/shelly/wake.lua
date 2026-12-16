@@ -6,9 +6,10 @@
 -- or on its wakeup period, and then calls each webhook set for the event. The
 -- driver sets its webhooks while the device is awake, names each one with its
 -- own prefix, and never edits or removes one without both that prefix and its
--- key. Each webhook's URL carries the component and event, the event's
--- readings as ${ev.*} tokens the device fills in, and last the driver's key,
--- which the listener asks of every report.
+-- key, but for those a removed Shelly driver left, which would keep the device's
+-- few places. Each webhook's URL carries the component and event, the event's
+-- readings as ${ev.*} tokens the device fills in, the device's MAC, and last the
+-- driver's key, which the listener asks of every report.
 
 require("drivers-common-public.global.url")
 
@@ -87,6 +88,29 @@ function Wake.carries(url, key)
   return query ~= nil and ("&" .. query .. "&"):find("&k=" .. key .. "&", 1, true) ~= nil
 end
 
+--- @param url any
+--- @return string|nil host What a URL calls, when it is in the form of a Shelly driver's: nil for any other.
+--- @return string|nil path
+--- @return string|nil key
+local function driverUrl(url)
+  local host, path, query = tostring(url):match("^http://([^/:?]+):%d+(/[^?]*)%?(.*)$")
+  local key = query and ("&" .. query .. "&"):match("&k=(%x+)&")
+  if key and #key == 32 then
+    return host, path, key
+  end
+end
+
+--- Whether a URL was left on a device by a Shelly driver since removed: it calls this controller on the same path as
+--- the driver's own, with another driver's key.
+--- @param url any
+--- @param own string The driver's own URL for the same use.
+--- @return boolean
+function Wake.leftover(url, own)
+  local host, path, key = driverUrl(url)
+  local ownHost, ownPath, ownKey = driverUrl(own)
+  return key ~= nil and host == ownHost and path == ownPath and key ~= ownKey
+end
+
 --- @class ShellyWakeHook A webhook the driver wants on a device.
 --- @field name string The webhook's name, which starts with the driver's prefix.
 --- @field cid integer The component's id.
@@ -104,8 +128,9 @@ end
 --- @param owner string|number The driver's device id.
 --- @param base string The listener's URL, as http://192.0.2.1:41234.
 --- @param driverKey string The driver's key, which every report must carry.
+--- @param mac string|nil The device's MAC, which tells its reports from those of a Shelly the driver had before.
 --- @return ShellyWakeHook[] wanted In a fixed order.
-function Wake.wanted(status, owner, base, driverKey)
+function Wake.wanted(status, owner, base, driverKey, mac)
   local keys = {}
   for key in pairs(type(status) == "table" and status or {}) do
     local kind = key:match("^(%a+):%d+$")
@@ -126,6 +151,9 @@ function Wake.wanted(status, owner, base, driverKey)
       table.sort(names)
       for _, name in ipairs(names) do
         query[#query + 1] = name .. "=${ev." .. spec.readings[name] .. "}"
+      end
+      if mac then
+        query[#query + 1] = "m=" .. mac
       end
       query[#query + 1] = "k=" .. driverKey
       hooks[#hooks + 1] = {
@@ -157,7 +185,24 @@ local function owned(hook, prefix, key)
   return false
 end
 
---- What to change so a device has the wanted webhooks, touching only the driver's own.
+--- Whether a webhook was left by a Shelly driver since removed: named as one's, and every URL in it is one's.
+--- @param hook table One of Webhook.List's hooks.
+--- @param own string One of the driver's own URLs.
+--- @return boolean
+local function leftover(hook, own)
+  local urls = type(hook.urls) == "table" and hook.urls or {}
+  if #urls == 0 or not tostring(hook.name):match("^c4%-%d+%-") then
+    return false
+  end
+  for _, url in ipairs(urls) do
+    if not Wake.leftover(url, own) then
+      return false
+    end
+  end
+  return true
+end
+
+--- What to change so a device has the wanted webhooks, touching only the driver's own and those a removed one left.
 --- @param hooks table[] Webhook.List's hooks.
 --- @param wanted ShellyWakeHook[] Wake.wanted's result.
 --- @param owner string|number The driver's device id.
@@ -167,17 +212,19 @@ end
 function Wake.plan(hooks, wanted, owner, key, limit)
   limit = limit or BATTERY_HOOK_LIMIT
   local prefix = Wake.prefix(owner)
+  local plan = { create = {}, update = {}, delete = {}, skipped = {} }
   local own, foreign = {}, 0
   for _, hook in ipairs(type(hooks) == "table" and hooks or {}) do
     local name = type(hook.name) == "string" and hook.name or ""
     if owned(hook, prefix, key) then
       own[name] = own[name] or {}
       table.insert(own[name], hook)
+    elseif wanted[1] and leftover(hook, wanted[1].url) then
+      plan.delete[#plan.delete + 1] = hook.id
     else
       foreign = foreign + 1
     end
   end
-  local plan = { create = {}, update = {}, delete = {}, skipped = {} }
   local used = foreign
   for _, want in ipairs(wanted) do
     local found = own[want.name] and table.remove(own[want.name], 1)

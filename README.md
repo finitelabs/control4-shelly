@@ -206,6 +206,9 @@ when their button is pressed, which on some models is inside the case; one
 without a button wakes when its sensor is triggered. The driver connects as soon
 as the Shelly is awake.
 
+A Shelly that stays awake on USB power counts as a battery Shelly from when it
+is unplugged.
+
 While the Shelly sleeps, [Driver Status](#driver-status-read-only) shows
 `Sleeping` and the driver keeps its last readings. Each time it wakes it reports
 to the controller on [Webhook Port](#webhook-port), and the driver updates its
@@ -234,8 +237,9 @@ is set and restarted at its next wake; until then CoIoT Peer ends in
 
 So that a Gen1 Shelly's changes reach the controller, the driver may fill the
 Shelly's empty action URLs with the controller's address. They stay after the
-driver is removed. To clear them, open the device's web page, go to **Actions**,
-and empty each URL that points at the controller.
+driver is removed, and a Shelly driver added later for the same Shelly puts its
+own in their place. To clear them, open the device's web page, go to
+**Actions**, and empty each URL that points at the controller.
 
 ### Adding a BLU Device
 
@@ -314,7 +318,7 @@ Displays the current status of the driver.
 | `Offline, retrying in N seconds`                                  | The device didn't answer. Check that it has power and is on the controller's local network. The driver keeps trying, and finds the Shelly at a new address.                                                                                                                                                                                                                                                                                    |
 | `A different Shelly (02:00:00:00:C0:DE) answers at this address`  | Another Shelly took the address. The driver looks for its own, and tries the address again every 5 minutes. Give each Shelly a DHCP reservation in the router.                                                                                                                                                                                                                                                                                 |
 | `This Gen1 Shelly (SHSPOT-1) isn't supported`                     | The Shelly at [IP Address](#ip-address) is a Gen1 model the driver doesn't connect to; see [Compatibility](#compatibility).                                                                                                                                                                                                                                                                                                                    |
-| `No free port for the webhooks (tried N-M)`                       | A battery Shelly's driver couldn't open [Webhook Port](#webhook-port). Set it to a port nothing else on the controller uses, then wake the Shelly.                                                                                                                                                                                                                                                                                             |
+| `No free port for the webhooks (tried N-M)`                       | A battery Shelly's driver couldn't open [Webhook Port](#webhook-port). It keeps trying, as a port may stay taken for a moment after a driver update. If the status stays, set Webhook Port to a port nothing else on the controller uses, then wake the Shelly.                                                                                                                                                                                |
 
 </div>
 
@@ -343,6 +347,16 @@ searches again. A Gen1 model the driver doesn't support shows
 
 Sets the Shelly's address, filled in by [Device](#device) or typed for a Shelly
 the search can't see. The driver follows the Shelly if the router moves it.
+
+To use the driver for another Shelly, pick that one in [Device](#device) or type
+its address. The driver then ignores what the last one still sends to the
+controller. [Model](#model-read-only), [MAC Address](#mac-address-read-only) and
+[Firmware](#firmware-read-only) are blank until the new one answers.
+
+After typing a [battery Shelly](#battery-shellys)'s address, wake the Shelly
+before changing a setting kept on it, such as
+[Flood Alarm Mode](#flood-alarm-mode). The driver takes no such change until it
+knows which Shelly it has.
 
 ##### Username
 

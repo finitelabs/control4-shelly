@@ -421,6 +421,16 @@ function Inputs:sync(config, status)
   end
 end
 
+--- Forget the pulse totals, as when the driver has another Shelly: its higher total isn't pulses counted. The states
+--- stay, as programming may still wait for one that was on to go off.
+function Inputs:forget()
+  for _, item in pairs(self.readings) do
+    if item.type == "count" then
+      item.value = nil
+    end
+  end
+end
+
 --- Show a component's new status, when it is one of the switch, count or analog inputs.
 --- @param key string
 --- @param status table|nil

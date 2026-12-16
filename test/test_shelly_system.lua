@@ -205,6 +205,35 @@ do
   T.falsy("whose wait ends with it", Timer[System.MODE_TIMER])
 end
 
+T.section("a mode change under way as the driver is pointed at another Shelly")
+do
+  local pending, sent = {}, {}
+  local m = System:new(function(method)
+    sent[#sent + 1] = method
+    local d = deferred.new()
+    pending[method] = d
+    return d
+  end, function() end)
+  local function take(mode)
+    m:sync({ ver = "1.6.0", profile = mode }, {}, {}, true)
+  end
+  take("switch")
+  pending["Shelly.ListProfiles"]:resolve({ profiles = { switch = {}, cover = {} } })
+  m:setMode("Cover")
+  local late = pending["Shelly.SetProfile"]
+  m:forget()
+  T.eq("there is no mode until that one is read", m:modeLabel(), "")
+  shown[System.DEVICE_MODE] = nil
+  late:reject({ code = -1, message = "refused" })
+  T.eq("the last one's late answer shows nothing", shown[System.DEVICE_MODE], nil)
+  take("switch")
+  pending["Shelly.ListProfiles"]:resolve({ profiles = { switch = {}, cover = {} } })
+  local before = #sent
+  m:setMode("Cover")
+  T.eq("and the new one takes a mode at once", sent[before + 1], "Shelly.SetProfile")
+  m:forget()
+end
+
 T.section("modes")
 system = fresh()
 calls = {}

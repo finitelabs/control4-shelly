@@ -872,6 +872,45 @@ do
   T.excludes("another key's URL is someone else's", table.concat(set, " "), "out_off")
 end
 
+T.section("action URLs set again while they are being set")
+do
+  local opts = { actionUrl = "http://192.0.2.1:40001/gen1?k=abc" }
+  local h = newHarness(opts)
+  h.connect()
+  h.answer({ actions = {} })
+  local function listed(url)
+    return { actions = { out_on_url = { { index = 0, enabled = true, urls = { url } } } } }
+  end
+  local first, second
+  h.conn:setUpActions(true):next(function(n)
+    first = n
+  end)
+  opts.actionUrl = "http://192.0.2.1:40002/gen1?k=abc"
+  h.conn:setUpReports():next(function(n)
+    second = n
+  end)
+  T.eq("wait for the ones before", #h.waiting(), 1)
+  h.answer({ actions = { out_on_url = { { index = 0, enabled = false, urls = {} } } } })
+  T.contains("which set the URL they began with", h.waiting()[1], "40001")
+  h.answer(listed("http://192.0.2.1:40001/gen1?k=abc"))
+  T.eq("and end", first, 1)
+  h.answer(listed("http://192.0.2.1:40001/gen1?k=abc"))
+  T.contains("then the URL as it is by then goes in", h.waiting()[1], "40002")
+  h.answer(listed("http://192.0.2.1:40002/gen1?k=abc"))
+  T.eq("last", { second, #h.waiting() }, { 1, 0 })
+
+  local problem
+  h.conn:setUpActions(false)
+  h.conn:setUpReports():next(nil, function(err)
+    problem = err.message
+  end)
+  h.conn:configure("192.0.2.21", "")
+  h.conn:setUpActions(false)
+  h.answer({ actions = {} })
+  T.contains("ones that wait end with the connection", problem, "the connection ended")
+  h.conn:stop()
+end
+
 T.section("no action URLs on firmware without them")
 do
   local h = newHarness({ actionUrl = "http://192.0.2.1:40001/gen1?k=abc" })
@@ -896,6 +935,43 @@ do
   h.answer({ relays = { { ison = true } }, emeters = {} })
   h.conn:call("Switch.Toggle", { id = 0 })
   T.eq("on turns off", h.last().url, "http://192.0.2.24/relay/0?turn=off")
+  h.conn:call("Switch.Toggle", { id = 0 })
+  h.answer({ ison = false })
+  T.eq("a second, sent with it, turns on again", h.last().url, "http://192.0.2.24/relay/0?turn=on")
+  h.conn:call("Switch.Set", { id = 0, on = false })
+  h.conn:call("Switch.Toggle", { id = 0 })
+  h.answer({ ison = true })
+  h.answer({ ison = false })
+  T.eq("one after an off turns on", h.last().url, "http://192.0.2.24/relay/0?turn=on")
+  h.conn:call("Switch.Set", { id = 0, on = false })
+  h.answer({ ison = true })
+  h.answer({ ison = false })
+  T.eq("then the status is read", h.last().url, "http://192.0.2.24/status")
+  h.conn:call("Switch.Toggle", { id = 0 })
+  T.eq("one before that is answered turns on too", h.last().url, "http://192.0.2.24/relay/0?turn=on")
+  h.answer({ relays = { { ison = false } }, emeters = {} })
+  h.answer(nil, 500)
+  h.conn:read()
+  h.answer({ relays = { { ison = true } }, emeters = {} })
+  h.conn:call("Switch.Toggle", { id = 0 })
+  T.eq("and one after a reading goes by what that shows", h.last().url, "http://192.0.2.24/relay/0?turn=off")
+  h.answer({ ison = false })
+  h.answer({ relays = { { ison = false } }, emeters = {} })
+  h.conn:call("Switch.Set", { id = 0, on = true })
+  h.answer({ ison = true })
+  T.eq("an on is read back", h.last().url, "http://192.0.2.24/status")
+  local before = h.last()
+  before.done = true
+  h.conn:call("Switch.Toggle", { id = 0 })
+  h.answer({ ison = false })
+  before.d:resolve({ code = 200, body = { relays = { { ison = true } }, emeters = {} } })
+  T.eq("a reading sent before the next command's answer is read again", h.last().url, "http://192.0.2.24/status")
+  h.conn:call("Switch.Toggle", { id = 0 })
+  T.eq("and doesn't hide what that command did", h.last().url, "http://192.0.2.24/relay/0?turn=on")
+  h.answer({ relays = { { ison = true } }, emeters = {} })
+  h.answer(nil, 500)
+  h.conn:call("Switch.Toggle", { id = 0 })
+  T.eq("which the later one settles", h.last().url, "http://192.0.2.24/relay/0?turn=off")
 end
 
 T.section("a dimmer learning its load: its methods, its light read on asking, and a whole status taken")
@@ -992,6 +1068,15 @@ do
   h.changes = {}
   h.conn:apply("NotifyFullStatus", { ["light:0"] = whole })
   T.eq("and told again when it is the same, as whoever asked for it waits to hear", #h.changes, 1)
+
+  h.conn:call("Light.Set", { id = 0, on = true })
+  h.answer({ ison = true, brightness = 10 })
+  h.answer(nil, 500)
+  h.conn:call("Light.GetStatus", { id = 0 }):next(function(result)
+    light = result
+  end)
+  h.answer(dimmer(true, 0, 100, 30))
+  T.eq("its light reads the same after a command that no read has shown", light and light.brightness, 30)
 end
 
 T.section("a dimmer told to learn its load isn't read again for it once the driver has another device")
@@ -1210,6 +1295,328 @@ do
   h.conn:refresh()
   h.answer(nil, 0)
   T.eq("the status is read though the settings couldn't be", h.waiting(), { "http://192.0.2.21/status" })
+  h.conn:stop()
+end
+
+T.section("a restart whose settings could not be read")
+for _, case in ipairs({ { "/shelly fails", false }, { "/settings fails", true } }) do
+  local url = "http://192.0.2.1:40001/gen1?k=abc"
+  local h = newHarness({ actionUrl = url })
+  h.connect()
+  h.answer({ actions = {} })
+  local syncs = #h.syncs
+  --- A reading the device gives a while later.
+  local function poll(uptime)
+    h.conn:read()
+    local raw = status(false, 0)
+    raw.uptime = uptime
+    h.answer(raw)
+  end
+  poll(400)
+  poll(3)
+  if case[2] then
+    h.answer(SHELLY)
+  end
+  h.answer(nil, 0)
+  T.eq(case[1] .. ": nothing is asked at once", #h.waiting(), 0)
+  T.eq(case[1] .. ": and it stays connected", h.status(), Connection.STATUS.CONNECTED)
+  -- Refresh Device reads the settings, but sets up nothing the restart may have lost.
+  h.conn:refresh()
+  h.answer(SHELLY)
+  h.answer(settings())
+  T.eq(case[1] .. ": a refresh alone is a plain read", h.syncs[#h.syncs], false)
+  local after = status(false, 0)
+  after.uptime = 33
+  h.answer(after)
+  T.contains(case[1] .. ": the reading after it asks again", tostring(h.waiting()[1]), "/shelly")
+  h.conn:read()
+  T.eq(case[1] .. ": once", #h.waiting(), 2)
+  h.answer(SHELLY)
+  local raw = status(false, 0)
+  raw.uptime = 63
+  h.answer(raw)
+  h.answer(settings())
+  T.eq(case[1] .. ": told as a full read", h.syncs[#h.syncs], true)
+  T.contains(case[1] .. ": the action URLs are set up again", tostring(h.waiting()[1]), "/settings/actions")
+  h.answer({ actions = {} })
+  T.eq(case[1] .. ": with one full read in all", #h.syncs, syncs + 2)
+  poll(93)
+  T.eq(case[1] .. ": and nothing more is asked", #h.waiting(), 0)
+  h.conn:stop()
+end
+
+T.section("a restart into another mode, seen before its settings say so")
+do
+  local h = newHarness()
+  local rgbw = { type = "SHRGBW2", mac = "02000000B003", auth = false, fw = SHELLY.fw }
+  local function set(mode)
+    return { mode = mode, lights = { {} }, coiot = { enabled = true, peer = "" }, device = { hostname = "x" } }
+  end
+  local function reading(mode, uptime)
+    return { mode = mode, lights = { { ison = true, mode = mode, brightness = 50, gain = 50 } }, uptime = uptime }
+  end
+  h.conn:configure("192.0.2.21", "")
+  h.answer(rgbw)
+  h.answer(set("color"))
+  h.answer(reading("color", 400))
+  h.conn:read()
+  h.answer(reading("white", 3))
+  T.contains("its settings are read", tostring(h.waiting()[1]), "/settings")
+  h.answer(set("white"))
+  h.conn:read()
+  h.answer(reading("white", 33))
+  T.contains("then /shelly, for the firmware it restarted on", tostring(h.waiting()[1]), "/shelly")
+  h.conn:stop()
+end
+
+T.section("settings read before a write and answered after it")
+do
+  --- Answer the waiting request whose URL matches, out of turn.
+  local function reply(h, pattern, body)
+    for _, r in ipairs(h.requests) do
+      if not r.done and r.url:find(pattern) then
+        r.done = true
+        r.d:resolve({ code = 200, body = body })
+        return
+      end
+    end
+    error("not asked: " .. pattern)
+  end
+  local roller = settings("192.0.2.200:5683")
+  roller.mode, roller.rollers = "roller", { { button_type = "toggle" } }
+
+  local h = newHarness({ peer = "192.0.2.1:45001" })
+  h.connect("192.0.2.200:5683")
+  h.conn:reloadConfig()
+  h.conn:useForCoiot()
+  reply(h, "coiot_peer", settings("192.0.2.1:45001"))
+  reply(h, "/settings$", settings("192.0.2.200:5683"))
+  T.eq("the CoIoT peer stays the one set", h.conn:coiotPeerText(), "192.0.2.1:45001")
+  T.contains("and shows", h.peerText, "192.0.2.1:45001")
+  h.conn:reloadConfig()
+  reply(h, "/settings$", settings("192.0.2.200:5683"))
+  T.eq("a read sent after the write is taken", h.conn:coiotPeerText(), "192.0.2.200:5683")
+
+  h.conn:reloadConfig()
+  h.conn:call("Shelly.SetProfile", { name = "roller" })
+  reply(h, "mode=roller", roller)
+  reply(h, "/settings$", settings("192.0.2.200:5683"))
+  T.truthy("after a mode change the new mode's parts stay", h.conn.config["cover:0"])
+  T.eq("and the old one's are gone", h.conn.config["switch:0"], nil)
+  h.conn:stop()
+
+  local url = "http://192.0.2.1:40001/gen1?k=abc"
+  h = newHarness({ actionUrl = url })
+  h.connect()
+  h.answer({ actions = {} })
+  h.conn:read()
+  local restarted = status(false, 0)
+  restarted.uptime = 3
+  h.answer(restarted)
+  h.answer(SHELLY)
+  h.conn:call("Shelly.SetProfile", { name = "roller" })
+  reply(h, "mode=roller", roller)
+  reply(h, "/settings$", settings())
+  T.truthy("a restarted device keeps the mode set since", h.conn.config["cover:0"])
+  T.eq("and is told as read in full", h.syncs[#h.syncs], true)
+  T.contains("and its action URLs are set up again", table.concat(h.waiting(), " "), "/settings/actions")
+  h.conn:stop()
+
+  h = newHarness()
+  h.connect()
+  h.conn:reloadConfig()
+  h.conn:reloadConfig()
+  local first, second = h.requests[#h.requests - 1], h.requests[#h.requests]
+  second.done, first.done = true, true
+  second.d:resolve({ code = 200, body = settings("192.0.2.7:5683") })
+  first.d:resolve({ code = 200, body = settings("192.0.2.6:5683") })
+  T.eq("of two reads, the one sent last is kept", h.conn:coiotPeerText(), "192.0.2.7:5683")
+  h.conn:reloadConfig()
+  h.conn:reloadConfig()
+  first, second = h.requests[#h.requests - 1], h.requests[#h.requests]
+  second.done, first.done = true, true
+  second.d:reject({ code = 0, error = "timeout" })
+  first.d:resolve({ code = 200, body = settings("192.0.2.8:5683") })
+  T.eq("but the one sent first is, when the last fails", h.conn:coiotPeerText(), "192.0.2.8:5683")
+  h.conn:stop()
+end
+
+T.section("a firmware check under way when the driver is pointed at another device")
+for _, case in ipairs({ { "as the device looks", false }, { "as its answer is on the way", true } }) do
+  local h = newHarness()
+  h.connect()
+  local result, failed
+  h.conn:call("Shelly.CheckForUpdate"):next(function(updates)
+    result = updates
+  end, function(err)
+    failed = err
+  end)
+  T.eq(case[1] .. ": the device is told to look", h.last().url, "http://192.0.2.21/ota/check")
+  h.answer({ status = "ok" })
+  if case[2] then
+    ShimFireTimers()
+    T.truthy(case[1] .. ": and then asked what it found", waitingOta(h))
+  end
+  h.conn:configure("192.0.2.99", "")
+  if case[2] then
+    for _, r in ipairs(h.requests) do
+      if r.url:find("/ota$") then
+        r.done = true
+        r.d:resolve({ code = 200, body = { has_update = true, new_version = "x", old_version = SHELLY.fw } })
+      end
+    end
+  else
+    ShimFireTimers()
+    T.eq(case[1] .. ": the other device isn't asked", waitingOta(h), nil)
+  end
+  T.eq(case[1] .. ": there is no answer to act on", result, nil)
+  T.eq(case[1] .. ": but a refusal", failed and failed.code, -1)
+  h.conn:stop()
+end
+
+T.section("writes to one component go out one at a time, the newest last")
+do
+  --- Send a call, noting how it ends: a result, or the error's code.
+  local function send(h, ends, name, method, params)
+    h.conn:call(method, params):next(function()
+      ends[name] = "taken"
+    end, function(err)
+      ends[name] = err.code
+    end)
+  end
+  --- What waits for the device, without its address.
+  local function waiting(h)
+    local paths = {}
+    for i, url in ipairs(h.waiting()) do
+      paths[i] = url:gsub("^http://[^/]+", "")
+    end
+    return paths
+  end
+
+  local h, ends = newHarness(), {}
+  h.connect()
+  send(h, ends, "on", "Switch.Set", { id = 0, on = true })
+  send(h, ends, "off", "Switch.Set", { id = 0, on = false })
+  send(h, ends, "other", "Switch.Set", { id = 1, on = true })
+  T.eq("an off waits for the on before it, not for another output", waiting(h), {
+    "/relay/0?turn=on",
+    "/relay/1?turn=on",
+  })
+  h.answer({ ison = true })
+  T.eq("then goes out, with nothing read in between", waiting(h), { "/relay/1?turn=on", "/relay/0?turn=off" })
+  T.eq("the on is answered", ends.on, "taken")
+  T.eq("the off not yet", ends.off, nil)
+  h.answer({ ison = true })
+  h.answer({ ison = false })
+  T.eq("until it is taken", ends.off, "taken")
+  T.eq("and then the status is read", waiting(h), { "/status" })
+  h.answer(status(false))
+  h.answer(status(false))
+  T.eq("and nothing is left", waiting(h), {})
+
+  ends = {}
+  send(h, ends, "first", "Switch.Set", { id = 0, on = true })
+  send(h, ends, "second", "Switch.Set", { id = 0, on = false, toggle_after = 5 })
+  send(h, ends, "third", "Switch.Set", { id = 0, on = true })
+  T.eq("a newer write takes the place of one that waits, whose caller is answered", ends.second, "taken")
+  h.answer(nil, 0)
+  T.eq("one that fails says so", ends.first, 0)
+  T.eq("and the newest still goes out", waiting(h), { "/relay/0?turn=on" })
+  h.answer(nil, 500)
+  T.eq("with its own answer", ends.third, 500)
+  T.eq("and nothing is read, as nothing was taken", waiting(h), {})
+
+  ends = {}
+  send(h, ends, "on", "Switch.Set", { id = 0, on = true })
+  send(h, ends, "toggle", "Switch.Toggle", { id = 0 })
+  send(h, ends, "again", "Switch.Toggle", { id = 0 })
+  h.answer({ ison = true })
+  T.eq("a toggle counts on the write before it, so it isn't replaced", waiting(h), { "/relay/0?turn=toggle" })
+  h.answer({ ison = false })
+  T.eq("nor is a second", waiting(h), { "/relay/0?turn=toggle" })
+  h.answer(nil, 0)
+  T.eq("what the device took is read though the last failed", waiting(h), { "/status" })
+  h.answer(status(true))
+
+  ends = {}
+  send(h, ends, "on", "Switch.Set", { id = 0, on = true })
+  send(h, ends, "off", "Switch.Set", { id = 0, on = false })
+  h.conn:configure("192.0.2.21", "")
+  T.eq("one that waits ends with the connection", ends.off, -1)
+  h.answer({ ison = true })
+  T.eq("and isn't sent on the next", waiting(h), { "/shelly" })
+  h.conn:stop()
+
+  T.section("a light's writes that wait go out as one")
+  h, ends = newHarness(), {}
+  local rgbw = { type = "SHRGBW2", mac = "02000000B003", auth = false, fw = SHELLY.fw }
+  h.conn:configure("192.0.2.21", "")
+  h.answer(rgbw)
+  h.answer({ mode = "color", lights = { {} }, coiot = { enabled = true, peer = "" }, device = { hostname = "x" } })
+  local lit = { lights = { { ison = true, mode = "color", red = 1, green = 2, blue = 3, gain = 50 } }, uptime = 9 }
+  h.answer(lit)
+  send(h, ends, "on", "RGBW.Set", { id = 0, on = true })
+  send(h, ends, "level", "RGBW.Set", { id = 0, on = true, brightness = 40, transition_duration = 2 })
+  send(h, ends, "color", "RGBW.Set", { id = 0, on = true, rgb = { 9, 8, 7 }, white = 0, transition_duration = 0 })
+  h.answer({})
+  local path = waiting(h)[1]
+  T.contains("the color", path, "red=9&green=8&blue=7")
+  T.contains("with the level sent before it", path, "gain=40")
+  T.contains("at once, as the last asked", path, "transition=0")
+  T.eq("both answered", { ends.level, #waiting(h) }, { "taken", 1 })
+  send(h, ends, "more", "RGBW.Set", { id = 0, on = true, brightness = 80 })
+  send(h, ends, "off", "RGBW.Set", { id = 0, on = false })
+  h.answer({})
+  T.contains("an off goes out alone", waiting(h)[1], "turn=off")
+  T.excludes("with no level", waiting(h)[1], "gain")
+  send(h, ends, "dim", "RGBW.Set", { id = 0, on = true, brightness = 10 })
+  h.answer({})
+  T.contains("and an on after it has only its own level", waiting(h)[1], "gain=10")
+  send(h, ends, "late", "RGBW.Set", { id = 0, on = true, brightness = 20 })
+  h.conn:call("Shelly.SetProfile", { name = "white" })
+  local dim, mode = h.requests[#h.requests - 1], h.requests[#h.requests]
+  mode.done, dim.done = true, true
+  mode.d:resolve({ code = 200, body = { mode = "white", lights = { {}, {}, {}, {} }, device = { hostname = "x" } } })
+  dim.d:resolve({ code = 200, body = {} })
+  T.eq("one that waited while the mode changed is refused", ends.late, -32601)
+  h.conn:stop()
+
+  T.section("a cover stops at once, whatever is on its way")
+  h, ends = newHarness(), {}
+  h.conn:configure("192.0.2.21", "")
+  h.answer(SHELLY)
+  local roller = settings()
+  roller.mode, roller.rollers = "roller", { { button_type = "toggle" } }
+  h.answer(roller)
+  local still = status(false)
+  still.rollers = { { state = "stop", positioning = true, current_pos = 50 } }
+  h.answer(still)
+  send(h, ends, "open", "Cover.Open", { id = 0 })
+  send(h, ends, "position", "Cover.GoToPosition", { id = 0, pos = 20 })
+  send(h, ends, "stop", "Cover.Stop", { id = 0 })
+  T.eq("beside the move before it", waiting(h), { "/roller/0?go=open", "/roller/0?go=stop" })
+  T.eq("dropping the one that waited", ends.position, "taken")
+  local move, stop = h.requests[#h.requests - 1], h.requests[#h.requests]
+  stop.done = true
+  stop.d:resolve({ code = 200, body = { state = "stop" } })
+  T.eq("is answered itself", ends.stop, "taken")
+  T.eq("with nothing read yet", waiting(h), { "/roller/0?go=open" })
+  move.done = true
+  move.d:resolve({ code = 200, body = { state = "open" } })
+  T.eq("and goes out again, as the move may have arrived last", waiting(h), { "/roller/0?go=stop" })
+  h.answer({ state = "stop" })
+  T.eq("then the status is read", waiting(h), { "/status" })
+  h.answer(still)
+
+  send(h, ends, "open", "Cover.Open", { id = 0 })
+  send(h, ends, "stop", "Cover.Stop", { id = 0 })
+  send(h, ends, "close", "Cover.Close", { id = 0 })
+  h.answer({ state = "open" })
+  T.eq("another move asked since waits for the stop too", waiting(h), { "/roller/0?go=stop" })
+  h.answer({ state = "stop" })
+  T.eq("and then goes out, with no second stop", waiting(h), { "/roller/0?go=close" })
+  h.answer({ state = "close" })
+  T.eq("and the status is read", waiting(h), { "/status" })
   h.conn:stop()
 end
 

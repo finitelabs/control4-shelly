@@ -105,7 +105,7 @@ local STATUS = {
 }
 
 --- The port and key in the URLs of the webhooks the driver set.
-local hookPort, hookKey
+local hookPort, hookMac, hookKey
 
 local function wake()
   local s = socket()
@@ -119,7 +119,8 @@ local function wake()
     call.answered = true
     local url = call.params and call.params.urls and call.params.urls[1]
     if url then
-      hookPort, hookKey = tonumber(url:match(":(%d+)/shelly")), url:match("[?&]k=(%x+)")
+      hookPort = tonumber(url:match(":(%d+)/shelly"))
+      hookMac, hookKey = url:match("[?&]m=(%x+)&k=(%x+)")
     end
     nextId = nextId + 1
     s:reply(call.method == "Webhook.List" and { hooks = {}, rev = 1 } or { id = nextId, rev = 2 })
@@ -133,7 +134,13 @@ local function webhook(query)
     return nil
   end
   nextHandle = nextHandle + 1
-  local request = "GET /shelly?" .. query .. "&k=" .. hookKey .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
+  local request = "GET /shelly?"
+    .. query
+    .. "&m="
+    .. hookMac
+    .. "&k="
+    .. hookKey
+    .. " HTTP/1.1\r\nHost: 192.0.2.1\r\n\r\n"
   OnServerDataIn(nextHandle, request, "192.0.2.17", tostring(hookPort))
   return sent[nextHandle] and sent[nextHandle]:match("^HTTP/1.1 (%d+)")
 end
@@ -200,6 +207,28 @@ do
     drivercentral:_set(true)
   end)
   T.truthy("listens again", listening[hookPort])
+end
+
+T.section("another Webhook Port set while the license is lapsed")
+do
+  webhook("c=flood:0&e=alarm_off")
+  T.capture(function()
+    drivercentral:_set(false)
+  end)
+  OPC.Webhook_Port(tostring(hookPort + 50))
+  T.eq("opens no port yet", next(listening), nil)
+  T.capture(function()
+    drivercentral:_set(true)
+  end)
+  T.truthy("which is listened on once the license is back", listening[hookPort + 50])
+  local before = #fired
+  T.eq("as is the one the sleeping device still calls", webhook("c=flood:0&e=alarm"), "200")
+  T.eq("so its alarm fires", fired[before + 1], eventId("flood:0:detected"))
+  webhook("c=flood:0&e=alarm_off")
+  local called = hookPort
+  wake()
+  T.eq("its webhooks move at its wake", hookPort, called + 50)
+  T.falsy("and the old port closes", listening[called])
 end
 
 T.section("a port tried again after the license lapses")

@@ -205,7 +205,11 @@ do
   T.contains(
     "to the driver's URL, naming the action",
     set.url,
-    "urls[]=http%3A%2F%2F192.0.2.1%3A" .. port() .. "%2Fgen1%3Fk%3D" .. KEY .. "%26u%3DC%26a%3Dreport_url"
+    "urls[]=http%3A%2F%2F192.0.2.1%3A"
+      .. port()
+      .. "%2Fgen1%3Fm%3D02000000b010%26k%3D"
+      .. KEY
+      .. "%26u%3DC%26a%3Dreport_url"
   )
   T.falsy("an action the driver doesn't read left alone", waiting("temp_over"))
 
@@ -223,7 +227,11 @@ do
   T.eq("for this device only", Select(require("lib.persist"):get("ShellyGen1PendingPeer"), "mac"), "02000000B010")
 
   T.section("a report call while it sleeps")
-  T.eq("answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"), "200")
+  T.eq(
+    "answered",
+    call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=60&temp=19.50&id=shellyht-02000000b010"),
+    "200"
+  )
   T.eq("the temperature reaches its variable", Variables["Temperature C"], "19.5")
   T.eq("and the humidity", Variables["Humidity"], "60")
   T.eq(
@@ -248,7 +256,7 @@ do
     end)
     T.truthy("loads again", restarted, restartErr)
     T.truthy("listens before the device is reached", port())
-    T.eq("a call is still taken", call("k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=18.00&id=x"), "200")
+    T.eq("a call is still taken", call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=55&temp=18.00&id=x"), "200")
     T.eq("its reading reaches its variable before the device is reached", Variables["Temperature C"], "18")
     ShimLateInit()
     local first = waiting("/shelly$")
@@ -274,7 +282,7 @@ do
     end
     faulted.tmp = { units = "C", is_valid = false }
     faulted.hum = { value = 58, is_valid = true }
-    T.eq("its call answered", call("k=" .. KEY .. "&u=C&a=report_url?hum=58&id=x"), "200")
+    T.eq("its call answered", call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=58&id=x"), "200")
     serve({
       { "/shelly$", SHELLY },
       { "/settings$", SETTINGS },
@@ -318,7 +326,7 @@ do
       {
         "an action's call",
         function()
-          call("k=" .. KEY .. "&u=C&a=report_url?hum=40&temp=23.50&id=x")
+          call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=40&temp=23.50&id=x")
           T.eq("its reading reaches its variable", Variables["Temperature C"], "23.5")
         end,
       },
@@ -328,7 +336,7 @@ do
           ShimFireTimers("ShellyWrongDevice")
           answer("/shelly$", nil, 0)
           T.eq("shown sleeping", Properties["Driver Status"], "Sleeping")
-          call("k=" .. KEY .. "&u=C&a=report_url?hum=40&temp=23.50&id=x")
+          call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=40&temp=23.50&id=x")
           T.eq("its reading reaches its variable", Variables["Temperature C"], "23.5")
         end,
       },
@@ -372,7 +380,7 @@ do
       ShimFireTimers("ShellyGen1Poll")
       answer("/status$", nil, 0)
       T.eq(name .. "then it sleeps again", Properties["Driver Status"], "Sleeping")
-      call("k=" .. KEY .. "&u=C&a=report_url?hum=41&temp=" .. (23 + i) .. ".00&id=x")
+      call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=41&temp=" .. (23 + i) .. ".00&id=x")
       serve(AWAKE)
       T.eq(name .. "and its next wake is read too", Properties["Driver Status"], "Connected")
       T.eq(name .. "with no connection tried as to a later one", #sockets, opened)
@@ -388,7 +396,7 @@ do
     local before = #requests
     T.eq(
       "a call with the driver's key from a new address",
-      call("k=" .. KEY .. "&u=C&a=report_url?hum=50", "192.0.2.41"),
+      call("m=02000000b010&k=" .. KEY .. "&u=C&a=report_url?hum=50", "192.0.2.41"),
       "200"
     )
     T.eq("moves IP Address there", Properties["IP Address"], "192.0.2.41")
@@ -618,10 +626,10 @@ do
   answer("/status$", nil, 0)
   T.eq("Sleeping", Properties["Driver Status"], "Sleeping")
   proxied = {}
-  T.eq("its fire call answered", call("k=" .. KEY .. "&u=C&a=fire_detected_url"), "200")
+  T.eq("its fire call answered", call("m=02000000b032&k=" .. KEY .. "&u=C&a=fire_detected_url"), "200")
   T.contains("the connection opens", proxiedTo(smoke.bindingId), "OPENED")
   proxied = {}
-  T.eq("its clear call answered", call("k=" .. KEY .. "&u=C&a=fire_gone_url"), "200")
+  T.eq("its clear call answered", call("m=02000000b032&k=" .. KEY .. "&u=C&a=fire_gone_url"), "200")
   T.contains("and closes", proxiedTo(smoke.bindingId), "CLOSED")
 end
 

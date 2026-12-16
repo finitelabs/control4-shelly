@@ -5,8 +5,8 @@
 -- Gen2+ connection tries. A /shelly answer from another device than the driver's
 -- changes nothing: the connection stays the one for the driver's, which may wake
 -- at the address next. Until the driver first reaches a device at a new
--- address, it asks every second for a while and connects the moment the device
--- answers, so a sleeping device is caught in the seconds it is awake.
+-- address, it asks every second for a while, then less often, and connects the
+-- moment the device answers, so a sleeping device is caught while it is awake.
 --
 -- Everything else the driver asks of the connection, and every field it reads,
 -- goes to the one in use.
@@ -66,7 +66,7 @@ Link.__index = function(self, key)
 end
 
 --- accepts gets a /shelly answer and says whether the device is the driver's; it stops the link to one that isn't.
---- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(shelly: table): boolean, onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
+--- @param opts table { gen2: ShellyConnection, gen1: ShellyGen1Connection, timerPrefix: string, onStatus: fun(text: string, connected: boolean), accepts?: fun(shelly: table): boolean, calls?: fun(): boolean, onGen?: fun(gen: integer), probe?: fun(host: string, timeout: number): Deferred }
 --- @return ShellyLink
 function Link:new(opts)
   local instance = {
@@ -166,13 +166,17 @@ function methods:_probe(why)
     if probing ~= self.probing or why == "failing" or self.active:isConnected() then
       return
     end
-    if self:_firstContact() then
-      if not self:_waiting() then
-        -- A password or a lockout stops it; a new password configures the link again.
-        return
-      end
-    elseif why == "unknown" and self.gen ~= nil then
-      -- The device answered, and its connection keeps trying on its own.
+    if (self:_firstContact() or self.gen ~= nil) and not self:_waiting() then
+      -- A password or a lockout stops it; a new password configures the link again.
+      return
+    end
+    if
+      not self:_firstContact()
+      and why == "unknown"
+      and self.gen ~= nil
+      and (self.reached or not self.active.sleepy)
+    then
+      -- The device answered, and its connection keeps trying on its own; a sleeping one's doesn't.
       return
     end
     local wait = FIRST_PROBE_S
@@ -216,12 +220,12 @@ function methods:_probe(why)
     local wanted = gen == 1 and self.gen1 or self.gen2
     if wanted ~= self.active or why == "refused" then
       self:_use(gen == 1 and 1 or 2)
-    elseif first and self:_waiting() and self.lastStatus ~= STATUS.CONNECTING then
+    elseif why ~= "failing" and self:_waiting() and self.lastStatus ~= STATUS.CONNECTING then
       -- It answered, so it is awake now: connect before it sleeps instead of at the connection's next retry.
       self.active:connect()
     end
     self.gen = gen
-    if first then
+    if why ~= "failing" and (first or not self.reached) then
       -- Until the connection gets through, as a device that sleeps again in the meantime fails it. The connection
       -- for this generation is in use now, so a later answer only connects it.
       why = "unknown"
@@ -255,6 +259,11 @@ function methods:_watch(conn, text)
       self.reached = true
       persist:set(REACHED_PERSIST_KEY, self._host)
     end
+  elseif text == STATUS.SLEEPING and self.reached and self.opts.calls and not self.opts.calls() then
+    -- It slept before it was set to call the driver as it wakes, so only asking finds its next wake.
+    self.reached = false
+    self:forget()
+    self:_firstContactNow()
   elseif text:find("^Offline") and not self:_firstContact() then
     -- During first contact the device is asked fast anyway, and a sleeping one fails every connect between wakes.
     self.failures = self.failures + 1
@@ -263,6 +272,11 @@ function methods:_watch(conn, text)
       self:_probe("failing")
     end
   end
+end
+
+--- The address set next may be another Shelly's, even where the driver reached one before: it is asked fast again.
+function methods:forget()
+  persist:delete(REACHED_PERSIST_KEY)
 end
 
 --- Point the connection at a device and connect.
@@ -308,6 +322,15 @@ function methods:_firstContactNow()
   log:info("Asking %s every %d s for %d minutes until it answers", self._host, FIRST_PROBE_S, FIRST_CONTACT_S / 60)
   self:_cancelProbe()
   self:_probe("unknown")
+end
+
+--- The device may be awake now: one that is to be asked its generation again later is asked now.
+function methods:askAgain()
+  local timer = self.opts.timerPrefix .. "Probe"
+  if Timer[timer] then
+    CancelTimer(timer)
+    self:_probe("unknown")
+  end
 end
 
 --- @private

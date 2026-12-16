@@ -33,6 +33,7 @@ require("lib.utils")
 --- @field modeNames string[]|nil The modes the device lists; nil until read.
 --- @field changingTo string|nil The mode a change the driver asked for is going to.
 --- @field zigbee boolean Whether the device runs Zigbee.
+--- @field device integer Counts the devices forgotten, so a late answer of one before is dropped.
 local System = {}
 System.__index = System
 
@@ -150,7 +151,21 @@ function System:new(call, onUpdateAvailable, modes)
     modeNames = nil,
     changingTo = nil,
     zigbee = false,
+    device = 0,
   }, self)
+end
+
+--- Forget the device, as when the driver is pointed at another Shelly: its firmware and offer, its mode, and an update
+--- or a mode change under way. The channel stays, being a setting of the driver's.
+function System:forget()
+  self.device = self.device + 1
+  self:_endUpdate()
+  CancelTimer(System.MODE_TIMER)
+  self.version, self.available, self.announced, self.uptime, self.progress = nil, nil, nil, nil, nil
+  self.seeded, self.starting, self.failed = false, false, false
+  self.mode, self.modeNames, self.changingTo = nil, nil, nil
+  SetPropertyVisible(System.DEVICE_MODE, false)
+  self:_show()
 end
 
 --- The firmware Update Firmware would install: the channel's newest, or stable on beta when no beta is newer.
@@ -368,7 +383,11 @@ function System:update()
     return nil
   end
   self.starting = true
+  local device = self.device
   return self.call("Shelly.CheckForUpdate"):next(function(result)
+    if device ~= self.device then
+      return
+    end
     self.starting = false
     self:_offer({ stable = Select(result, "stable"), beta = Select(result, "beta") })
     local v, stage = self:offered()
@@ -389,6 +408,9 @@ function System:update()
         self.deviceUpdating = state == "updating"
       end
     end, function(err)
+      if device ~= self.device then
+        return
+      end
       if lost(err) then
         log:info("The connection dropped before the Shelly answered the update; the reconnect will tell")
         return
@@ -400,6 +422,9 @@ function System:update()
       self:_show()
     end)
   end, function(err)
+    if device ~= self.device then
+      return
+    end
     self.starting = false
     log:warn("Could not check for firmware: %s", messageOf(err))
   end)
@@ -432,7 +457,11 @@ function System:_syncMode(info, connected)
     CancelTimer(System.MODE_TIMER)
   end
   if connected or not self.modeNames then
+    local device = self.device
     self.modes.list(self.call):next(function(names)
+      if device ~= self.device then
+        return
+      end
       self.modeNames = names
       local labels = {}
       for i, name in ipairs(names) do
@@ -440,6 +469,9 @@ function System:_syncMode(info, connected)
       end
       PropertyList.show(System.DEVICE_MODE, labels, self:modeLabel())
     end, function(err)
+      if device ~= self.device then
+        return
+      end
       log:warn("Could not list the Shelly's modes: %s", messageOf(err))
       PropertyList.show(System.DEVICE_MODE, { System.labelOf(mode) }, System.labelOf(mode))
     end)
@@ -499,7 +531,11 @@ function System:setMode(value)
       UpdateProperty(System.DEVICE_MODE, self:modeLabel())
     end
   end)
+  local device = self.device
   return self.modes.set(self.call, name):next(nil, function(err)
+    if device ~= self.device then
+      return
+    end
     if lost(err) then
       log:info("The connection dropped before the Shelly answered the mode change; the reconnect will tell")
       return
