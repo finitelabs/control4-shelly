@@ -371,6 +371,44 @@ DriverCentral edition is licensed separately, so its build ends each notice
 `make package` fails an `oss` package without the license or a `<copyright>`
 that names it, and a DriverCentral package with any file that names the AGPL.
 
+### Embedded Drivers
+
+A driver update never adds a proxy item, whatever its `driver.xml` declares, so
+an installed driver can't gain one by updating. A host driver embeds such an
+item as a small driver of its own instead. It puts that driver in the
+controller's driver store when it's missing, then adds it to the project and
+binds it.
+
+The `embedded_drivers` answer in `.copier-answers.yml` names each host and the
+drivers it embeds, as `<host>:<driver>[,<driver>...]`. `make package` packages
+the other drivers first, then each host with their `.c4z` files under `c4z/` in
+its package. Each embedded driver also ships as its own `.c4z`, so
+`lib.driver-filenames` lists it and the OSS build's updater keeps an installed
+copy current.
+
+A host installs the drivers it embeds with `lib.embedded`, and makes no install
+of its own: it calls `embedded:install()` at every start, from
+`OnDriverLateInit`.
+
+```lua
+local embedded = require("lib.embedded")
+
+function OnDriverLateInit()
+  embedded:install()
+end
+```
+
+`install` updates each driver the host embeds that the project has items of,
+when those items run an older version than the host, so updating the host also
+updates them. It runs from the item of the host's file with the lowest id, so a
+project with many of them checks once. A driver the project has no item of yet
+is left out: `lib.companions` installs its file just before it adds the first
+companion. The build writes the list into `lib.embedded` from the
+`embedded_drivers` answer, under the names each driver is packaged as.
+`test/test_driver_restores.lua` fails a host that doesn't load `lib.embedded`,
+and `test/test_embedded_drivers.lua` any driver code outside `src/lib/` that
+calls `InstallDrivers`, which the GitHub updater uses to install downloads.
+
 ## Writing Tests
 
 A test is a plain Lua script in `test/`, named `test_*.lua`, run by `make test`

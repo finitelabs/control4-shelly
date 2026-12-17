@@ -6,7 +6,7 @@ dc_pid: 1008
 distributions:
 - oss
 - drivercentral
-embedded_drivers: ''
+embedded_drivers: shelly:shelly_light,shelly_shade,shelly_thermostat,shelly_blu
 extra_build_secrets: ''
 extra_required_checks: mock-shelly
 github_org: finitelabs
