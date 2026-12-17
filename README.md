@@ -160,7 +160,8 @@ listed below.
 
 1. Extract and
    [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
-   all `.c4z` files.
+   `shelly.c4z`. The companion drivers come with it, and updating it updates
+   them.
 
 1. Use the "Search" tab to find the "Shelly" driver and add it to your project.
 
@@ -909,9 +910,9 @@ each stop its reports; see [Battery Shellys](#battery-shellys).
 a battery Shelly by taking its battery out and putting it back.
 
 **A Shelly is `Connected`, but its light, cover, radiator valve or BLU device
-has no driver**: Install every `.c4z` file of the download, then run
-[Set Up Connected Devices](#set-up-connected-devices). The Shelly driver's Lua
-output names the missing file.
+has no driver**: Run [Set Up Connected Devices](#set-up-connected-devices). If
+the Lua output names a `.c4z` file the driver could not put on the controller,
+install that file from the download and run the action again.
 
 **[Firmware Update](#firmware-update-read-only) shows
 `Update failed: the Shelly couldn't download it`**: Pick `Update Firmware` in
