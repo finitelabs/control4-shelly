@@ -1,5 +1,6 @@
--- Tests for how the Shelly driver installs the companion drivers its package embeds: one Shelly item does it when the
--- driver starts, through lib.embedded, and a setup that added companions checks the file it added them from.
+-- Tests for how the Shelly driver keeps the companion drivers its package embeds current: one Shelly item updates the
+-- ones the project uses when the driver starts, through lib.embedded, and a setup that added companions checks the file
+-- it added them from.
 --
 -- Run from the driver root:
 --   make test
@@ -65,18 +66,6 @@ local function project(shellys, used)
   ShimSetDevices(devices)
 end
 
---- lib.embedded as the build writes it for this repo, with the list of what shelly.c4z embeds filled in.
---- @return Embedded
-local function builtEmbedded()
-  local file = assert(io.open(root .. "/src/lib/embedded.lua"))
-  local source = file:read("*a")
-  file:close()
-  local list = string.format('["%s"] = { "%s" },', HOST, table.concat(COMPANIONS, '", "'))
-  local filled, n = source:gsub("%-%- #embedded%-drivers", list)
-  assert(n == 1, "src/lib/embedded.lua has no #embedded-drivers line")
-  return assert(load(filled, "@" .. root .. "/src/lib/embedded.lua"))()
-end
-
 --- Gives the Shelly item with this id its own Lua VM, with nothing of the driver's loaded yet.
 --- @param id integer
 local function freshItem(id)
@@ -84,7 +73,8 @@ local function freshItem(id)
   freshController(true)
   -- What the build writes in.
   package.loaded["lib.driver-filenames"] = { HOST, COMPANIONS[1], COMPANIONS[2], COMPANIONS[3], COMPANIONS[4] }
-  package.loaded["lib.embedded"] = builtEmbedded()
+  package.loaded["lib.embedded"] =
+    F.builtEmbedded(string.format('["%s"] = { "%s" },', HOST, table.concat(COMPANIONS, '", "')))
   -- DriverCentral's client, before its Cloud driver answers.
   package.loaded["cloud-client-byte"] = true
 end
@@ -134,12 +124,13 @@ for _, build in ipairs({ "oss", "drivercentral" }) do
   start(125, build)
   T.eq("another higher id asks for nothing, though Director has updated none yet", asked(tcp), {})
 
-  T.section("A file the controller doesn't have is put in the store, " .. build)
+  T.section("Only the files the project uses are updated at start, " .. build)
   project({ 120 }, { LIGHT })
   start(120, build)
   T.eq("Director is asked to update only the one in use", asked(tcp), { LIGHT })
-  for _, file in ipairs(COMPANIONS) do
-    T.eq("the store has this driver's " .. file, ShimFiles("C4Z_ROOT")[file], "new " .. file)
+  T.eq("the store has this driver's " .. LIGHT, ShimFiles("C4Z_ROOT")[LIGHT], "new " .. LIGHT)
+  for i = 2, #COMPANIONS do
+    T.eq("a file no item uses isn't put in the store: " .. COMPANIONS[i], ShimFiles("C4Z_ROOT")[COMPANIONS[i]], nil)
   end
   tcp.restore()
 end
