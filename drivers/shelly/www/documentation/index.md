@@ -133,6 +133,7 @@ One radiator valve: a BLU TRV on a BLU Gateway Gen3, or a Gen1 Shelly TRV.
 **Key features:**
 
 - Room temperature and heat setpoint, in Celsius or Fahrenheit
+- A room can use the valve as its thermostat
 - Valve position and battery as variables
 - Boost from programming, and calibration from Composer or programming
 
@@ -264,9 +265,17 @@ is later unbound or deleted, run
 - Each cover gets a [**Shelly Shade**](#shelly-shade), and a second one for its
   slats when slat control is on and the cover is calibrated.
 - Each radiator valve gets a [**Shelly Thermostat**](#shelly-thermostat) and no
-  **Shelly BLU**.
+  **Shelly BLU**. Like any new thermostat, it shows in every room and becomes
+  the thermostat of each room that has none. Once every companion is in its
+  room, run **Show Only in This Room** on each Shelly Thermostat, then once more
+  on any whose room it didn't connect.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
+
+Move each companion to its room in Composer. A light can stay hidden in its new
+room or shown in its old one. To change that, select the room in Composer, open
+**Navigator**, pick **Lights**, click **Modify...**, select the light and click
+`<< Show` in the new room or `Hide >>` in the old one.
 
 ### Battery Shellys
 
