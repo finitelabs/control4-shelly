@@ -12,7 +12,7 @@ local companions = require("lib.companions")
 --- @field signature fun(self: ShellySetupParts): string What names the parts, in one string that changes when the
 ---   device's set of them does; empty when there are none.
 --- @field needs fun(self: ShellySetupParts, itemName: string): CompanionNeed[] The companions the parts need, each
----   kind by its own rule; itemName is this driver's name in the project.
+---   kind by its own rule and all from one file; itemName is this driver's name in the project.
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
@@ -82,7 +82,7 @@ function Setup:run(group)
     )
     if #result.missing > 0 then
       log:print(
-        "The controller has no %s, so no %s was added: install every .c4z file of the download, then run"
+        "Could not put %s on the controller, so no %s was added: install it from the download, then run"
           .. " Set Up Connected Devices",
         table.concat(result.missing, ", "),
         group.noun
