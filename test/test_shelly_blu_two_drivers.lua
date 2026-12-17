@@ -168,7 +168,7 @@ do
   local net = project:shelly(GARAGE, "Garage", garage(1))
   project:run(10000)
   local printed = table.concat(net.printed, "\n")
-  T.contains("the second driver names the missing file too", printed, "The controller has no shelly_blu.c4z")
+  T.contains("the second driver names the missing file too", printed, "Could not put shelly_blu.c4z on the controller")
   T.excludes("and doesn't say that the first is adding one", printed, "is being added by another")
   project:stop()
 end
