@@ -17,8 +17,8 @@ local companions = require("lib.companions")
 --- @field wanted? fun(self: ShellySetupParts, need: CompanionNeed): boolean, integer|nil Asked just before a need's
 ---   companion is added: false adds none. A second value says another driver is adding it, and how long until that one
 ---   is done or gave up, in milliseconds.
---- @field unclaim? fun(self: ShellySetupParts) Called when the controller has no file to add the companions from, so no
----   other driver waits for this one to add them.
+--- @field unclaim? fun(self: ShellySetupParts) Called when the companions' file could not be put on the controller, so
+---   no other driver waits for this one to add them.
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
