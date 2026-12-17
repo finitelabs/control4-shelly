@@ -289,6 +289,7 @@ T.eq("the Shelly Light file, on its connection", { needs[1].file, needs[1].consu
   "SHELLY_LIGHT",
 })
 T.eq("named after this driver and the light", needs[1].name, "Kitchen Light 1")
+T.eq("by the light's key", needs[1].key, "light:0")
 T.eq("the signature names each light", lights:signature(), "light:0,rgbcct:0,rgbw:0")
 
 T.section("a profile change")

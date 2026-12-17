@@ -366,6 +366,7 @@ T.eq("bound to its connection", needs[1].binding, denId)
 T.eq("from the Shelly Thermostat driver", needs[1].file, "shelly_thermostat.c4z")
 T.eq("on its Shelly connection", needs[1].consumer .. " " .. needs[1].class, "5002 SHELLY_THERMOSTAT")
 T.eq("named after this driver and the valve", needs[2].name, "Gateway Bedroom")
+T.eq("by the valve's key", needs[2].key, "blutrv:201")
 
 T.section("a valve the device no longer has")
 config["blutrv:201"] = nil

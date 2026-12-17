@@ -460,6 +460,7 @@ function Shades:needs(itemName)
   local needs = {}
   for _, item in ipairs(list) do
     needs[#needs + 1] = {
+      key = item.key,
       binding = item.bindingId,
       file = Protocol.FILE,
       consumer = Protocol.CONSUMER_BINDING,

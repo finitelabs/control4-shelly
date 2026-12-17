@@ -374,6 +374,7 @@ T.eq("bound to its connection", needs[1].binding, liftId)
 T.eq("from the Shelly Shade driver", needs[1].file, "shelly_shade.c4z")
 T.eq("on its Shelly connection", needs[1].consumer .. " " .. needs[1].class, "5002 SHELLY_SHADE")
 T.eq("named after this driver and the shade", needs[2].name, "Den Shelly Shade 1 Tilt")
+T.eq("by the shade's key", needs[2].key, "cover:0:tilt")
 
 T.section("a cover the device no longer has")
 config["cover:0"].slat = { enable = false }

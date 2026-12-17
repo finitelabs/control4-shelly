@@ -907,7 +907,7 @@ function Blu:event(event)
   return true
 end
 
---- Every device's address, sorted, so a setup runs again when one is added or removed.
+--- Every device's address, the key needs() gives it, sorted, so a setup runs again when one is added or removed.
 --- @return string signature
 function Blu:signature()
   local addrs = {}
@@ -933,6 +933,7 @@ function Blu:needs()
   local needs = {}
   for _, device in ipairs(list) do
     needs[#needs + 1] = {
+      key = device.addr,
       binding = device.bindingId,
       file = Protocol.FILE,
       consumer = Protocol.CONSUMER_BINDING,
