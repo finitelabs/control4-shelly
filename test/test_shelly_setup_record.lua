@@ -63,6 +63,17 @@ local record = start({
 })
 T.eq("records every part the four saved groups held", keys(record), SAVED)
 
+T.section("A start leaves the four saved keys as they are")
+do
+  local persist = require("lib.persist")
+  T.eq("as the parts each kind had at its last setup", {
+    persist:get("ShellyLightsSetUp"),
+    persist:get("ShellyShadesSetUp"),
+    persist:get("ShellyBluSetUp"),
+    persist:get("ShellyThermostatsSetUp"),
+  }, { "light:0,native:1,rgbcct:2,", "cover:0,cover:0:tilt", "7c:c6:b6:00:00:01", "trv:0,blutrv:200" })
+end
+
 T.section("A later start, after a group's parts changed")
 T.eq("leaves the record as it was", keys(start({ ShellyLightsSetUp = "light:0,light:1" })), SAVED)
 

@@ -913,8 +913,10 @@ end
 --- Match the lights to the device's components, then tell each Shelly Light where its light is.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
+--- @return string[]|nil gone The keys of the lights whose connection went, taking its Composer binding with it; nil
+--- when none did.
 function Lights:sync(config, status)
-  local present = {}
+  local present, gone = {}, nil
   self.parts = {}
   for _, found in ipairs(Lights.found(config)) do
     local item = self:_add(found.key, found.kind, found.id, found.name)
@@ -939,6 +941,8 @@ function Lights:sync(config, status)
         setWhite(item, nil)
       end
       self.items[key] = nil
+      gone = gone or {}
+      gone[#gone + 1] = key
     end
   end
   for _, item in pairs(self.items) do
@@ -947,6 +951,10 @@ function Lights:sync(config, status)
   end
   self:_forgetReattached()
   self:_readMethods()
+  if gone then
+    table.sort(gone)
+  end
+  return gone
 end
 
 --- Forget the kept mode of a light set to another mode since it was detached, as in the Shelly app.

@@ -167,7 +167,9 @@ do
     return "light:0"
   end
   function parts:needs()
-    return { { binding = 5012, file = LIGHT, consumer = 5002, class = "SHELLY_LIGHT", name = "Kitchen" } }
+    return {
+      { key = "light:0", binding = 5012, file = LIGHT, consumer = 5002, class = "SHELLY_LIGHT", name = "Kitchen" },
+    }
   end
   local setup = require("shelly.setup"):new({
     { parts = parts, key = "TestSetUp", noun = "light", plural = "lights", Plural = "Lights" },
@@ -175,6 +177,8 @@ do
     return true
   end)
   T.capture(function()
+    -- As OnDriverLateInit does, for a new item: the setup the driver starts by itself sets up only what is new.
+    require("lib.companions"):begin({})
     setup:due(true)
   end)
   T.eq("one is being added", ShimPendingAdds(), 1)

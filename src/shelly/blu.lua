@@ -441,11 +441,12 @@ end
 --- A Shelly BLU this driver bound to a device's connection is another device's already, and let go of it. Every Shelly
 --- driver that has that one's device is asked to bind it, so the next setup adds the device a Shelly BLU of its own.
 --- @param body table|nil
---- @return boolean again Whether to set up again; false the second time the same Shelly BLU refuses the same device.
+--- @return string|nil again The address of the device to set up again; nil the second time the same Shelly BLU refuses
+--- the same device.
 function Blu:refused(body)
   local addr, had, id = addrOf(Select(body, "addr")), addrOf(Select(body, "had")), tointeger(Select(body, "device"))
   if not addr or not had or not id then
-    return false
+    return nil
   end
   for host in pairs(C4:GetDevicesByC4iName(Protocol.HOST_FILE) or {}) do
     Protocol.send(tointeger(host), Protocol.ADOPT, { addr = had })
@@ -460,11 +461,11 @@ function Blu:refused(body)
       had,
       had
     )
-    return false
+    return nil
   end
   self.refusals[key] = true
   log:info("Shelly BLU %s is BLU device %s, not %s; setting up %s again", id, had, addr, addr)
-  return true
+  return addr
 end
 
 --- Keep what a device's wait on a key started from while the wait is open, and drop it once it isn't. Without it a
@@ -727,6 +728,8 @@ end
 --- Match the BLU devices and their readings to the Shelly's BTHome components, and tell each one's Shelly BLU.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
+--- @return string[]|nil gone The addresses of the devices whose connection went, taking its Composer binding with it;
+--- nil when none did.
 function Blu:sync(config, status)
   config = type(config) == "table" and config or {}
   status = type(status) == "table" and status or {}
@@ -801,11 +804,17 @@ function Blu:sync(config, status)
       self.adding[key] = nil
     end
   end
+  local gone
   for addr in pairs(bindings:getDynamicBindings(Blu.NAMESPACE)) do
     if not byAddr[addr] then
       -- Its id stays its own: the next device given it would be given this one's Shelly BLU too.
       bindings:retireBinding(Blu.NAMESPACE, addr)
+      gone = gone or {}
+      gone[#gone + 1] = addr
     end
+  end
+  if gone then
+    table.sort(gone)
   end
 
   for key, device in pairs(self.devices) do
@@ -840,6 +849,7 @@ function Blu:sync(config, status)
     end
     self.links = links
   end
+  return gone
 end
 
 --- Tell a device's Shelly BLU a reading or the device's signal or battery changed, or that a device with readings was
@@ -929,7 +939,8 @@ function Blu:signature()
   return table.concat(addrs, ",")
 end
 
---- A Shelly BLU for each device that no Shelly BLU in the project has the address of, named after the device.
+--- A Shelly BLU for each device that no Shelly BLU in the project has the address of, named after the device, keyed by
+--- its address.
 --- @return ShellyBluNeed[] needs
 function Blu:needs()
   local list = {}
@@ -954,6 +965,20 @@ function Blu:needs()
     }
   end
   return needs
+end
+
+--- The addresses of the devices that needs() leaves out, as a Shelly BLU in the project has them already or is on their
+--- connection.
+--- @return string[] addrs
+function Blu:covered()
+  local addrs = {}
+  for _, device in pairs(self.devices) do
+    if device.bindingId and self:target(device) then
+      addrs[#addrs + 1] = device.addr
+    end
+  end
+  table.sort(addrs)
+  return addrs
 end
 
 --- Whether a device still needs a Shelly BLU now that its turn to be added came: this Shelly still has it, none in the

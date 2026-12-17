@@ -546,10 +546,10 @@ end
 --- Match the thermostats to the device's valves, then tell each Shelly Thermostat its valve's readings.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
---- @return boolean removed Whether a thermostat connection went, taking its Composer binding with it.
+--- @return string[]|nil gone The keys of the thermostats whose connection went, taking its Composer binding with it;
+--- nil when none did.
 function Thermostats:sync(config, status)
-  local present = {}
-  local removed = false
+  local present, gone = {}, nil
   self.sensors = trvSensors(config or {})
   for _, found in ipairs(Thermostats.found(config)) do
     local item = self:_add(found.key, found.name)
@@ -575,16 +575,18 @@ function Thermostats:sync(config, status)
       log:info("The Shelly no longer has %s; removing its thermostat connection", key)
       bindings:retireBinding(Thermostats.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
-      removed = true
+      gone = gone or {}
+      gone[#gone + 1] = key
     end
   end
-  if removed then
+  if gone then
+    table.sort(gone)
     self:_keep()
   end
   for _, item in pairs(self.items) do
     self:tell(item, "snapshot")
   end
-  return removed
+  return gone
 end
 
 --- Tell a valve's Shelly Thermostat about its new status. A gateway tells a BLU TRV's new room temperature only on the

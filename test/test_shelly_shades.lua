@@ -380,12 +380,14 @@ T.section("a cover the device no longer has")
 config["cover:0"].slat = { enable = false }
 config["cover:1"] = nil
 proxied = {}
-shades:sync(config, { ["cover:0"] = coverStatus() })
+local gone = shades:sync(config, { ["cover:0"] = coverStatus() })
+T.eq("each shade that went is named for the setup", gone, { "cover:0:tilt", "cover:1" })
 T.eq("its tilt connection goes when slats are turned off", bindings:getDynamicBinding("shade", "cover:0:tilt"), nil)
 T.eq("after its Shelly Shade is told", lastTo(tiltId).command, "UPDATE_DISCONNECT")
 T.eq("as does a cover that went", bindings:getDynamicBinding("shade", "cover:1"), nil)
 T.eq("the lift stays", shades:signature(), "cover:0")
 T.eq("and one shade is named as this driver", shades:needs("Den Shelly")[1].name, "Den Shelly")
+T.eq("a sync that loses none names none", shades:sync(config, { ["cover:0"] = coverStatus() }), nil)
 
 T.section("a connected cover that hasn't reported")
 isConnected = true

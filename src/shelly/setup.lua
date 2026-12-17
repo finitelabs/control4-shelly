@@ -1,8 +1,10 @@
 --- Gives the device's parts their companions: a Shelly Light for each light, a Shelly Shade for each shade, a Shelly
 --- BLU for each BLU device and a Shelly Thermostat for each valve. The parts come in groups, one for each kind. A group
---- is set up once its parts are first known and again when they change, as its parts' signature() tells, and
---- remembered under its key once every part has a companion. One setup runs at a time; the next group due, or asked
---- for, runs once it ends.
+--- runs once its parts are first known and again when they differ from those of its last full setup, as its parts'
+--- signature() tells and its key keeps, or when it is asked for. A run sets up only the parts lib.companions has no
+--- record of; one asked for sets up every part. So a part whose companion is deleted or unbound gets none here again
+--- until a setup is asked for or the part's connection goes and comes back; shelly.blu itself binds an unbound Shelly
+--- BLU again at the next sync. One setup runs at a time; the next group due, or asked for, runs once it ends.
 
 require("drivers-common-public.global.timer")
 local log = require("lib.logging")
@@ -10,10 +12,15 @@ local persist = require("lib.persist")
 local companions = require("lib.companions")
 
 --- @class ShellySetupParts The parts of one kind: shelly.lights, shelly.shades, shelly.blu or shelly.thermostats.
---- @field signature fun(self: ShellySetupParts): string What names the parts, in one string that changes when the
----   device's set of them does; empty when there are none.
+--- @field sync fun(self: ShellySetupParts, config: table, status: table): string[]|nil Matches the parts to the
+---   device's; returns the keys of the parts whose connection went, taking its Composer binding with it, or nil.
+--- @field signature fun(self: ShellySetupParts): string The parts' keys, sorted and joined with commas; empty when
+---   there are none.
 --- @field needs fun(self: ShellySetupParts, itemName: string): CompanionNeed[] The companions the parts need, each
----   kind by its own rule and all from one file; itemName is this driver's name in the project.
+---   kind by its own rule and all from one file, each with its part's key as signature() has it; itemName is this
+---   driver's name in the project.
+--- @field covered? fun(self: ShellySetupParts): string[] The keys of the parts needs() leaves out because a companion
+---   in the project has them already; they count as set up.
 --- @field wanted? fun(self: ShellySetupParts, need: CompanionNeed): boolean, integer|nil Asked just before a need's
 ---   companion is added: false adds none. A second value says another driver is adding it, and how long until that one
 ---   is done or gave up, in milliseconds.
@@ -22,20 +29,40 @@ local companions = require("lib.companions")
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
---- @field key string Persist key for the parts the group's last full setup gave a companion, as signature() gave them.
+--- @field key string Persist key for the signature() of the group's parts at its last full setup, so the group runs
+---   when they differ; deleted when parts of the group are forgotten. OnDriverLateInit also reads it once for
+---   lib.companions' record.
 --- @field noun string What the log calls one part.
 --- @field plural string What the log calls several.
 --- @field Plural string The same, to start a sentence.
 --- @field spares boolean|nil false to take no companion in this room that is bound to nothing.
---- @field asked boolean|nil Whether to set the group up whatever its last setup did.
+--- @field asked boolean|nil Whether to set every part of the group up, whatever lib.companions has recorded.
 --- @field tried string|nil The signature of the setup tried since the device was last read.
---- @field removals integer|nil How many times a connection of the group's went with its binding.
+--- @field forgets integer|nil How many times parts of the group were forgotten.
 
 --- @class ShellySetup
 --- @field groups ShellySetupGroup[] In the order they are set up.
 --- @field started fun(): boolean Whether the driver has started; nothing is set up before.
 local Setup = {}
 Setup.__index = Setup
+
+--- Have a group run at the next due() for parts lib.companions forgot, even when they are back by then. A setup of the
+--- group that runs now may be past them, so its signature isn't saved either.
+--- @param group ShellySetupGroup
+local function invalidate(group)
+  persist:delete(group.key)
+  group.tried = nil
+  group.forgets = (group.forgets or 0) + 1
+end
+
+--- Record a group's parts that needs() leaves out as set up, so none is added for them here once their companion is
+--- deleted.
+--- @param group ShellySetupGroup
+local function markCovered(group)
+  if group.parts.covered then
+    companions:markDone(group.parts:covered())
+  end
+end
 
 --- Create it with its groups; nothing is set up before due() or ask().
 --- @param groups ShellySetupGroup[]
@@ -57,25 +84,30 @@ function Setup:group(parts)
   error("no setup group for those parts")
 end
 
---- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one.
+--- Give each of a group's parts that lib.companions has no record of a companion, or every part when the group was
+--- asked for: the one it had, one in this room bound to nothing, or a new one.
 --- @param group ShellySetupGroup
 function Setup:run(group)
   if companions.running then
     return
   end
+  local asked = group.asked
   group.asked = nil
   local signature = group.parts:signature()
   -- A setup that fails runs again at the next sync, not straight away.
   group.tried = signature
   local needs = group.parts:needs(C4:GetDeviceDisplayName(C4:GetDeviceID()) or "Shelly")
+  markCovered(group)
   if #needs == 0 then
     persist:set(group.key, signature)
     log:print("This Shelly has no %s left to set up", group.plural)
     self:due(false)
     return
   end
-  log:print("Setting up %d %s(s)", #needs, group.noun)
-  local removals, again = group.removals, nil
+  if asked then
+    log:print("Setting up %d %s(s)", #needs, group.noun)
+  end
+  local forgets, again = group.forgets, nil
   --- @param need CompanionNeed
   --- @return boolean
   local function wanted(need)
@@ -87,21 +119,33 @@ function Setup:run(group)
     return needed
   end
   local options = { spares = group.spares ~= false and "room" or nil, wanted = wanted }
-  companions:setup(needs, options):next(function(result)
-    log:print(
-      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d not needed, %d failed",
-      group.Plural,
-      result.kept,
-      result.rebound,
-      result.spares,
-      result.added,
-      result.unwanted,
-      result.failed
-    )
+  local run
+  if asked then
+    run = companions:setup(needs, options)
+  else
+    run = companions:setupNew(needs, options)
+  end
+  run:next(function(result)
+    -- A part another driver gave a companion while this ran was turned down without a wait.
+    markCovered(group)
+    local counted = result.kept + result.rebound + result.spares + result.added + result.unwanted + result.failed
+    if asked or counted + #result.missing > 0 then
+      log:print(
+        "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d not needed, %d failed",
+        group.Plural,
+        result.kept,
+        result.rebound,
+        result.spares,
+        result.added,
+        result.unwanted,
+        result.failed
+      )
+    end
     if again then
       -- The other driver can fail or be removed, so the group runs once more, adding what still has no companion.
       SetTimer("ShellySetupAgain." .. group.key, again, function()
-        self:ask(group.parts)
+        group.tried = nil
+        self:due(false)
       end)
     end
     if #result.missing > 0 then
@@ -114,8 +158,7 @@ function Setup:run(group)
         table.concat(result.missing, ", "),
         group.noun
       )
-    elseif result.failed == 0 and group.removals == removals and not again then
-      -- A connection that went while this ran took its binding, so the next due() runs the group again.
+    elseif result.failed == 0 and group.forgets == forgets and not again then
       persist:set(group.key, signature)
     end
     -- A sync while this setup ran found it running and set nothing up.
@@ -126,7 +169,8 @@ function Setup:run(group)
   end)
 end
 
---- Set up the first group whose parts changed since its last full setup, once the driver has started.
+--- Set up the first group whose parts differ from those of its last full setup, or that was asked for, once the
+--- driver has started.
 --- @param synced boolean The device was just read: a group whose setup failed is tried again.
 function Setup:due(synced)
   if not self.started() then
@@ -135,6 +179,8 @@ function Setup:due(synced)
   for _, group in ipairs(self.groups) do
     if synced then
       group.tried = nil
+      -- A companion another driver has can be one the device got after this group last ran.
+      markCovered(group)
     end
   end
   if companions.running then
@@ -142,31 +188,34 @@ function Setup:due(synced)
   end
   for _, group in ipairs(self.groups) do
     local signature = group.parts:signature()
-    if group.asked or (signature ~= persist:get(group.key, "") and signature ~= group.tried) then
+    -- No parts can also mean that the device wasn't read yet since the driver started, as for its BLU devices.
+    if group.asked or (signature ~= "" and signature ~= persist:get(group.key, "") and signature ~= group.tried) then
       self:run(group)
       return
     end
   end
 end
 
---- A connection of these parts went with its binding, so their group needs a setup even if the same connection comes
---- back first, or while the group's own setup runs.
+--- A sync of these parts just removed connections, and their Composer bindings with them: each part that went is set up
+--- again if it comes back, even before the next due() or while the group's own setup runs.
 --- @param parts ShellySetupParts
-function Setup:removed(parts)
-  local group = self:group(parts)
-  persist:delete(group.key)
-  group.tried = nil
-  group.removals = (group.removals or 0) + 1
+--- @param keys string[] The keys of the parts that went.
+function Setup:removed(parts, keys)
+  companions:forget(keys)
+  invalidate(self:group(parts))
 end
 
---- Set these parts up now, whatever their group's last setup did.
+--- Set one part up now, whatever lib.companions has recorded for it.
 --- @param parts ShellySetupParts
-function Setup:ask(parts)
-  self:group(parts).asked = true
+--- @param key string As signature() has it.
+function Setup:ask(parts, key)
+  companions:forget({ key })
+  invalidate(self:group(parts))
   self:due(false)
 end
 
---- Set up every group whose device has parts, whatever its last setup did.
+--- Set up every part of every group whose device has parts, whatever lib.companions has recorded. A part left without
+--- a companion is set up again at the next sync.
 --- @return boolean asked false when the device has no parts to set up.
 function Setup:askAll()
   local due = {}
@@ -177,6 +226,10 @@ function Setup:askAll()
   end
   if #due == 0 then
     return false
+  end
+  companions:forgetAll()
+  for _, group in ipairs(self.groups) do
+    invalidate(group)
   end
   for _, group in ipairs(due) do
     group.asked = true
