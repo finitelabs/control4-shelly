@@ -3,13 +3,17 @@
 --- runs once its parts are first known and again when they differ from those of its last full setup, as its parts'
 --- signature() tells and its key keeps, or when it is asked for. A run sets up only the parts lib.companions has no
 --- record of; one asked for sets up every part. So a part whose companion is deleted or unbound gets none here again
---- until a setup is asked for or the part's connection goes and comes back; shelly.blu itself binds an unbound Shelly
---- BLU again at the next sync. One setup runs at a time; the next group due, or asked for, runs once it ends.
+--- until a setup is asked for, the part's connection goes and comes back, or the driver reads another Shelly;
+--- shelly.blu itself binds an unbound Shelly BLU again at the next sync. One setup runs at a time; the next group due,
+--- or asked for, runs once it ends.
 
 require("drivers-common-public.global.timer")
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local companions = require("lib.companions")
+
+--- Persist key for the MAC of the Shelly whose parts were set up.
+local MAC_PERSIST_KEY = "ShellySetUpMac"
 
 --- @class ShellySetupParts The parts of one kind: shelly.lights, shelly.shades, shelly.blu or shelly.thermostats.
 --- @field sync fun(self: ShellySetupParts, config: table, status: table): string[]|nil Matches the parts to the
@@ -203,6 +207,23 @@ end
 function Setup:removed(parts, keys)
   companions:forget(keys)
   invalidate(self:group(parts))
+end
+
+--- The Shelly that is read now. Another one's parts are new ones, also where the last one's had the same keys.
+--- @param mac string|nil Its MAC, when known.
+function Setup:readFrom(mac)
+  local last = persist:get(MAC_PERSIST_KEY)
+  if not mac or mac == last then
+    return
+  end
+  -- Versions before this one kept none: what one of them set up is this Shelly's.
+  if last then
+    companions:forgetAll()
+    for _, group in ipairs(self.groups) do
+      invalidate(group)
+    end
+  end
+  persist:set(MAC_PERSIST_KEY, mac)
 end
 
 --- Set one part up now, whatever lib.companions has recorded for it.

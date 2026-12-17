@@ -1,6 +1,6 @@
 -- Tests for what the real Shelly driver does about a companion that was deleted from the project: it stays deleted when
 -- the Shelly gets another BLU device, light or cover, a connection goes and comes back, or the driver is updated from
--- a pre-release, until Set Up Connected Devices is run.
+-- a pre-release, until Set Up Connected Devices is run or the driver is given another Shelly.
 --
 -- Run from the driver root:
 --   make test
@@ -299,6 +299,26 @@ local function dimmer(last, count)
   return device
 end
 
+for _, how in ipairs({ "picked", "typed" }) do
+  T.section("another Shelly " .. how .. ", after a Shelly Light was deleted")
+  local wrong, right = dimmer("31", 2), dimmer("32", 2)
+  local net, runFor, companion, delete = started(wrong, right)
+  local kept = companion("light", "light:1")
+  delete(companion("light", "light:0"))
+  net.pick("IP Address", wrong.ip)
+  runFor(40)
+  T.eq("the same Shelly's address typed again adds none", companion("light", "light:0"), nil)
+  if how == "picked" then
+    net.pickDevice(right)
+  else
+    net.pick("IP Address", right.ip)
+  end
+  runFor(40)
+  T.truthy("the other Shelly's light gets one", companion("light", "light:0"))
+  T.eq("and the one still there stays in use", companion("light", "light:1"), kept)
+  net.stop()
+end
+
 T.section("an item updated from a pre-release, after its Shelly Lights were deleted")
 do
   local device = dimmer("33", 2)
@@ -310,6 +330,30 @@ do
   runFor(40)
   T.truthy("a new light gets one", companion("light", "light:2"))
   T.eq("and they still have none", { companion("light", "light:0"), companion("light", "light:1") }, {})
+  net.stop()
+end
+
+T.section("another Shelly picked that doesn't answer, after a Shelly Light was deleted")
+do
+  local own, silent = dimmer("31", 2), dimmer("32", 2)
+  local net, runFor, companion, delete = started(own, silent)
+  delete(companion("light", "light:0"))
+  own.config["cover:0"] = { id = 0 }
+  own.status["cover:0"] = { id = 0, state = "stopped", current_pos = 10, pos_control = true }
+  ExecuteCommand("Refresh_Device", {})
+  net.run(1)
+  T.truthy("a new shade is being set up", require("lib.companions").running)
+  silent.awake = false
+  net.pickDevice(silent)
+  runFor(40)
+  T.eq("the light gets none once that ends", companion("light", "light:0"), nil)
+  net.pickDevice(own)
+  runFor(40)
+  T.eq("nor when the first Shelly is picked again", companion("light", "light:0"), nil)
+  net.pickDevice(silent)
+  silent.awake = true
+  runFor(90)
+  T.truthy("but does when the other one answers", companion("light", "light:0"))
   net.stop()
 end
 

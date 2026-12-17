@@ -715,6 +715,8 @@ local callbacks = {
     end
     gWrongMac = nil
     learnMac(conn.info)
+    -- Another Shelly's parts are new ones, also where they have the keys of the last one's.
+    part("setup", setup.readFrom, setup, Discovery.macOf(Select(conn.info, "mac")))
     -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
     keepTlsPort(conn.tlsPort)
     local gen = tointeger(Select(conn.info, "gen"))

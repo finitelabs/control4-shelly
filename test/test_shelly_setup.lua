@@ -1,6 +1,6 @@
 -- Tests for src/shelly/setup.lua with the real lib.companions: which parts of the device a setup gives a companion when
 -- the driver starts it and when it is asked for, after companions were deleted or unbound, after parts went, came back
--- or were left without one by a setup that failed, and for parts another driver's companion has.
+-- or were left without one by a setup that failed, for parts another driver's companion has, and for another device.
 --
 -- Run from the driver root:
 --   make test
@@ -162,6 +162,7 @@ local function fresh(...)
   companions:begin({})
   persist:delete("TestLamps")
   persist:delete("TestBlinds")
+  persist:delete("ShellySetUpMac")
   unanswered = {}
   lamps, blinds = newParts(100), newParts(200)
   setup = Setup:new({
@@ -285,6 +286,25 @@ T.eq("and saves its parts", persist:get("TestLamps"), "attic")
 sync()
 settle()
 T.eq("so the next sync sets nothing up", runs, before + 1)
+
+T.section("another device whose parts have the same keys")
+fresh("attic", "cellar")
+cellar = lamps:companion("cellar")
+lamps:delete("attic")
+setup:readFrom("020000000031")
+sync()
+settle()
+T.eq("the first one known is the one the parts were set up for", addedSince(), "")
+setup:readFrom("020000000031")
+setup:readFrom(nil)
+sync()
+settle()
+T.eq("nothing is set up while it is the same, or not known", addedSince(), "")
+setup:readFrom("020000000032")
+sync()
+settle()
+T.eq("another one's part without a companion gets one", addedSince(), "attic")
+T.eq("and the other keeps its own", lamps:companion("cellar"), cellar)
 
 T.section("a new part whose setup fails")
 fresh("attic", "cellar")
