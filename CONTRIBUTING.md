@@ -589,6 +589,13 @@ end
   stays forgotten when it ends, as with `forgetAll` and `reset`.
 - `companions:forgetAll()`, for another device in the same item, forgets every
   device but not the companions, so one left bound to nothing is bound again.
+- `companions.roomNamed(name)` gives the room a device's name names, as "Master
+  Bathroom" for "Master Bathroom Floor", by whole words, for a need's `room`. It
+  answers nil when no room's name is in it, and the need goes in the driver's
+  own room.
+- `companions:markGone(gone, suffix)` renames the companion on each binding
+  whose device is gone, with `suffix` added, so the integrator can find it and
+  delete it, and takes the suffix off one whose device is back.
 - `companions:reset()`, for Reset Driver, which deletes the bindings, forgets
   both and ends a setup under way, which resolves with `stopped`. A setup can
   start straight after, and runs again for every device. A companion whose add
@@ -748,7 +755,8 @@ connection doesn't get it by updating: it has to be added again.
 any room and frees no room's connection. A thermostat driver has an action that
 keeps it to the room it is in now. It shows the thermostat there only, connects
 it to no other room, and connects that room to it when the room has no
-thermostat:
+thermostat. A thermostat without the room connection, as one that reads a floor,
+is only shown there, and the action says no room uses it:
 
 ```xml
 <action>
