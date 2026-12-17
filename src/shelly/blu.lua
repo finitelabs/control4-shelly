@@ -103,8 +103,9 @@ Blu.SCAN_SECONDS = Protocol.SCAN_SECONDS
 local SCAN_GRACE_MS = 5 * ONE_SECOND
 local SCAN_TIMER = "ShellyBluScan"
 
---- How long a driver counts as adding a device's Shelly BLU: the longest an add can take to answer, and some time for
---- the new Shelly BLU to show its address.
+--- How long a driver counts as adding a device's Shelly BLU once it starts: an add's usual answer time, and some time
+--- for the new Shelly BLU to show its address. An add can answer after that, so a driver whose own connection for the
+--- device is bound counts as adding it too, until that Shelly BLU shows its address.
 local CLAIM_MS = 35 * ONE_SECOND
 
 --- The addresses of the devices this driver added to the Shelly, the only ones it makes sensors for.
@@ -988,7 +989,17 @@ end
 function Blu:othersAdd(body)
   local addr, host = addrOf(Select(body, "addr")), tointeger(Select(body, "host"))
   local till = self.claims[addr or ""]
-  if host and till and C4:GetTime() < till then
+  local bound = false
+  for _, device in pairs(self.devices) do
+    if
+      device.addr == addr
+      and device.bindingId
+      and next(C4:GetBoundConsumerDevices(self.host, device.bindingId) or {})
+    then
+      bound = true
+    end
+  end
+  if host and (bound or (till and C4:GetTime() < till)) then
     Protocol.send(host, Protocol.ADDING_TOO, { addr = addr })
   end
 end

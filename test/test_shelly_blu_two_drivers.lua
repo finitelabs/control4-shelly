@@ -157,7 +157,7 @@ do
   project:stop()
 end
 
-T.section("a controller with no shelly_blu.c4z")
+T.section("shelly_blu.c4z could not be put on the controller")
 do
   local project = Project.new()
   project.adds = function()
@@ -262,6 +262,38 @@ do
   end
   project:run(40000)
   T.eq("the other adds it when the first doesn't", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.section("the first driver's add answers late, near the end of its claim")
+do
+  local project = Project.new()
+  project.messageMs = 4000
+  local late = true
+  local join = Project._join
+  function project:_join(G, id)
+    join(self, G, id)
+    if id ~= HALL then
+      return
+    end
+    local add = G.C4.AddDevice
+    function G.C4:AddDevice(file, room, name, callback)
+      if not late then
+        return add(self, file, room, name, callback)
+      end
+      late = false
+      project:after(28000, function()
+        local added = project:_add(file, room, name)
+        local proxy = { Name = "proxy", Value = tostring(added + 1) }
+        callback(added, { Name = "devices", Value = "", Attributes = {}, ChildNodes = { proxy } })
+      end)
+    end
+  end
+  project:shelly(HALL, "Hall", hall(1))
+  project:shelly(GARAGE, "Garage", garage(1))
+  project:run(120000)
+  T.falsy("the first add answered late", late)
+  T.eq("the device still has one Shelly BLU", project:blus(), oneEach(1))
   project:stop()
 end
 
