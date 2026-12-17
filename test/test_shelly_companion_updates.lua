@@ -1,5 +1,5 @@
--- Tests for how the Shelly driver updates the project's older companions to its own version: one Shelly item does it
--- when the driver starts, and a setup that added companions checks the file it added them from.
+-- Tests for how the Shelly driver installs the companion drivers its package carries: one Shelly item does it when the
+-- driver starts, and a setup that added companions checks the file it added them from.
 --
 -- Run from the driver root:
 --   make test
@@ -78,25 +78,19 @@ end
 --- Starts the Shelly item with this id.
 --- @param id integer
 --- @param build string
---- @param prepare? fun() Called before the driver loads.
---- @return string output
-local function start(id, build, prepare)
+local function start(id, build)
   freshItem(id)
   F.seedProperties(xml)
   Properties["Log Level"], Properties["Log Mode"] = "6 - Ultra", "Print"
   require("shelly.discovery").search = function()
     return require("deferred").new():resolve({})
   end
-  if prepare then
-    prepare()
-  end
-  local ok, err, output = T.capture(function()
+  local ok, err = T.capture(function()
     F.dofileBuild(root .. "/drivers/shelly/driver.lua", build)
     OnDriverInit()
     ShimLateInit()
   end)
   T.truthy(string.format("item %d loads and starts", id), ok, err)
-  return output
 end
 
 --- The files Director was asked to update since the last call, in order.
@@ -126,34 +120,13 @@ for _, build in ipairs({ "oss", "drivercentral" }) do
   start(125, build)
   T.eq("another higher id asks for nothing, though Director has updated none yet", asked(tcp), {})
 
-  T.section("A companion file with no item in the project is left out of the store, " .. build)
+  T.section("A file the controller doesn't have is put in the store, " .. build)
   project({ 120 }, { LIGHT })
   start(120, build)
-  T.eq("only the one in use is updated", asked(tcp), { LIGHT })
-  T.eq("the store has no other", {
-    ShimFiles("C4Z_ROOT")["shelly_blu.c4z"],
-    ShimFiles("C4Z_ROOT")["shelly_shade.c4z"],
-    ShimFiles("C4Z_ROOT")["shelly_thermostat.c4z"],
-  }, {})
-  tcp.restore()
-end
-
-T.section("Without a license the companions wait for it")
-do
-  project({ 120 }, { LIGHT })
-  local tcp = F.captureTcpClient()
-  local drivercentral
-  start(120, "drivercentral", function()
-    drivercentral = require("lib.drivercentral")
-    drivercentral.PRODUCT_ID = 0
-  end)
-  T.eq("nothing is updated at the start", asked(tcp), {})
-  T.capture(function()
-    drivercentral.PRODUCT_ID, DC_X = 1008, 1
-    DC_OnDriverStatus()
-  end)
-  T.eq("they are once it is back", asked(tcp), { LIGHT })
-  DC_X = nil
+  T.eq("Director is asked to update only the one in use", asked(tcp), { LIGHT })
+  for _, file in ipairs(COMPANIONS) do
+    T.eq("the store has this driver's " .. file, ShimFiles("C4Z_ROOT")[file], "new " .. file)
+  end
   tcp.restore()
 end
 
@@ -168,18 +141,6 @@ do
   T.eq("update them", asked(tcp), { LIGHT })
   C4.GetDriverFileName = fileName
   tcp.restore()
-end
-
-T.section("An update that can't be made is logged, and the driver starts")
-do
-  project({ 120 }, { LIGHT })
-  local write = C4.FileWrite
-  C4.FileWrite = function()
-    return -1
-  end
-  local output = start(120, "oss")
-  C4.FileWrite = write
-  T.contains("with the reason", output, "Could not update the companion drivers: failed to write " .. LIGHT)
 end
 
 T.section("A setup that adds a companion from an old copy in the store updates it")

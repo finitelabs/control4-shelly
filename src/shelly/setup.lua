@@ -2,8 +2,7 @@
 --- BLU for each BLU device and a Shelly Thermostat for each valve. The parts come in groups, one for each kind. A group
 --- is set up once its parts are first known and again when they change, as its parts' signature() tells, and
 --- remembered under its key once every part has a companion. One setup runs at a time; the next group due, or asked
---- for, runs once it ends. This driver's package carries every companion's driver file, and the project's older
---- companions are updated to this driver's version.
+--- for, runs once it ends.
 
 require("lib.utils")
 local log = require("lib.logging")
@@ -53,21 +52,6 @@ function Setup:group(parts)
   error("no setup group for those parts")
 end
 
---- Update the project's companions that are older than this driver to its version. A file with no companion in the
---- project is left out, as InstallDrivers would put a copy nothing uses in the controller's store.
---- @param files string[] Driver files; one this driver's package doesn't carry, as its own, is left alone.
-function Setup.updateCompanions(files)
-  local packages = {}
-  for _, file in ipairs(files) do
-    if not IsEmpty(C4:GetDevicesByC4iName(file) or {}) then
-      packages[#packages + 1] = { name = file }
-    end
-  end
-  InstallDrivers(packages):next(nil, function(err)
-    log:warn("Could not update the companion drivers: %s", tostring(err))
-  end)
-end
-
 --- Give each of a group's parts a companion: the one it had, one in this room bound to nothing, or a new one.
 --- @param group ShellySetupGroup
 function Setup:run(group)
@@ -110,7 +94,7 @@ function Setup:run(group)
     end
     if result.added > 0 then
       -- A copy the store already had has no known version until a companion is made from it.
-      Setup.updateCompanions({ needs[1].file })
+      InstallDrivers({ { name = needs[1].file } })
     end
     -- A sync while this setup ran found it running and set nothing up.
     self:due(false)

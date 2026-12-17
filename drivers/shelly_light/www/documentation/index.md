@@ -97,10 +97,9 @@ Works with the dimmers and lights of these Shellys.
 1. The Shelly driver adds a **Shelly Light** for each light on the device and
    binds it. If one is missing, run the Shelly driver's **Set Up Connected
    Devices** action.
-1. To add one by hand, install `shelly_light.c4z` from the Shelly driver's
-   download, use the "Search" tab to find "Shelly Light" and add it to the room,
-   then bind its [Shelly](#shelly-consumer) connection to a **Light N**
-   connection of the Shelly driver.
+1. To add one by hand, use the "Search" tab to find "Shelly Light" and add it to
+   the room, then bind its [Shelly](#shelly-consumer) connection to a **Light
+   N** connection of the Shelly driver.
 1. If [Driver Status](#driver-status-read-only) reads
    `Not calibrated: pick Calibrate in Device Specific Actions`, pick `Calibrate`
    in [Device Specific Actions](#device-specific-actions).

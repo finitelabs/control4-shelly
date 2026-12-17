@@ -1,13 +1,5 @@
 # Kept out of Makefile so `copier update` cannot clobber these.
 
-# ─── Carried drivers ──────────────────────────────────────────────────────────
-
-.PHONY: verify-carried
-verify: verify-carried
-
-verify-carried: $(VENV_STAMP) ## Check the built Shelly driver carries its companions at its own version
-	@$(VENV_PY) test/check_carried.py $(DISTRIBUTIONS)
-
 # ─── Mock Shelly devices (test/mock-shelly) ───────────────────────────────────
 
 MOCK_DIR    := test/mock-shelly

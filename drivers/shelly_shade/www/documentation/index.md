@@ -92,10 +92,9 @@ Works with the covers of these Shellys.
    second one for the cover's slats once slat control is on and the cover is
    calibrated. If one is missing, run the Shelly driver's **Set Up Connected
    Devices** action.
-1. To add one by hand, install `shelly_shade.c4z` from the Shelly driver's
-   download, use the "Search" tab to find "Shelly Shade" and add it to the room,
-   then bind its [Shelly](#shelly-consumer) connection to a **Shade N** or
-   **Shade N Tilt** connection of the Shelly driver.
+1. To add one by hand, use the "Search" tab to find "Shelly Shade" and add it to
+   the room, then bind its [Shelly](#shelly-consumer) connection to a **Shade
+   N** or **Shade N Tilt** connection of the Shelly driver.
 1. Calibrate the cover in the Shelly app, or with `Calibrate` in
    [Device Specific Actions](#device-specific-actions), before using it.
 

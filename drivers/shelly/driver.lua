@@ -2,8 +2,8 @@
 --- meters itself, and owns the suite's companions: a Shelly Light, Shelly Shade or Shelly Thermostat binds to the
 --- light, shade or valve connection this driver adds for each (shelly.light_protocol, shelly.shade_protocol,
 --- shelly.thermostat_protocol), and each Shelly BLU, found by its address, is sent the reports of the BLU devices the
---- Shelly hears (shelly.blu_protocol). It updates the project's older companions to its own version, and in the OSS
---- build it updates every driver of the suite.
+--- Shelly hears (shelly.blu_protocol). It installs the companion drivers its package carries, and in the OSS build it
+--- updates every driver of the suite.
 
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-shelly"
@@ -931,7 +931,7 @@ driver.battery = Battery:new({
   end,
 })
 
---- Whether this is the Shelly item with the lowest id, the one that updates drivers for the whole project.
+--- Whether this is the Shelly item with the lowest id, the one that installs drivers for the whole project.
 --- @return boolean
 local function isUpdateLeader()
   local lowest
@@ -944,8 +944,7 @@ local function isUpdateLeader()
   return lowest == nil or lowest == C4:GetDeviceID()
 end
 
---- Connect, list the Shellys on the network in Device when the driver has no address yet, and update the project's
---- older companions to this driver's version.
+--- Connect, and list the Shellys on the network in Device when the driver has no address yet.
 local function start()
   if not (PropertyLists and PropertyLists[DEVICE]) then
     PropertyList.show(DEVICE, { SELECT_OPTION, REFRESH_OPTION }, SELECT_OPTION)
@@ -963,10 +962,6 @@ local function start()
   connectDevice()
   if ipAddress() == "" then
     search()
-  end
-  -- Every Shelly item starts after an update, and one is enough to update the companions.
-  if isUpdateLeader() then
-    Setup.updateCompanions(driverFilenames)
   end
 end
 
@@ -1072,6 +1067,13 @@ function OnDriverLateInit()
   log:trace("OnDriverLateInit()")
   if not CheckMinimumVersion("Driver Status") then
     return
+  end
+  if isUpdateLeader() then
+    local carried = {}
+    for _, file in ipairs(driverFilenames) do
+      carried[#carried + 1] = { name = file }
+    end
+    InstallDrivers(carried)
   end
   events:restoreEvents()
   releaseFires()
