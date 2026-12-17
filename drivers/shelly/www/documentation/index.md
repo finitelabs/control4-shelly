@@ -255,9 +255,15 @@ driver for each other Shelly it finds on the network, in the same room. Enter
 ### Connected Device Setup
 
 The Shelly driver adds and binds a companion driver, in this driver's room, for
-each light, cover, radiator valve and BLU device of the Shelly. If a companion
-is later unbound or deleted, run
-[Set Up Connected Devices](#set-up-connected-devices) to add it again.
+each light, cover, radiator valve and BLU device of the Shelly. A companion that
+is later deleted or unbound stays that way, also when the Shelly gets another
+light, cover, radiator valve or BLU device; run
+[Set Up Connected Devices](#set-up-connected-devices) to add or bind it again.
+An unbound **Shelly BLU** is the exception: the driver binds it again the next
+time it reads the Shelly. A light, cover, radiator valve or BLU device whose
+connection goes, as when it is removed from the Shelly or the Shelly's mode
+changes, gets a companion again once its connection is back: the one it had, if
+that one is still in the project.
 
 - Each light (a dimmer, color or tunable white channel) gets a
   [**Shelly Light**](#shelly-light).
@@ -501,8 +507,10 @@ controller. [Model](#model-read-only) and [Firmware](#firmware-read-only) are
 blank until the new one answers, and so is [MAC Address](#mac-address-read-only)
 when its address was typed. Once it answers, a connection both Shellys have,
 such as Output 1, keeps its bindings and programming and shows the new one's
-state. One that only the last Shelly had is removed. [Password](#password) stays
-as it was, so type the new one's if it has another.
+state. One that only the last Shelly had is removed. Each light, cover, radiator
+valve and BLU device of the new Shelly whose connection has no companion driver
+gets one, as for a new Shelly. [Password](#password) stays as it was, so type
+the new one's if it has another.
 
 After typing a [battery Shelly](#battery-shellys)'s address, wake the Shelly
 before changing a setting kept on it, such as
@@ -709,8 +717,9 @@ is asleep, wake the Shelly within 10 minutes.
 
 #### Set Up Connected Devices
 
-Adds and binds a companion driver for each light, cover, radiator valve and BLU
-device that has none; see [Connected Device Setup](#connected-device-setup).
+Adds or binds again a companion driver for each light, cover, radiator valve and
+BLU device that has none bound, including one whose companion was deleted or
+unbound; see [Connected Device Setup](#connected-device-setup).
 
 <!-- #ifdef DRIVERCENTRAL -->
 
