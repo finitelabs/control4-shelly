@@ -46,6 +46,7 @@ local System = require("shelly.system")
 local Virtuals = require("shelly.virtuals")
 local PropertyList = require("shelly.property_list")
 local updateSettings = require("lib.update-settings")
+local companions = require("lib.companions")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local deferred = require("deferred")
@@ -1067,6 +1068,19 @@ function OnDriverLateInit()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
+  -- What earlier versions recorded as set up, so an update adds back no companion the integrator deleted.
+  local known = {}
+  for _, key in ipairs({
+    LIGHTS_SET_UP_PERSIST_KEY,
+    SHADES_SET_UP_PERSIST_KEY,
+    BLU_SET_UP_PERSIST_KEY,
+    THERMOSTATS_SET_UP_PERSIST_KEY,
+  }) do
+    for part in tostring(persist:get(key, "")):gmatch("[^,]+") do
+      known[#known + 1] = part
+    end
+  end
+  companions:begin(known)
   events:restoreEvents()
   releaseFires()
   bluList:show(blu.found)
