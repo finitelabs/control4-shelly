@@ -1,5 +1,5 @@
--- Tests for how the Shelly driver installs the companion drivers its package carries: one Shelly item does it when the
--- driver starts, and a setup that added companions checks the file it added them from.
+-- Tests for how the Shelly driver installs the companion drivers its package embeds: one Shelly item does it when the
+-- driver starts, through lib.embedded, and a setup that added companions checks the file it added them from.
 --
 -- Run from the driver root:
 --   make test
@@ -12,7 +12,8 @@ local F = require("c4_fixtures")
 
 local HOST = "shelly.c4z"
 local LIGHT = "shelly_light.c4z"
-local COMPANIONS = { "shelly_blu.c4z", LIGHT, "shelly_shade.c4z", "shelly_thermostat.c4z" }
+-- In the order of the embedded_drivers answer, as the build writes them into lib.embedded.
+local COMPANIONS = { LIGHT, "shelly_shade.c4z", "shelly_thermostat.c4z", "shelly_blu.c4z" }
 local OLD, NEW = "20261101", "20261216"
 
 local root = F.repoRoot()
@@ -64,6 +65,18 @@ local function project(shellys, used)
   ShimSetDevices(devices)
 end
 
+--- lib.embedded as the build writes it for this repo, with the list of what shelly.c4z embeds filled in.
+--- @return Embedded
+local function builtEmbedded()
+  local file = assert(io.open(root .. "/src/lib/embedded.lua"))
+  local source = file:read("*a")
+  file:close()
+  local list = string.format('["%s"] = { "%s" },', HOST, table.concat(COMPANIONS, '", "'))
+  local filled, n = source:gsub("%-%- #embedded%-drivers", list)
+  assert(n == 1, "src/lib/embedded.lua has no #embedded-drivers line")
+  return assert(load(filled, "@" .. root .. "/src/lib/embedded.lua"))()
+end
+
 --- Gives the Shelly item with this id its own Lua VM, with nothing of the driver's loaded yet.
 --- @param id integer
 local function freshItem(id)
@@ -71,6 +84,7 @@ local function freshItem(id)
   freshController(true)
   -- What the build writes in.
   package.loaded["lib.driver-filenames"] = { HOST, COMPANIONS[1], COMPANIONS[2], COMPANIONS[3], COMPANIONS[4] }
+  package.loaded["lib.embedded"] = builtEmbedded()
   -- DriverCentral's client, before its Cloud driver answers.
   package.loaded["cloud-client-byte"] = true
 end
@@ -127,19 +141,6 @@ for _, build in ipairs({ "oss", "drivercentral" }) do
   for _, file in ipairs(COMPANIONS) do
     T.eq("the store has this driver's " .. file, ShimFiles("C4Z_ROOT")[file], "new " .. file)
   end
-  tcp.restore()
-end
-
-T.section("A controller that doesn't give the driver's file name")
-do
-  project({ 120, 130 }, { LIGHT })
-  local tcp, fileName = F.captureTcpClient(), C4.GetDriverFileName
-  C4.GetDriverFileName = nil
-  start(130, "oss")
-  T.eq("still has the lowest id alone", asked(tcp), {})
-  start(120, "oss")
-  T.eq("update them", asked(tcp), { LIGHT })
-  C4.GetDriverFileName = fileName
   tcp.restore()
 end
 

@@ -92,10 +92,6 @@ function Setup:run(group)
       -- A connection that went while this ran took its binding, so the next due() runs the group again.
       persist:set(group.key, signature)
     end
-    if result.added > 0 then
-      -- A copy the store already had has no known version until a companion is made from it.
-      InstallDrivers({ { name = needs[1].file } })
-    end
     -- A sync while this setup ran found it running and set nothing up.
     self:due(false)
   end, function(err)

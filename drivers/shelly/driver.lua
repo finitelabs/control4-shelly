@@ -47,7 +47,8 @@ local System = require("shelly.system")
 local Virtuals = require("shelly.virtuals")
 local PropertyList = require("shelly.property_list")
 local updateSettings = require("lib.update-settings")
-local driverFilenames = require("lib.driver-filenames")
+local companions = require("lib.companions")
+local embedded = require("lib.embedded")
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
 local deferred = require("deferred")
@@ -56,6 +57,7 @@ local diagnostics = require("lib.diagnostics")
 --#endif
 --#ifndef DRIVERCENTRAL
 local githubUpdater = require("lib.github-updater")
+local driverFilenames = require("lib.driver-filenames")
 --#endif
 
 gInitialized = false
@@ -931,7 +933,8 @@ driver.battery = Battery:new({
   end,
 })
 
---- Whether this is the Shelly item with the lowest id, the one that installs drivers for the whole project.
+--#ifndef DRIVERCENTRAL
+--- Whether this is the Shelly item with the lowest id, the one that checks for driver updates for the whole project.
 --- @return boolean
 local function isUpdateLeader()
   local lowest
@@ -943,6 +946,7 @@ local function isUpdateLeader()
   end
   return lowest == nil or lowest == C4:GetDeviceID()
 end
+--#endif
 
 --- Connect, and list the Shellys on the network in Device when the driver has no address yet.
 local function start()
@@ -1068,13 +1072,20 @@ function OnDriverLateInit()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
-  if isUpdateLeader() then
-    local carried = {}
-    for _, file in ipairs(driverFilenames) do
-      carried[#carried + 1] = { name = file }
+  -- What earlier versions recorded as set up, so an update adds back no companion the integrator deleted.
+  local known = {}
+  for _, key in ipairs({
+    LIGHTS_SET_UP_PERSIST_KEY,
+    SHADES_SET_UP_PERSIST_KEY,
+    BLU_SET_UP_PERSIST_KEY,
+    THERMOSTATS_SET_UP_PERSIST_KEY,
+  }) do
+    for part in tostring(persist:get(key, "")):gmatch("[^,]+") do
+      known[#known + 1] = part
     end
-    InstallDrivers(carried)
   end
+  companions:begin(known)
+  embedded:install()
   events:restoreEvents()
   releaseFires()
   bluList:show(blu.found)
