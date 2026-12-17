@@ -164,6 +164,7 @@ end
 T.truthy("on its connection", hallNeed)
 T.eq("of the Shelly BLU file", hallNeed and (hallNeed.file .. " " .. hallNeed.consumer), "shelly_blu.c4z 5001")
 T.eq("named after the device", hallNeed and hallNeed.name, "Hall")
+T.eq("by the device's address", hallNeed and hallNeed.key, HALL)
 T.eq("nothing is told without one", #told, 0)
 
 T.section("one Shelly BLU for a device on two Shellys")

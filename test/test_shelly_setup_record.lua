@@ -53,24 +53,52 @@ local function keys(record)
 end
 
 T.section("An item updated from a version that kept its own record")
+local SAVED =
+  { "7c:c6:b6:00:00:01", "blutrv:200", "cover:0", "cover:0:tilt", "light:0", "native:1", "rgbcct:2", "trv:0" }
 local record = start({
-  ShellyLightsSetUp = "light:0,rgbcct:1",
-  ShellyShadesSetUp = "",
+  ShellyLightsSetUp = "light:0,native:1,rgbcct:2,",
+  ShellyShadesSetUp = "cover:0,cover:0:tilt",
   ShellyBluSetUp = "7c:c6:b6:00:00:01",
-  ShellyThermostatsSetUp = "trv:0",
+  ShellyThermostatsSetUp = "trv:0,blutrv:200",
 })
-T.eq(
-  "records every part the four saved groups held",
-  keys(record),
-  { "7c:c6:b6:00:00:01", "light:0", "rgbcct:1", "trv:0" }
-)
+T.eq("records every part the four saved groups held", keys(record), SAVED)
 
 T.section("A later start, after a group's parts changed")
-T.eq(
-  "leaves the record as it was",
-  keys(start({ ShellyLightsSetUp = "light:0,light:1" })),
-  { "7c:c6:b6:00:00:01", "light:0", "rgbcct:1", "trv:0" }
-)
+T.eq("leaves the record as it was", keys(start({ ShellyLightsSetUp = "light:0,light:1" })), SAVED)
+
+T.section("A setup after the first start")
+do
+  ShimSetDriverFiles({ "shelly_light.c4z" })
+  local parts = {}
+  function parts:signature()
+    return "light:5"
+  end
+  function parts:needs()
+    return {
+      {
+        key = "light:5",
+        binding = 5012,
+        file = "shelly_light.c4z",
+        consumer = 5002,
+        class = "SHELLY_LIGHT",
+        name = "Den",
+      },
+    }
+  end
+  local setup = require("shelly.setup"):new({
+    { parts = parts, key = "TestSetUp", noun = "light", plural = "lights", Plural = "Lights" },
+  }, function()
+    return true
+  end)
+  T.capture(function()
+    setup:due(true)
+    ShimAnswerAdds()
+    ShimFireTimers()
+  end)
+  local after = require("lib.persist"):get("CompanionsSetUp") or {}
+  T.eq("adds a companion", ShimPendingAdds(), 0)
+  T.truthy("records the part it set up", after["light:5"], keys(after))
+end
 
 T.section("A new item")
 freshController()

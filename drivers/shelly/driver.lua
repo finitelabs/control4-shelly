@@ -1068,7 +1068,7 @@ function OnDriverLateInit()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
-  -- What earlier versions recorded as set up, so an update adds back no companion the integrator deleted.
+  -- Starts lib.companions' record from what earlier versions saved as set up, in the keys the parts' needs carry.
   local known = {}
   for _, key in ipairs({
     LIGHTS_SET_UP_PERSIST_KEY,
@@ -1076,8 +1076,8 @@ function OnDriverLateInit()
     BLU_SET_UP_PERSIST_KEY,
     THERMOSTATS_SET_UP_PERSIST_KEY,
   }) do
-    for part in tostring(persist:get(key, "")):gmatch("[^,]+") do
-      known[#known + 1] = part
+    for entry in tostring(persist:get(key, "")):gmatch("[^,]+") do
+      known[#known + 1] = entry
     end
   end
   companions:begin(known)
