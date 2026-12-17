@@ -109,53 +109,25 @@ local function asked(tcp)
   return files
 end
 
---- The package names of the drivers the embedded_drivers answer has `host` embed, in the answer's order. A long answer
---- goes on in indented lines.
---- @param host string The host's folder.
---- @return string[]
-local function embeddedBy(host)
-  local text = assert(io.open(root .. "/.copier-answers.yml")):read("*a")
-  local value, found = {}, false
-  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-    if found and line:match("^%s+%S") then
-      value[#value + 1] = line
-    elseif found then
-      break
-    elseif line:match("^embedded_drivers:") then
-      found, value[1] = true, line:sub(#"embedded_drivers:" + 1)
-    end
-  end
-  local files = {}
-  for pair in table.concat(value, " "):gsub("['\"]", ""):gmatch("%S+") do
-    local name, folders = pair:match("^([^:]+):(.+)$")
-    if name == host then
-      for folder in folders:gmatch("[^,]+") do
-        local project = assert(io.open(root .. "/drivers/" .. folder .. "/driver.c4zproj")):read("*a")
-        files[#files + 1] = assert(project:match('<Driver[^>]-name="([^"]+)"'), folder) .. ".c4z"
-      end
-    end
-  end
-  return files
-end
-
 T.section("shelly.c4z embeds every driver the Shelly driver adds companions from")
 do
   freshItem(1)
-  local made = {
+  T.eq("the companions' files are the ones these tests give lib.embedded", {
     require("shelly.light_protocol").FILE,
     require("shelly.shade_protocol").FILE,
     require("shelly.thermostat_protocol").FILE,
     require("shelly.blu_protocol").FILE,
-  }
-  local embedded = embeddedBy("shelly")
-  local sorted = {}
-  for i, file in ipairs(embedded) do
-    sorted[i] = file
+  }, COMPANIONS)
+  local folders = {}
+  for i, file in ipairs(COMPANIONS) do
+    folders[i] = (file:gsub("%.c4z$", ""))
   end
-  table.sort(sorted)
-  table.sort(made)
-  T.eq("the embedded_drivers answer names each companion's file", sorted, made)
-  T.eq("in the order these tests give lib.embedded", embedded, COMPANIONS)
+  local answers = assert(io.open(root .. "/.copier-answers.yml")):read("*a")
+  T.eq(
+    "and the embedded_drivers answer embeds those drivers in shelly.c4z",
+    answers:match("\nembedded_drivers: ([^\n]*)"),
+    "shelly:" .. table.concat(folders, ",")
+  )
 end
 
 for _, build in ipairs({ "oss", "drivercentral" }) do
