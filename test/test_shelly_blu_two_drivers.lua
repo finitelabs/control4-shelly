@@ -378,4 +378,30 @@ for _, ms in ipairs({ 28000, 32000 }) do
   project:stop()
 end
 
+for _, slow in ipairs({ false, true }) do
+  T.section(
+    slow and "Director restarts while a driver waits on the other's adds, and that one's Shelly answers 20 s late"
+      or "Director restarts while a driver waits on the other's adds"
+  )
+  local project = Project.new()
+  local device = hall(3)
+  project:shelly(HALL, "Hall", device)
+  local net = project:shelly(GARAGE, "Garage", garage(3))
+  project:run(10000)
+  T.eq("each device has its Shelly BLU", blus(project), oneEach(3))
+  T.truthy(
+    "and the other driver is to set them up again",
+    project.drivers[GARAGE].G.Timer["ShellySetupAgain.ShellyBluSetUp"]
+  )
+  device.awake = not slow
+  net.printed = {}
+  project:restart()
+  project:run(20000)
+  T.contains("which it does at its first sync", table.concat(net.printed, "\n"), "no BLU devices left to set up")
+  device.awake = true
+  project:run(120000)
+  T.eq("and it adds no second one", blus(project), oneEach(3))
+  project:stop()
+end
+
 T.finish()
