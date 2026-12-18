@@ -1,7 +1,8 @@
 -- Tests for drivers/shelly_blu/driver.lua's contact sensor names, which follow the Shelly's: a door/window sensor's
 -- connection is Door/Window, its variable Door/Window Open and its events Door/Window Opened and Closed, and a second
 -- one's Door/Window 2, Door/Window 2 Open and Door/Window 2 Opened and Closed. A motion sensor's events are Motion
--- Detected and Cleared, and a second one's Motion 2 Detected and Cleared. Each reading fires its own events.
+-- Detected and Cleared, and a second one's Motion 2 Detected and Cleared. Each reading fires its own events, and an
+-- event whose name changes is renamed in OnDriverLateInit, never before.
 --
 -- Run from the driver root:
 --   make test
@@ -111,5 +112,24 @@ T.eq(
 )
 report(false, true, true)
 T.eq("and the second motion sensor seeing motion", fired[3], event("sensor:33:1:detected").eventId)
+
+for _, how in ipairs(S.STOPS) do
+  T.section("a driver " .. how .. " where an event's saved name differs from this version's")
+  local saved = require("lib.events"):getEvents()
+  local openedId = saved.blu["sensor:45:0:opened"].eventId
+  saved.blu["sensor:45:0:opened"].name = "Opened"
+  require("lib.persist"):set("Events", saved)
+  driver.stop(how)
+  local early, add = 0, C4.AddEvent
+  C4.AddEvent = function(...)
+    early = early + 1
+    return add(...)
+  end
+  T.truthy("loads", T.capture(driver.init))
+  C4.AddEvent = add
+  T.eq("declaring no event before OnDriverLateInit, when a controller has no C4:AddEvent yet", early, 0)
+  T.truthy("and starts", T.capture(ShimLateInit))
+  T.eq("renames it there, under the same id", S.declared().events[openedId], "Door/Window Opened")
+end
 
 T.finish()
