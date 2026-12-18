@@ -1,8 +1,9 @@
 -- Tests for what the real Shelly driver does about a companion that was deleted from the project: it stays deleted when
--- the Shelly gets another BLU device, light or cover, or a connection goes and comes back, until Set Up Connected
--- Devices is run or the driver is given another Shelly, Gen1 included. Also that a BLU device whose Shelly BLU was
--- deleted gets one from a Shelly that didn't host it, and an unbound Shelly BLU is bound again when the Shelly is read
--- but not by Set Up Connected Devices.
+-- the Shelly gets another BLU device, light or cover, a connection goes and comes back, or the driver is updated, until
+-- Set Up Connected Devices is run or the driver is given another Shelly, Gen1 included. Also that a BLU device whose
+-- Shelly BLU was deleted gets one from a Shelly that didn't host it, an unbound Shelly BLU is bound again when the
+-- Shelly is read but not by Set Up Connected Devices, and every light keeps its connection and its Shelly Light through
+-- a driver update or restart.
 --
 -- Run from the driver root:
 --   make test
@@ -422,6 +423,68 @@ for _, how in ipairs({ "picked", "typed" }) do
   runFor(40)
   T.truthy("the other Shelly's light gets one", companion("light", "light:0"))
   net.stop()
+end
+
+-- The light modes of the Pro RGBWW PM and the Plus RGBW PM, with each light's connection key: the device's component, or
+-- rgbcct:N for an rgb:N and a cct:N that are one light.
+for _, case in ipairs({
+  { "ProRGBWWPM", "light", { "light:0", "light:1", "light:2", "light:3", "light:4" } },
+  { "ProRGBWWPM", "rgbx2light", { "light:0", "light:1", "rgb:0" } },
+  { "ProRGBWWPM", "cctx2", { "cct:0", "cct:1" } },
+  { "ProRGBWWPM", "rgbcct", { "rgbcct:0" } },
+  { "PlusRGBWPM", "rgb", { "rgb:0" } },
+  { "PlusRGBWPM", "rgbw", { "rgbw:0" } },
+}) do
+  for _, how in ipairs(S.STOPS) do
+    T.section("a " .. case[1] .. " in mode " .. case[2] .. ", through a driver " .. how)
+    local mac, keys = "020000000035", case[3]
+    local device = S.gen2({
+      ip = "192.0.2.35",
+      awake = true,
+      info = {
+        id = "shelly" .. case[1]:lower() .. "-" .. mac,
+        mac = mac,
+        gen = 2,
+        app = case[1],
+        ver = "1.4.4",
+        profile = case[2],
+      },
+      config = { sys = {} },
+      status = { wifi = { rssi = -50, sta_ip = "192.0.2.35" }, sys = { uptime = 1000, available_updates = {} } },
+    })
+    for _, key in ipairs(keys) do
+      local kind, id = key:match("^(%a+):(%d+)$")
+      for _, part in ipairs(kind == "rgbcct" and { "rgb", "cct" } or { kind }) do
+        device.config[part .. ":" .. id] = { id = tonumber(id) }
+        device.status[part .. ":" .. id] = { id = tonumber(id), output = false, brightness = 50 }
+      end
+    end
+    local net, runFor, companion = started(device)
+    local function lights()
+      local now = {}
+      for key, binding in pairs(require("lib.bindings"):getDynamicBindings("light")) do
+        now[key] = { binding.bindingId, companion("light", key) }
+      end
+      return now
+    end
+    local function added()
+      return #TableKeys(C4:GetDevicesByC4iName("shelly_light.c4z") or {})
+    end
+    local before, want = lights(), {}
+    for i, key in ipairs(keys) do
+      want[i] = key
+    end
+    table.sort(want)
+    local found = TableKeys(before)
+    table.sort(found)
+    T.eq("has a connection for each light", found, want)
+    T.eq("and a Shelly Light for each", added(), #keys)
+    net.restart(how)
+    runFor(20)
+    T.eq("every light keeps its connection and its Shelly Light", lights(), before)
+    T.eq("and no Shelly Light is added", added(), #keys)
+    net.stop()
+  end
 end
 
 T.section("another Shelly picked that doesn't answer, after a Shelly Light was deleted")
