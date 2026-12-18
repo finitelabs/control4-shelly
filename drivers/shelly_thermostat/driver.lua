@@ -165,12 +165,6 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
   values:restoreValues()
-  -- Battery Level is Battery's name from before the first release.
-  local former = values:getValue("Battery Level")
-  if former and not former.deleted then
-    values:update("Battery", former.value, "NUMBER")
-    values:delete("Battery Level")
-  end
   -- There to program before the valve first reports.
   for _, name in ipairs({ "Valve Position", "Battery" }) do
     if values:getValue(name) == nil then
