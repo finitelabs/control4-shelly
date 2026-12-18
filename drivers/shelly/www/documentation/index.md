@@ -265,12 +265,8 @@ is later unbound or deleted, run
 - Each cover gets a [**Shelly Shade**](#shelly-shade), and a second one for its
   slats when slat control is on and the cover is calibrated.
 - Each radiator valve gets a [**Shelly Thermostat**](#shelly-thermostat) and no
-  **Shelly BLU**. Control4 shows it in every room and makes it the thermostat of
-  each room that has none. Once every companion is in its room, run **Show Only
-  in This Room** on each Shelly Thermostat, then once more on any whose room it
-  didn't connect. Run it again on a Shelly Thermostat moved to another room, and
-  on each one after adding a room to the project and moving that room's lights
-  into it.
+  **Shelly BLU**. To show it only in its own room, run its **Show Only in This
+  Room** action.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 

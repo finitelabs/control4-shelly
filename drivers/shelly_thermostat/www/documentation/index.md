@@ -103,10 +103,8 @@ Works with Shelly's radiator valves.
    valve's connection on the Shelly driver, named for the valve or **Thermostat
    N**.
 
-Control4 shows a new Shelly Thermostat in every room and makes it the thermostat
-of each room that has none, whether the Shelly driver added it or you did. Once
-it and the Shelly's other companions are in their rooms, run
-[Show Only in This Room](#show-only-in-this-room) to keep it in its room.
+To show it only in its own room, run
+[Show Only in This Room](#show-only-in-this-room).
 
 ## Driver Properties
 
@@ -225,21 +223,8 @@ Runs an action on the valve, then goes back to `(Select)`.
 
 ### Show Only in This Room
 
-Shows the thermostat in the Navigators of the room it is in now and hides it in
-every other room. It also disconnects the thermostat from every other room's
-**Temperature** and **Temperature Control**, and connects it to this room's when
-the room has no thermostat there, and prints what it did in the Lua output. Run
-it again after moving the thermostat to another room, or after adding a room to
-the project and moving that room's lights into it.
-
-A room whose **Temperature** and **Temperature Control** another thermostat
-already has is left as it is. With several Shelly Thermostats, run it on each,
-then once more on any whose room it didn't connect.
-
-A room it hides the thermostat in can also hide a light moved into that room
-later. To fix that, select the room in Composer, open **Navigator**, pick
-**Lights**, click **Modify...**, select the light and click `<< Show` in the new
-room, and `Hide >>` in its old room if it still shows there.
+Shows the thermostat only in the room it is in, and makes it that room's
+thermostat if the room has none.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
