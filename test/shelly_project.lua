@@ -17,6 +17,7 @@ local BLU_FILE, BLU_BINDING = "shelly_blu.c4z", 5001
 --- @field step fun(ms: number) Lets time pass for it.
 --- @field clock table Its virtual clock.
 --- @field net table|nil A Shelly driver's network, as S.start gives it.
+--- @field run DriverRun Ends it and loads it again, as S.driver gives it.
 
 local Project = {}
 Project.__index = Project
@@ -311,7 +312,8 @@ function Project:_add(file, room, name)
   function G.C4:UpdateProperty(property, value)
     G.Properties[property] = value
   end
-  G.require("shelly_fixtures").driver(folder).start()
+  self.drivers[id].run = G.require("shelly_fixtures").driver(folder)
+  self.drivers[id].run.start()
   return id
 end
 
@@ -341,6 +343,7 @@ function Project:shelly(id, name, device)
     end,
   })
   driver.clock = driver.net.clock
+  driver.run = driver.net.driver
   driver.step = function(ms)
     driver.net.run(ms / 1000)
   end
@@ -365,6 +368,33 @@ function Project:remove(id)
   end
 end
 
+--- @return integer[] ids Every driver's item, in order.
+function Project:_ids()
+  local ids = {}
+  for id in pairs(self.drivers) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  return ids
+end
+
+--- A Director restart, as by a power cut: every driver ends, and nothing on its way between them arrives. Director
+--- then loads each driver in turn, and calls each one's OnDriverLateInit once all are loaded; the network answers after.
+--- That order is the documented one, not measured.
+function Project:restart()
+  self.queue = {}
+  local ids = self:_ids()
+  for _, id in ipairs(ids) do
+    self.drivers[id].run.stop("restart")
+  end
+  for _, id in ipairs(ids) do
+    self.drivers[id].run.init()
+  end
+  for _, id in ipairs(ids) do
+    self.drivers[id].G.ShimLateInit()
+  end
+end
+
 --- Let time pass.
 --- @param ms number
 function Project:run(ms)
@@ -372,12 +402,7 @@ function Project:run(ms)
   while self.now < stop do
     self.now = self.now + STEP_MS
     self:_due()
-    local ids = {}
-    for id in pairs(self.drivers) do
-      ids[#ids + 1] = id
-    end
-    table.sort(ids)
-    for _, id in ipairs(ids) do
+    for _, id in ipairs(self:_ids()) do
       if self.drivers[id] then
         self.drivers[id].step(STEP_MS)
         self:_due()

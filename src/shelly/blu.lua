@@ -1029,12 +1029,9 @@ function Blu:othersAdd(body)
   end
 end
 
---- The Shelly BLU file could not be put on the controller, so this driver is adding none. A device that did get one
---- stays claimed, as that Shelly BLU may not show its address yet.
+--- The Shelly BLU file could not be put on the controller, so this driver is adding none.
 function Blu:unclaim()
-  for _, need in ipairs(self:needs()) do
-    self.claims[need.addr] = nil
-  end
+  self.claims = {}
 end
 
 --- Another Shelly driver is adding the Shelly BLU this one was about to.

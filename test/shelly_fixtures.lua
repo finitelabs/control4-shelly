@@ -394,6 +394,8 @@ function S.start(devices, opts)
       return nil
     end
   end)
+  -- For a test that ends and loads several drivers at once.
+  net.driver = driver
 
   --- Answer a Gen2 or later Shelly's call.
   local function rpc(device, method, params)
