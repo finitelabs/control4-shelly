@@ -75,6 +75,34 @@ local function blus(project)
   return out
 end
 
+--- @param project table
+--- @return table<string, integer> counts How many Shelly BLUs have each address.
+local function perDevice(project)
+  local counts = {}
+  for _, blu in ipairs(project:blus()) do
+    local address = blu:match("^%S*")
+    counts[address] = (counts[address] or 0) + 1
+  end
+  return counts
+end
+
+--- The device a driver comes to last, as it adds them in the order of their connections, 5 s apart.
+--- @param project table
+--- @param id integer The driver.
+--- @param count integer How many devices its Shelly has.
+--- @return integer i
+local function lastOf(project, id, count)
+  local last, highest = 1, 0
+  local connections = project.drivers[id].G.require("lib.bindings"):getDynamicBindings("blu")
+  for i = 1, count do
+    local bindingId = connections[addr(i)].bindingId
+    if bindingId > highest then
+      last, highest = i, bindingId
+    end
+  end
+  return last
+end
+
 -- Find and Add starts them some 5 s apart, as far apart as a driver's own adds; a controller's start, together.
 for _, gap in ipairs({ 0, 300, 1000, 5500, 7000 }) do
   T.section(string.format("three BLU devices on two Shellys, the second's driver %d ms after the first's", gap))
@@ -142,18 +170,29 @@ do
   local project = Project.new()
   project:shelly(HALL, "Hall", hall(10))
   project:run(1000)
-  -- It adds them in the order of their connections, 5 s apart.
-  local last, highest = nil, 0
-  local connections = project.drivers[HALL].G.require("lib.bindings"):getDynamicBindings("blu")
-  for i = 1, 10 do
-    local id = connections[addr(i)].bindingId
-    if id > highest then
-      last, highest = i, id
-    end
-  end
+  local last = lastOf(project, HALL, 10)
   project:shelly(GARAGE, "Garage", garage(last, last))
   project:run(90000)
   T.eq("each device gets one Shelly BLU", blus(project), oneEach(10))
+  project:stop()
+end
+
+T.section("the other driver adds the device's Shelly BLU, and is deleted before this one comes to the device")
+do
+  local project = Project.new()
+  project:shelly(HALL, "Hall", hall(10))
+  project:run(1000)
+  local last = lastOf(project, HALL, 10)
+  project:shelly(GARAGE, "Garage", garage(last, last))
+  project:run(9000)
+  T.eq("the other adds it first", perDevice(project)[addr(last)], 1)
+  project:remove(GARAGE)
+  project:run(80000)
+  local ones = {}
+  for i = 1, 10 do
+    ones[addr(i)] = 1
+  end
+  T.eq("each device gets one Shelly BLU", perDevice(project), ones)
   project:stop()
 end
 
