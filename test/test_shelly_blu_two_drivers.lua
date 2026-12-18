@@ -283,7 +283,7 @@ do
   project:run(10000)
   T.eq("then one of them adds the Shelly BLU", project:blus(), oneEach(1))
   project:run(120000)
-  T.eq("once", #project.asked, 2)
+  T.eq("once, by the next driver", project.asked, { HALL, GARAGE })
   T.eq("and there it stays", project:blus(), oneEach(1))
   project:stop()
 end
