@@ -255,15 +255,7 @@ driver for each other Shelly it finds on the network, in the same room. Enter
 ### Connected Device Setup
 
 The Shelly driver adds and binds a companion driver, in this driver's room, for
-each light, cover, radiator valve and BLU device of the Shelly. A companion that
-is later deleted or unbound stays that way, also when the Shelly gets another
-light, cover, radiator valve or BLU device; run
-[Set Up Connected Devices](#set-up-connected-devices) to add or bind it again.
-An unbound **Shelly BLU** is the exception: the driver binds it again the next
-time it reads the Shelly. A light, cover, radiator valve or BLU device whose
-connection goes, as when it is removed from the Shelly or the Shelly's mode
-changes, gets a companion again once its connection is back: the one it had, if
-that one is still in the project.
+each light, cover, radiator valve and BLU device of the Shelly.
 
 - Each light (a dimmer, color or tunable white channel) gets a
   [**Shelly Light**](#shelly-light).
@@ -273,6 +265,20 @@ that one is still in the project.
   **Shelly BLU**.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
+
+A companion that is later deleted or unbound stays that way, even when the
+Shelly gets another light, cover, radiator valve or BLU device, until
+[Set Up Connected Devices](#set-up-connected-devices) is run or the driver is
+used for [another Shelly](#ip-address). An unbound **Shelly BLU** is the
+exception: it is bound again at [Refresh Device](#refresh-device) or the next
+time the driver reconnects, not by Set Up Connected Devices. Another Shelly
+driver in the same room can take an unbound **Shelly Light**, **Shelly Shade**
+or **Shelly Thermostat** for its own light, cover or radiator valve, so delete a
+companion that isn't wanted rather than unbind it.
+
+A connection that is removed and comes back, as when [Device Mode](#device-mode)
+is changed and changed back or a BLU device is removed from the Shelly and added
+again, gets its companion back, or a new one if that one was deleted.
 
 ### Battery Shellys
 
@@ -717,9 +723,11 @@ is asleep, wake the Shelly within 10 minutes.
 
 #### Set Up Connected Devices
 
-Adds or binds again a companion driver for each light, cover, radiator valve and
-BLU device that has none bound, including one whose companion was deleted or
-unbound; see [Connected Device Setup](#connected-device-setup).
+Adds a companion driver for each light, cover, radiator valve and BLU device
+that has none, including one whose companion was deleted, and binds again a
+companion that was unbound. An unbound **Shelly BLU** is bound again by
+[Refresh Device](#refresh-device) instead. See
+[Connected Device Setup](#connected-device-setup).
 
 <!-- #ifdef DRIVERCENTRAL -->
 
