@@ -1,8 +1,11 @@
--- Tests for drivers/shelly_blu/driver.lua's door/window sensor names, which the builds before the first release gave as
--- Window: a new Shelly BLU names a door/window sensor's connection Door/Window and its variable Door/Window Open, and a
--- second one's Door/Window 2 and Door/Window 2 Open, with Door/Window 2 Opened and Closed events. One those builds made
--- comes up from a driver update or a Director restart with only the new names: each connection keeps its id and the
--- device bound to it, each event its id, and each variable under its new name holds the state the old one had.
+-- Tests for drivers/shelly_blu/driver.lua's contact sensor names, which the builds before the first release gave
+-- otherwise: a new Shelly BLU names a door/window sensor's connection Door/Window, its variable Door/Window Open and its
+-- events Door/Window Opened and Closed, and a second one's Door/Window 2, Door/Window 2 Open and Door/Window 2 Opened
+-- and Closed, where those builds said Window, Window Open, Opened and Closed. A second motion sensor's events are
+-- Motion 2 Detected and Cleared, where they said Motion 2 Motion Detected. One those builds made comes up from a driver
+-- update or a Director restart with only the new names: each connection keeps its id and the device bound to it, each
+-- event its id, and each variable under its new name holds the state the old one had. No event is declared before
+-- OnDriverLateInit, when a controller has no C4:AddEvent yet.
 --
 -- Run from the driver root:
 --   make test
@@ -45,7 +48,7 @@ local function controller()
   end)
 end
 
---- A Shelly reports the device's two door/window readings, open and closed, or as given.
+--- A Shelly reports the device's two door/window readings, open and closed, or as given, and two motion readings.
 --- @param first boolean|nil
 --- @param second boolean|nil
 local function report(first, second)
@@ -59,6 +62,8 @@ local function report(first, second)
       battery = 90,
       heard = wall,
       readings = {
+        { obj = 33, idx = 0, value = false, at = wall },
+        { obj = 33, idx = 1, value = false, at = wall },
         { obj = 45, idx = 0, value = first ~= false, at = wall },
         { obj = 45, idx = 1, value = second == true, at = wall },
       },
@@ -77,6 +82,21 @@ local function declaredNames()
   end
   table.sort(out)
   return table.concat(out, ",")
+end
+
+--- Director loads the driver and starts it, as driver.start does.
+--- @param driver DriverRun
+--- @return boolean ok
+--- @return integer early The events it declared before OnDriverLateInit.
+local function start(driver)
+  local early, add = 0, C4.AddEvent
+  C4.AddEvent = function(...)
+    early = early + 1
+    return add(...)
+  end
+  local ok = T.capture(driver.init)
+  C4.AddEvent = add
+  return ok and T.capture(ShimLateInit), early
 end
 
 --- @param key string
@@ -111,9 +131,14 @@ T.eq("and the second's Door/Window 2", Select(contact("45:1"), "displayName"), "
 T.eq("Director has those names", ShimDynamicBindings()[contact("45:1").bindingId].name, "Door/Window 2")
 T.eq("Door/Window Open holds the first's state", Variables["Door/Window Open"], "1")
 T.eq("Door/Window 2 Open the second's", Variables["Door/Window 2 Open"], "0")
-T.eq("the first's events are Opened and Closed", Select(event("sensor:45:0:opened"), "name"), "Opened")
+T.eq("the first's events are Door/Window Opened", Select(event("sensor:45:0:opened"), "name"), "Door/Window Opened")
+T.eq("and Door/Window Closed", Select(event("sensor:45:0:closed"), "name"), "Door/Window Closed")
 T.eq("the second's are Door/Window 2 Opened", Select(event("sensor:45:1:opened"), "name"), "Door/Window 2 Opened")
 T.eq("and Door/Window 2 Closed", Select(event("sensor:45:1:closed"), "name"), "Door/Window 2 Closed")
+T.eq("a motion sensor's are Motion Detected", Select(event("sensor:33:0:detected"), "name"), "Motion Detected")
+T.eq("and Motion Cleared", Select(event("sensor:33:0:cleared"), "name"), "Motion Cleared")
+T.eq("a second one's Motion 2 Detected", Select(event("sensor:33:1:detected"), "name"), "Motion 2 Detected")
+T.eq("and Motion 2 Cleared", Select(event("sensor:33:1:cleared"), "name"), "Motion 2 Cleared")
 local fresh = declaredNames()
 T.falsy("no name is the old one", ("," .. fresh):find(",Window", 1, true))
 
@@ -121,7 +146,7 @@ for _, how in ipairs(S.STOPS) do
   T.section("a Shelly BLU from a build before the first release, through a driver " .. how)
   driver = controller()
   -- What such a build left, through the same libraries: a Window and a Window 2 contact, each bound to a device, their
-  -- events, and Window Open and Window 2 Open variables.
+  -- events, Window Open and Window 2 Open variables, and two motion sensors' events.
   local bindings, events, values = require("lib.bindings"), require("lib.events"), require("lib.values")
   local me = C4:GetDeviceID()
   values:restoreValues()
@@ -129,6 +154,8 @@ for _, how in ipairs(S.STOPS) do
     addr = ADDR,
     buttons = {},
     sensors = {
+      ["33:0"] = { kind = "motion", suffix = "", detected = false },
+      ["33:1"] = { kind = "motion", suffix = "2", detected = false },
       ["45:0"] = { kind = "window", suffix = "", detected = true },
       ["45:1"] = { kind = "window", suffix = "2", detected = false },
     },
@@ -153,7 +180,24 @@ for _, how in ipairs(S.STOPS) do
       "When the device " .. said[key] .. "is closed"
     )
   end
-  local opened = event("sensor:45:1:opened").eventId
+  events:getOrAddEvent("blu", "sensor:33:0:detected", "Motion Detected", "When the device sees motion")
+  events:getOrAddEvent("blu", "sensor:33:0:cleared", "Motion Cleared", "When the device sees no more motion")
+  events:getOrAddEvent(
+    "blu",
+    "sensor:33:1:detected",
+    "Motion 2 Motion Detected",
+    "When the device (Motion 2) sees motion"
+  )
+  events:getOrAddEvent(
+    "blu",
+    "sensor:33:1:cleared",
+    "Motion 2 Motion Cleared",
+    "When the device (Motion 2) sees no more motion"
+  )
+  local id = {}
+  for _, key in ipairs({ "33:1:detected", "45:0:opened", "45:0:closed", "45:1:opened" }) do
+    id[key] = event("sensor:" .. key).eventId
+  end
   values:update("Window Open", true, "BOOL")
   values:update("Window 2 Open", false, "BOOL")
   C4:Bind(me, old["45:0"], DOOR_PEER, 1, "CONTACT_SENSOR")
@@ -162,7 +206,9 @@ for _, how in ipairs(S.STOPS) do
 
   driver.stop(how)
   sent = {}
-  T.truthy("loads and starts", T.capture(driver.start))
+  local started, early = start(driver)
+  T.truthy("loads and starts", started)
+  T.eq("declaring no event before OnDriverLateInit", early, 0)
   T.eq("the Window contact is Door/Window", Select(contact("45:0"), "displayName"), "Door/Window")
   T.eq("at the id it had", Select(contact("45:0"), "bindingId"), old["45:0"])
   T.eq("as Director has it", Select(ShimDynamicBindings()[old["45:0"]], "name"), "Door/Window")
@@ -174,7 +220,11 @@ for _, how in ipairs(S.STOPS) do
   T.eq("Door/Window 2 Open what Window 2 Open did", Variables["Door/Window 2 Open"], "0")
   T.eq("Window Open is gone", Variables["Window Open"], nil)
   T.eq("and Window 2 Open", Variables["Window 2 Open"], nil)
-  T.eq("Window 2 Opened is Door/Window 2 Opened", S.declared().events[opened], "Door/Window 2 Opened")
+  T.eq("Opened is Door/Window Opened", S.declared().events[id["45:0:opened"]], "Door/Window Opened")
+  T.eq("Closed is Door/Window Closed", S.declared().events[id["45:0:closed"]], "Door/Window Closed")
+  T.eq("Window 2 Opened is Door/Window 2 Opened", S.declared().events[id["45:1:opened"]], "Door/Window 2 Opened")
+  T.eq("Motion 2 Motion Detected is Motion 2 Detected", S.declared().events[id["33:1:detected"]], "Motion 2 Detected")
+  T.falsy("no name is Opened alone", ("," .. declaredNames() .. ","):find(",Opened,", 1, true))
   T.falsy("no name is the old one", ("," .. declaredNames()):find(",Window", 1, true))
 
   report(false, true)
@@ -182,7 +232,9 @@ for _, how in ipairs(S.STOPS) do
   T.contains("and on the contacts", table.concat(sent, ","), old["45:0"] .. ":CLOSED")
   T.eq("Director has the names a new Shelly BLU has", declaredNames(), fresh)
   driver.stop(how)
-  T.truthy("loads again", T.capture(driver.start))
+  started, early = start(driver)
+  T.truthy("loads again", started)
+  T.eq("declaring no event before OnDriverLateInit", early, 0)
   T.eq(
     "the old variables stay gone",
     tostring(Variables["Window Open"]) .. tostring(Variables["Window 2 Open"]),
