@@ -1,6 +1,9 @@
 -- Tests for what the real Shelly driver does about a companion that was deleted from the project: it stays deleted when
 -- the Shelly gets another BLU device, light or cover, a connection goes and comes back, or the driver is updated from
--- a pre-release, until Set Up Connected Devices is run or the driver is given another Shelly.
+-- a pre-release, until Set Up Connected Devices is run or the driver is given another Shelly, Gen1 included. Also that
+-- a BLU device whose Shelly BLU was deleted gets one from a Shelly that didn't host it, an unbound Shelly BLU is bound
+-- again when the Shelly is read but not by Set Up Connected Devices, and an update from a pre-release keeps every
+-- light's connection and companion.
 --
 -- Run from the driver root:
 --   make test
@@ -115,6 +118,21 @@ do
   project:stop()
 end
 
+T.section("a Shelly BLU that was unbound")
+do
+  local project = Project.new()
+  project:shelly(HALL, "Hall", gateway("192.0.2.21", "020000000021", 1, 2))
+  project:run(20000)
+  local first, C4 = bluOf(project, 1), project.drivers[HALL].G.C4
+  C4:Unbind(first, BLU_BINDING)
+  run(project, HALL, "Set_Up_Connected_Devices")
+  T.eq("stays unbound when Set Up Connected Devices is run", C4:GetBoundProviderDevice(first, BLU_BINDING), 0)
+  run(project, HALL, "Refresh_Device")
+  T.eq("is bound again when the Shelly is read", C4:GetBoundProviderDevice(first, BLU_BINDING), HALL)
+  T.eq("and no Shelly BLU is added", bound(project), "1,2")
+  project:stop()
+end
+
 T.section("a device paired again while the BLU devices are set up")
 do
   local project = Project.new()
@@ -161,6 +179,22 @@ do
   project:stop()
 end
 
+T.section("a device whose Shelly BLU was deleted, added to a Shelly that didn't host it")
+do
+  local project = Project.new()
+  local garage = gateway("192.0.2.22", "020000000022", 2)
+  project:shelly(HALL, "Hall", gateway("192.0.2.21", "020000000021", 1))
+  project:shelly(GARAGE, "Garage", garage)
+  project:run(40000)
+  project:remove(bluOf(project, 1))
+  run(project, HALL, "Refresh_Device")
+  T.eq("the Shelly that hosted it adds none", bound(project), "2")
+  host(garage, 1, 2)
+  run(project, GARAGE, "Refresh_Device")
+  T.eq("the other one adds it one", bound(project), "1,2")
+  project:stop()
+end
+
 T.section("Shelly BLUs bound by hand to other devices' connections")
 do
   local project = Project.new()
@@ -184,11 +218,12 @@ end
 --- @param device FakeShelly
 --- @param other FakeShelly|nil Another Shelly on the network.
 --- @param saved table<string, any>|nil What an earlier version of the driver saved, by persist key.
+--- @param before (fun())|nil Puts in the project what that version left there, before the driver loads.
 --- @return table net
 --- @return fun(seconds: number) run Lets time pass.
 --- @return fun(namespace: string, key: string): integer|nil companion The companion on a connection of the driver's.
 --- @return fun(id: integer) delete Deletes a companion from the project.
-local function started(device, other, saved)
+local function started(device, other, saved, before)
   local net = S.start({ device, other }, {
     ip = device.ip,
     controller = function()
@@ -198,6 +233,9 @@ local function started(device, other, saved)
       require("c4_fixtures").captureTcpClient()
       for key, value in pairs(saved or {}) do
         require("lib.persist"):set(key, value)
+      end
+      if before then
+        before()
       end
     end,
   })
@@ -348,6 +386,53 @@ for _, how in ipairs({ "picked", "typed" }) do
   net.stop()
 end
 
+--- A powered Gen1 Dimmer 2 that has learned its load.
+--- @param last string The last two digits of its MAC, and those of its IP address.
+--- @return FakeShelly
+local function gen1Dimmer(last)
+  local ip, mac = "192.0.2." .. last, "02000000B0" .. last
+  return S.gen1({
+    ip = ip,
+    awake = true,
+    shelly = { type = "SHDM-2", mac = mac, auth = false, fw = "20230913-114008/v1.14.0-gcb84623" },
+    settings = {
+      device = { hostname = "shellydimmer2-" .. mac },
+      lights = { { name = "Den", btn_type = "one_button" } },
+      calibrated = true,
+      coiot = { enabled = true, peer = "" },
+    },
+    status = {
+      lights = { { ison = false, source = "input", mode = "white", brightness = 70, transition = 0 } },
+      meters = { { power = 0, is_valid = true, total = 0 } },
+      inputs = { { input = 0, event = "", event_cnt = 0 }, { input = 0, event = "", event_cnt = 0 } },
+      calibrated = true,
+      wifi_sta = { ip = ip, rssi = -50 },
+      uptime = 1000,
+      mac = mac,
+    },
+    actions = {
+      out_on_url = { { index = 0, enabled = false, urls = {} } },
+      out_off_url = { { index = 0, enabled = false, urls = {} } },
+    },
+  })
+end
+
+for _, how in ipairs({ "picked", "typed" }) do
+  T.section("another Gen1 Shelly " .. how .. ", after a Shelly Light was deleted")
+  local wrong, right = gen1Dimmer("41"), gen1Dimmer("42")
+  local net, runFor, companion, delete = started(wrong, right)
+  T.truthy("the first Shelly's light has one", companion("light", "light:0"))
+  delete(companion("light", "light:0"))
+  if how == "picked" then
+    net.pickDevice(right)
+  else
+    net.pick("IP Address", right.ip)
+  end
+  runFor(40)
+  T.truthy("the other Shelly's light gets one", companion("light", "light:0"))
+  net.stop()
+end
+
 T.section("an item updated from a pre-release, after its Shelly Lights were deleted")
 do
   local device = dimmer("33", 2)
@@ -359,6 +444,81 @@ do
   runFor(40)
   T.truthy("a new light gets one", companion("light", "light:2"))
   T.eq("and they still have none", { companion("light", "light:0"), companion("light", "light:1") }, {})
+  net.stop()
+end
+
+-- The light modes of the Pro RGBWW PM and the Plus RGBW PM, with the keys the last pre-release gave their lights'
+-- connections: the device's components, but rgbcct:N for an rgb:N and a cct:N that are one light.
+for _, case in ipairs({
+  { "ProRGBWWPM", "light", { "light:0", "light:1", "light:2", "light:3", "light:4" } },
+  { "ProRGBWWPM", "rgbx2light", { "light:0", "light:1", "rgb:0" } },
+  { "ProRGBWWPM", "cctx2", { "cct:0", "cct:1" } },
+  { "ProRGBWWPM", "rgbcct", { "rgbcct:0" } },
+  { "PlusRGBWPM", "rgb", { "rgb:0" } },
+  { "PlusRGBWPM", "rgbw", { "rgbw:0" } },
+}) do
+  T.section("an item updated from a pre-release, with its Shelly Lights: " .. case[1] .. " in mode " .. case[2])
+  local mac, keys = "020000000035", case[3]
+  local device = S.gen2({
+    ip = "192.0.2.35",
+    awake = true,
+    info = {
+      id = "shelly" .. case[1]:lower() .. "-" .. mac,
+      mac = mac,
+      gen = 2,
+      app = case[1],
+      ver = "1.4.4",
+      profile = case[2],
+    },
+    config = { sys = {} },
+    status = { wifi = { rssi = -50, sta_ip = "192.0.2.35" }, sys = { uptime = 1000, available_updates = {} } },
+  })
+  for _, key in ipairs(keys) do
+    local kind, id = key:match("^(%a+):(%d+)$")
+    for _, part in ipairs(kind == "rgbcct" and { "rgb", "cct" } or { kind }) do
+      device.config[part .. ":" .. id] = { id = tonumber(id) }
+      device.status[part .. ":" .. id] = { id = tonumber(id), output = false, brightness = 50 }
+    end
+  end
+  local saved, lights, companions = { ShellyMac = mac, ShellyLightsSetUp = table.concat(keys, ",") }, {}, {}
+  for i, key in ipairs(keys) do
+    -- Named as the pre-release named a light the device gives no name.
+    lights[key] = {
+      key = key,
+      bindingId = 5011 + i,
+      type = "PROXY",
+      provider = true,
+      displayName = "Light " .. i,
+      class = "SHELLY_LIGHT",
+    }
+    companions[key] = 9000 + 2 * i
+  end
+  saved.ConnectionBindings = { light = lights }
+  local net, runFor, companion = started(device, nil, saved, function()
+    local devices = {}
+    for _, key in ipairs(keys) do
+      local id = companions[key]
+      devices[id] = {
+        deviceName = key,
+        driverFileName = "shelly_light.c4z",
+        roomId = C4:RoomGetId(),
+        proxies = { [id + 1] = true },
+      }
+      devices[id + 1] = { deviceName = key, driverFileName = "proxy.c4i", roomId = C4:RoomGetId() }
+      C4:Bind(C4:GetDeviceID(), lights[key].bindingId, id, 5002, "SHELLY_LIGHT")
+    end
+    ShimSetDevices(devices)
+  end)
+  runFor(20)
+  local now, was = {}, {}
+  for key, binding in pairs(require("lib.bindings"):getDynamicBindings("light")) do
+    now[key] = { binding.bindingId, companion("light", key) }
+  end
+  for _, key in ipairs(keys) do
+    was[key] = { lights[key].bindingId, companions[key] }
+  end
+  T.eq("every light keeps its connection and its companion", now, was)
+  T.eq("and no companion is added", #TableKeys(C4:GetDevicesByC4iName("shelly_light.c4z") or {}), #keys)
   net.stop()
 end
 
