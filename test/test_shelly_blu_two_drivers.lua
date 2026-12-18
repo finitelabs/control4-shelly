@@ -1,5 +1,5 @@
--- Tests for the Shelly BLU of a device that two Shellys have, with the real drivers (shelly_project): whichever Shelly
--- driver comes to it first adds one, and the other adds it when the first doesn't after all.
+-- Tests for the Shelly BLU of a device that several Shellys have, with the real drivers (shelly_project): whichever
+-- Shelly driver comes to it first adds one, and another adds it when the first doesn't after all.
 --
 -- Run from the driver root:
 --   make test
@@ -10,7 +10,7 @@ local T = require("testlib")
 local S = require("shelly_fixtures")
 local Project = require("shelly_project")
 
-local HALL, GARAGE = 500, 502
+local HALL, GARAGE, PORCH = 500, 502, 504
 
 --- The address of a BLU device.
 --- @param i integer
@@ -54,6 +54,9 @@ local function hall(count)
 end
 local function garage(count, first)
   return shelly("192.0.2.22", "020000000022", count, first)
+end
+local function porch(count)
+  return shelly("192.0.2.23", "020000000023", count)
 end
 
 --- What each device's one Shelly BLU shows.
@@ -103,22 +106,42 @@ local function lastOf(project, id, count)
   return last
 end
 
+local SHELLYS = { { HALL, "Hall", hall }, { GARAGE, "Garage", garage }, { PORCH, "Porch", porch } }
+
+--- The first few Shellys, each with the same three BLU devices, each one's driver some time after the one before.
+--- @param count integer
+--- @param gap integer In milliseconds.
+local function spread(count, gap)
+  local project = Project.new()
+  for i = 1, count do
+    if i > 1 then
+      project:run(gap)
+    end
+    local id, name, make = unpack(SHELLYS[i])
+    project:shelly(id, name, make(3))
+  end
+  project:run(60000)
+  T.eq("each device gets one Shelly BLU", blus(project), oneEach(3))
+  local all = 0
+  for _, driver in pairs(project.drivers) do
+    local heardBy, every = driver.G.Properties["Heard By"], true
+    for i = 1, count do
+      every = every and heardBy and heardBy:find(SHELLYS[i][2]) ~= nil
+    end
+    all = all + (every and 1 or 0)
+  end
+  T.eq("which every Shelly reports to", all, 3)
+  project:stop()
+end
+
 -- Find and Add starts them some 5 s apart, as far apart as a driver's own adds; a controller's start, together.
 for _, gap in ipairs({ 0, 300, 1000, 5500, 7000 }) do
   T.section(string.format("three BLU devices on two Shellys, the second's driver %d ms after the first's", gap))
-  local project = Project.new()
-  project:shelly(HALL, "Hall", hall(3))
-  project:run(gap)
-  project:shelly(GARAGE, "Garage", garage(3))
-  project:run(60000)
-  T.eq("each device gets one Shelly BLU", blus(project), oneEach(3))
-  local both = 0
-  for _, driver in pairs(project.drivers) do
-    local heardBy = driver.G.Properties["Heard By"] or ""
-    both = both + (heardBy:find("Hall") and heardBy:find("Garage") and 1 or 0)
-  end
-  T.eq("which both Shellys report to", both, 3)
-  project:stop()
+  spread(2, gap)
+end
+for _, gap in ipairs({ 0, 300, 5500 }) do
+  T.section(string.format("three BLU devices on three Shellys, each driver %d ms after the one before", gap))
+  spread(3, gap)
 end
 
 T.section("a new Shelly BLU that is told its device only after its driver adds the next one")
@@ -215,8 +238,9 @@ end
 --- Both drivers come to one device together, and the Hall's is first. The controller never answers the add that one
 --- asks for, and then `meanwhile` happens.
 --- @param meanwhile? fun(project: table, net: table)
+--- @param three? boolean A third driver comes to it too.
 --- @return table project
-local function unanswered(meanwhile)
+local function unanswered(meanwhile, three)
   local project = Project.new()
   local asked = {}
   project.adds = function(from)
@@ -227,6 +251,9 @@ local function unanswered(meanwhile)
   end
   local net = project:shelly(HALL, "Hall", hall(1))
   project:shelly(GARAGE, "Garage", garage(1))
+  if three then
+    project:shelly(PORCH, "Porch", porch(1))
+  end
   project:run(1000)
   T.eq("only the first driver asks for it", asked, { HALL })
   if meanwhile then
@@ -245,6 +272,18 @@ do
   T.eq("then it adds the Shelly BLU", project:blus(), oneEach(1))
   T.eq("once", project.asked, { HALL, GARAGE })
   project:run(120000)
+  T.eq("and there it stays", project:blus(), oneEach(1))
+  project:stop()
+end
+
+T.section("three drivers, and the first one's add is never answered")
+do
+  local project = unanswered(nil, true)
+  T.eq("the others wait while the first may still add it", project:blus(), {})
+  project:run(10000)
+  T.eq("then one of them adds the Shelly BLU", project:blus(), oneEach(1))
+  project:run(120000)
+  T.eq("once", #project.asked, 2)
   T.eq("and there it stays", project:blus(), oneEach(1))
   project:stop()
 end
