@@ -1070,20 +1070,7 @@ function OnDriverLateInit()
   if not CheckMinimumVersion("Driver Status") then
     return
   end
-  -- Starts lib.companions' record from what earlier versions saved as set up, in the keys the parts' needs carry.
-  local known = {}
-  for _, key in ipairs({
-    LIGHTS_SET_UP_PERSIST_KEY,
-    SHADES_SET_UP_PERSIST_KEY,
-    BLU_SET_UP_PERSIST_KEY,
-    THERMOSTATS_SET_UP_PERSIST_KEY,
-  }) do
-    for entry in tostring(persist:get(key, "")):gmatch("[^,]+") do
-      known[#known + 1] = entry
-    end
-  end
-  companions:begin(known)
-  setup:begin(persist:get(MAC_PERSIST_KEY))
+  companions:begin()
   embedded:install()
   events:restoreEvents()
   releaseFires()

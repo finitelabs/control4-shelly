@@ -208,15 +208,6 @@ function Setup:removed(parts, keys)
   invalidate(self:group(parts))
 end
 
---- Start from the Shelly the driver was set to before, so the first one read after an update from a version that kept
---- none is compared with it. Call it at every start, before readFrom().
---- @param mac string|nil The MAC the driver keeps for its Shelly.
-function Setup:begin(mac)
-  if mac and persist:get(MAC_PERSIST_KEY) == nil then
-    persist:set(MAC_PERSIST_KEY, mac)
-  end
-end
-
 --- The Shelly that is read now. Another one's parts are new ones, also where the last one's had the same keys.
 --- @param mac string|nil Its MAC, when known.
 function Setup:readFrom(mac)
