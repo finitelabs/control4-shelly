@@ -223,8 +223,8 @@ Runs an action on the valve, then goes back to `(Select)`.
 
 ### Show Only in This Room
 
-Shows the thermostat only in the room it is in, and makes it that room's
-thermostat if the room has none.
+Shows the thermostat only in the room it is in, disconnects it from every other
+room, and makes it this room's thermostat if the room has none.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
