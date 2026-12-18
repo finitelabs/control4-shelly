@@ -266,19 +266,10 @@ each light, cover, radiator valve and BLU device of the Shelly.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 
-The driver doesn't add a companion again once it is deleted, or bind it again
-once it is unbound, even when the Shelly gets another light, cover, radiator
-valve or BLU device, until [Set Up Connected Devices](#set-up-connected-devices)
-is run or the driver is used for [another Shelly](#ip-address). An unbound
-**Shelly BLU** is the exception: it is bound again the next time the driver
-reads the Shelly, as at [Refresh Device](#refresh-device) or a reconnect, not by
-Set Up Connected Devices. Another Shelly driver in the same room, or this one
-for a companion bound to it by hand, can take an unbound **Shelly Light**,
-**Shelly Shade** or **Shelly Thermostat** for a light, cover or radiator valve
-that has none. Delete a companion that isn't wanted rather than unbind it.
-
-A connection that is removed and comes back gets its companion back, or a new
-one if that one was deleted.
+A companion you delete stays deleted until you run
+[Set Up Connected Devices](#set-up-connected-devices). Delete a companion you
+don't want rather than unbind it, since a Shelly driver in the same room can
+take an unbound one.
 
 ### Battery Shellys
 
@@ -367,13 +358,11 @@ app, and it gets a [**Shelly Thermostat**](#shelly-thermostat) instead.
 Each BLU device gets one **Shelly BLU**, however many Shellys host it. Add a
 device to more than one Shelly so each can hear it from where it sits. They all
 report to the same **Shelly BLU**, and a press heard by several Shellys acts
-only once. A device whose **Shelly BLU** was deleted gets a new one when it is
-added to a Shelly that didn't host it before. Removing a device from a Shelly
-leaves its **Shelly BLU** in the project, which works again if the device is
-added back. A device that replaces it gets a **Shelly BLU** of its own, so
-delete the old one once its programming and connections are moved.
-`Update Firmware` updates the Shelly only; for a BLU device's own firmware, see
-the **Shelly BLU** driver's documentation.
+only once. Removing a device from a Shelly leaves its **Shelly BLU** in the
+project, which works again if the device is added back. A device that replaces
+it gets a **Shelly BLU** of its own, so delete the old one once its programming
+and connections are moved. `Update Firmware` updates the Shelly only; for a BLU
+device's own firmware, see the **Shelly BLU** driver's documentation.
 
 A BLU button linked to the Shelly's outputs in the Shelly app acts on them
 directly, and can work against programming on the same outputs.
@@ -726,8 +715,7 @@ is asleep, wake the Shelly within 10 minutes.
 #### Set Up Connected Devices
 
 Adds a companion driver for each light, cover, radiator valve and BLU device
-that has none, including one whose companion was deleted, and binds again an
-unbound **Shelly Light**, **Shelly Shade** or **Shelly Thermostat**. See
+that has none, including one you deleted. See
 [Connected Device Setup](#connected-device-setup).
 
 <!-- #ifdef DRIVERCENTRAL -->
