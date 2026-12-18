@@ -165,7 +165,7 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
   values:restoreValues()
-  -- Battery was Battery Level before the first release: Battery takes its reading, and it goes.
+  -- Battery Level is Battery's name from before the first release.
   local former = values:getValue("Battery Level")
   if former and not former.deleted then
     values:update("Battery", former.value, "NUMBER")
