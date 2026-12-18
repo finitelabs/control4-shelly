@@ -80,6 +80,18 @@ end
 -- Companion setups asked for, answered with `result`.
 local setups = {}
 local result = { kept = 0, rebound = 0, spares = 0, added = 1, unwanted = 0, failed = 0, missing = {} }
+
+--- Records the needs a setup was asked for as set up when `result` has none failed, as lib.companions does.
+--- @param needs CompanionNeed[]
+local function record(needs)
+  if result.failed == 0 and #result.missing == 0 then
+    local keys = {}
+    for _, need in ipairs(needs) do
+      keys[#keys + 1] = need.key
+    end
+    require("lib.companions"):markDone(keys)
+  end
+end
 function C4:GetDeviceDisplayName()
   return "Kitchen Shelly"
 end
@@ -98,6 +110,7 @@ local driver = S.driver("shelly", function()
   end
   require("lib.companions").setup = function(_, needs, options)
     setups[#setups + 1] = { needs = needs, options = options }
+    record(needs)
     return require("deferred").new():resolve(result)
   end
 end)
@@ -213,8 +226,8 @@ configChanged(7)
 config["cover:1"] = { id = 1 }
 s:reply(config)
 T.eq("new covers run the setup again", #setups, 3)
-T.eq("for all three shades", #setups[3].needs, 3)
-T.eq("the new one numbered after the first", setups[3].needs[3].name, "Kitchen Shelly Shade 2")
+T.eq("for the new shade alone", #setups[3].needs, 1)
+T.eq("numbered after the first", setups[3].needs[1].name, "Kitchen Shelly Shade 2")
 T.eq("and a failed one is not run again straight away", #setups, 3)
 ExecuteCommand("Refresh_Device", {})
 s:reply(config)
@@ -234,6 +247,7 @@ T.section("lights and shades that change while a setup runs")
 local pending
 function companions:setup(needs, options)
   setups[#setups + 1] = { needs = needs, options = options }
+  record(needs)
   self.running = true
   pending = deferred.new()
   return pending
@@ -252,7 +266,7 @@ T.eq("for the new light", setups[7].needs[1].file, "shelly_light.c4z")
 companions.running = false
 pending:resolve(result)
 T.eq("then the shades, for the new shade", #setups, 8)
-T.eq("with all four", setups[8].needs[1].file .. " " .. #setups[8].needs, "shelly_shade.c4z 4")
+T.eq("alone", setups[8].needs[1].file .. " " .. #setups[8].needs, "shelly_shade.c4z 1")
 companions.running = false
 pending:resolve(result)
 T.eq("and nothing is left to set up", #setups, 8)
@@ -334,7 +348,9 @@ T.eq("nothing else starts meanwhile", #setups, before)
 companions.running = false
 pending:resolve(result)
 T.eq("once it ends, the shades are set up again for the tilt's new connection", #setups, before + 1)
-T.eq("with the Shelly Shade driver", setups[before + 1].needs[1].file, "shelly_shade.c4z")
+local needs = Select(setups, before + 1, "needs") or {}
+T.eq("with the Shelly Shade driver", Select(needs, 1, "file"), "shelly_shade.c4z")
+T.eq("for the tilt alone", #needs .. " " .. tostring(Select(needs, 1, "key")), "1 cover:0:tilt")
 companions.running = false
 pending:resolve(result)
 T.eq("and once only", #setups, before + 1)

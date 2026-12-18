@@ -103,8 +103,22 @@ local companions = require("lib.companions")
 -- Light setups asked for, answered with `result`.
 local setups = {}
 local result = { kept = 0, rebound = 0, spares = 0, added = 1, unwanted = 0, failed = 0, missing = {} }
+
+--- Records the needs a setup was asked for as set up when `result` has none failed, as lib.companions does.
+--- @param needs CompanionNeed[]
+local function record(needs)
+  if result.failed == 0 and #result.missing == 0 then
+    local keys = {}
+    for _, need in ipairs(needs) do
+      keys[#keys + 1] = need.key
+    end
+    companions:markDone(keys)
+  end
+end
+
 function companions:setup(needs, options)
   setups[#setups + 1] = { needs = needs, options = options }
+  record(needs)
   return deferred.new():resolve(result)
 end
 function C4:GetDeviceDisplayName()
@@ -180,8 +194,8 @@ s.message(
 config["light:1"] = { id = 1 }
 s:reply(config)
 T.eq("new lights run the setup again", #setups, 2)
-T.eq("for both", #setups[2].needs, 2)
-T.eq("named after this driver and each light", setups[2].needs[2].name, "Kitchen Shelly Light 2")
+T.eq("for the new one alone", #setups[2].needs, 1)
+T.eq("named after this driver and the light", setups[2].needs[1].name, "Kitchen Shelly Light 2")
 ExecuteCommand("Refresh_Device", {})
 s:reply(config)
 s:reply({ ["light:0"] = { id = 0, output = true }, ["light:1"] = { id = 1, output = false } })
@@ -189,11 +203,13 @@ T.eq("a setup that failed for one runs at the next sync", #setups, 3)
 result = { kept = 2, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
 ExecuteCommand("Set_Up_Connected_Devices", {})
 T.eq("Set Up Connected Devices runs it on asking", #setups, 4)
+T.eq("for both", #setups[4].needs, 2)
 
 T.section("lights that change while a setup runs")
 local pending
 function companions:setup(needs, options)
   setups[#setups + 1] = { needs = needs, options = options }
+  record(needs)
   self.running = true
   pending = deferred.new()
   return pending
@@ -210,9 +226,37 @@ T.eq("the new light waits for the running setup", #setups, 5)
 companions.running = false
 pending:resolve(result)
 T.eq("which then runs again for it", #setups, 6)
-T.eq("with all three lights", #setups[6].needs, 3)
+T.eq("alone", #setups[6].needs, 1)
 companions.running = false
 pending:resolve(result)
+
+T.section("a light that goes and comes back while the light setup runs")
+ExecuteCommand("Set_Up_Connected_Devices", {})
+local before = #setups
+for rev, light in ipairs({ false, { id = 2 } }) do
+  s.message(
+    s,
+    '{"src":"dev","method":"NotifyEvent","params":{"ts":4,"events":[{"component":"sys","event":"config_changed","restart_required":false,"ts":4,"cfg_rev":'
+      .. 8 + rev
+      .. "}]}}"
+  )
+  config["light:2"] = light or nil
+  s:reply(config)
+  T.eq(
+    "its connection " .. (light and "is back" or "goes"),
+    bindings:getDynamicBinding("light", "light:2") ~= nil,
+    light ~= false
+  )
+end
+T.eq("nothing else starts meanwhile", #setups, before)
+companions.running = false
+pending:resolve(result)
+T.eq("once it ends, the lights are set up again for its new connection", #setups, before + 1)
+local needs = Select(setups, before + 1, "needs") or {}
+T.eq("for it alone", #needs .. " " .. tostring(Select(needs, 1, "key")), "1 light:2")
+companions.running = false
+pending:resolve(result)
+T.eq("and once only", #setups, before + 1)
 
 T.section("a companion's file that can't be put on the controller")
 do

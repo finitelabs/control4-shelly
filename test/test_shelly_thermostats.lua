@@ -370,10 +370,10 @@ T.eq("by the valve's key", needs[2].key, "blutrv:201")
 
 T.section("a valve the device no longer has")
 config["blutrv:201"] = nil
-T.truthy("is removed, which needs a setup", thermostats:sync(config, { ["blutrv:200"] = bluStatus() }))
+T.eq("is removed, named for the setup", thermostats:sync(config, { ["blutrv:200"] = bluStatus() }), { "blutrv:201" })
 T.eq("its connection goes", bindings:getDynamicBinding("thermostat", "blutrv:201"), nil)
 T.eq("and one valve is named as this driver", thermostats:needs("Gateway")[1].name, "Gateway")
-T.falsy("a sync that loses none says so", thermostats:sync(config, { ["blutrv:200"] = bluStatus() }))
+T.eq("a sync that loses none says so", thermostats:sync(config, { ["blutrv:200"] = bluStatus() }), nil)
 
 T.section("a Gen1 TRV")
 local gen1 = newThermostats()

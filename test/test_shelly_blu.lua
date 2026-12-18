@@ -148,7 +148,7 @@ local hostA = Blu:new(call)
 local hostB = Blu:new(call, B)
 
 T.section("devices")
-hostA:sync(config(), status())
+T.eq("a first sync names no device as gone", hostA:sync(config(), status()), nil)
 local hall = bindings:getDynamicBinding(Blu.NAMESPACE, HALL)
 T.eq("a connection for each, by address", hall and hall.displayName, "Hall")
 T.eq("of class SHELLY_BLU", hall and hall.class, Protocol.CLASS)
@@ -165,6 +165,7 @@ T.truthy("on its connection", hallNeed)
 T.eq("of the Shelly BLU file", hallNeed and (hallNeed.file .. " " .. hallNeed.consumer), "shelly_blu.c4z 5001")
 T.eq("named after the device", hallNeed and hallNeed.name, "Hall")
 T.eq("by the device's address", hallNeed and hallNeed.key, HALL)
+T.eq("and none counts as having one", hostA:covered(), {})
 T.eq("nothing is told without one", #told, 0)
 
 T.section("one Shelly BLU for a device on two Shellys")
@@ -177,6 +178,8 @@ T.eq("a second Shelly with the device needs none", #hostB:needs(), 0)
 T.eq("and reports to the one there is", #toldTo(9000, Protocol.STATE), 1)
 T.eq("saying which Shelly it is", Select(toldTo(9000, Protocol.STATE)[1], "body", "host"), B)
 T.eq("the first Shelly needs one only for the others", #hostA:needs(), 2)
+T.eq("and counts that one as having its own", hostA:covered(), { HALL })
+T.eq("as the second does", hostB:covered(), { HALL })
 
 T.section("what goes to the Shelly BLU")
 told = {}
@@ -292,10 +295,12 @@ T.eq("not for a device it doesn't have", C4:GetBoundProviderDevice(9000, Protoco
 hostB:adopt({ addr = HALL })
 
 T.section("a device gone from the Shelly")
+-- The other Shelly's sync above took this one's connections, as both are this driver here.
+hostA:sync(config(), status())
 told = {}
 local fewer = config()
 fewer["bthomedevice:201"] = nil
-hostA:sync(fewer, status())
+T.eq("is named for the setup", hostA:sync(fewer, status()), { DOOR })
 T.eq("its Shelly BLU is told", Select(toldTo(9002, Protocol.GONE), 1, "body", "addr"), DOOR)
 T.eq("and its connection goes", bindings:getDynamicBinding(Blu.NAMESPACE, DOOR), nil)
 
@@ -1252,8 +1257,8 @@ T.eq("with its Shelly BLU on it", back and next(C4:GetBoundConsumerDevices(A, ba
 T.section("a Shelly BLU that is another device's, refused twice")
 local refusal = { addr = NEW, had = "7c:c6:b6:00:00:59", device = 9300 }
 printed = {}
-T.truthy("the first time has the devices set up again", landing:refused(refusal))
-T.falsy("the second doesn't", landing:refused(refusal))
+T.eq("the first time has the device set up again", landing:refused(refusal), NEW)
+T.eq("the second doesn't", landing:refused(refusal), nil)
 local remedy = false
 for _, line in ipairs(printed) do
   remedy = remedy or line:find("then run Set Up Connected Devices", 1, true) ~= nil

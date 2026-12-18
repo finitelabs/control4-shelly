@@ -190,9 +190,7 @@ driver for each other Shelly it finds on the network, in the same room. Enter
 ### Connected Device Setup
 
 The Shelly driver adds and binds a companion driver, in this driver's room, for
-each light, cover, radiator valve and BLU device of the Shelly. If a companion
-is later unbound or deleted, run
-[Set Up Connected Devices](#set-up-connected-devices) to add it again.
+each light, cover, radiator valve and BLU device of the Shelly.
 
 - Each light (a dimmer, color or tunable white channel) gets a
   [**Shelly Light**](#shelly-light).
@@ -203,6 +201,11 @@ is later unbound or deleted, run
   Room** action.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
+
+A companion you delete stays deleted until you run
+[Set Up Connected Devices](#set-up-connected-devices). Delete a companion you
+don't want rather than unbind it, since a Shelly driver in the same room can
+take an unbound one.
 
 ### Battery Shellys
 
@@ -382,8 +385,10 @@ controller. [Model](#model-read-only) and [Firmware](#firmware-read-only) are
 blank until the new one answers, and so is [MAC Address](#mac-address-read-only)
 when its address was typed. Once it answers, a connection both Shellys have,
 such as Output 1, keeps its bindings and programming and shows the new one's
-state. One that only the last Shelly had is removed. [Password](#password) stays
-as it was, so type the new one's if it has another.
+state. One that only the last Shelly had is removed. Each light, cover, radiator
+valve and BLU device of the new Shelly that has no companion driver gets one, as
+for a new Shelly. [Password](#password) stays as it was, so type the new one's
+if it has another.
 
 After typing a [battery Shelly](#battery-shellys)'s address, wake the Shelly
 before changing a setting kept on it, such as
@@ -590,8 +595,9 @@ is asleep, wake the Shelly within 10 minutes.
 
 #### Set Up Connected Devices
 
-Adds and binds a companion driver for each light, cover, radiator valve and BLU
-device that has none; see [Connected Device Setup](#connected-device-setup).
+Adds a companion driver for each light, cover, radiator valve and BLU device
+that has none, including one you deleted. See
+[Connected Device Setup](#connected-device-setup).
 
 #### Update Drivers
 

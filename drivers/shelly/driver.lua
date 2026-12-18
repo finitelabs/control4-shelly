@@ -79,7 +79,7 @@ local TLS_PORT_PERSIST_KEY = "ShellyTlsPort"
 local GEN_PERSIST_KEY = "ShellyGen"
 --- The device's dynamic components' keys and config, with its MAC, for the first sync after a restart.
 local COMPONENTS_PERSIST_KEY = "ShellyComponents"
---- The parts of each kind the last full setup gave a companion.
+--- The signature of each kind's parts at its last full setup, so a kind whose parts differ is set up for the new ones.
 local LIGHTS_SET_UP_PERSIST_KEY = "ShellyLightsSetUp"
 local SHADES_SET_UP_PERSIST_KEY = "ShellyShadesSetUp"
 local BLU_SET_UP_PERSIST_KEY = "ShellyBluSetUp"
@@ -681,6 +681,19 @@ local function part(name, fn, ...)
   return true, result
 end
 
+--- Give parts that have companions their share of what the Shelly reported, and tell the setup which of them went.
+--- @param name string What the log calls the parts.
+--- @param parts ShellySetupParts
+--- @param conn table Its config and status by component key.
+--- @return boolean ok
+local function syncParts(name, parts, conn)
+  local ok, gone = part(name, parts.sync, parts, conn.config, conn.status)
+  if gone then
+    part("setup", setup.removed, setup, parts, gone)
+  end
+  return ok
+end
+
 local callbacks = {
   accepts = accepts,
   onStatus = function(text, _connected)
@@ -701,6 +714,7 @@ local callbacks = {
     end
     gWrongMac = nil
     learnMac(conn.info)
+    part("setup", setup.readFrom, setup, Discovery.macOf(Select(conn.info, "mac")))
     -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
     keepTlsPort(conn.tlsPort)
     local gen = tointeger(Select(conn.info, "gen"))
@@ -720,22 +734,15 @@ local callbacks = {
     part("gas", gas.sync, gas, conn.config, conn.status)
     part("sensors", sensors.sync, sensors, conn.config, conn.status)
     part("floodSettings", floodSettings.sync, floodSettings, conn.config)
-    local bluOk = part("blu", blu.sync, blu, conn.config, conn.status)
+    local bluOk = syncParts("blu", blu, conn)
     part("bluList", function()
       bluList:show(blu.found)
       bluList:showProperties(conn.config.bthome ~= nil and not system.zigbee)
     end)
     lights.fades = Gen1.fades(Select(conn.info, "model"))
-    local lightsOk = part("lights", lights.sync, lights, conn.config, conn.status)
-    local shadesOk, shadesRemoved = part("shades", shades.sync, shades, conn.config, conn.status)
-    if shadesRemoved then
-      setup:removed(shades)
-    end
-    local thermostatsOk, thermostatsRemoved =
-      part("thermostats", thermostats.sync, thermostats, conn.config, conn.status)
-    if thermostatsRemoved then
-      setup:removed(thermostats)
-    end
+    local lightsOk = syncParts("lights", lights, conn)
+    local shadesOk = syncParts("shades", shades, conn)
+    local thermostatsOk = syncParts("thermostats", thermostats, conn)
     -- A part that failed may know only some of what the Shelly has, so the setup waits for a sync that takes it all.
     if bluOk and lightsOk and shadesOk and thermostatsOk then
       part("setup", setup.due, setup, true)
@@ -771,15 +778,8 @@ local callbacks = {
     part("virtuals", virtuals.changed, virtuals, key, status)
     part("thermostats", thermostats.changed, thermostats, key, status)
     local _, shadesDue = part("shades", shades.changed, shades, key, status)
-    if shadesDue then
-      local shadesOk, shadesRemoved =
-        part("shades", shades.sync, shades, driver.connection.config, driver.connection.status)
-      if shadesRemoved then
-        setup:removed(shades)
-      end
-      if shadesOk then
-        part("setup", setup.due, setup, false)
-      end
+    if shadesDue and syncParts("shades", shades, driver.connection) then
+      part("setup", setup.due, setup, false)
     end
     local _, batteryChanged = part("battery", driver.battery.changed, driver.battery, key)
     if batteryChanged then
@@ -1083,6 +1083,7 @@ function OnDriverLateInit()
     end
   end
   companions:begin(known)
+  setup:begin(persist:get(MAC_PERSIST_KEY))
   embedded:install()
   events:restoreEvents()
   releaseFires()
@@ -1448,8 +1449,9 @@ function OPC.BLU_Device(propertyValue)
   end)
 end
 
---- Set up every group whose device has parts, on asking. Setup also runs on its own after each sync, so this is for
---- when a companion was removed or bound to something else by hand.
+--- Set up every part of every group whose device has parts, on asking. Setup also runs on its own after each sync, but
+--- only for parts lib.companions has no record of, so this is for when a companion was deleted or bound to something
+--- else by hand.
 function EC.Set_Up_Connected_Devices()
   log:trace("EC.Set_Up_Connected_Devices()")
   --#ifdef DRIVERCENTRAL
@@ -1479,13 +1481,14 @@ EC[BluProtocol.ASK] = function(params)
   end
 end
 
---- A Shelly BLU let go of a device's connection, being another device's: set the BLU devices up again soon, after the
---- Shelly driver that has that device binds it.
+--- A Shelly BLU let go of a device's connection, being another device's: set the device up again soon, after the Shelly
+--- driver that has that one's device binds it.
 EC[BluProtocol.REFUSED] = function(params)
   log:trace("EC.%s(%s)", BluProtocol.REFUSED, params)
-  if blu:refused(BluProtocol.read(params)) then
-    SetTimer("ShellyBluRetry", 5 * ONE_SECOND, function()
-      setup:ask(blu)
+  local addr = blu:refused(BluProtocol.read(params))
+  if addr then
+    SetTimer("ShellyBluRetry" .. addr, 5 * ONE_SECOND, function()
+      setup:ask(blu, addr)
     end)
   end
 end

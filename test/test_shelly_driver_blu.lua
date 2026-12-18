@@ -142,8 +142,14 @@ local driver = S.driver("shelly", function()
   require("shelly.discovery").openUdp = function()
     return nil
   end
-  require("lib.companions").setup = function(_, needs, options)
+  require("lib.companions").setup = function(self, needs, options)
     setups[#setups + 1] = { needs = needs, options = options }
+    -- Each is recorded as set up, as lib.companions does.
+    local keys = {}
+    for _, need in ipairs(needs) do
+      keys[#keys + 1] = need.key
+    end
+    self:markDone(keys)
     local done = { kept = 0, rebound = 0, spares = 0, added = #needs, unwanted = 0, failed = 0, missing = {} }
     return require("deferred").new():resolve(done)
   end
@@ -649,8 +655,9 @@ T.eq("for its device", Select(toldTo(600, Protocol.ADOPT), 1, "addr"), "02:00:00
 T.eq("this one too", #toldTo(C4:GetDeviceID(), Protocol.ADOPT), 1)
 T.eq("and sets up nothing yet", #setups, asked)
 ShimFireTimers()
-T.eq("sets the BLU devices up again soon after", #setups, asked + 1)
+T.eq("sets the device up again soon after", #setups, asked + 1)
 T.eq("for the device left without one", Select(setups[#setups], "needs", 1, "binding"), door.bindingId)
+T.eq("alone", #Select(setups[#setups], "needs"), 1)
 ExecuteCommand(Protocol.REFUSED, refusal)
 ShimFireTimers()
 T.eq("the same refusal again sets nothing up", #setups, asked + 1)

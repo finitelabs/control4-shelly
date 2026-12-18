@@ -294,14 +294,23 @@ T.eq("the signature names each light", lights:signature(), "light:0,rgbcct:0,rgb
 
 T.section("a profile change")
 proxied = {}
-lights:sync({ ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } }, {
+local gone = lights:sync({ ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } }, {
   ["light:0"] = lightStatus(0),
   ["light:1"] = lightStatus(1),
 })
+T.eq("the lights that went are named for the setup", gone, { "rgbcct:0", "rgbw:0" })
 T.eq("a light the device lost loses its connection", bindings:getDynamicBinding("light", "rgbcct:0"), nil)
 T.eq("and its Shelly Light is told", lastTo(strip.bindingId).command, "UPDATE_DISCONNECT")
 T.eq("the signature follows", lights:signature(), "light:0,light:1")
 T.eq("a Shelly Light for each light now", #lights:needs("Porch"), 2)
+T.eq(
+  "a sync that loses none names none",
+  lights:sync({ ["light:0"] = { id = 0 }, ["light:1"] = { id = 1 } }, {
+    ["light:0"] = lightStatus(0),
+    ["light:1"] = lightStatus(1),
+  }),
+  nil
+)
 local lone = Lights:new(function()
   return deferred.new():resolve({ methods = {} })
 end)
