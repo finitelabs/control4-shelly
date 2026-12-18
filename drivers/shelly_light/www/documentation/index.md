@@ -75,10 +75,10 @@ Works with the dimmers and lights of these Shellys.
 
 <div style="font-size: small">
 
-| Shellys                                                             | Supported | Notes                                                                                       |
-| ------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
-| Gen2, Gen3 and Gen4 dimmers and lights                              | ✅        |                                                                                             |
-| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage | ✅        | The RGBW, Bulb and first Vintage change at once, with no fade; see [Light](#light-provider) |
+| Shellys                                                             | Supported | Notes                        |
+| ------------------------------------------------------------------- | --------- | ---------------------------- |
+| Gen2, Gen3 and Gen4 dimmers and lights                              | ✅        |                              |
+| Gen1 Dimmer, Dimmer 2, RGBW, RGBW2, Bulb, Duo, Duo RGBW and Vintage | ✅        | See [Light](#light-provider) |
 
 </div>
 
@@ -123,7 +123,7 @@ Displays the current status of the driver.
 
 | Status                                                      | Meaning                                                                                                                                            |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Connected`                                                 | The **Shelly** driver reaches the light.                                                                                                           |
+| `Connected`                                                 | The light is online.                                                                                                                               |
 | `Disconnected`                                              | The light shows offline in Navigator. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
 | `Calibrating`                                               | The dimmer is learning its load; see [Calibrated](#calibrated-read-only).                                                                          |
 | `Not calibrated: pick Calibrate in Device Specific Actions` | The dimmer has not learned its load. Pick `Calibrate` in [Device Specific Actions](#device-specific-actions).                                      |
@@ -181,7 +181,7 @@ only while Cloud Monitoring is Enabled.
 
 ### Device Settings
 
-Shows only on a dimmer whose Shelly can learn its load.
+Shown only on a dimmer whose Shelly can learn its load.
 
 #### Device Specific Actions
 
@@ -214,9 +214,8 @@ programming use. Control4 shows the controls the light has:
 On a color light with white, picking a color turns the white channel off.
 
 A Gen2 or later Shelly takes at least half a second for any change, and a Gen1
-light at most 5 seconds. The Gen1 lights noted in
-[Compatibility](#compatibility) change at once, so holding a button takes them
-straight to full or off.
+light at most 5 seconds. The Gen1 RGBW, Bulb and first Vintage change at once,
+so holding a button takes them straight to full or off.
 
 ### Shelly (consumer)
 
@@ -237,11 +236,11 @@ with the variables and command below as well.
 
 <div style="font-size: small">
 
-| Variable    | Type   | Description                                                               |
-| ----------- | ------ | ------------------------------------------------------------------------- |
-| `Connected` | BOOL   | True while the **Shelly** driver reaches the light.                       |
-| `Power`     | NUMBER | The light's power in watts, on a Shelly that meters its lights.           |
-| `Energy`    | NUMBER | The energy the light has used in kWh, on a Shelly that meters its lights. |
+| Variable  | Type   | Description                                                               |
+| --------- | ------ | ------------------------------------------------------------------------- |
+| Connected | BOOL   | True while [Driver Status](#driver-status-read-only) is `Connected`.      |
+| Power     | NUMBER | The light's power in watts, on a Shelly that meters its lights.           |
+| Energy    | NUMBER | The energy the light has used in kWh, on a Shelly that meters its lights. |
 
 </div>
 
@@ -249,9 +248,9 @@ with the variables and command below as well.
 
 <div style="font-size: small">
 
-| Command     | Parameters | Description                                                                                                                                               |
-| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Calibrate` | None       | Calibrates a dimmer that learns its load, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. Does nothing on a light that can't. |
+| Command   | Parameters | Description                                                                                                                                               |
+| --------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Calibrate | None       | Calibrates a dimmer that learns its load, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. Does nothing on a light that can't. |
 
 </div>
 
@@ -286,8 +285,8 @@ call/text us at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues integrating this driver with Control4 or
-Shelly, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
 

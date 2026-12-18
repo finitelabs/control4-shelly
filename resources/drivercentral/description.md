@@ -6,16 +6,20 @@
 Shelly.*
 
 Bring Shelly relays, plugs, dimmers, lights, covers, energy meters, sensors and
-radiator valves into Control4 as native Control4 devices. The driver connects to
-each Shelly directly on the local network, with no cloud service, no Shelly
-account and no extra hub, and works with Gen1 to Gen4 Shellys. Changes made at
-the wall switch, in the Shelly app or by the device itself show up in Control4
-too, and on Gen2 and later Shellys they show up right away.
+radiator valves into Control4. Lights, covers and radiator valves become native
+Control4 lights, shades and thermostats, and outputs, inputs, meters and sensors
+become Control4 connections, variables, events and commands.
+
+The driver connects to each Shelly directly on the local network, with no cloud
+service, no Shelly account and no extra hub, and works with Gen1 to Gen4
+Shellys. Changes made at the wall switch, in the Shelly app or by the device
+itself show up in Control4 too, and on Gen2 and later Shellys they show up right
+away.
 
 ## Features
 
-- Native Control4 lights with ramps, full color and tunable white, and keypad
-  button links with LEDs that follow the light
+- Native Control4 lights with ramps, full color and tunable white where the
+  light has them, and keypad button links with LEDs that follow the light
 - Native Control4 shades with slat tilt and calibration from Composer, and
   Control4 thermostats for Shelly radiator valves
 - Relays, inputs and buttons as Control4 connections, with single, double,
@@ -27,14 +31,17 @@ too, and on Gen2 and later Shellys they show up right away.
   and variables
 - Shelly BLU buttons and sensors heard through every Shelly in range that can
   host them, with one driver per device however many hear it
-- Find and Add Shellys, and firmware updates from Composer
+- Shellys on the network found and added in one step, and firmware updates from
+  Composer
 
 ## Included drivers
 
 ### Shelly
 
-Add one for each Shelly, or let Find and Add Shellys add them. It adds and binds
-the drivers below for its lights, covers, valves and BLU devices.
+Add one for each Shelly, or run its Find and Add Shellys action to add one for
+each other Shelly on the network. It brings in the Shelly's relays, inputs,
+meters and sensors, and adds and binds the drivers below for its lights, covers,
+valves and BLU devices.
 
 ### Shelly Light
 
@@ -58,8 +65,10 @@ One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
 
 - Control4 OS 3.3+
 - Shellys on the controller's local network
-- For Shelly BLU devices, a Gen2 Pro, Gen3 or Gen4 Shelly with Zigbee off to
-  host them. A Gen2 Plus Shelly and the original BLU Gateway can't
+- Firmware 1.8.0 or later on the Gen1 H&T, Flood, Door/Window, Door/Window 2,
+  Smoke and Button1
+- For Shelly BLU devices, a Gen2 Pro, Gen3 or Gen4 Shelly on its standard
+  firmware, with Zigbee off, to host them
 
 ## Compatibility
 

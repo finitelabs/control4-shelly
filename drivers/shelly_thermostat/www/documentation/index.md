@@ -22,9 +22,8 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 thermostat for one Shelly radiator valve, a BLU TRV or a Gen1 TRV. It
-works alongside the **Shelly** driver and shows the valve in Navigator and
-programming like any other Control4 thermostat.
+A Control4 thermostat for one Shelly radiator valve, a BLU TRV or a Gen1 TRV,
+used with the **Shelly** driver.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -96,6 +95,8 @@ Works with Shelly's radiator valves.
 1. The Shelly driver adds a **Shelly Thermostat** for each radiator valve on the
    device and binds it. If one is missing, run the Shelly driver's **Set Up
    Connected Devices** action.
+1. To add one by hand, add a **Shelly Thermostat** and bind its
+   [Shelly](#shelly-consumer) connection.
 1. To show the thermostat only in its own room, run
    [Show Only in This Room](#show-only-in-this-room).
 
@@ -124,11 +125,11 @@ Displays the current status of the driver.
 
 <div style="font-size: small">
 
-| Status                   | Meaning                                                                                                              |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `Waiting for thermostat` | Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`.         |
-| `Connected`              | The **Shelly** driver reaches the valve, or the gateway of a BLU TRV.                                                |
-| `Disconnected`           | The **Shelly** driver can't reach the valve, or the gateway of a BLU TRV. The thermostat shows offline in Navigator. |
+| Status                   | Meaning                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Waiting for thermostat` | Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`.                                            |
+| `Connected`              | The valve is online.                                                                                                                                    |
+| `Disconnected`           | The thermostat shows offline in Navigator. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
 
 </div>
 
@@ -201,9 +202,9 @@ by commas:
 
 Runs an action on the valve, then goes back to `(Select)`.
 
-- `Calibrate` has the valve learn how far its pin travels, which it needs before
-  it can heat. Mount the valve on the radiator first. Programming runs the same
-  with the [Calibrate](#commands) command.
+- `Calibrate`: has the valve learn how far its pin travels, which it needs
+  before it can heat. Mount the valve on the radiator first. Programming runs
+  the same with the [Calibrate](#commands) command.
 
 ## Driver Actions
 
@@ -259,12 +260,12 @@ thermostat, with the variables and commands below as well.
 
 <div style="font-size: small">
 
-| Variable         | Type   | Description                                                            |
-| ---------------- | ------ | ---------------------------------------------------------------------- |
-| `Connected`      | BOOL   | True while [Driver Status](#driver-status-read-only) is `Connected`.   |
-| `Valve Position` | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown.              |
-| `Battery Level`  | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it. |
-| `Boost Active`   | BOOL   | True while a boost runs, on a Gen1 TRV.                                |
+| Variable       | Type   | Description                                                            |
+| -------------- | ------ | ---------------------------------------------------------------------- |
+| Connected      | BOOL   | True while [Driver Status](#driver-status-read-only) is `Connected`.   |
+| Valve Position | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown.              |
+| Battery Level  | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it. |
+| Boost Active   | BOOL   | True while a boost runs, on a Gen1 TRV.                                |
 
 </div>
 
@@ -272,11 +273,11 @@ thermostat, with the variables and commands below as well.
 
 <div style="font-size: small">
 
-| Command       | Parameters                      | Description                                                                          |
-| ------------- | ------------------------------- | ------------------------------------------------------------------------------------ |
-| `Start Boost` | `Minutes`, 0 to 1000, default 0 | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0. |
-| `Stop Boost`  | None                            | Ends a boost.                                                                        |
-| `Calibrate`   | None                            | Calibrates the valve; see [Device Specific Actions](#device-specific-actions).       |
+| Command     | Parameters                    | Description                                                                          |
+| ----------- | ----------------------------- | ------------------------------------------------------------------------------------ |
+| Start Boost | Minutes (0 - 1000, default 0) | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0. |
+| Stop Boost  | None                          | Ends a boost.                                                                        |
+| Calibrate   | None                          | Calibrates the valve; see [Device Specific Actions](#device-specific-actions).       |
 
 </div>
 
@@ -311,8 +312,8 @@ call/text us at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues integrating this driver with Control4 or
-Shelly, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
 

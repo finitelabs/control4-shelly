@@ -22,9 +22,8 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 driver for one Shelly BLU device, a Bluetooth button or sensor. It
-works alongside the **Shelly** driver, which connects to the Shellys that host
-the device, and gives the device its own events, variables and connections.
+A Control4 driver for one Shelly BLU button or sensor, used with the **Shelly**
+driver. It gives the device its own events, variables and connections.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -97,20 +96,18 @@ Works with the BLU buttons and sensors below, on a Shelly that can host them.
 
 ## Adding the Driver
 
-1. Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
-   property (see that driver's documentation), or in the Shelly app.
+1. Add the **Shelly** driver for a Shelly that can host BLU devices and connect
+   it (see that driver's documentation), then add the device with that driver's
+   **BLU Device** property or in the Shelly app.
 1. The Shelly driver adds one **Shelly BLU** for the device and binds it. If one
    is missing, run the Shelly driver's **Set Up Connected Devices** action.
 1. To add one by hand, add a **Shelly BLU** and bind its
-   [Shelly](#shelly-consumer) connection to the device's connection on the
-   Shelly driver.
+   [Shelly](#shelly-consumer) connection.
 1. For a device that encrypts its reports, type its key in [BLU Key](#blu-key).
    [Driver Status](#driver-status-read-only) asks for it until then.
 1. For a device in range of more than one Shelly, pick `Add to Shellys in Range`
    in [Device Specific Actions](#device-specific-actions) to add it to all of
    them at once.
-
-Update a BLU device's firmware in the Shelly app.
 
 ## Driver Properties
 
@@ -240,6 +237,8 @@ Runs an action on the device, then goes back to `(Select)`.
   [Heard By](#heard-by-read-only) then lists each Shelly that has it. A device
   whose security is on isn't found, so run it before turning security on.
 
+Update a BLU device's firmware in the Shelly app.
+
 #### Heard By (read-only)
 
 Lists every Shelly that hosts the device, by its driver's name, with the signal
@@ -300,17 +299,17 @@ device gives.
 
 <div style="font-size: small">
 
-| Variable                          | Type   | Description                                                                      |
-| --------------------------------- | ------ | -------------------------------------------------------------------------------- |
-| `Battery`                         | NUMBER | The device's battery in percent.                                                 |
-| `Signal`                          | NUMBER | The signal of the device's most recent report, in dBm.                           |
-| `Temperature C` / `Temperature F` | NUMBER | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
-| `Humidity`                        | NUMBER | The device's relative humidity.                                                  |
-| `Illuminance`                     | NUMBER | The light level in lux.                                                          |
-| `Rotation`                        | NUMBER | The device's tilt in degrees.                                                    |
-| `Motion Detected`                 | BOOL   | Whether a motion sensor sees motion now. A second one's is `Motion 2 Detected`.  |
-| `Window Open`                     | BOOL   | Whether a door or window sensor is open. A second one's is `Window 2 Open`.      |
-| `Address`                         | STRING | The device's Bluetooth address.                                                  |
+| Variable                      | Type   | Description                                                                      |
+| ----------------------------- | ------ | -------------------------------------------------------------------------------- |
+| Battery                       | NUMBER | The device's battery in percent.                                                 |
+| Signal                        | NUMBER | The signal of the device's most recent report, in dBm.                           |
+| Temperature C / Temperature F | NUMBER | The device's temperature. A second reading is numbered, as in `Temperature 2 C`. |
+| Humidity                      | NUMBER | The device's relative humidity.                                                  |
+| Illuminance                   | NUMBER | The light level in lux.                                                          |
+| Rotation                      | NUMBER | The device's tilt in degrees.                                                    |
+| Motion Detected               | BOOL   | Whether a motion sensor sees motion now. A second one's is `Motion 2 Detected`.  |
+| Window Open                   | BOOL   | Whether a door or window sensor is open. A second one's is `Window 2 Open`.      |
+| Address                       | STRING | The device's Bluetooth address.                                                  |
 
 </div>
 
@@ -345,8 +344,8 @@ call/text us at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues integrating this driver with Control4 or
-Shelly, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
 

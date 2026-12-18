@@ -22,7 +22,7 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 blind for one cover of a Shelly, used with the **Shelly** driver. One
+A Control4 shade for one cover of a Shelly, used with the **Shelly** driver. One
 Shelly Shade raises and lowers the cover, and a second one turns its slats.
 
 # <span style="color:#4594D1">Index</span>
@@ -121,7 +121,7 @@ Displays the current status of the driver.
 
 | Status         | Meaning                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Connected`    | The **Shelly** driver reaches the cover.                                                                                                           |
+| `Connected`    | The cover is online.                                                                                                                               |
 | `Disconnected` | The shade shows offline in Navigator. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
 
 </div>
@@ -227,8 +227,8 @@ a blind, with the variables and command below as well.
 
 | Variable | Type   | Description                                                               |
 | -------- | ------ | ------------------------------------------------------------------------- |
-| `Power`  | NUMBER | The motor's power in watts, on a Shelly that meters its covers.           |
-| `Energy` | NUMBER | The energy the motor has used in kWh, on a Shelly that meters its covers. |
+| Power    | NUMBER | The motor's power in watts, on a Shelly that meters its covers.           |
+| Energy   | NUMBER | The energy the motor has used in kWh, on a Shelly that meters its covers. |
 
 </div>
 
@@ -239,9 +239,9 @@ its slats.
 
 <div style="font-size: small">
 
-| Command     | Parameters | Description                                                                                                 |
-| ----------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `Calibrate` | None       | Has the cover learn its travel, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. |
+| Command   | Parameters | Description                                                                                                 |
+| --------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| Calibrate | None       | Has the cover learn its travel, as `Calibrate` in [Device Specific Actions](#device-specific-actions) does. |
 
 </div>
 
@@ -276,8 +276,8 @@ call/text us at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues integrating this driver with Control4 or
-Shelly, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
 
