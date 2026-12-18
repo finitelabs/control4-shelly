@@ -43,23 +43,48 @@ each other Shelly on the network. It brings in the Shelly's relays, inputs,
 meters and sensors, and adds and binds the drivers below for its lights, covers,
 valves and BLU devices.
 
+- Device modes and restarts from Composer, with firmware update and restart
+  commands for Control4 programming
+- Virtual components as variables Control4 programming can set
+- Battery Shellys that sleep between reports
+- An encrypted connection to Shellys that require one
+
 ### Shelly Light
 
 A Control4 light for one dimmer, color or tunable white channel of a Shelly.
+
+- Power and energy variables on a Shelly that meters its lights
+- Calibration from Composer or Control4 programming, on a dimmer that learns its
+  load
 
 ### Shelly Shade
 
 A Control4 shade for one cover of a Shelly, with a second Shelly Shade for its
 slats.
 
+- Power and energy variables on a Shelly that meters its covers
+- Calibration from Composer or Control4 programming
+- Reverse Direction for a motor wired the other way
+
 ### Shelly Thermostat
 
 A Control4 thermostat for one radiator valve, which a room can use as its
 thermostat. It covers a BLU TRV on a BLU Gateway Gen3 and the Gen1 Shelly TRV.
 
+- Heat setpoint and room temperature in Celsius or Fahrenheit, with the
+  temperature on a connection for other drivers
+- Valve position and battery as variables
+- Boost started and stopped from Control4 programming
+- Calibration from Composer or Control4 programming
+
 ### Shelly BLU
 
 One Shelly BLU Bluetooth button or sensor, heard through the Shellys around it.
+
+- A button link for each button, for a light or another load
+- Illuminance and battery readings from devices that report them
+- One action that adds the device to every Shelly in range
+- Devices that encrypt their reports, with the device's key typed in once
 
 ## System requirements
 
