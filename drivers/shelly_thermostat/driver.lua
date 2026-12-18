@@ -96,7 +96,7 @@ local function updateReadings(info, state, waiting)
   -- -1 while the valve has no position, as when it isn't calibrated.
   values:update("Valve Position", state.valve and round(state.valve, 0) or -1, "NUMBER")
   if state.battery then
-    values:update("Battery Level", round(state.battery, 0), "NUMBER")
+    values:update("Battery", round(state.battery, 0), "NUMBER")
   end
   if state.boosting ~= nil then
     values:update("Boost Active", state.boosting, "BOOL")
@@ -165,8 +165,14 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
   values:restoreValues()
+  -- Battery was Battery Level before the first release: Battery takes its reading, and it goes.
+  local former = values:getValue("Battery Level")
+  if former and not former.deleted then
+    values:update("Battery", former.value, "NUMBER")
+    values:delete("Battery Level")
+  end
   -- There to program before the valve first reports.
-  for _, name in ipairs({ "Valve Position", "Battery Level" }) do
+  for _, name in ipairs({ "Valve Position", "Battery" }) do
     if values:getValue(name) == nil then
       values:update(name, -1, "NUMBER")
     end
