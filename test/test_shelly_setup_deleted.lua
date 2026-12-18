@@ -433,10 +433,14 @@ for _, how in ipairs({ "picked", "typed" }) do
   net.stop()
 end
 
-T.section("an item updated from a pre-release, after its Shelly Lights were deleted")
-do
+-- A pre-release kept its Shelly's MAC once read, and dropped it when its address was typed.
+for _, case in ipairs({
+  { "that kept its Shelly's MAC", { ShellyLightsSetUp = "light:0,light:1", ShellyMac = "020000000033" } },
+  { "whose address was typed again", { ShellyLightsSetUp = "light:0,light:1" } },
+}) do
+  T.section("an item updated from a pre-release " .. case[1] .. ", after its Shelly Lights were deleted")
   local device = dimmer("33", 2)
-  local net, runFor, companion = started(device, nil, { ShellyLightsSetUp = "light:0,light:1" })
+  local net, runFor, companion = started(device, nil, case[2])
   T.eq("the first sync adds them none", { companion("light", "light:0"), companion("light", "light:1") }, {})
   device.config["light:2"] = { id = 2 }
   device.status["light:2"] = { id = 2, output = false, brightness = 50 }
@@ -555,6 +559,21 @@ do
   silent.awake = true
   runFor(90)
   T.truthy("but does when the other one answers", companion("light", "light:0"))
+  net.stop()
+end
+
+T.section("another Shelly picked that answers only after a driver update, after a Shelly Light was deleted")
+do
+  local own, other = dimmer("31", 2), dimmer("32", 2)
+  local net, runFor, companion, delete = started(own, other)
+  delete(companion("light", "light:0"))
+  other.awake = false
+  net.pickDevice(other)
+  runFor(10)
+  net.restart("update")
+  other.awake = true
+  runFor(90)
+  T.truthy("the other Shelly's light gets one", companion("light", "light:0"))
   net.stop()
 end
 
