@@ -27,6 +27,7 @@ os.time = function(t)
 end
 
 local sent = {}
+local fired = {}
 
 --- A new controller with a Shelly BLU on it, its driver not loaded yet.
 --- @return DriverRun
@@ -45,13 +46,18 @@ local function controller()
       sent[#sent + 1] = id .. ":" .. command
     end
     function C4:SendToDevice() end
+    function C4:FireEventByID(id)
+      fired[#fired + 1] = id
+    end
   end)
 end
 
---- A Shelly reports the device's two door/window readings, open and closed, or as given, and two motion readings.
+--- A Shelly reports the device's two door/window readings, open and closed, or as given, and two motion readings, the
+--- second one detecting when asked.
 --- @param first boolean|nil
 --- @param second boolean|nil
-local function report(first, second)
+--- @param motion2 boolean|nil
+local function report(first, second, motion2)
   now, wall = now + 60000, wall + 60
   ExecuteCommand(require("shelly.blu_protocol").STATE, {
     body = SerializeSafe({
@@ -63,7 +69,7 @@ local function report(first, second)
       heard = wall,
       readings = {
         { obj = 33, idx = 0, value = false, at = wall },
-        { obj = 33, idx = 1, value = false, at = wall },
+        { obj = 33, idx = 1, value = motion2 == true, at = wall },
         { obj = 45, idx = 0, value = first ~= false, at = wall },
         { obj = 45, idx = 1, value = second == true, at = wall },
       },
@@ -206,6 +212,7 @@ for _, how in ipairs(S.STOPS) do
 
   driver.stop(how)
   sent = {}
+  fired = {}
   local started, early = start(driver)
   T.truthy("loads and starts", started)
   T.eq("declaring no event before OnDriverLateInit", early, 0)
@@ -230,6 +237,9 @@ for _, how in ipairs(S.STOPS) do
   report(false, true)
   T.eq("a report shows in the new variables", Variables["Door/Window Open"] .. Variables["Door/Window 2 Open"], "01")
   T.contains("and on the contacts", table.concat(sent, ","), old["45:0"] .. ":CLOSED")
+  T.eq("and fires the renamed events", table.concat(fired, ","), id["45:0:closed"] .. "," .. id["45:1:opened"])
+  report(false, true, true)
+  T.eq("and a second motion sensor its own", fired[3], id["33:1:detected"])
   T.eq("Director has the names a new Shelly BLU has", declaredNames(), fresh)
   driver.stop(how)
   started, early = start(driver)
