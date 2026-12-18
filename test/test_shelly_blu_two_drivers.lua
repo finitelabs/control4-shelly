@@ -304,8 +304,9 @@ do
   project:stop()
 end
 
-T.section("the first driver's add answers late, near the end of its claim")
-do
+-- lib.companions gives an add 30 s to answer, and a claim lasts 35 s.
+for _, ms in ipairs({ 28000, 32000 }) do
+  T.section(string.format("the first driver's add answers at %d s, near the end of its claim", ms / 1000))
   local project = Project.new()
   project.messageMs = 4000
   local late = true
@@ -321,17 +322,19 @@ do
         return add(self, file, room, name, callback)
       end
       late = false
-      project:after(28000, function()
+      project:after(ms, function()
         local added = project:_add(file, room, name)
         local proxy = { Name = "proxy", Value = tostring(added + 1) }
         callback(added, { Name = "devices", Value = "", Attributes = {}, ChildNodes = { proxy } })
       end)
     end
   end
-  project:shelly(HALL, "Hall", hall(1))
+  local net = project:shelly(HALL, "Hall", hall(1))
   project:shelly(GARAGE, "Garage", garage(1))
   project:run(120000)
   T.falsy("the first add answered late", late)
+  local after = table.concat(net.printed, "\n"):find("after its timeout", 1, true) ~= nil
+  T.eq(ms > 30000 and "after the add's own timeout" or "before the add's own timeout", after, ms > 30000)
   T.eq("the device still has one Shelly BLU", project:blus(), oneEach(1))
   project:stop()
 end
