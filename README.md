@@ -193,7 +193,8 @@ radiator valve and BLU device of the Shelly, and binds it. A light gets a
 a radiator valve a [**Shelly Thermostat**](#shelly-thermostat) and a BLU device
 a [**Shelly BLU**](#shelly-blu). If one is missing, run
 [Set Up Connected Devices](#set-up-connected-devices). Delete a companion you
-don't want rather than unbind it, as an unbound one can be bound again.
+don't want rather than unbind it, since another Shelly driver in the room can
+take an unbound one.
 
 ### Battery Shellys
 
@@ -793,8 +794,8 @@ search again. If it still doesn't show, add a Shelly driver for it and type its
 address in [IP Address](#ip-address).
 
 **A battery Shelly never connects, or stops reporting**: Run
-[Refresh Device](#refresh-device). [Battery Shellys](#battery-shellys) says what
-stops its reports.
+[Refresh Device](#refresh-device), then wake the Shelly within 10 minutes. Its
+reports stop after a factory reset or when the controller's address changes.
 
 **[CoIoT Peer](#coiot-peer-read-only) ends in `after a restart`**: Pick
 `Restart Device` in [Device Specific Actions](#device-specific-actions). Restart
