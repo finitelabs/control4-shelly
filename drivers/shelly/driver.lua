@@ -1547,6 +1547,17 @@ EC[BluProtocol.KEY] = function(params)
   blu:key(body)
 end
 
+--- Two Shelly drivers about to add a Shelly BLU for the same device: the first to say so adds it.
+EC[BluProtocol.ADDING] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.ADDING, params)
+  blu:othersAdd(BluProtocol.read(params))
+end
+
+EC[BluProtocol.ADDING_TOO] = function(params)
+  log:trace("EC.%s(%s)", BluProtocol.ADDING_TOO, params)
+  blu:yield(BluProtocol.read(params))
+end
+
 --- Another Shelly driver asks this one to bind its Shelly BLU for a device.
 EC[BluProtocol.ADOPT] = function(params)
   log:trace("EC.%s(%s)", BluProtocol.ADOPT, params)

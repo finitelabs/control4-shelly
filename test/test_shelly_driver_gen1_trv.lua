@@ -145,7 +145,9 @@ local bindings = require("lib.bindings")
 local persist = require("lib.persist")
 local companions = require("lib.companions")
 function companions:setup()
-  return deferred.new():resolve({ kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} })
+  return deferred
+    .new()
+    :resolve({ kept = 0, rebound = 0, spares = 0, added = 1, unwanted = 0, failed = 0, missing = {} })
 end
 persist:set("ShellyWebhookSecret", "0123456789abcdef0123456789abcdef", true)
 

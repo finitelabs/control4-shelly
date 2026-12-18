@@ -92,7 +92,9 @@ Properties["Log Mode"] = "Print"
 local setups = 0
 require("lib.companions").setup = function(_, needs)
   setups = setups + 1
-  return deferred.new():resolve({ kept = #needs, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} })
+  return deferred
+    .new()
+    :resolve({ kept = #needs, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} })
 end
 
 local ok, err = T.capture(function()

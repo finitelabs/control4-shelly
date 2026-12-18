@@ -112,7 +112,9 @@ do
   local setups = {}
   function companions:setup(needs, options)
     setups[#setups + 1] = { needs = needs, options = options }
-    return deferred.new():resolve({ kept = 0, rebound = 0, spares = 0, added = #needs, failed = 0, missing = {} })
+    return deferred
+      .new()
+      :resolve({ kept = 0, rebound = 0, spares = 0, added = #needs, unwanted = 0, failed = 0, missing = {} })
   end
   function C4:GetDeviceDisplayName()
     return "Garage Shelly"
@@ -611,7 +613,9 @@ do
   local companions = require("lib.companions")
   -- The Shelly Shade a cover asks for is added by the companion setup, which is not under test here.
   function companions:setup()
-    return deferred.new():resolve({ kept = 0, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} })
+    return deferred
+      .new()
+      :resolve({ kept = 0, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} })
   end
 
   local ME = tonumber(C4:GetDeviceID())

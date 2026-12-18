@@ -298,7 +298,8 @@ end
 
 --- Start a fresh Shelly driver on a controller whose network has these Shellys.
 --- @param devices FakeShelly[]
---- @param opts? table { id?: integer The driver's device id. ip?: string Its IP Address. }
+--- @param opts? table { id?: integer The driver's device id. ip?: string Its IP Address. controller?: fun() Called
+--- before the driver loads, to change what the controller does. }
 --- @return table net
 function S.start(devices, opts)
   opts = opts or {}
@@ -393,6 +394,8 @@ function S.start(devices, opts)
       return nil
     end
   end)
+  -- For a test that ends and loads several drivers at once.
+  net.driver = driver
 
   --- Answer a Gen2 or later Shelly's call.
   local function rpc(device, method, params)
@@ -791,6 +794,9 @@ function S.start(devices, opts)
   Properties["Log Level"] = "4 - Debug"
   Properties["Log Mode"] = "Print"
   ShimPersistLater(false)
+  if opts.controller then
+    opts.controller()
+  end
   print = function(...)
     net.printed[#net.printed + 1] = table.concat({ ... }, " ")
   end

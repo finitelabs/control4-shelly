@@ -79,7 +79,7 @@ end
 
 -- Companion setups asked for, answered with `result`.
 local setups = {}
-local result = { kept = 0, rebound = 0, spares = 0, added = 1, failed = 0, missing = {} }
+local result = { kept = 0, rebound = 0, spares = 0, added = 1, unwanted = 0, failed = 0, missing = {} }
 function C4:GetDeviceDisplayName()
   return "Kitchen Shelly"
 end

@@ -4,6 +4,7 @@
 --- remembered under its key once every part has a companion. One setup runs at a time; the next group due, or asked
 --- for, runs once it ends.
 
+require("drivers-common-public.global.timer")
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local companions = require("lib.companions")
@@ -13,6 +14,11 @@ local companions = require("lib.companions")
 ---   device's set of them does; empty when there are none.
 --- @field needs fun(self: ShellySetupParts, itemName: string): CompanionNeed[] The companions the parts need, each
 ---   kind by its own rule and all from one file; itemName is this driver's name in the project.
+--- @field wanted? fun(self: ShellySetupParts, need: CompanionNeed): boolean, integer|nil Asked just before a need's
+---   companion is added: false adds none. A second value says another driver is adding it, and how long until that one
+---   is done or gave up, in milliseconds.
+--- @field unclaim? fun(self: ShellySetupParts) Called when the companions' file could not be put on the controller, so
+---   no other driver waits for this one to add them.
 
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
@@ -69,25 +75,46 @@ function Setup:run(group)
     return
   end
   log:print("Setting up %d %s(s)", #needs, group.noun)
-  local removals = group.removals
-  companions:setup(needs, { spares = group.spares ~= false and "room" or nil }):next(function(result)
+  local removals, again = group.removals, nil
+  --- @param need CompanionNeed
+  --- @return boolean
+  local function wanted(need)
+    if not group.parts.wanted then
+      return true
+    end
+    local needed, wait = group.parts:wanted(need)
+    again = wait or again
+    return needed
+  end
+  local options = { spares = group.spares ~= false and "room" or nil, wanted = wanted }
+  companions:setup(needs, options):next(function(result)
     log:print(
-      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d failed",
+      "%s set up: %d already bound, %d bound again, %d taken from this room, %d added, %d not needed, %d failed",
       group.Plural,
       result.kept,
       result.rebound,
       result.spares,
       result.added,
+      result.unwanted,
       result.failed
     )
+    if again then
+      -- The other driver can fail or be removed, so the group runs once more, adding what still has no companion.
+      SetTimer("ShellySetupAgain." .. group.key, again, function()
+        self:ask(group.parts)
+      end)
+    end
     if #result.missing > 0 then
+      if group.parts.unclaim then
+        group.parts:unclaim()
+      end
       log:print(
         "Could not put %s on the controller, so no %s was added: install it from the download, then run"
           .. " Set Up Connected Devices",
         table.concat(result.missing, ", "),
         group.noun
       )
-    elseif result.failed == 0 and group.removals == removals then
+    elseif result.failed == 0 and group.removals == removals and not again then
       -- A connection that went while this ran took its binding, so the next due() runs the group again.
       persist:set(group.key, signature)
     end
