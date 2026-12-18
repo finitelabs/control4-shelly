@@ -68,7 +68,7 @@ T.truthy("loads and starts", ok, err)
 T.eq("waits for the Shelly driver", updates["Driver Status"], "Waiting for thermostat")
 T.eq("and asks it for the state", sentTo(SHELLY), { "REFRESH_STATE" })
 T.eq("Valve Position there to program, unknown", Variables["Valve Position"], "-1")
-T.eq("as Battery Level is", Variables["Battery Level"], "-1")
+T.eq("as Battery is", Variables["Battery"], "-1")
 
 local function tell(entity, state, extra)
   local params = { entity = SerializeSafe(entity), state = SerializeSafe(state), change = "report" }
@@ -94,7 +94,7 @@ T.eq("the target", shownTarget(), 21)
 T.eq("heating while the valve is open", last(PROXY, "HVAC_STATE_CHANGED").STATE, "Heat")
 T.eq("the temperature output", last(5010, "VALUE_CHANGED").CELSIUS, 19.5)
 T.eq("Valve Position", Variables["Valve Position"], "40")
-T.eq("Battery Level", Variables["Battery Level"], "90")
+T.eq("Battery", Variables["Battery"], "90")
 T.eq("no Boost Active where the valve doesn't say", Variables["Boost Active"], nil)
 T.eq("Device Status OK", updates["Device Status"], "OK")
 tell(BLU, reading({ valve = 0, errors = { "not_mounted", "battery_low" } }))
@@ -268,7 +268,7 @@ for _, how in ipairs(S.STOPS) do
   driver.stop(how)
   T.truthy("loads again", T.capture(driver.init))
   T.eq("keeps the last Valve Position", Variables["Valve Position"], "40")
-  T.eq("and Battery Level", Variables["Battery Level"], "90")
+  T.eq("and Battery", Variables["Battery"], "90")
   ShimLateInit()
 end
 

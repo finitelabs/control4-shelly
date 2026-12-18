@@ -7,8 +7,8 @@
 --- - Each reading, by its BTHome object id:
 ---   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, Motion Detected and Motion Cleared
 ---     events, and a Motion Detected variable, true while it does.
----   - window (45): a CONTACT_SENSOR connection, Opened while open, Opened and Closed events, and a Window Open
----     variable, true while it is.
+---   - window (45): a CONTACT_SENSOR connection, Opened while open, Door/Window Opened and Door/Window Closed events,
+---     and a Door/Window Open variable, true while it is.
 ---   - temperature (2, 69): a TEMPERATURE_VALUE connection and Temperature C and Temperature F.
 ---   - humidity (3, 46): a HUMIDITY_VALUE connection and Humidity.
 ---   - illuminance (5): Illuminance in lux.
@@ -168,11 +168,11 @@ local KINDS = {
     label = "Motion",
     contact = true,
     state = "Detected",
-    on = { key = "detected", name = "Motion Detected", says = "sees motion" },
-    off = { key = "cleared", name = "Motion Cleared", says = "sees no more motion" },
+    on = { key = "detected", name = "Detected", says = "sees motion" },
+    off = { key = "cleared", name = "Cleared", says = "sees no more motion" },
   },
   window = {
-    label = "Window",
+    label = "Door/Window",
     contact = true,
     state = "Open",
     on = { key = "opened", name = "Opened", says = "is opened" },
@@ -442,15 +442,6 @@ local function connect(item)
         tellContact(item, item.detected, true)
       end
     end
-    for _, e in ipairs({ spec.on, spec.off }) do
-      local label = item.suffix == "" and "" or (item.name .. " ")
-      events:getOrAddEvent(
-        BluDevice.EVENTS_NAMESPACE,
-        "sensor:" .. item.key .. ":" .. e.key,
-        label .. e.name,
-        "When the device " .. (item.suffix == "" and "" or ("(" .. item.name .. ") ")) .. e.says
-      )
-    end
   elseif spec.class then
     local binding =
       bindings:getOrAddDynamicBinding(BluDevice.MEASUREMENT_NAMESPACE, item.key, "CONTROL", true, item.name, spec.class)
@@ -474,6 +465,24 @@ local function connect(item)
         tellValue(item, idBinding)
       end
     end
+  end
+end
+
+--- A contact's events, named as the Shelly names a sensor's: Motion Detected, Door/Window 2 Opened. Not from restore():
+--- C4:AddEvent, which a changed name needs, is unavailable before OnDriverLateInit.
+--- @param item BluDeviceSensor
+local function declareEvents(item)
+  local spec = KINDS[item.kind]
+  if not spec.contact then
+    return
+  end
+  for _, e in ipairs({ spec.on, spec.off }) do
+    events:getOrAddEvent(
+      BluDevice.EVENTS_NAMESPACE,
+      "sensor:" .. item.key .. ":" .. e.key,
+      item.name .. " " .. e.name,
+      "When the device " .. (item.suffix == "" and "" or ("(" .. item.name .. ") ")) .. e.says
+    )
   end
 end
 
@@ -558,6 +567,7 @@ function BluDevice:_readings(host, body)
       self.sensors[reading.key] = item
       log:info("The device reports %s; adding it", item.name)
       connect(item)
+      declareEvents(item)
     end
     local newest = self.newest[item.key]
     if self:_isNews(host, item.key, reading.value, reading.at) then
@@ -939,6 +949,13 @@ function BluDevice:restore()
       self.sensors[key] = item
       connect(item)
     end
+  end
+end
+
+--- Name each reading's events as this version does. Call it from OnDriverLateInit, after events:restoreEvents().
+function BluDevice:declareEvents()
+  for _, item in pairs(self.sensors) do
+    declareEvents(item)
   end
 end
 

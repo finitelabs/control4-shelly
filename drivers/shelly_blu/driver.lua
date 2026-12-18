@@ -263,6 +263,7 @@ function OnDriverLateInit()
     return
   end
   events:restoreEvents()
+  device:declareEvents()
   for p, _ in pairs(Properties) do
     OnPropertyChanged(p)
   end

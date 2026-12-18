@@ -266,7 +266,7 @@ so the BLU button works it as a keypad button would. A short press sends a tap
 on the link. A long press sends a press and a release together, so it can't dim
 a light. Every other kind of press only fires its [event](#events).
 
-### Motion / Window (provider, dynamic)
+### Motion / Door/Window (provider, dynamic)
 
 A `CONTACT_SENSOR` connection for a BLU motion sensor, Opened while it sees
 motion, and for a BLU door or window sensor, Opened while open.
@@ -286,14 +286,14 @@ device gives.
 | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Button Pressed / Button Double Pressed / Button Triple Pressed / Button Long Pressed / Button Long Double Pressed / Button Long Triple Pressed | Fires for each kind of press a button reports, once per press however many Shellys heard it.   |
 | Button Rotated Left / Button Rotated Right                                                                                                     | Fires when a button with a wheel is turned. Each appears once it is first turned.              |
-| Opened / Closed                                                                                                                                | Fires when a door or window sensor opens or closes.                                            |
+| Door/Window Opened / Door/Window Closed                                                                                                        | Fires when a door or window sensor opens or closes.                                            |
 | Motion Detected / Motion Cleared                                                                                                               | Fires when a motion sensor sees motion, and when it no longer does.                            |
 | Battery Low                                                                                                                                    | Fires when the battery falls to 20% or below, and again only after it has been back above 25%. |
 
 </div>
 
-> **Note:** A device with more than one button numbers each button in its
-> events, as in Button 2 Pressed.
+> **Note:** A device with more than one button or sensor of a kind numbers each
+> one from 2 in its events, as in Button 2 Pressed or Door/Window 2 Opened.
 
 ## Variables
 
@@ -308,7 +308,7 @@ device gives.
 | Illuminance                   | NUMBER | The light level in lux.                                                          |
 | Rotation                      | NUMBER | The device's tilt in degrees.                                                    |
 | Motion Detected               | BOOL   | Whether a motion sensor sees motion now. A second one's is `Motion 2 Detected`.  |
-| Window Open                   | BOOL   | Whether a door or window sensor is open. A second one's is `Window 2 Open`.      |
+| Door/Window Open              | BOOL   | Whether a door or window sensor is open. A second one's is `Door/Window 2 Open`. |
 | Address                       | STRING | The device's Bluetooth address.                                                  |
 
 </div>
