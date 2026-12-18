@@ -238,7 +238,7 @@ function EC.DiagnosticsSnapshot()
 end
 --#endif
 
---- Shows the thermostat only in the room it is in, and connects it to that room alone.
+--- Shows the thermostat only in the room it is in, and connects it to no other room.
 function EC.Show_Only_in_This_Room()
   log:trace("EC.Show_Only_in_This_Room()")
   KeepOnlyInThisRoom()
