@@ -266,7 +266,7 @@ T.eq("the door opens meanwhile, which the other tells", firedSince(), OPENED)
 garage:returns()
 T.eq("what its driver held from before isn't news", firedSince(), "")
 T.eq("nor for the contact", contactSince(), "OPENED")
-T.eq("nor for the variable", Variables["Window Open"], "1")
+T.eq("nor for the variable", Variables["Door/Window Open"], "1")
 
 T.section("a Shelly that missed the door opening")
 closedDoor()
@@ -342,7 +342,7 @@ firedSince()
 now = T0 + 80
 garage:returns()
 T.eq("its closing is no clock behind the other's", firedSince(), "")
-T.eq("so the door stays open", Variables["Window Open"], "1")
+T.eq("so the door stays open", Variables["Door/Window Open"], "1")
 
 T.section("a Shelly whose messages come late, though the connection holds")
 closedDoor()
@@ -356,7 +356,7 @@ hall:hears(T0 + 106, true)
 T.eq("the door closes and opens, says the other", firedSince(), CLOSED .. "," .. OPENED)
 garage:catchesUp(T0 + 120)
 T.eq("the late closing is no slow clock's, and not news", firedSince(), "")
-T.eq("so the door stays open", Variables["Window Open"], "1")
+T.eq("so the door stays open", Variables["Door/Window Open"], "1")
 
 closedDoor()
 garage.late = true
@@ -401,7 +401,7 @@ garage:hears(nil, true)
 T.eq("hears the door open too", firedSince(), OPENED)
 garage:hears(nil, false)
 T.eq("and has its next reading taken as it comes, not as one from before", firedSince(), CLOSED)
-T.eq("for the variable too", Variables["Window Open"], "0")
+T.eq("for the variable too", Variables["Door/Window Open"], "0")
 
 closedDoor()
 hall:hears(T0 + 60, true)
@@ -497,7 +497,7 @@ for _, ahead in ipairs({ 90, 24 * 60 * 60 }) do
   now = T0 + 200
   hall:returns()
   T.eq("nor once the Shelly BLU restarted and the Shelly was reached again", firedSince(), "")
-  T.eq("so the door stays closed", Variables["Window Open"], "0")
+  T.eq("so the door stays closed", Variables["Door/Window Open"], "0")
 end
 
 T.section("a controller whose clock is behind by 90 s")
@@ -600,7 +600,7 @@ for _, first in ipairs({ "the one that missed it", "the one that heard it" }) do
     shelly.blu:ask({ addr = ADDR, device = COMPANION })
   end
   T.eq("with the door open, " .. first .. " answering first fires nothing", firedSince(), "")
-  T.eq("and the door stays open", Variables["Window Open"], "1")
+  T.eq("and the door stays open", Variables["Door/Window Open"], "1")
   T.eq("with the battery it had", Variables["Battery"], "18")
 end
 

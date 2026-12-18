@@ -153,15 +153,19 @@ T.eq("Illuminance", Variables["Illuminance"], "120")
 local button = bindings:getDynamicBinding("button", "0")
 local window = bindings:getDynamicBinding("contact", "45:0")
 T.eq("a button link", button and button.displayName, "Button")
-T.eq("a window contact", window and window.displayName, "Window")
+T.eq("a Door/Window contact", window and window.displayName, "Door/Window")
 T.eq("showing its state", window and sentTo(window.bindingId), "STATE_CLOSED")
 T.truthy("Pressed", eventId("button:0:pressed"))
 T.truthy("Opened", eventId("sensor:45:0:opened"))
-T.eq("a Window Open variable, false while it is closed, for programming to test", Variables["Window Open"], "0")
+T.eq(
+  "a Door/Window Open variable, false while it is closed, for programming to test",
+  Variables["Door/Window Open"],
+  "0"
+)
 state(HOST_A, { readings = { { obj = 45, idx = 0, value = true } } })
 T.eq("an open window opens its contact", sentTo(window.bindingId), "STATE_CLOSED,OPENED")
 T.eq("and fires Opened", firedCount("sensor:45:0:opened"), 1)
-T.eq("with Window Open true", Variables["Window Open"], "1")
+T.eq("with Door/Window Open true", Variables["Door/Window Open"], "1")
 state(HOST_B, { readings = { { obj = 45, idx = 0, value = true } } })
 T.eq("the same reading from another Shelly changes nothing", firedCount("sensor:45:0:opened"), 1)
 
@@ -173,7 +177,7 @@ end
 state(HOST_A, { readings = doorAt(true, T0 + 100), heard = T0 + 100 })
 devices = {}
 state(HOST_B, { readings = doorAt(false, T0), heard = T0 + 90 })
-T.eq("from another Shelly, isn't shown", Variables["Window Open"], "1")
+T.eq("from another Shelly, isn't shown", Variables["Door/Window Open"], "1")
 T.eq("nor asked about, when that Shelly heard nothing since", #devices, 0)
 state(HOST_B, { readings = doorAt(false, T0), heard = T0 + 160 })
 local ask = devices[1]

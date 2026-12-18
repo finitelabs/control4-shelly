@@ -7,7 +7,7 @@
 --- - Each reading, by its BTHome object id:
 ---   - motion (33): a CONTACT_SENSOR connection, Opened while it sees motion, Motion Detected and Motion Cleared
 ---     events, and a Motion Detected variable, true while it does.
----   - window (45): a CONTACT_SENSOR connection, Opened while open, Opened and Closed events, and a Window Open
+---   - window (45): a CONTACT_SENSOR connection, Opened while open, Opened and Closed events, and a Door/Window Open
 ---     variable, true while it is.
 ---   - temperature (2, 69): a TEMPERATURE_VALUE connection and Temperature C and Temperature F.
 ---   - humidity (3, 46): a HUMIDITY_VALUE connection and Humidity.
@@ -172,7 +172,7 @@ local KINDS = {
     off = { key = "cleared", name = "Motion Cleared", says = "sees no more motion" },
   },
   window = {
-    label = "Window",
+    label = "Door/Window",
     contact = true,
     state = "Open",
     on = { key = "opened", name = "Opened", says = "is opened" },
@@ -475,6 +475,28 @@ local function connect(item)
       end
     end
   end
+end
+
+--- What a kind was named before the first release, where it was another name.
+local FORMER_LABELS = { window = "Window" }
+
+--- A contact's state variable under its name from before the first release goes, and the one under its name now takes
+--- its state. Its connection is renamed as it is added (lib.bindings), which keeps its id and what is bound to it.
+--- @param item BluDeviceSensor
+local function renameState(item)
+  local spec, former = KINDS[item.kind], FORMER_LABELS[item.kind]
+  if not former then
+    return
+  end
+  local old = former .. (item.suffix == "" and "" or (" " .. item.suffix)) .. " " .. spec.state
+  local record = values:getValue(old)
+  if record == nil or record.deleted then
+    return
+  end
+  if record.value ~= nil then
+    values:update(item.name .. " " .. spec.state, record.value, "BOOL")
+  end
+  values:delete(old)
 end
 
 --- @param item BluDeviceSensor
@@ -938,6 +960,7 @@ function BluDevice:restore()
       end
       self.sensors[key] = item
       connect(item)
+      renameState(item)
     end
   end
 end
