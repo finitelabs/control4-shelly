@@ -110,7 +110,7 @@
       <property>
         <name>Device Specific Actions</name>
         <type>DYNAMIC_LIST</type>
-        <description>Pick an action for this shade; it lists only what its Shelly can do.</description>
+        <description>Pick an action for this shade.</description>
       </property>
       <property>
         <name>Reverse Direction</name>

@@ -60,8 +60,8 @@ the device, and gives the device its own events, variables and connections.
 # <span style="color:#4594D1">System Requirements</span>
 
 - Control4 OS 3.3+
-- The **Shelly** driver, connected to a Shelly that hosts the BLU device: a Gen2
-  Pro, Gen3 or Gen4 Shelly on its standard firmware
+- The **Shelly** driver, connected to a Gen2 Pro, Gen3 or Gen4 Shelly that hosts
+  the BLU device and runs its standard firmware
 
 # <span style="color:#4594D1">Features</span>
 
@@ -82,14 +82,14 @@ Works with the BLU buttons and sensors below, on a Shelly that can host them.
 
 <div style="font-size: small">
 
-| BLU devices                      | Supported | Notes                                                                     |
-| -------------------------------- | --------- | ------------------------------------------------------------------------- |
-| Buttons                          | ✅        |                                                                           |
-| Door and window sensors          | ✅        |                                                                           |
-| Motion sensors                   | ✅        |                                                                           |
-| Temperature and humidity sensors | ✅        |                                                                           |
-| Sensors of other kinds           | ❌        | Only the readings under [Variables](#variables) show, such as the battery |
-| BLU TRV                          | ❌        | On a BLU Gateway Gen3 it is a **Shelly Thermostat** instead               |
+| BLU devices                      | Supported | Notes                                                       |
+| -------------------------------- | --------- | ----------------------------------------------------------- |
+| Buttons                          | ✅        |                                                             |
+| Door and window sensors          | ✅        |                                                             |
+| Motion sensors                   | ✅        |                                                             |
+| Temperature and humidity sensors | ✅        |                                                             |
+| Sensors of other kinds           | ❌        | Only the readings under [Variables](#variables) show        |
+| BLU TRV                          | ❌        | On a BLU Gateway Gen3 it is a **Shelly Thermostat** instead |
 
 </div>
 
@@ -98,20 +98,19 @@ Works with the BLU buttons and sensors below, on a Shelly that can host them.
 ## Adding the Driver
 
 1. Add the BLU device to a Shelly with the **Shelly** driver's **BLU Device**
-   property, or in the Shelly app.
+   property (see that driver's documentation), or in the Shelly app.
 1. The Shelly driver adds one **Shelly BLU** for the device and binds it. If one
    is missing, run the Shelly driver's **Set Up Connected Devices** action.
-1. To add one by hand, use the "Search" tab to find "Shelly BLU" and add it to
-   the room, then bind its [Shelly](#shelly-consumer) connection to the device's
-   connection on the Shelly driver.
+1. To add one by hand, add a **Shelly BLU** and bind its
+   [Shelly](#shelly-consumer) connection to the device's connection on the
+   Shelly driver.
 1. For a device that encrypts its reports, type its key in [BLU Key](#blu-key).
    [Driver Status](#driver-status-read-only) asks for it until then.
 1. For a device in range of more than one Shelly, pick `Add to Shellys in Range`
    in [Device Specific Actions](#device-specific-actions) to add it to all of
    them at once.
 
-A BLU device's firmware is updated with the Shelly app, over Bluetooth. The
-driver can't update it.
+Update a BLU device's firmware in the Shelly app.
 
 ## Driver Properties
 
@@ -138,18 +137,18 @@ Displays the current status of the driver.
 
 <div style="font-size: small">
 
-| Status                                                                 | Meaning                                                                                                                                                                                                                  |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Online`                                                               | A Shelly that hosts the device can be reached.                                                                                                                                                                           |
-| `Offline: no Shelly has the device`                                    | No Shelly that hosts the device can be reached, or no Shelly hosts it any more.                                                                                                                                          |
-| `Encrypted: enter the device's key in BLU Key`                         | A Shelly hosts the device but can't read its reports. Type the device's key in [BLU Key](#blu-key).                                                                                                                      |
-| `Key entered: waiting for the device's next report`                    | A Shelly has the key, and says whether it fits at the device's next report. Press a button on the device, or open and close it.                                                                                          |
-| `Key entered: press the device; if this stays, the key is still wrong` | The key took the place of a wrong one. Press a button on the device, or open and close it. A key that fits changes this to `Online`; if it stays, read the key from the device again and type it in [BLU Key](#blu-key). |
-| `Wrong key: BLU Key doesn't match the device`                          | A Shelly can't read the device's reports with the key. Read the key from the device again and type it in [BLU Key](#blu-key).                                                                                            |
-| `BLU Key must be 32 hex characters`                                    | What was typed in [BLU Key](#blu-key) isn't a key. The key held before is kept.                                                                                                                                          |
-| `Looking for the device on every Shelly`                               | `Add to Shellys in Range` is running; see [Device Specific Actions](#device-specific-actions).                                                                                                                           |
-| `Another Shelly BLU (name) is this device; remove this one`            | The named Shelly BLU already has this device, so this one acts on nothing. Delete this one.                                                                                                                              |
-| `Not set up: bind it to a BLU device's connection on a Shelly driver`  | The driver has no device yet. Bind its [Shelly](#shelly-consumer) connection.                                                                                                                                            |
+| Status                                                                 | Meaning                                                                                                                                   |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `Online`                                                               | A Shelly that hosts the device can be reached.                                                                                            |
+| `Offline: no Shelly has the device`                                    | No Shelly that hosts the device can be reached, or no Shelly hosts it any more.                                                           |
+| `Encrypted: enter the device's key in BLU Key`                         | A Shelly hosts the device but can't read its reports. Type the device's key in [BLU Key](#blu-key).                                       |
+| `Key entered: waiting for the device's next report`                    | Press a button on the device, or open and close it.                                                                                       |
+| `Key entered: press the device; if this stays, the key is still wrong` | Press a button on the device, or open and close it. If this stays, read the key from the device again and type it in [BLU Key](#blu-key). |
+| `Wrong key: BLU Key doesn't match the device`                          | Read the key from the device again and type it in [BLU Key](#blu-key).                                                                    |
+| `BLU Key must be 32 hex characters`                                    | What was typed in [BLU Key](#blu-key) isn't a key. The key held before is kept.                                                           |
+| `Looking for the device on every Shelly`                               | `Add to Shellys in Range` is running; see [Device Specific Actions](#device-specific-actions).                                            |
+| `Another Shelly BLU (name) is this device; remove this one`            | The named Shelly BLU already has this device, so this one acts on nothing. Delete this one.                                               |
+| `Not set up: bind it to a BLU device's connection on a Shelly driver`  | The driver has no device yet. Bind its [Shelly](#shelly-consumer) connection.                                                             |
 
 </div>
 
@@ -213,7 +212,8 @@ Displays the BLU device's Bluetooth address.
 Sets the key of a device that encrypts its reports. Leave it empty for any other
 device.
 
-The key is 32 hex characters, and only the device gives it out. To read it:
+The key is 32 hex characters. Read it from the device with the Shelly BLE Debug
+app.
 
 1. Install the Shelly BLE Debug app, from
    [Google Play](https://play.google.com/store/apps/details?id=cloud.shelly.bledebug)
@@ -224,42 +224,27 @@ The key is 32 hex characters, and only the device gives it out. To read it:
 1. Copy the encryption key from the app's Info tab, and paste it in this
    property.
 
-Spaces and letter case don't matter. The device makes a new key each time its
-security is turned on, so read it again after that. The 6-digit code that turns
-security on is not the key.
+The device makes a new key each time its security is turned on, so read it again
+after that. The 6-digit code that turns security on is not the key.
 
-The driver gives the key to every Shelly that hosts the device, and to any that
-hosts it later and can't read it. A Shelly that is paired with the device can
-read it with no key typed here. Until a Shelly can read the device, the battery
-and readings keep their last values and no press arrives. After a key is typed,
-[Driver Status](#driver-status-read-only) says whether it fits and what to do
-next. Emptying the property makes every Shelly forget the key.
-
-Composer hides the key, and the logs leave it out. The one exception is the
-**Shelly** driver's `6 - Ultra` log level with Log Mode on `Print` or
-`Print and Log`, which prints everything sent to the Shelly, this key included.
+Type the key once, and every Shelly that hosts the device, now or later, gets
+it. Emptying the property makes every Shelly forget it.
 
 #### Device Specific Actions
 
 Runs an action on the device, then goes back to `(Select)`.
 
 - `Add to Shellys in Range`: has every Shelly in the project look for the device
-  for 30 seconds and add it when it hears it. Put the device in its pairing mode
-  while they look: on most, hold the button for 10 seconds; the device's own
-  guide has the steps. [Heard By](#heard-by-read-only) then lists each Shelly
-  that has it. If one in range that can host BLU devices is missing, check
-  Driver Status on its **Shelly** driver, then run the action again. A device
+  and add it when it hears it. Put the device in its pairing mode while they
+  look, which on most means holding its button for 10 seconds.
+  [Heard By](#heard-by-read-only) then lists each Shelly that has it. A device
   whose security is on isn't found, so run it before turning security on.
 
 #### Heard By (read-only)
 
 Lists every Shelly that hosts the device, by its driver's name, with the signal
-each last heard. The strongest signal is first. Each of them reports the device,
-whichever Shelly this driver is bound to.
-
-The battery and readings are the latest that any of them heard. Each Shelly has
-to reach its time server for that: with one whose clock isn't set, an old
-reading can show until it next changes.
+each last heard. The strongest signal is first. The battery and readings are the
+latest that any of them heard.
 
 #### Signal (read-only)
 
@@ -279,9 +264,8 @@ which device it is.
 A `BUTTON_LINK` connection for each button the device reports, numbered from 1
 when it has more than one. Bind it to a light's or another load's button link,
 so the BLU button works it as a keypad button would. A short press sends a tap
-on the link. A long press sends a press and a release together, because a BLU
-button reports a press only after it ends, so it can't dim a light. Every other
-kind of press only fires its [event](#events).
+on the link. A long press sends a press and a release together, so it can't dim
+a light. Every other kind of press only fires its [event](#events).
 
 ### Motion / Window (provider, dynamic)
 

@@ -22,11 +22,8 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 blind for one cover of a Shelly. One Shelly Shade raises and lowers
-the cover, and a second one turns its slats when the cover has slat control on
-and is calibrated. It works alongside the **Shelly** driver, which connects to
-the device, and shows the shade in Navigator, keypads and programming like any
-other Control4 blind.
+A Control4 blind for one cover of a Shelly, used with the **Shelly** driver. One
+Shelly Shade raises and lowers the cover, and a second one turns its slats.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -92,11 +89,10 @@ Works with the covers of these Shellys.
    second one for the cover's slats once slat control is on and the cover is
    calibrated. If one is missing, run the Shelly driver's **Set Up Connected
    Devices** action.
-1. To add one by hand, use the "Search" tab to find "Shelly Shade" and add it to
-   the room, then bind its [Shelly](#shelly-consumer) connection to a **Shade
-   N** or **Shade N Tilt** connection of the Shelly driver.
-1. Calibrate the cover in the Shelly app, or with `Calibrate` in
-   [Device Specific Actions](#device-specific-actions), before using it.
+1. To add one by hand, add a **Shelly Shade** and bind its
+   [Shelly](#shelly-consumer) connection.
+1. If [Calibrated](#calibrated-read-only) reads `No`, pick `Calibrate` in
+   [Device Specific Actions](#device-specific-actions).
 
 ## Driver Properties
 
@@ -123,10 +119,10 @@ Displays the current status of the driver.
 
 <div style="font-size: small">
 
-| Status         | Meaning                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Connected`    | The **Shelly** driver reaches the cover.                                                                     |
-| `Disconnected` | The **Shelly** driver can't reach the cover. It shows offline in Navigator, stopped where it was last heard. |
+| Status         | Meaning                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Connected`    | The **Shelly** driver reaches the cover.                                                                                                           |
+| `Disconnected` | The shade shows offline in Navigator. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
 
 </div>
 
@@ -186,9 +182,7 @@ only while Cloud Monitoring is Enabled.
 Displays `Yes` once the cover has learned its travel, so it has a position, and
 `No` until then, with the reason if the device stopped the last calibration. A
 cover that is not calibrated opens, closes and stops, but shows only open,
-closed or part way and can't take a level. On a Gen1 Shelly, one that is stopped
-part way at a wall switch or in the Shelly app shows open or closed, whichever
-it was moving to. See `Calibrate` in
+closed or part way and can't take a level. See `Calibrate` in
 [Device Specific Actions](#device-specific-actions).
 
 #### Device Specific Actions
@@ -213,11 +207,8 @@ instead.
 
 ### Blind (provider)
 
-The Control4 `BLIND` proxy connection, which Navigator, keypads and programming
-use. On a **Shade N Tilt** connection it is a louver. The shade shows the cover
-moving as the device reports it, whether it is moved from Control4, the Shelly
-app or a wall switch. Level 0 is closed and 100 is open, for the cover and for
-its slats.
+The Control4 `BLIND` proxy connection. On a **Shade N Tilt** connection it is a
+louver. Level 0 is closed and 100 is open, for the cover and for its slats.
 
 ### Shelly (consumer)
 
@@ -242,8 +233,7 @@ a blind, with the variables and command below as well.
 </div>
 
 Only the Shelly Shade that raises and lowers the cover has them, not the one for
-its slats. Binding a cover that isn't metered in place of one that is sets both
-to 0.
+its slats.
 
 ## Commands
 
