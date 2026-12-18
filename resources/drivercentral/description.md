@@ -85,6 +85,7 @@ Gateway Gen3 and the Gen1 Shelly TRV.
 - The room temperature the valve reads, on the thermostat and on a Temperature
   connection
 - The heat setpoint, in Celsius or Fahrenheit as Navigator shows it
+- A room can use the valve as its thermostat
 - Valve position and battery as variables
 - Start and stop a boost from Control4 programming
 - Calibration from Composer or Control4 programming
