@@ -42,6 +42,7 @@ like any other Control4 thermostat.
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Device Settings](#device-settings)
+  - [Driver Actions](#driver-actions)
   - [Connections](#connections)
 - [Setpoints](#setpoints)
 - [Programming](#programming)
@@ -70,6 +71,7 @@ like any other Control4 thermostat.
 - The room temperature the valve reads, on the thermostat and on a Temperature
   connection
 - The heat setpoint, in Celsius or Fahrenheit as Navigator shows it
+- A room can use the valve as its thermostat
 - Valve position and battery as variables, and what the valve says is wrong in
   [Device Status](#device-status-read-only)
 - Start and stop a boost from [programming](#commands)
@@ -100,6 +102,9 @@ Works with Shelly's radiator valves.
    it to the room, then bind its [Shelly](#shelly-consumer) connection to the
    valve's connection on the Shelly driver, named for the valve or **Thermostat
    N**.
+
+To show it only in its own room, run
+[Show Only in This Room](#show-only-in-this-room).
 
 ## Driver Properties
 
@@ -178,8 +183,8 @@ the error message and where in the driver it happened. Before a message is sent,
 anything in it that looks like a password, token, key, network address or email
 address is removed.
 
-The Diagnostics Snapshot action prints a report in the Lua output, and sends it
-only while Cloud Monitoring is Enabled.
+[Diagnostics Snapshot](#diagnostics-snapshot) sends its report only while this
+is Enabled.
 
 <!-- #endif -->
 
@@ -214,6 +219,22 @@ Runs an action on the valve, then goes back to `(Select)`.
   afterwards, run it again. Programming runs the same with the
   [Calibrate](#commands) command.
 
+## Driver Actions
+
+### Show Only in This Room
+
+Shows the thermostat only in the room it is in, disconnects it from every other
+room, and makes it this room's thermostat if the room has none.
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+### Diagnostics Snapshot
+
+Prints a report in the Lua output, and sends it to Finite Labs only while Cloud
+Monitoring is Enabled.
+
+<!-- #endif -->
+
 ## Connections
 
 ### Thermostat (provider)
@@ -230,6 +251,11 @@ Thermostat.
 
 A `TEMPERATURE_VALUE` connection with the room temperature the valve reads, for
 another driver that takes a temperature.
+
+### Selection (provider)
+
+Connects the thermostat to a room's **Temperature** and **Temperature Control**,
+so the room uses it as its thermostat.
 
 # <span style="color:#4594D1">Setpoints</span>
 
