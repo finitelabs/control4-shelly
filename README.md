@@ -110,6 +110,7 @@ One radiator valve: a BLU TRV on a BLU Gateway Gen3, or a Gen1 Shelly TRV.
 **Key features:**
 
 - Room temperature and heat setpoint, in Celsius or Fahrenheit
+- A room can use the valve as its thermostat
 - Valve position and battery as variables
 - Boost from programming, and calibration from Composer or programming
 
@@ -196,7 +197,8 @@ each light, cover, radiator valve and BLU device of the Shelly.
 - Each cover gets a [**Shelly Shade**](#shelly-shade), and a second one for its
   slats when slat control is on and the cover is calibrated.
 - Each radiator valve gets a [**Shelly Thermostat**](#shelly-thermostat) and no
-  **Shelly BLU**.
+  **Shelly BLU**. To show it only in its own room, run its **Show Only in This
+  Room** action.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 
@@ -982,7 +984,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the Shelly Shade driver for covers and their slats, with calibration
   from Composer
 - Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and
-  the Gen1 TRV, with boost, and calibration from Composer
+  the Gen1 TRV, which a room can use as its thermostat, with boost, and
+  calibration from Composer
 - Added the Shelly BLU driver for Bluetooth buttons and sensors that a Shelly
   hosts
 - Added the Shelly's virtual components as variables Control4 programming can

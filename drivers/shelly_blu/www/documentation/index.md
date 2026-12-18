@@ -244,11 +244,12 @@ Composer hides the key, and the logs leave it out. The one exception is the
 Runs an action on the device, then goes back to `(Select)`.
 
 - `Add to Shellys in Range`: has every Shelly in the project look for the device
-  for 30 seconds and add it when it hears it. Press a button on the device, or
-  open and close it, while they look. [Heard By](#heard-by-read-only) then lists
-  each Shelly that has it. If one in range that can host BLU devices is missing,
-  check Driver Status on its **Shelly** driver, then run the action again. A
-  device whose security is on isn't found, so run it before turning security on.
+  for 30 seconds and add it when it hears it. Put the device in its pairing mode
+  while they look: on most, hold the button for 10 seconds; the device's own
+  guide has the steps. [Heard By](#heard-by-read-only) then lists each Shelly
+  that has it. If one in range that can host BLU devices is missing, check
+  Driver Status on its **Shelly** driver, then run the action again. A device
+  whose security is on isn't found, so run it before turning security on.
 
 #### Heard By (read-only)
 

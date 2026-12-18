@@ -214,6 +214,54 @@ T.eq("nor its boost, on a valve that doesn't say", Variables["Boost Active"], "0
 ReceivedFromProxy(PROXY, "SET_SETPOINT_HEAT", { CELSIUS = "31" })
 T.eq("a target is kept to the new valve's limits", sent().targetC, 30)
 
+T.section("Show Only in This Room")
+do
+  local keep, kept = KeepOnlyInThisRoom, 0
+  function KeepOnlyInThisRoom()
+    kept = kept + 1
+  end
+  ExecuteCommand("LUA_ACTION", {
+    ACTION = xml:match("<name>Show Only in This Room</name>%s*<command>([%w_]+)</command>"),
+  })
+  KeepOnlyInThisRoom = keep
+  T.eq("keeps the thermostat in the room it is in", kept, 1)
+  for _, condition in ipairs({ "DRIVERCENTRAL", "OSS" }) do
+    -- driver.xml as the build's tools/preprocess.py run writes it.
+    local path = os.tmpname()
+    local f = assert(io.open(path, "w"))
+    f:write(xml)
+    f:close()
+    local status = os.execute(
+      string.format(
+        "python3 -B -c 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); import preprocess; "
+          .. "preprocess.process_file(pathlib.Path(sys.argv[2]), {sys.argv[3]})' %q %q %s",
+        root .. "/tools",
+        path,
+        condition
+      )
+    )
+    local built = assert(io.open(path)):read("*a")
+    os.remove(path)
+    T.truthy("preprocess.py runs for " .. condition, (status == 0 or status == true) and not built:find("#ifn?def"))
+    T.truthy(
+      "in the " .. condition .. " build",
+      (built:match("<actions>(.-)</actions>") or ""):find("<name>Show Only in This Room</name>", 1, true)
+    )
+  end
+  local selection = xml:match("<connection>%s*<id>7000</id>.-</connection>") or ""
+  T.truthy("it has a connection for a room", selection:find("<type>7</type>%s*<consumer>False</consumer>"))
+  T.truthy(
+    "named Selection, facing as a room's thermostat",
+    selection:find("<facing>6</facing>%s*<connectionname>Selection</connectionname>")
+  )
+  for _, class in ipairs({ "TEMPERATURE", "TEMPERATURE_CONTROL" }) do
+    T.truthy(
+      "which each room with none takes by itself as its " .. class,
+      selection:find("<autobind>True</autobind>%s*<classname>" .. class .. "</classname>")
+    )
+  end
+end
+
 for _, how in ipairs(S.STOPS) do
   T.section("a driver " .. how)
   tell(BLU, reading())
