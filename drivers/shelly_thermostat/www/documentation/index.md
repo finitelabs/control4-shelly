@@ -229,15 +229,17 @@ Shows the thermostat in the Navigators of the room it is in now and hides it in
 every other room. It also disconnects the thermostat from every other room's
 **Temperature** and **Temperature Control**, and connects it to this room's when
 the room has no thermostat there, and prints what it did in the Lua output. Run
-it again after moving the thermostat to another room.
+it again after moving the thermostat to another room, or after adding a room to
+the project and moving that room's lights into it.
 
 A room whose **Temperature** and **Temperature Control** another thermostat
 already has is left as it is. With several Shelly Thermostats, run it on each,
 then once more on any whose room it didn't connect.
 
 A room it hides the thermostat in can also hide a light moved into that room
-later. To show the light, select the room in Composer, open **Navigator**, pick
-**Lights**, click **Modify...**, select the light and click `<< Show`.
+later. To fix that, select the room in Composer, open **Navigator**, pick
+**Lights**, click **Modify...**, select the light and click `<< Show` in the new
+room, and `Hide >>` in its old room if it still shows there.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
