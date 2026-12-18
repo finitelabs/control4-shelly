@@ -225,9 +225,29 @@ do
   })
   KeepOnlyInThisRoom = keep
   T.eq("keeps the thermostat in the room it is in", kept, 1)
-  local actions = xml:match("<actions>(.-)</actions>") or ""
-  local ossOnly = actions:find("<!%-%- #ifdef DRIVERCENTRAL %-%->") or #actions + 1
-  T.truthy("in both builds", (actions:find("<name>Show Only in This Room</name>", 1, true) or math.huge) < ossOnly)
+  for _, condition in ipairs({ "DRIVERCENTRAL", "OSS" }) do
+    -- driver.xml as the build's tools/preprocess.py run writes it.
+    local path = os.tmpname()
+    local f = assert(io.open(path, "w"))
+    f:write(xml)
+    f:close()
+    local status = os.execute(
+      string.format(
+        "python3 -B -c 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); import preprocess; "
+          .. "preprocess.process_file(pathlib.Path(sys.argv[2]), {sys.argv[3]})' %q %q %s",
+        root .. "/tools",
+        path,
+        condition
+      )
+    )
+    local built = assert(io.open(path)):read("*a")
+    os.remove(path)
+    T.truthy("preprocess.py runs for " .. condition, (status == 0 or status == true) and not built:find("#ifn?def"))
+    T.truthy(
+      "in the " .. condition .. " build",
+      (built:match("<actions>(.-)</actions>") or ""):find("<name>Show Only in This Room</name>", 1, true)
+    )
+  end
   local selection = xml:match("<connection>%s*<id>7000</id>.-</connection>") or ""
   T.truthy("it has a connection for a room", selection:find("<type>7</type>%s*<consumer>False</consumer>"))
   T.truthy(
