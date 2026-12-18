@@ -252,7 +252,8 @@ T.eq("nothing else starts meanwhile", #setups, before)
 companions.running = false
 pending:resolve(result)
 T.eq("once it ends, the lights are set up again for its new connection", #setups, before + 1)
-T.eq("for it alone", #setups[before + 1].needs .. " " .. setups[before + 1].needs[1].key, "1 light:2")
+local needs = Select(setups, before + 1, "needs") or {}
+T.eq("for it alone", #needs .. " " .. tostring(Select(needs, 1, "key")), "1 light:2")
 companions.running = false
 pending:resolve(result)
 T.eq("and once only", #setups, before + 1)

@@ -348,8 +348,9 @@ T.eq("nothing else starts meanwhile", #setups, before)
 companions.running = false
 pending:resolve(result)
 T.eq("once it ends, the shades are set up again for the tilt's new connection", #setups, before + 1)
-T.eq("with the Shelly Shade driver", setups[before + 1].needs[1].file, "shelly_shade.c4z")
-T.eq("for the tilt alone", #setups[before + 1].needs .. " " .. setups[before + 1].needs[1].key, "1 cover:0:tilt")
+local needs = Select(setups, before + 1, "needs") or {}
+T.eq("with the Shelly Shade driver", Select(needs, 1, "file"), "shelly_shade.c4z")
+T.eq("for the tilt alone", #needs .. " " .. tostring(Select(needs, 1, "key")), "1 cover:0:tilt")
 companions.running = false
 pending:resolve(result)
 T.eq("and once only", #setups, before + 1)

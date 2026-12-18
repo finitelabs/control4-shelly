@@ -252,6 +252,35 @@ do
   T.truthy("until it is asked for", companion("shade", "cover:1"))
 end
 
+T.section("a cover that leaves the Shelly's settings and comes back, after the other's Shelly Shade was deleted")
+do
+  local device = S.plus1("192.0.2.25", "020000000025")
+  local function coversAre(...)
+    device.config = { sys = {} }
+    for _, id in ipairs({ ... }) do
+      device.config["cover:" .. id] = { id = id, name = "C" .. id }
+      device.status["cover:" .. id] = { id = id, state = "stopped", current_pos = 10, pos_control = true }
+    end
+  end
+  coversAre(0, 1)
+  local net, runFor, companion, delete = started(device)
+  local den = companion("shade", "cover:1")
+  T.truthy("each cover has its own", den and companion("shade", "cover:0"))
+  delete(companion("shade", "cover:0"))
+  local function reread()
+    ExecuteCommand("Refresh_Device", {})
+    runFor(40)
+  end
+  coversAre(0)
+  reread()
+  T.eq("a cover gone from the settings loses its connection", companion("shade", "cover:1"), nil)
+  coversAre(0, 1)
+  reread()
+  T.eq("and has its Shelly Shade again once it is back", companion("shade", "cover:1"), den)
+  T.eq("and the deleted one stays deleted", companion("shade", "cover:0"), nil)
+  T.eq("with no error on the way", net.clock.errors, {})
+end
+
 T.section("a Shelly Light that was deleted")
 do
   local device = S.plus1("192.0.2.24", "020000000024")
