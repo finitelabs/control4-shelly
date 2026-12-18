@@ -270,11 +270,6 @@ is later unbound or deleted, run
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 
-Move each companion to its room in Composer. A light can stay hidden in its new
-room or shown in its old one. To change that, select the room in Composer, open
-**Navigator**, pick **Lights**, click **Modify...**, select the light and click
-`<< Show` in the new room or `Hide >>` in the old one.
-
 ### Battery Shellys
 
 A battery Shelly sleeps between reports. To add one, pick it in
