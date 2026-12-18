@@ -362,6 +362,18 @@ do
   net.stop()
 end
 
+T.section("an item updated from a pre-release, given another Shelly before its own was read")
+do
+  local own, other = dimmer("33", 2), dimmer("34", 2)
+  own.awake = false
+  local net, runFor, companion =
+    started(own, other, { ShellyLightsSetUp = "light:0,light:1", ShellyMac = "020000000033" })
+  net.pickDevice(other)
+  runFor(60)
+  T.truthy("the other Shelly's lights get one each", companion("light", "light:0") and companion("light", "light:1"))
+  net.stop()
+end
+
 T.section("another Shelly picked that doesn't answer, after a Shelly Light was deleted")
 do
   local own, silent = dimmer("31", 2), dimmer("32", 2)

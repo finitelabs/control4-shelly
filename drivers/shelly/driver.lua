@@ -1085,6 +1085,7 @@ function OnDriverLateInit()
     end
   end
   companions:begin(known)
+  setup:begin(persist:get(MAC_PERSIST_KEY))
   embedded:install()
   events:restoreEvents()
   releaseFires()
