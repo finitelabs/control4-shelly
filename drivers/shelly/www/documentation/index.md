@@ -266,20 +266,19 @@ each light, cover, radiator valve and BLU device of the Shelly.
 - Each BLU device gets a [**Shelly BLU**](#shelly-blu); see
   [Adding a BLU Device](#adding-a-blu-device).
 
-A companion that is later deleted or unbound stays that way, even when the
-Shelly gets another light, cover, radiator valve or BLU device, until
-[Set Up Connected Devices](#set-up-connected-devices) is run or the driver is
-used for [another Shelly](#ip-address). An unbound **Shelly BLU** is the
-exception: it is bound again the next time the driver reads the Shelly, as at
-[Refresh Device](#refresh-device) or a reconnect, not by Set Up Connected
-Devices. A Shelly driver in the same room, this one included, can take an
-unbound **Shelly Light**, **Shelly Shade** or **Shelly Thermostat** for a light,
-cover or radiator valve that has none, so delete a companion that isn't wanted
-rather than unbind it.
+The driver doesn't add a companion again once it is deleted, or bind it again
+once it is unbound, even when the Shelly gets another light, cover, radiator
+valve or BLU device, until [Set Up Connected Devices](#set-up-connected-devices)
+is run or the driver is used for [another Shelly](#ip-address). An unbound
+**Shelly BLU** is the exception: it is bound again the next time the driver
+reads the Shelly, as at [Refresh Device](#refresh-device) or a reconnect, not by
+Set Up Connected Devices. Another Shelly driver in the same room, or this one
+for a companion bound to it by hand, can take an unbound **Shelly Light**,
+**Shelly Shade** or **Shelly Thermostat** for a light, cover or radiator valve
+that has none. Delete a companion that isn't wanted rather than unbind it.
 
-A connection that is removed and comes back, as when [Device Mode](#device-mode)
-is changed and changed back or a BLU device is removed from the Shelly and added
-again, gets its companion back, or a new one if that one was deleted.
+A connection that is removed and comes back gets its companion back, or a new
+one if that one was deleted.
 
 ### Battery Shellys
 
