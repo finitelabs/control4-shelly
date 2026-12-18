@@ -35,7 +35,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   and gas sensors, with a Battery Low event
 - Added support for battery Shellys, which sleep between reports
 - Added the Shelly Light driver for dimmers and color and tunable white lights,
-  with ramps, and calibration from Composer on a dimmer that learns its load
+  with ramps, Advanced Lighting Scenes, load groups, and calibration from
+  Composer on a dimmer that learns its load
 - Added the Shelly Shade driver for covers and their slats, with calibration
   from Composer
 - Added the Shelly Thermostat driver for the BLU TRV on a BLU Gateway Gen3 and

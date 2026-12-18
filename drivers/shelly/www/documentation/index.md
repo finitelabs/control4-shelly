@@ -111,6 +111,7 @@ A Control4 light for one dimmer, tunable white light or color light of a Shelly.
 
 - On, off and level, with ramps
 - Full color and tunable white where the light has them
+- Advanced Lighting Scenes and Control4 load groups
 - Power and energy variables on a light that meters
 - Calibration from Composer or programming, on a dimmer that learns its load
 

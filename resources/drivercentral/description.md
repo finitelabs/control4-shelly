@@ -53,6 +53,7 @@ valves and BLU devices.
 
 A Control4 light for one dimmer, color or tunable white channel of a Shelly.
 
+- Advanced Lighting Scenes and Control4 load groups
 - Power and energy variables on a Shelly that meters its lights
 - Calibration from Composer or Control4 programming, on a dimmer that learns its
   load
