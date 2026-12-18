@@ -315,6 +315,8 @@ docs-pdf: $(VENV_STAMP)
 # build/<build>/.encrypted for a DriverCentral build or one it substituted a secret into.
 # A host in embedded_drivers is packaged after the rest, with the .c4z of each driver it names in its c4z/ folder.
 # Each oss package carries LICENSE, which preprocess.py lists in its build copy of driver.c4zproj.
+# Each driver's squished source must load with only the modules it bundles (tools/check-loads.lua), checked before an
+# encrypted build removes it.
 package: $(VENV_STAMP) $(PACKAGER) ## Create .c4z driver packages
 	@for build in $(DISTRIBUTIONS); do \
 		mkdir -p "dist/$$build/c4z" "dist/$$build/source"; \
@@ -348,6 +350,11 @@ package: $(VENV_STAMP) $(PACKAGER) ## Create .c4z driver packages
 		cd "$$host" && \
 		"$$pwd_saved/$(VENV_PY)" "$$pwd_saved/$(PACKAGER)" . "$$pwd_saved/dist/$$build/c4z" driver.embed.c4zproj && \
 		cd "$$pwd_saved" || exit 1; \
+		for driver_dir in build/$$build/drivers/*/; do \
+			dir=$$(basename "$$driver_dir"); \
+			(cd "$$driver_dir" && luajit ../../../../tools/check-loads.lua "../../../../dist/$$build/source/$$dir.lua") \
+				|| exit 1; \
+		done; \
 		if [ -e "build/$$build/.encrypted" ]; then \
 			rm -rf "dist/$$build/source"; \
 			echo "$$build: encrypted; removed the plain-text dist/$$build/source"; \

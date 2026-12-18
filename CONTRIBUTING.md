@@ -103,6 +103,9 @@ then pull the change in with `copier update`.
 - `package.py`: packaging helpers (driver.xml stamping, zip bundling)
 - `deps.py`: build preflight, checks the `.venv` against `requirements.txt`
 - `gen-squishy.lua`: auto-generates squishy files from driver.c4zproj
+- `check-loads.lua`: `make package` fails a driver whose squished Lua requires a
+  module it doesn't bundle, which would fail on the controller at load or at
+  start-up
 - `github-markdown.css`: vendored stylesheet for the rendered docs
 - `github-setup`: checks the GitHub repo against the standard settings and
   prints the drift; `--apply` fixes it
@@ -153,6 +156,10 @@ then pull the change in with `copier update`.
 `README.md` is in neither list: it is **generated**. `make build` rewrites it
 from the driver's `www/documentation/index.md`, so edit the source doc, not the
 README.
+
+Start every `CHANGELOG.md` bullet with its section's word, as in "Added ...",
+"Changed X to do Y", "Fixed ..." and "Removed ...". Write it as one plain
+past-tense sentence about what an installer sets up, uses or sees change.
 
 Driver docs can use GitHub's alerts: a quote whose first line is `[!NOTE]`,
 `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`. The README, the HTML doc
@@ -403,8 +410,18 @@ when those items run an older version than the host, so updating the host also
 updates them. It runs from the item of the host's file with the lowest id, so a
 project with many of them checks once. A driver the project has no item of yet
 is left out: `lib.companions` installs its file just before it adds the first
-companion. The build writes the list into `lib.embedded` from the
-`embedded_drivers` answer, under the names each driver is packaged as.
+companion. On systems without `GetDriverFileName`, the library finds the host by
+its device ID among the drivers that embed others.
+
+For installer-selected additions outside `lib.companions`, await
+`embedded:prepare(files)` before adding devices. It prepares only packages this
+host embeds and rejects with the filename if a selection is unavailable. An
+unused copy can still have a readable version. A current or newer copy stays in
+place. Before the first add, an unused copy with an unknown version can be
+refreshed from a versioned host. Preparation adds and binds nothing.
+
+The build writes the list into `lib.embedded` from the `embedded_drivers`
+answer, under the names each driver is packaged as.
 `test/test_driver_restores.lua` fails a host that doesn't load `lib.embedded`,
 and `test/test_embedded_drivers.lua` any driver code outside `src/lib/` that
 calls `InstallDrivers`, which the GitHub updater uses to install downloads.
@@ -721,8 +738,10 @@ Fahrenheit, to two decimals rather than the display's resolution, and converts
 them once.
 
 A room uses a thermostat through two connections of its own, Temperature and
-Temperature Control. `driver.xml` declares the thermostat's end of both in
-`<connections>`, beside the proxy's:
+Temperature Control. A thermostat driver declares its end of both in
+`driver.xml`'s `<connections>`, beside the proxy's, so a room can use it as its
+own thermostat. A driver for a floor sensor leaves it out, since a room would
+show the floor's temperature as its own:
 
 ```xml
 <connection>
