@@ -34,8 +34,7 @@ local MAC_PERSIST_KEY = "ShellySetUpMac"
 --- @class ShellySetupGroup
 --- @field parts ShellySetupParts
 --- @field key string Persist key for the signature() of the group's parts at its last full setup, so the group runs
----   when they differ; deleted when parts of the group are forgotten. OnDriverLateInit also reads it once for
----   lib.companions' record.
+---   when they differ; deleted when parts of the group are forgotten.
 --- @field noun string What the log calls one part.
 --- @field plural string What the log calls several.
 --- @field Plural string The same, to start a sentence.

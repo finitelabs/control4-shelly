@@ -80,7 +80,6 @@ local GEN_PERSIST_KEY = "ShellyGen"
 --- The device's dynamic components' keys and config, with its MAC, for the first sync after a restart.
 local COMPONENTS_PERSIST_KEY = "ShellyComponents"
 --- The signature of each kind's parts at its last full setup, so a kind whose parts differ is set up for the new ones.
---- OnDriverLateInit reads them once into lib.companions' record, for an item that has none yet.
 local LIGHTS_SET_UP_PERSIST_KEY = "ShellyLightsSetUp"
 local SHADES_SET_UP_PERSIST_KEY = "ShellyShadesSetUp"
 local BLU_SET_UP_PERSIST_KEY = "ShellyBluSetUp"
@@ -715,7 +714,6 @@ local callbacks = {
     end
     gWrongMac = nil
     learnMac(conn.info)
-    -- Another Shelly's parts are new ones, also where they have the keys of the last one's.
     part("setup", setup.readFrom, setup, Discovery.macOf(Select(conn.info, "mac")))
     -- Kept only once the device is known to be the driver's: another one's redirect says nothing about it.
     keepTlsPort(conn.tlsPort)
@@ -1452,7 +1450,7 @@ function OPC.BLU_Device(propertyValue)
 end
 
 --- Set up every part of every group whose device has parts, on asking. Setup also runs on its own after each sync, but
---- only for parts that have had no companion yet, so this is for when a companion was deleted or bound to something
+--- only for parts lib.companions has no record of, so this is for when a companion was deleted or bound to something
 --- else by hand.
 function EC.Set_Up_Connected_Devices()
   log:trace("EC.Set_Up_Connected_Devices()")
