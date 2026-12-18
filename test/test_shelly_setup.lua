@@ -1,6 +1,7 @@
 -- Tests for src/shelly/setup.lua with the real lib.companions: which parts of the device a setup gives a companion when
 -- the driver starts it and when it is asked for, after companions were deleted or unbound, after parts went, came back
 -- or were left without one by a setup that failed, for parts another driver's companion has, and for another device.
+-- Also what a setup logs.
 --
 -- Run from the driver root:
 --   make test
@@ -38,6 +39,15 @@ local function addedSince()
   local names = table.concat(added, ",")
   added = {}
   return names
+end
+
+-- What was logged at the print level, each line as written.
+local printed = {}
+local log = require("lib.logging")
+local logPrint = log.print
+function log:print(text, ...)
+  printed[#printed + 1] = text:format(...)
+  return logPrint(self, text, ...)
 end
 
 -- How many setups lib.companions started, whatever they set up.
@@ -405,6 +415,24 @@ lamps:have("attic", "cellar")
 sync()
 settle()
 T.eq("unless a setup was asked for meanwhile", addedSince(), "attic")
+
+T.section("what a setup logs")
+fresh("attic", "cellar")
+lamps:delete("attic")
+lose(lamps, "cellar")
+printed = {}
+before = runs
+sync()
+settle()
+T.eq("one the driver starts runs", runs, before + 1)
+T.eq("and logs nothing when it sets nothing up", printed, {})
+printed = {}
+setup:askAll()
+settle()
+T.eq("one asked for logs what it sets up and how it went", printed, {
+  "Setting up 1 lamp(s)",
+  "Lamps set up: 0 already bound, 0 bound again, 0 taken from this room, 1 added, 0 not needed, 0 failed",
+})
 
 T.section("a part whose companion another driver is adding")
 --- @param asks fun() Starts the setup, with the attic's companion deleted and the hall's held up by another driver.
