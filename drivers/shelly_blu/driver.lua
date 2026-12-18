@@ -207,7 +207,7 @@ local function spread()
     return
   end
   log:print(
-    "Every Shelly looks for the device for %d seconds: press a button on it, or open and close it, while they look",
+    "Every Shelly looks for the device for %d seconds: put it in its pairing mode while they look",
     Protocol.SCAN_SECONDS
   )
   gSpreading = {}
