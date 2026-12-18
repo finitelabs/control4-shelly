@@ -266,7 +266,7 @@ so the BLU button works it as a keypad button would. A short press sends a tap
 on the link. A long press sends a press and a release together, so it can't dim
 a light. Every other kind of press only fires its [event](#events).
 
-### Motion / Window (provider, dynamic)
+### Motion / Door/Window (provider, dynamic)
 
 A `CONTACT_SENSOR` connection for a BLU motion sensor, Opened while it sees
 motion, and for a BLU door or window sensor, Opened while open.
@@ -308,7 +308,7 @@ device gives.
 | Illuminance                   | NUMBER | The light level in lux.                                                          |
 | Rotation                      | NUMBER | The device's tilt in degrees.                                                    |
 | Motion Detected               | BOOL   | Whether a motion sensor sees motion now. A second one's is `Motion 2 Detected`.  |
-| Window Open                   | BOOL   | Whether a door or window sensor is open. A second one's is `Window 2 Open`.      |
+| Door/Window Open              | BOOL   | Whether a door or window sensor is open. A second one's is `Door/Window 2 Open`. |
 | Address                       | STRING | The device's Bluetooth address.                                                  |
 
 </div>
