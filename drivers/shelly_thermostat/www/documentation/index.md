@@ -22,10 +22,8 @@ ______________________________________________________________________
 > DISCLAIMER: This software is neither affiliated with nor endorsed by either
 > Control4 or Shelly.
 
-A Control4 thermostat for one Shelly radiator valve: a BLU TRV paired with a BLU
-Gateway Gen3, or a Gen1 Shelly TRV. It works alongside the **Shelly** driver,
-which connects to the device, and shows the valve in Navigator and programming
-like any other Control4 thermostat.
+A Control4 thermostat for one Shelly radiator valve, a BLU TRV or a Gen1 TRV,
+used with the **Shelly** driver.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -68,8 +66,8 @@ like any other Control4 thermostat.
 
 # <span style="color:#4594D1">Features</span>
 
-- The room temperature the valve reads, on the thermostat and on a Temperature
-  connection
+- The room temperature the valve reads, on the thermostat and on a
+  [Temperature](#temperature-provider) connection
 - The heat setpoint, in Celsius or Fahrenheit as Navigator shows it
 - A room can use the valve as its thermostat
 - Valve position and battery as variables, and what the valve says is wrong in
@@ -91,20 +89,16 @@ Works with Shelly's radiator valves.
 
 ## Adding the Driver
 
-1. Pair a BLU TRV with its BLU Gateway Gen3 in the Shelly app. The drivers don't
-   pair valves.
+1. Pair a BLU TRV with its BLU Gateway Gen3 in the Shelly app.
 1. Add the **Shelly** driver for the BLU Gateway Gen3 or Gen1 TRV and connect it
    (see that driver's documentation).
 1. The Shelly driver adds a **Shelly Thermostat** for each radiator valve on the
    device and binds it. If one is missing, run the Shelly driver's **Set Up
    Connected Devices** action.
-1. To add one by hand, use the "Search" tab to find "Shelly Thermostat" and add
-   it to the room, then bind its [Shelly](#shelly-consumer) connection to the
-   valve's connection on the Shelly driver, named for the valve or **Thermostat
-   N**.
-
-To show it only in its own room, run
-[Show Only in This Room](#show-only-in-this-room).
+1. To add one by hand, add a **Shelly Thermostat** and bind its
+   [Shelly](#shelly-consumer) connection.
+1. To show the thermostat only in its own room, run
+   [Show Only in This Room](#show-only-in-this-room).
 
 ## Driver Properties
 
@@ -131,11 +125,11 @@ Displays the current status of the driver.
 
 <div style="font-size: small">
 
-| Status                   | Meaning                                                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Waiting for thermostat` | The thermostat hasn't heard from its valve yet. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
-| `Connected`              | The **Shelly** driver reaches the valve, or the gateway of a BLU TRV.                                                                                        |
-| `Disconnected`           | The **Shelly** driver can't reach the valve, or the gateway of a BLU TRV. The thermostat shows offline in Navigator.                                         |
+| Status                   | Meaning                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Waiting for thermostat` | Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`.                                            |
+| `Connected`              | The valve is online.                                                                                                                                    |
+| `Disconnected`           | The thermostat shows offline in Navigator. Check that its [Shelly](#shelly-consumer) connection is bound and that the **Shelly** driver is `Connected`. |
 
 </div>
 
@@ -183,9 +177,6 @@ the error message and where in the driver it happened. Before a message is sent,
 anything in it that looks like a password, token, key, network address or email
 address is removed.
 
-[Diagnostics Snapshot](#diagnostics-snapshot) sends its report only while this
-is Enabled.
-
 <!-- #endif -->
 
 ### Device Settings
@@ -199,11 +190,10 @@ by commas:
 
 | Status                                     | Meaning                                                                                                                                            |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OK`                                       | Nothing is wrong.                                                                                                                                  |
-| `not mounted`                              | The valve's head isn't locked onto its back plate. Turn it clockwise until it clicks; the valve then calibrates by itself.                         |
+| `not mounted`                              | Lock the valve's head onto its back plate.                                                                                                         |
 | `not calibrated`, `battery low` and others | What the valve reports is wrong. For `not calibrated` on a mounted valve, pick `Calibrate` in [Device Specific Actions](#device-specific-actions). |
 | `Target waiting for the valve`             | A Gen1 TRV has yet to take a new setpoint.                                                                                                         |
-| `not heard`                                | The gateway of a BLU TRV hasn't heard from the valve for 30 minutes.                                                                               |
+| `not heard`                                | The BLU Gateway Gen3 has stopped hearing from the valve. Check the valve's battery and its distance from the gateway.                              |
 | `gateway firmware too old`                 | The BLU Gateway Gen3's firmware doesn't give the valve's readings. Run `Update Firmware` on the **Shelly** driver.                                 |
 
 </div>
@@ -213,11 +203,8 @@ by commas:
 Runs an action on the valve, then goes back to `(Select)`.
 
 - `Calibrate`: has the valve learn how far its pin travels, which it needs
-  before it can heat. Mount the valve on the radiator first: `Calibrate` does
-  nothing until then. [Device Status](#device-status-read-only) shows
-  `not calibrated` until the valve reports it has calibrated; if it still does
-  afterwards, run it again. Programming runs the same with the
-  [Calibrate](#commands) command.
+  before it can heat. Mount the valve on the radiator first. Programming runs
+  the same with the [Calibrate](#commands) command.
 
 ## Driver Actions
 
@@ -261,14 +248,8 @@ so the room uses it as its thermostat.
 
 A valve only heats, so the thermostat's one mode is Heat and it has no Off. It
 takes setpoints from 4 °C up to 30 °C on a BLU TRV and 31 °C on a Gen1 TRV. A
-new setpoint shows at once and stays while the valve takes it. On a BLU TRV this
-can take up to a minute. If the valve refuses the setpoint, or hasn't reported
-it after 90 seconds, the thermostat shows the valve's own setpoint again.
-
-A Gen1 TRV saving power can miss a setpoint. The **Shelly** driver keeps it and
-sends it again the next time the valve answers, and
-[Device Status](#device-status-read-only) reads `Target waiting for the valve`
-until the valve takes it.
+new setpoint shows at once. If the valve refuses it, the thermostat shows the
+valve's own setpoint again.
 
 # <span style="color:#4594D1">Programming</span>
 
@@ -279,12 +260,12 @@ thermostat, with the variables and commands below as well.
 
 <div style="font-size: small">
 
-| Variable         | Type   | Description                                                                                      |
-| ---------------- | ------ | ------------------------------------------------------------------------------------------------ |
-| `Connected`      | BOOL   | True while the **Shelly** driver reaches the valve, or the gateway of a BLU TRV.                 |
-| `Valve Position` | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown, such as on a valve not yet calibrated. |
-| `Battery Level`  | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it.                           |
-| `Boost Active`   | BOOL   | True while a boost runs, on a Gen1 TRV; False once a BLU TRV is bound in its place.              |
+| Variable       | Type   | Description                                                            |
+| -------------- | ------ | ---------------------------------------------------------------------- |
+| Connected      | BOOL   | True while [Driver Status](#driver-status-read-only) is `Connected`.   |
+| Valve Position | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown.              |
+| Battery Level  | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it. |
+| Boost Active   | BOOL   | True while a boost runs, on a Gen1 TRV.                                |
 
 </div>
 
@@ -292,11 +273,11 @@ thermostat, with the variables and commands below as well.
 
 <div style="font-size: small">
 
-| Command       | Parameters                      | Description                                                                                                  |
-| ------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Start Boost` | `Minutes`, 0 to 1000, default 0 | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0.                         |
-| `Stop Boost`  | None                            | Ends a boost. A BLU TRV's valve can take up to a minute to close after a boost ends, by itself or with this. |
-| `Calibrate`   | None                            | Calibrates the valve; see [Device Specific Actions](#device-specific-actions).                               |
+| Command     | Parameters                    | Description                                                                          |
+| ----------- | ----------------------------- | ------------------------------------------------------------------------------------ |
+| Start Boost | Minutes (0 - 1000, default 0) | Opens the valve fully for `Minutes`, or for the valve's own boost time when it is 0. |
+| Stop Boost  | None                          | Ends a boost.                                                                        |
+| Calibrate   | None                          | Calibrates the valve; see [Device Specific Actions](#device-specific-actions).       |
 
 </div>
 
@@ -331,8 +312,8 @@ call/text us at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues integrating this driver with Control4 or
-Shelly, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-shelly/issues/new
 
