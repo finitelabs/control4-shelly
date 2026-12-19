@@ -326,10 +326,19 @@ end
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Inputs:sync(config, status)
-  local contacts, buttons = {}, {}
-  for key, cfg in pairs(config or {}) do
-    local id = idOf(key)
-    if id and type(cfg) == "table" then
+  local contacts, buttons, keys = {}, {}, {}
+  for key in pairs(config or {}) do
+    if idOf(key) then
+      keys[#keys + 1] = key
+    end
+  end
+  -- In order, as Composer lists connections in the order they were made.
+  table.sort(keys, function(a, b)
+    return idOf(a) < idOf(b)
+  end)
+  for _, key in ipairs(keys) do
+    local id, cfg = idOf(key), config[key]
+    if type(cfg) == "table" then
       local own = type(cfg.name) == "string" and cfg.name:match("%S") and cfg.name or nil
       local name = own or ("Input " .. (id + 1))
       if cfg.type == "switch" then

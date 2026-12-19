@@ -297,14 +297,20 @@ end
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Outputs:sync(config, status)
-  local present = {}
+  local present, keys = {}, {}
   for key, cfg in pairs(config or {}) do
-    local id = idOf(key)
-    if id and type(cfg) == "table" then
+    if idOf(key) and type(cfg) == "table" then
       present[key] = true
-      local name = type(cfg.name) == "string" and cfg.name:match("%S") and cfg.name or ("Output " .. (id + 1))
-      self:_add(key, name)
+      keys[#keys + 1] = key
     end
+  end
+  -- In order, as Composer lists connections in the order they were made.
+  table.sort(keys, function(a, b)
+    return idOf(a) < idOf(b)
+  end)
+  for _, key in ipairs(keys) do
+    local own = config[key].name
+    self:_add(key, type(own) == "string" and own:match("%S") and own or ("Output " .. (idOf(key) + 1)))
   end
   for key, _ in pairs(bindings:getDynamicBindings(Outputs.BINDINGS_NAMESPACE)) do
     if not present[key] then

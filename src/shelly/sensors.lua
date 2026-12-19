@@ -230,7 +230,8 @@ local function ownName(cfg)
   return type(name) == "string" and name:match("%S") and name or nil
 end
 
---- Number the components of one kind as the module header says; a clash takes the next free number.
+--- Number the components of one kind as the module header says, and put their keys in order; a clash takes the next
+--- free number.
 --- @param keys string[]
 --- @return table<string, integer>
 local function numberOf(keys)
@@ -631,9 +632,13 @@ function Sensors:sync(config, status)
 
   local liveVariables = {}
   local liveMeasurements, liveContacts, liveIllumination = {}, {}, {}
-  for kind, keys in pairs(byKind) do
-    local numbers = numberOf(keys)
-    for key, number in pairs(numbers) do
+  -- In order, as Composer lists connections in the order they were made.
+  local kinds = TableKeys(byKind)
+  table.sort(kinds)
+  for _, kind in ipairs(kinds) do
+    local numbers = numberOf(byKind[kind])
+    for _, key in ipairs(byKind[kind]) do
+      local number = numbers[key]
       local own = ownName(config[key])
       if MEASURED[kind] then
         local item = self:_addMeasurement(key, own or numbered(MEASURED[kind].name, number, false), number)
