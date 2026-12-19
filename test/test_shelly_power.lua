@@ -215,8 +215,15 @@ setLevels(1, 100, 10)
 power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 500 }), ["switch:1"] = metered(1) })
 fired = {}
 power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 5 }), ["switch:1"] = metered(1) })
-T.eq("learns the state again without an event", #fired, 0)
+T.truthy("fires the change the driver wasn't there for", firedOnly("switch:0:idle"))
 T.eq("and sets it", Variables["Output 1 In Use"], "0")
+fired = {}
+power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 5 }), ["switch:1"] = metered(1) })
+T.eq("the same reading fires nothing", #fired, 0)
+power:forget()
+power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 500 }), ["switch:1"] = metered(1) })
+T.eq("nor does another Shelly's first one", #fired, 0)
+T.eq("which sets its own state", Variables["Output 1 In Use"], "1")
 
 T.section("in use stored before its event")
 do

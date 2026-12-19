@@ -188,8 +188,7 @@ end
 
 --- @param item ShellyMeter
 --- @param status table
---- @param quiet boolean|nil
-function Power:_report(item, status, quiet)
+function Power:_report(item, status)
   for _, reading in ipairs(READINGS) do
     local value = reading.field(status)
     if value then
@@ -200,7 +199,7 @@ function Power:_report(item, status, quiet)
   if watts then
     item.watts = watts
   end
-  self:_applyLevels(item, watts, quiet)
+  self:_applyLevels(item, watts)
 end
 
 --- Decide whether the output is in use from a power reading, firing In Use or Idle when that changes. The first decision
@@ -261,8 +260,8 @@ function Power:_add(key, number, name)
   return item
 end
 
---- Match the metering outputs to the device's components, then show each one's readings. Each output's In Use state is
---- decided again from them without an event, since the device may have changed while the driver wasn't listening.
+--- Match the metering outputs to the device's components, then show each one's readings. An output that went in use or
+--- idle while the driver wasn't listening fires its event now.
 --- @param config table<string, table> Shelly.GetConfig's result.
 --- @param status table<string, table> The device's status by component key.
 function Power:sync(config, status)
@@ -313,7 +312,14 @@ function Power:sync(config, status)
         end
       end
     end
-    self:_report(item, status[key], true)
+    self:_report(item, status[key])
+  end
+end
+
+--- Forget whether each output is in use, as the driver is pointed at another Shelly: its first readings are no change.
+function Power:forget()
+  for _, item in pairs(self.meters) do
+    item.inUse = nil
   end
 end
 

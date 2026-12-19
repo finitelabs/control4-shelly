@@ -112,6 +112,38 @@ do
   net.stop()
 end
 
+T.section("a load that stops while the Shelly is away, and another Shelly's")
+do
+  local a, b = S.plus1("192.0.2.30", MAC_A), S.plus1("192.0.2.31", MAC_B)
+  a.status["switch:0"].output, a.status["switch:0"].apower = true, 500
+  b.status["switch:0"].output, b.status["switch:0"].apower = true, 500
+  a.awake, b.awake = true, true
+  local net = S.start({ a, b }, { ip = a.ip })
+  net.run(5)
+  net.pick("Output 1 In Use Level", "100")
+  net.pick("Output 1 Idle Level", "10")
+  local idle, inUse = net.event("power", "switch:0:idle"), net.event("power", "switch:0:in_use")
+  local before = net.count(inUse)
+
+  net.sleep(a)
+  a.status["switch:0"].apower = 2
+  a.awake = true
+  net.run(60)
+  T.eq("Idle fires once it connects again", net.count(idle), 1)
+  T.eq("and the variable says so", Variables["Output 1 In Use"], "0")
+
+  net.pickDevice(b)
+  net.run(5)
+  T.eq("another Shelly's running load sets the variable", Variables["Output 1 In Use"], "1")
+  T.eq("and fires nothing", { net.count(idle), net.count(inUse) }, { 1, before })
+
+  net.pick("IP Address", a.ip)
+  net.run(60)
+  T.eq("nor does one whose address is typed", net.count(idle), 1)
+  T.eq("its own load shown", Variables["Output 1 In Use"], "0")
+  net.stop()
+end
+
 T.section("the same battery Shelly, given by host name")
 do
   local a = S.flood("192.0.2.16", MAC_A)

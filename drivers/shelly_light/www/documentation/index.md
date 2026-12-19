@@ -239,7 +239,7 @@ with the variables and command below as well.
 
 | Variable  | Type   | Description                                                               |
 | --------- | ------ | ------------------------------------------------------------------------- |
-| Connected | BOOL   | True while [Driver Status](#driver-status-read-only) is `Connected`.      |
+| Connected | BOOL   | True while the light is online.                                           |
 | Power     | NUMBER | The light's power in watts, on a Shelly that meters its lights.           |
 | Energy    | NUMBER | The energy the light has used in kWh, on a Shelly that meters its lights. |
 

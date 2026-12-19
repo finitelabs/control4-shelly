@@ -292,8 +292,9 @@ device gives.
 
 </div>
 
-> **Note:** A device with more than one button or sensor of a kind numbers each
-> one from 2 in its events, as in Button 2 Pressed or Door/Window 2 Opened.
+> **Note:** A device with more than one button numbers them from 1 in its
+> events, as in Button 1 Pressed. A second sensor of a kind is numbered 2, as in
+> Door/Window 2 Opened.
 
 ## Variables
 

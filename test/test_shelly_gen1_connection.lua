@@ -301,6 +301,25 @@ do
   T.eq("and no press", #h.events, 0)
 end
 
+T.section("a read asked for while one that is lost was under way")
+do
+  local h = newHarness()
+  h.connect("192.0.2.1:45001")
+  h.conn:read()
+  h.conn:call("Switch.Set", { id = 0, on = true })
+  local set = h.last()
+  set.done = true
+  set.d:resolve({ code = 200, body = { ison = true } })
+  h.answer(nil, 0)
+  T.eq("is sent at once", h.waiting(), { "http://192.0.2.21/status" })
+  h.answer(status(true))
+  T.eq("and shows what the command did", h.conn.status["switch:0"].output, true)
+  T.truthy("still connected", h.conn:isConnected())
+  h.conn:read()
+  h.answer(nil, 0)
+  T.eq("a lost read nothing followed waits for the poll", h.waiting(), {})
+end
+
 T.section("a connection lost while reading")
 do
   local h = newHarness()

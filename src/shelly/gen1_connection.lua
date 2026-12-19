@@ -727,8 +727,13 @@ function Gen1Connection:read()
     self.readFailures = self.readFailures + 1
     if not self.sleepy and self.readFailures < Gen1Connection.READ_FAILURES then
       log:debug("No answer from %s to a read (%d in a row): %s", self.host, self.readFailures, tostring(err.message))
+      local again = self.readAgain
       self.reading, self.readAgain = false, false
-      self:_schedulePoll()
+      if again then
+        self:read()
+      else
+        self:_schedulePoll()
+      end
       return
     end
     self:_failed(err)
