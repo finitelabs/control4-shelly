@@ -540,7 +540,9 @@ do
   end
   local ordered = Sensors:new()
   ordered:sync({}, {})
-  ordered:sync(config, {})
+  S.backwards(function()
+    ordered:sync(config, {})
+  end)
   local made = TableKeys(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE))
   table.sort(made, function(a, b)
     return measurement(a).bindingId < measurement(b).bindingId

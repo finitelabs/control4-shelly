@@ -632,7 +632,6 @@ function Sensors:sync(config, status)
 
   local liveVariables = {}
   local liveMeasurements, liveContacts, liveIllumination = {}, {}, {}
-  -- In order, as Composer lists connections in the order they were made.
   local kinds = TableKeys(byKind)
   table.sort(kinds)
   for _, kind in ipairs(kinds) do

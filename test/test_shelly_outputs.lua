@@ -384,7 +384,9 @@ do
     want[#want + 1] = "switch:" .. id
   end
   outputs:sync({}, {})
-  outputs:sync(config, {})
+  S.backwards(function()
+    outputs:sync(config, {})
+  end)
   local made = TableKeys(bindings:getDynamicBindings(Outputs.BINDINGS_NAMESPACE))
   table.sort(made, function(a, b)
     return binding(a).bindingId < binding(b).bindingId

@@ -460,7 +460,9 @@ for _, c in ipairs({
     want[#want + 1] = "input:" .. id
   end
   inputs:sync({}, {})
-  inputs:sync(config, {})
+  S.backwards(function()
+    inputs:sync(config, {})
+  end)
   local made = TableKeys(bindings:getDynamicBindings(c.space))
   table.sort(made, function(a, b)
     return c.of(a).bindingId < c.of(b).bindingId

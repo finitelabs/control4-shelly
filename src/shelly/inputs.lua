@@ -332,7 +332,6 @@ function Inputs:sync(config, status)
       keys[#keys + 1] = key
     end
   end
-  -- In order, as Composer lists connections in the order they were made.
   table.sort(keys, function(a, b)
     return idOf(a) < idOf(b)
   end)
