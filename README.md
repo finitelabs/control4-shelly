@@ -850,7 +850,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
-## v20261218 - 2026-12-18
+## v20261219 - 2026-12-19
 
 ### Added
 
