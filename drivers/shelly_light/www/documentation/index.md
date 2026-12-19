@@ -65,6 +65,7 @@ used with the **Shelly** driver.
 
 - On, off and level, with ramps
 - Full color and tunable white on a light that has them
+- Advanced Lighting Scenes and Control4 load groups
 - Keypad button links with LEDs that follow the light
 - Power and energy variables on a Shelly that meters its lights
 - Calibration from Composer or programming, on a dimmer that learns its load
