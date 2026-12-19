@@ -316,10 +316,11 @@ function Power:sync(config, status)
   end
 end
 
---- Forget whether each output is in use, as the driver is pointed at another Shelly: its first readings are no change.
+--- Forget whether each output is in use, and its last reading, as the driver is pointed at another Shelly: its first
+--- readings are no change.
 function Power:forget()
   for _, item in pairs(self.meters) do
-    item.inUse = nil
+    item.inUse, item.watts = nil, nil
   end
 end
 

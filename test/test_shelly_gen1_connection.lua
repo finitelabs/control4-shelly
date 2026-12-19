@@ -318,6 +318,11 @@ do
   h.conn:read()
   h.answer(nil, 0)
   T.eq("a lost read nothing followed waits for the poll", h.waiting(), {})
+  h.conn:read()
+  h.conn:read()
+  h.answer(nil, 0)
+  T.eq("so does one asked for during the second lost in a row", h.waiting(), {})
+  T.truthy("and the Shelly isn't offline yet", h.conn:isConnected())
 end
 
 T.section("a connection lost while reading")

@@ -224,6 +224,12 @@ power:forget()
 power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 500 }), ["switch:1"] = metered(1) })
 T.eq("nor does another Shelly's first one", #fired, 0)
 T.eq("which sets its own state", Variables["Output 1 In Use"], "1")
+power:forget()
+setLevels(1, 120, 10)
+power:levelsChanged(1)
+power:sync(config2pm(), { ["switch:0"] = metered(0, { apower = 0 }), ["switch:1"] = metered(1) })
+T.eq("nor after a level is set before that reading", #fired, 0)
+setLevels(1, 100, 10)
 
 T.section("in use stored before its event")
 do
