@@ -116,6 +116,34 @@ function S.declared()
   return out
 end
 
+--- Run a function while pairs() gives every table with text keys backwards, so nothing comes out in order by chance.
+--- @param fn fun()
+function S.backwards(fn)
+  local forwards = pairs
+  function pairs(t)
+    local keys = {}
+    for k in forwards(t) do
+      if type(k) ~= "string" then
+        return forwards(t)
+      end
+      keys[#keys + 1] = k
+    end
+    table.sort(keys, function(a, b)
+      return a > b
+    end)
+    local i = 0
+    return function()
+      i = i + 1
+      if keys[i] ~= nil then
+        return keys[i], t[keys[i]]
+      end
+    end
+  end
+  local ok, err = pcall(fn)
+  pairs = forwards
+  assert(ok, err)
+end
+
 --- For a suite that makes one of the driver's objects again rather than the driver: lib.persist forgets what it has
 --- read and written, so the new object reads what was saved, as it does in a new Lua VM.
 function S.freshPersist()

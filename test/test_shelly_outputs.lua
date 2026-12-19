@@ -376,4 +376,22 @@ outputs:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { output = false } 
 T.eq("a kept event goes at the next sync once its programming is gone", eventOf("switch:1:on"), nil)
 T.truthy("while an output still there keeps its own", eventOf("switch:0:on"))
 
+T.section("connections are made in the outputs' order")
+do
+  local config, want = {}, {}
+  for id = 0, 11 do
+    config["switch:" .. id] = { id = id }
+    want[#want + 1] = "switch:" .. id
+  end
+  outputs:sync({}, {})
+  S.backwards(function()
+    outputs:sync(config, {})
+  end)
+  local made = TableKeys(bindings:getDynamicBindings(Outputs.BINDINGS_NAMESPACE))
+  table.sort(made, function(a, b)
+    return binding(a).bindingId < binding(b).bindingId
+  end)
+  T.eq("as numbers, not as text", made, want)
+end
+
 T.finish()

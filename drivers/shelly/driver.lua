@@ -446,6 +446,7 @@ local function forgetKept()
   driver.battery:forget()
   inputs:forget()
   gas:forget()
+  power:forget()
 end
 
 --- Point the driver at a Shelly. A typed address may be the same Shelly's, new or not, so what is kept for that one

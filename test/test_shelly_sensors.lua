@@ -529,4 +529,25 @@ T.eq("and a battery gone loses its variable", Variables["Battery"], nil)
 T.eq("and its event", eventOf("battery:low"), nil)
 T.truthy("the new sensor is there", measurement("temperature:0"))
 
+T.section("connections are made in the sensors' order")
+do
+  local config, want = {}, {}
+  for _, kind in ipairs({ "humidity", "temperature" }) do
+    for id = 110, 114 do
+      config[kind .. ":" .. id] = { id = id }
+      want[#want + 1] = kind .. ":" .. id
+    end
+  end
+  local ordered = Sensors:new()
+  ordered:sync({}, {})
+  S.backwards(function()
+    ordered:sync(config, {})
+  end)
+  local made = TableKeys(bindings:getDynamicBindings(Sensors.MEASUREMENT_NAMESPACE))
+  table.sort(made, function(a, b)
+    return measurement(a).bindingId < measurement(b).bindingId
+  end)
+  T.eq("by kind, then by number", made, want)
+end
+
 T.finish()

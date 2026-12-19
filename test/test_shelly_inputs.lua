@@ -449,4 +449,25 @@ do
   T.truthy("while a button still there keeps its own", eventOf("input:7:pressed"))
 end
 
+T.section("connections are made in the inputs' order")
+for _, c in ipairs({
+  { type = "switch", of = contact, space = "contact" },
+  { type = "button", of = button, space = "button" },
+}) do
+  local config, want = {}, {}
+  for id = 8, 13 do
+    config["input:" .. id] = { id = id, type = c.type }
+    want[#want + 1] = "input:" .. id
+  end
+  inputs:sync({}, {})
+  S.backwards(function()
+    inputs:sync(config, {})
+  end)
+  local made = TableKeys(bindings:getDynamicBindings(c.space))
+  table.sort(made, function(a, b)
+    return c.of(a).bindingId < c.of(b).bindingId
+  end)
+  T.eq("as numbers, not as text: " .. c.type, made, want)
+end
+
 T.finish()
