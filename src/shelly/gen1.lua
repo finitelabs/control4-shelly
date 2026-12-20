@@ -388,13 +388,11 @@ end
 function Gen1.info(shelly, settings)
   shelly, settings = list(shelly), list(settings)
   local info = {
-    id = Select(settings, "device", "hostname"),
     mac = shelly.mac,
     model = shelly.type,
     gen = 1,
     app = Gen1.MODELS[shelly.type] or shelly.type,
     ver = Gen1.version(shelly.fw or settings.fw),
-    name = type(settings.name) == "string" and settings.name or nil,
   }
   -- Only a device with more than one mode has a profile, as on Gen2.
   if #modesOf(shelly, settings) > 1 then
@@ -443,7 +441,7 @@ end
 function Gen1.config(settings, status, shelly)
   settings, status = list(settings), list(status)
   local lights = lightsOf(shelly, settings)
-  local config = { sys = { device = { name = ownName(settings.name) } } }
+  local config = { sys = {} }
   if Gen1.sleeps(settings) then
     -- As a Gen2 battery device gives it, which tells the driver the device sleeps.
     config.sys.wakeup_period = wakeupPeriod(settings) or 0
@@ -750,7 +748,7 @@ function Gen1.sensors(status, settings, shelly)
     local reachable = not Gen1.sleeps(settings) or status.charger == true
     out["devicepower:0"] = {
       id = 0,
-      battery = { percent = tonumber(status.bat.value), V = tonumber(status.bat.voltage) },
+      battery = { percent = tonumber(status.bat.value) },
       external = { present = reachable },
     }
   end
