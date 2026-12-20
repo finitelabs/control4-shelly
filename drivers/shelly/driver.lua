@@ -1064,6 +1064,13 @@ end
 function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
   gStopping = true
+  --#ifdef DRIVERCENTRAL
+  -- The license gate stopped the connection already, so stopping it won't tell the Shelly BLUs this driver is going.
+  if blu.reason then
+    blu.reason = nil
+    blu:lost()
+  end
+  --#endif
   persist:flush()
   stopFollowing()
   Discovery.stop()

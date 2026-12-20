@@ -107,6 +107,18 @@ do
   p:stop()
 end
 
+T.section("the unlicensed Shelly driver is deleted")
+do
+  local p, host = project("drivercentral")
+  host.DC_X = 0
+  p:run(GATE_MS)
+  T.eq("the Shelly BLU says the license is why", p:blus(), { UNLICENSED })
+  p:remove(HALL)
+  p:run(60000)
+  T.eq("then that no Shelly has the device", p:blus(), { ADDR .. " unbound: Offline: no Shelly has the device" })
+  p:stop()
+end
+
 T.section("a Shelly driver that gives no reason")
 do
   local p, host = project("drivercentral")
