@@ -70,6 +70,8 @@ require("lib.utils")
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the Shelly.
 --- @field replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
 --- @field connected (fun(): boolean)|nil Whether the Shelly can be reached now; taken as reachable when nil.
+--- @field reason string|nil Why the Shelly can't be reached, which each Shelly BLU is told with it: one of the reasons
+--- shelly.blu_protocol lists for BLU_GONE; nil for none.
 --- @field host integer This driver's device id.
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
@@ -341,7 +343,7 @@ end
 --- @param to integer|nil
 function Blu:_tell(device, to)
   if self.connected and not self.connected() then
-    self:_send(device, Protocol.GONE, {}, to)
+    self:_send(device, Protocol.GONE, { reason = self.reason }, to)
     return
   end
   local buttons, readings = {}, {}
@@ -381,7 +383,7 @@ end
 --- Tell each device's Shelly BLU this Shelly no longer reports it: it can't be reached, or its driver is going.
 function Blu:lost()
   for _, device in pairs(self.devices) do
-    self:_send(device, Protocol.GONE, {})
+    self:_send(device, Protocol.GONE, { reason = self.reason })
   end
 end
 

@@ -1106,7 +1106,10 @@ function OnDriverLateInit()
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(diagnostics:wrap(function(licensed)
     showDriverStatus(licensed and "Online" or drivercentral.UNLICENSED_STATUS)
+    -- Each Shelly BLU this Shelly reports shows why it stopped, and stops saying so once the license is back.
+    blu.reason = not licensed and BluProtocol.UNLICENSED or nil
     if licensed then
+      blu:lost()
       driver.battery:restore()
       start()
     else

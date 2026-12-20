@@ -9,7 +9,8 @@
 ---   BLU_STATE   BluState What the Shelly last heard of the device: at each sync, when it changes, when a device with
 ---               readings is heard again, and in answer to BLU_REFRESH.
 ---   BLU_EVENT   BluEvent A button press or turn, as the Shelly reported it.
----   BLU_GONE    {} This Shelly no longer has the device, can't be reached, or its driver was removed.
+---   BLU_GONE    { reason } This Shelly no longer has the device, can't be reached, or its driver was removed. reason
+---               says why it can't be reached, when its driver knows: BluProtocol.UNLICENSED for no active license.
 --- Shelly BLU to Shelly driver:
 ---   REFRESH_STATE {} Over the binding: send BLU_ASSIGN.
 ---   BLU_REFUSED { addr, had, device } By device id, to the Shelly driver whose BLU_ASSIGN named addr while the Shelly
@@ -91,6 +92,8 @@ BluProtocol.ADDING = "BLU_ADDING"
 BluProtocol.ADDING_TOO = "BLU_ADDING_TOO"
 BluProtocol.SPREAD = "BLU_SPREAD"
 BluProtocol.KEY = "BLU_KEY"
+--- The reason a BLU_GONE gives while the Shelly driver has no active license.
+BluProtocol.UNLICENSED = "unlicensed"
 --- How long a Shelly listens for BLU devices, in seconds.
 BluProtocol.SCAN_SECONDS = 30
 BluProtocol.SPREAD_RESULT = "BLU_SPREAD_RESULT"

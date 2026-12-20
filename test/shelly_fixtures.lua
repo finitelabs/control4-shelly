@@ -32,8 +32,9 @@ S.STOPS = { "update", "restart" }
 --- @param folder string Its folder in drivers/.
 --- @param fakes? fun() Puts the test's own in place of what the driver's modules do. Called now, and in each new Lua
 --- VM.
+--- @param build? string "oss", the default, or "drivercentral".
 --- @return DriverRun
-function S.driver(folder, fakes)
+function S.driver(folder, fakes, build)
   assert(not package.loaded["lib.utils"], "S.driver comes before anything that loads the driver's modules")
   fakes = fakes or function() end
   local F = require("c4_fixtures")
@@ -59,7 +60,7 @@ function S.driver(folder, fakes)
   end
 
   function driver.init()
-    F.dofileBuild(path, "oss")
+    F.dofileBuild(path, build or "oss")
     OnDriverInit()
     if directorStarts then
       directorStarts = false
@@ -327,7 +328,7 @@ end
 --- Start a fresh Shelly driver on a controller whose network has these Shellys.
 --- @param devices FakeShelly[]
 --- @param opts? table { id?: integer The driver's device id. ip?: string Its IP Address. controller?: fun() Called
---- before the driver loads, to change what the controller does. }
+--- before the driver loads, to change what the controller does. build?: string As S.driver takes it. }
 --- @return table net
 function S.start(devices, opts)
   opts = opts or {}
@@ -421,7 +422,7 @@ function S.start(devices, opts)
     Discovery.openUdp = function()
       return nil
     end
-  end)
+  end, opts.build)
   -- For a test that ends and loads several drivers at once.
   net.driver = driver
 

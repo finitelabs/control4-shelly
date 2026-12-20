@@ -76,6 +76,10 @@ local function showStatus()
     status = "Key entered: waiting for the device's next report"
   elseif device:online() then
     status = "Online"
+  --#ifdef DRIVERCENTRAL
+  elseif device:goneFor(Protocol.UNLICENSED) then
+    status = "Offline: the Shelly driver that has the device has no active license"
+  --#endif
   else
     status = "Offline: no Shelly has the device"
   end
