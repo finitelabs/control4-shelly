@@ -5,11 +5,15 @@
 --- full, and each part of the driver rebuilds from what it finds.
 
 local log = require("lib.logging")
+local persist = require("lib.persist")
 local PropertyList = require("shelly.property_list")
 
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
 require("lib.utils")
+
+--- Persist key for the last version offered, so one already told isn't told again after a driver restart.
+local ANNOUNCED_PERSIST_KEY = "ShellyFirmwareAnnounced"
 
 --- @class ShellySystem
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
@@ -17,7 +21,8 @@ require("lib.utils")
 --- @field channel string "stable" or "beta": the channel Update Firmware takes.
 --- @field version string|nil The device's version; nil until read.
 --- @field available ShellyFirmwareOffers|nil What the device offers; nil until read.
---- @field announced string|nil The last version offered, kept while none is; nil until there is one.
+--- @field announced string|nil The last version offered, kept while none is and across restarts; nil until there is
+---   one.
 --- @field seeded boolean Whether that first read has happened.
 --- @field starting boolean Whether an Update Firmware is between its check and the update request.
 --- @field updatingTo string|nil The version an update the driver started is going to.
@@ -161,6 +166,7 @@ function System:forget()
   self:_endUpdate()
   CancelTimer(System.MODE_TIMER)
   self.version, self.available, self.announced, self.uptime, self.progress = nil, nil, nil, nil, nil
+  persist:delete(ANNOUNCED_PERSIST_KEY)
   self.seeded, self.starting, self.failed = false, false, false
   self.mode, self.modeNames, self.changingTo = nil, nil, nil
   self.zigbee = false
@@ -204,6 +210,22 @@ function System:_show()
   end
 end
 
+--- Pick up the last version offered before a driver restart.
+function System:restore()
+  local kept = persist:get(ANNOUNCED_PERSIST_KEY)
+  self.announced = type(kept) == "string" and kept or nil
+end
+
+--- Keep a version as the last one offered; none leaves the one before.
+--- @private
+--- @param version string|nil
+function System:_announce(version)
+  if version and version ~= self.announced then
+    self.announced = version
+    persist:set(ANNOUNCED_PERSIST_KEY, version)
+  end
+end
+
 --- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told. None
 --- offered isn't news: a device that just started offers nothing until it has checked, then the same version again.
 --- @param available ShellyFirmwareOffers|nil
@@ -212,9 +234,9 @@ function System:_offer(available)
   local v = self:offered()
   if not self.seeded then
     self.seeded = true
-    self.announced = v
+    self:_announce(v)
   elseif v and v ~= self.announced then
-    self.announced = v
+    self:_announce(v)
     log:print("Firmware %s is available for this Shelly", v)
     self.onUpdateAvailable(v)
   end
@@ -226,7 +248,7 @@ end
 function System:setChannel(channel)
   self.channel = channel == "Beta" and "beta" or "stable"
   -- A channel change isn't news from the device.
-  self.announced = self:offered() or self.announced
+  self:_announce(self:offered())
   self:_show()
 end
 
