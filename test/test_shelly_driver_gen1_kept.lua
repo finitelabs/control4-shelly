@@ -129,6 +129,38 @@ do
   net.stop()
 end
 
+T.section("a powered Gen1 Shelly whose refusals have the driver waiting an hour, back after it dropped")
+do
+  local a = S.shelly1(IP, MAC)
+  local net = S.start({ a }, { ip = IP })
+  net.run(125)
+  net.held[40345] = true
+  a.refuses = "name=out_on_url.*40345"
+  net.restart("update")
+  net.run(20)
+  net.held = {}
+  net.run(7300)
+  -- It drops just after a refused try, so the next one would be an hour away.
+  reads(a)
+  local waited = 0
+  repeat
+    net.run(10)
+    waited = waited + 10
+  until reads(a) > 0 or waited > 3700
+  a.sleepsAt = "^/status"
+  net.run(180)
+  T.eq("it drops with the port its action calls still open", net.ports(), { 40345, 40346 })
+  a.refuses, a.awake = nil, true
+  net.run(60)
+  T.eq("once back, the other port closes within a minute", net.ports(), { 40345 })
+  T.contains(
+    "as its action calls the driver's own port",
+    tostring(a.actions.out_on_url[1].urls[1]),
+    "http://192.0.2.1:40345/gen1?"
+  )
+  net.stop()
+end
+
 T.section("a powered Shelly's actions switched off")
 do
   local a = S.shelly1(IP, MAC)
