@@ -118,10 +118,6 @@ local KEY_IDS_PERSIST_KEY = "ShellyBluKeyIds"
 --- The error a Shelly gives for a method it doesn't have.
 local NO_HANDLER = 404
 
---- The errors that are no refusal by the Shelly, so the call is worth making again: the connection dropped, the login
---- or too many calls stopped it, it ran out of time, or the Shelly couldn't just then.
-local NOT_REFUSED = { [-1] = true, [401] = true, [429] = true, [-104] = true, [-114] = true }
-
 --- What a Shelly says to a Bluetooth call while its Bluetooth is off.
 local BLUETOOTH_STOPPED = "Bluetooth is stopped"
 
@@ -709,9 +705,8 @@ function Blu:_addSensor(device, obj, idx)
       Protocol.READINGS[obj],
       tostring(Select(err, "message") or err)
     )
-    local code = Select(err, "code")
     -- One with no code never left the driver.
-    if code == nil or NOT_REFUSED[code] then
+    if Select(err, "code") == nil or RpcClient.notRefused(err) then
       self.adding[key] = nil
     end
     return nil
