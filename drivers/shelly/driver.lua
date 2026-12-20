@@ -261,6 +261,11 @@ local function isConnected()
   return driver.connection:isConnected()
 end
 
+--- @return boolean sleeps Whether the device sleeps between wakes.
+local function sleeps()
+  return driver.battery.battery
+end
+
 local outputs = Outputs:new(call, isConnected)
 local inputs = Inputs:new()
 local lights = Lights:new(call, isConnected, function(key, status)
@@ -271,7 +276,7 @@ local thermostats = Thermostats:new(call, isConnected, function(key, status)
   driver.connection.status[key] = status
 end)
 local sensors = Sensors:new()
-local floodSettings = FloodSettings:new(call, isConnected)
+local floodSettings = FloodSettings:new(call, isConnected, sleeps)
 local blu = Blu:new(call, nil, function(key, status)
   driver.connection:apply("NotifyFullStatus", { [key] = status })
 end, isConnected)

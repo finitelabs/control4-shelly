@@ -7,13 +7,14 @@
 ---
 --- Each property shows the device's value and is hidden on a device whose config carries none. A change goes to a
 --- connected device at once, each setting in a call of its own. A battery Shelly is asleep most of the time, so its
---- change is kept, through a driver restart too, and sent when the Shelly next wakes; until then the property shows
---- the change and the driver is told that one waits. The device says when its config changed, and the driver reads
---- it again then.
+--- change is kept, through a driver restart too, and sent when the Shelly next wakes, as is one it couldn't take just
+--- then; until then the property shows the change and the driver is told that one waits. The device says when its
+--- config changed, and the driver reads it again then.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local PropertyList = require("shelly.property_list")
+local RpcClient = require("shelly.rpc")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -25,6 +26,7 @@ require("lib.utils")
 --- @class ShellyFloodSettings
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @field isConnected fun(): boolean Whether the device can be called now.
+--- @field sleeps fun(): boolean Whether the device sleeps between wakes, as a battery Shelly does.
 --- @field ids integer[] The flood components with an alarm mode, as last synced, in order.
 --- @field configs table<integer, ShellyFloodValues> Each one's settings on the device.
 --- @field device ShellyFloodValues The device's settings, as last read; empty when it has none.
@@ -129,11 +131,13 @@ end
 --- Create it with no settings known: restore() brings back the ones kept, and a sync gives the device's.
 --- @param call fun(method: string, params: table|nil): Deferred
 --- @param isConnected fun(): boolean
+--- @param sleeps fun(): boolean
 --- @return ShellyFloodSettings settings
-function FloodSettings:new(call, isConnected)
+function FloodSettings:new(call, isConnected, sleeps)
   return setmetatable({
     call = call,
     isConnected = isConnected,
+    sleeps = sleeps,
     ids = {},
     configs = {},
     device = {},
@@ -288,14 +292,25 @@ function FloodSettings:_send()
     self:_send()
   end, function(err)
     settle()
-    if Select(err, "code") == -1 then
-      -- No answer, as from a Shelly that went back to sleep: not a refusal, so the change still waits.
-      log:info("The Shelly didn't answer the %s change; it waits for the Shelly's next wake", NAMES[field])
+    local passing = RpcClient.notRefused(err)
+    -- A Shelly that sleeps is read again at its next wake, and one that dropped the connection when it connects again.
+    -- One that stays connected isn't, so a change it couldn't take is dropped rather than shown as its setting.
+    if Select(err, "code") == -1 or (passing and self.sleeps()) then
+      log:info(
+        "The Shelly didn't take the %s change just then; it waits for the Shelly's next wake: %s",
+        NAMES[field],
+        tostring(Select(err, "message"))
+      )
       self:_keep()
       self:show()
       return
     end
-    log:warn("The Shelly refused %s as its %s: %s", say(field, value), NAMES[field], tostring(Select(err, "message")))
+    log:warn(
+      passing and "The Shelly couldn't take %s as its %s just then: %s" or "The Shelly refused %s as its %s: %s",
+      say(field, value),
+      NAMES[field],
+      tostring(Select(err, "message"))
+    )
     if self.wanted[field] == value then
       self.wanted[field] = nil
     end
