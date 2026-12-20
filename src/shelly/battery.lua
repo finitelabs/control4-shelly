@@ -66,6 +66,10 @@ local PORT_TRIES = 5
 local RETRY_S = 15
 local RETRY_TIMER = "ShellyWebhookPortRetry"
 
+--- The longest between tries to move a powered device's URLs to the driver's own port: twice as long each time, as the
+--- device may refuse them for good.
+local MOVE_RETRY_CAP_S = 3600
+
 --- Driver Status when no port could be opened.
 local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 
@@ -105,6 +109,7 @@ local LISTEN_FAILED = "No free port for the webhooks (tried %d-%d)"
 ---   kept across restarts, as some of them may call it.
 --- @field listener ShellyListener
 --- @field serving boolean Whether the listener stays open for a device that doesn't sleep.
+--- @field moveWait integer|nil Seconds before the next try to move a powered device's URLs, once one was refused.
 --- @field opts ShellyBatteryOpts What the driver gave it.
 local Battery = {}
 Battery.__index = Battery
@@ -438,6 +443,7 @@ end
 --- for until that is free, and isn't kept.
 --- @param first integer The first port to try.
 function Battery:_serve(first)
+  self.moveWait = nil
   local port = first
   for _ = 1, PORT_TRIES do
     if port > 65535 or self.listener:start(port) then
@@ -468,6 +474,7 @@ function Battery:_moveServed()
     return
   end
   set:next(function()
+    self.moveWait = nil
     if port == self.listener.port and port == self:port() then
       for other in pairs(self.listener.ports) do
         if other ~= port then
@@ -476,15 +483,21 @@ function Battery:_moveServed()
       end
     end
   end, function()
-    self:_retryServe()
+    local wait = RETRY_S
+    if port == self:port() and self.connection:isConnected() then
+      wait = self.moveWait or RETRY_S
+      self.moveWait = math.min(wait * 2, MOVE_RETRY_CAP_S)
+    end
+    self:_retryServe(wait)
   end)
 end
 
 --- @private
 --- Go back to the driver's own port a while from now, for a device that doesn't sleep. It is opened at one try and used
 --- from the next: the controller may say only later that a port it took isn't open.
-function Battery:_retryServe()
-  SetTimer(RETRY_TIMER, RETRY_S * ONE_SECOND, function()
+--- @param wait? integer In seconds; RETRY_S when not given.
+function Battery:_retryServe(wait)
+  SetTimer(RETRY_TIMER, (wait or RETRY_S) * ONE_SECOND, function()
     if self.battery or not self.serving then
       return
     end

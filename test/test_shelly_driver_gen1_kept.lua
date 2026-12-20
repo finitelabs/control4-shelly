@@ -66,6 +66,45 @@ do
   net.stop()
 end
 
+T.section("a powered Gen1 Shelly as the driver goes back to its own port after an update")
+do
+  local a = S.shelly1(IP, MAC)
+  local net = S.start({ a }, { ip = IP })
+  net.run(125)
+  net.held[40345] = true
+  net.restart("update")
+  net.run(20)
+  net.held = {}
+  net.run(30)
+  T.contains("its action moves within 30 s", tostring(a.actions.out_on_url[1].urls[1]), "http://192.0.2.1:40345/gen1?")
+  T.eq("and the port used meanwhile closes", net.ports(), { 40345 })
+  net.stop()
+end
+
+T.section("a powered Gen1 Shelly that refuses its action URL as the driver goes back to its own port")
+do
+  local a = S.shelly1(IP, MAC)
+  local net = S.start({ a }, { ip = IP })
+  net.run(125)
+  net.held[40345] = true
+  a.refuses = "name=out_on_url.*40345"
+  net.restart("update")
+  net.run(20)
+  net.held = {}
+  net.run(100)
+  reads(a)
+  net.run(3600)
+  T.truthy("is asked less and less often", reads(a) <= 10)
+  net.run(3600)
+  T.truthy("down to once an hour", reads(a) <= 2)
+  T.eq("with the port its action calls still open", net.ports(), { 40345, 40346 })
+  a.refuses = nil
+  net.run(3700)
+  T.contains("until it takes it", tostring(a.actions.out_on_url[1].urls[1]), "http://192.0.2.1:40345/gen1?")
+  T.eq("and that port closes", net.ports(), { 40345 })
+  net.stop()
+end
+
 T.section("a powered Shelly's actions switched off")
 do
   local a = S.shelly1(IP, MAC)
