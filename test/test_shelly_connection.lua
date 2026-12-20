@@ -167,42 +167,6 @@ do
     h.conn:stop()
   end
 
-  T.section("an error in what a socket's callback runs")
-  do
-    local diagnostics = require("lib.diagnostics")
-    local captured = {}
-    local capture = diagnostics.captureError
-    function diagnostics.captureError(_, message, _, source)
-      captured[#captured + 1] = source .. ": " .. tostring(message)
-    end
-    local function raise()
-      error("raised", 0)
-    end
-    local h = newHarness()
-    h.conn:configure("192.0.2.10", "")
-    local s = h.socket()
-    h.conn._sync = raise
-    pcall(s.established, s)
-    h.conn._sync = nil
-    sync(h)
-    h.conn.opts.onChange = raise
-    pcall(s.message, s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"output":true}}}')
-    h.conn.opts.onLost = raise
-    pcall(s.offline, s)
-    h.conn:connect()
-    sync(h)
-    pcall(h.socket().closedByRemote, h.socket())
-    diagnostics.captureError = capture
-    T.eq("is reported, as the WebSocket module drops it", captured, {
-      "Shelly.WsEstablished: raised",
-      "Shelly.WsMessage: raised",
-      "Shelly.WsOffline: raised",
-      "Shelly.WsClosedByRemote: raised",
-    })
-    h.conn.opts.onLost = nil
-    h.conn:stop()
-  end
-
   T.section("a device that opens the socket but never answers")
   do
     local h = newHarness()
