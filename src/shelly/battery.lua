@@ -292,6 +292,19 @@ function Battery:forget()
   if self.battery then
     UpdateProperty(LAST_HEARD_PROPERTY, NEVER_HEARD)
   end
+  self:_moveSoon()
+end
+
+--- @private
+--- Try the move to the driver's own port again soon: a wait grown on another device's refusals, or on a connection
+--- that has since dropped, doesn't hold for this one.
+function Battery:_moveSoon()
+  if self.moveWait then
+    self.moveWait = nil
+    if self.serving and not self.battery then
+      self:_retryServe()
+    end
+  end
 end
 
 --- @private
@@ -569,6 +582,9 @@ function Battery:synced(conn, connected)
     self:_apply(battery)
   end
   self:heard()
+  if connected then
+    self:_moveSoon()
+  end
   -- A device that had no room may have some now, which nothing it sends tells.
   if battery and (connected or turned or self.noRoom) then
     self:_request()

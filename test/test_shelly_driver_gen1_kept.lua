@@ -105,6 +105,30 @@ do
   net.stop()
 end
 
+T.section("another powered Gen1 Shelly picked while the last one's refusals have the driver waiting an hour")
+do
+  local a, b = S.shelly1(IP, MAC), S.shelly1("192.0.2.22", "02000000B002")
+  local net = S.start({ a, b }, { ip = IP })
+  net.run(125)
+  net.held[40345] = true
+  a.refuses = "name=out_on_url.*40345"
+  net.restart("update")
+  net.run(20)
+  net.held = {}
+  net.run(7300)
+  T.eq("the port the last one's action calls is still open", net.ports(), { 40345, 40346 })
+  net.pick("IP Address", b.ip)
+  net.run(60)
+  T.eq("the other port closes within a minute", net.ports(), { 40345 })
+  net.run(90)
+  T.contains(
+    "and the new one's action calls the driver's own port",
+    tostring(b.actions.out_on_url[1].urls[1]),
+    "http://192.0.2.1:40345/gen1?"
+  )
+  net.stop()
+end
+
 T.section("a powered Shelly's actions switched off")
 do
   local a = S.shelly1(IP, MAC)
