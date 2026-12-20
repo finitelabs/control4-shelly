@@ -85,7 +85,7 @@ T.section("a Shelly BLU with two door/window and two motion readings")
 local driver = controller()
 T.truthy("loads and starts", T.capture(driver.start))
 ReceivedFromProxy(require("shelly.blu_protocol").CONSUMER_BINDING, require("shelly.blu_protocol").ASSIGN, {
-  body = SerializeSafe({ addr = ADDR, host = HOST, name = "Hall" }),
+  body = SerializeSafe({ addr = ADDR, host = HOST }),
 })
 report(true, false)
 T.eq("names the first's connection Door/Window", Select(contact("45:0"), "displayName"), "Door/Window")

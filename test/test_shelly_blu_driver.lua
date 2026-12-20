@@ -126,7 +126,7 @@ T.falsy("a report before it has an address is dropped", shown["Heard By"])
 
 T.section("its address")
 ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
-  body = SerializeSafe({ addr = ADDR:upper(), host = HOST_A, name = "Hall" }),
+  body = SerializeSafe({ addr = ADDR:upper(), host = HOST_A }),
 })
 T.eq("shown", shown["Bluetooth Address"], ADDR)
 T.eq("in Address, where the Shelly drivers look", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
@@ -297,7 +297,7 @@ function C4:Unbind(consumer, binding)
 end
 devices = {}
 ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
-  body = SerializeSafe({ addr = "7C:C6:B6:00:00:02", host = HOST_B, name = "Porch" }),
+  body = SerializeSafe({ addr = "7C:C6:B6:00:00:02", host = HOST_B }),
 })
 T.eq("keeps its own address", Properties["Bluetooth Address"], ADDR)
 T.eq("and ADDRESS", Variables[Protocol.ADDRESS_VARIABLE], ADDR)

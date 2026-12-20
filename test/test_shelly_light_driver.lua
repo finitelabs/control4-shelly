@@ -58,7 +58,7 @@ local function state(over, info)
   for k, v in pairs(over or {}) do
     s[k] = v
   end
-  local i = { kind = "light", color = false }
+  local i = { color = false }
   for k, v in pairs(info or {}) do
     i[k] = v
   end
