@@ -182,9 +182,6 @@ local KINDS = {
     label = "Temperature",
     class = "TEMPERATURE_VALUE",
     scale = "CELSIUS",
-    variables = function(prefix)
-      return { prefix .. " C", prefix .. " F" }
-    end,
     show = function(prefix, celsius)
       values:update(prefix .. " C", round(celsius, 1), "NUMBER")
       values:update(prefix .. " F", round(c2f(celsius), 1), "NUMBER")
@@ -194,27 +191,18 @@ local KINDS = {
     label = "Humidity",
     class = "HUMIDITY_VALUE",
     scale = "PERCENT",
-    variables = function(prefix)
-      return { prefix }
-    end,
     show = function(prefix, percent)
       values:update(prefix, round(percent, 1), "NUMBER")
     end,
   },
   illuminance = {
     label = "Illuminance",
-    variables = function(prefix)
-      return { prefix }
-    end,
     show = function(prefix, lux)
       values:update(prefix, round(lux, 0), "NUMBER")
     end,
   },
   rotation = {
     label = "Rotation",
-    variables = function(prefix)
-      return { prefix }
-    end,
     show = function(prefix, degrees)
       values:update(prefix, round(degrees, 1), "NUMBER")
     end,

@@ -37,7 +37,6 @@ local UPDATE_SETTINGS = { "Automatic Updates", "Update Channel" }
 --- @field added integer Drivers added.
 --- @field failed integer Adds the controller refused or never answered.
 --- @field skipped integer Devices another driver was set up for while the adds ran.
---- @field names string[] The names the added drivers got, in order.
 
 local Finder = {}
 
@@ -186,7 +185,7 @@ function Finder.add(file, room, devices)
   end
   Finder.running = true
   --- @type ShellyAddResult
-  local result = { added = 0, failed = 0, skipped = 0, names = {} }
+  local result = { added = 0, failed = 0, skipped = 0 }
   local done = deferred.new()
   local i = 0
   local function nextOne()
@@ -207,7 +206,6 @@ function Finder.add(file, room, devices)
       :next(function(id)
         if id then
           result.added = result.added + 1
-          result.names[#result.names + 1] = Finder.nameFor(device)
         else
           result.failed = result.failed + 1
         end
