@@ -11,6 +11,7 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+local updateSettings = require("lib.update-settings")
 --#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
 --#endif
@@ -23,10 +24,6 @@ local ADD_SPACING_MS = 5 * ONE_SECOND
 --- How long Director gets to answer an add before the next one goes ahead: it answers within seconds, and an add it
 --- never answers mustn't hold up the rest.
 local ADD_TIMEOUT_MS = 30 * ONE_SECOND
-
---- The settings every Shelly driver keeps the same. lib.update-settings shares one only when someone changes it, so a
---- new driver is given them.
-local UPDATE_SETTINGS = { "Automatic Updates", "Update Channel" }
 
 --- @class ShellyKnown
 --- @field id integer The driver's device id.
@@ -147,11 +144,7 @@ local function add(file, room, device)
     if deviceId then
       -- Even one added after its timeout is pointed at its device, so it isn't left unset.
       SetDeviceProperties(deviceId, { ["IP Address"] = device.ip })
-      for _, setting in ipairs(UPDATE_SETTINGS) do
-        if Properties[setting] ~= nil then
-          SendToDevice(deviceId, "SET_UPDATE_SETTING", { Name = setting, Value = Properties[setting] })
-        end
-      end
+      updateSettings:give(deviceId)
     end
     if settled then
       if deviceId then
