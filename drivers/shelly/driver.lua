@@ -1301,8 +1301,8 @@ for n = 1, Power.LEVEL_OUTPUTS do
   end
 end
 
---- Look for Shellys and add a driver, in this driver's room, for each Gen2 or later one the
---- project doesn't have yet.
+--- Look for Shellys and add a driver, in this driver's room, for each one this driver connects to that the project
+--- doesn't have yet.
 function EC.Find_and_Add_Shellys()
   log:trace("EC.Find_and_Add_Shellys()")
   --#ifdef DRIVERCENTRAL

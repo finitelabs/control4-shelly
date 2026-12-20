@@ -51,16 +51,17 @@ require("lib.utils")
 
 --- @class ShellySensorContact
 --- @field key string Its component key.
---- @field kind string flood, presencezone, window or motion.
+--- @field kind string flood, smoke, presencezone, window or motion.
 --- @field name string Its connection's and events' name.
 --- @field number integer|nil Its number among its kind, from 1; nil until a sync numbers it.
 --- @field bindingId integer|nil Its CONTACT_SENSOR connection.
---- @field detected boolean|nil Whether it detects water or someone, as last shown; nil until the device says.
+--- @field detected boolean|nil Whether it detects what it senses, or is open, as last shown; nil until the device says.
 --- @field unplugged boolean|nil Whether a flood sensor says its cable is unplugged; nil for one not known to say so.
 
 --- @class ShellySensors
 --- @field measurements table<string, ShellyMeasurement> The temperature and humidity sensors, by component key.
---- @field contacts table<string, ShellySensorContact> The flood, presence, contact and motion sensors, by component key.
+--- @field contacts table<string, ShellySensorContact> The flood, smoke, presence, contact and motion sensors, by
+---   component key.
 --- @field readings table<string, integer> The illuminance sensors' numbers, by component key.
 --- @field illumination table<string, string> The illuminance sensors' last light level (dark, twilight or bright), by
 ---   component key.
