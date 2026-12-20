@@ -14,7 +14,6 @@ require("lib.utils")
 --- @class ShellySystem
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @field onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
---- @field modes ShellyModes How the device lists and changes its modes.
 --- @field channel string "stable" or "beta": the channel Update Firmware takes.
 --- @field version string|nil The device's version; nil until read.
 --- @field available ShellyFirmwareOffers|nil What the device offers; nil until read.
@@ -55,14 +54,14 @@ System.GEN1_START_S = 20
 System.MODE_TIMER = "ShellyModeChange"
 System.MODE_TIMEOUT_MS = 3 * ONE_MINUTE
 
---- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
+--- How the device lists and changes its modes, which a Gen1 connection answers in the same form.
 --- @class ShellyModes
 --- @field current fun(info: table): string|nil The mode the device is in, or nil for one with a single mode.
 --- @field list fun(call: function): Deferred Resolves with the mode names.
 --- @field set fun(call: function, name: string): Deferred Resolves once the device takes the mode.
 
 --- @type ShellyModes
-System.PROFILES = {
+local PROFILES = {
   current = function(info)
     return type(info) == "table" and type(info.profile) == "string" and info.profile or nil
   end,
@@ -130,13 +129,11 @@ end
 --- Create it with nothing known of the device, on the stable channel until setChannel() says otherwise.
 --- @param call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
---- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
 --- @return ShellySystem system
-function System:new(call, onUpdateAvailable, modes)
+function System:new(call, onUpdateAvailable)
   return setmetatable({
     call = call,
     onUpdateAvailable = onUpdateAvailable,
-    modes = modes or System.PROFILES,
     channel = "stable",
     version = nil,
     available = nil,
@@ -443,7 +440,7 @@ function System:restart()
 end
 
 function System:_syncMode(info, connected)
-  local mode = self.modes.current(info)
+  local mode = PROFILES.current(info)
   self.mode = mode
   SetPropertyVisible(System.DEVICE_MODE, mode ~= nil)
   if not mode then
@@ -461,7 +458,7 @@ function System:_syncMode(info, connected)
   end
   if connected or not self.modeNames then
     local device = self.device
-    self.modes.list(self.call):next(function(names)
+    PROFILES.list(self.call):next(function(names)
       if device ~= self.device then
         return
       end
@@ -541,7 +538,7 @@ function System:setMode(value)
     end
   end)
   local device = self.device
-  return self.modes.set(self.call, name):next(nil, function(err)
+  return PROFILES.set(self.call, name):next(nil, function(err)
     if device ~= self.device then
       return
     end
