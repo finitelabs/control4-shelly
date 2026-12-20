@@ -850,6 +850,19 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
+## Unreleased
+
+### Fixed
+
+- Fixed a powered Gen1 Shelly that refuses the driver's URL being asked again
+  every 15 seconds without end
+- Fixed Zigbee showing the last Shelly's state after the driver is pointed at
+  another Shelly
+- Fixed Firmware Update Available firing again for the same firmware after a
+  power cut
+- Fixed a flood setting being dropped when a battery Shelly couldn't take it
+  just then, rather than kept for its next wake
+
 ## v20261219 - 2026-12-19
 
 ### Added
