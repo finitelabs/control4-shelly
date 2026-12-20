@@ -30,10 +30,6 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   power cut
 - Fixed a flood setting being dropped when a battery Shelly couldn't take it
   just then, rather than kept for its next wake
-  <!-- #ifdef DRIVERCENTRAL -->
-- Fixed a Shelly BLU saying no Shelly has the device when its Shelly driver has
-  no active license
-  <!-- #endif -->
 
 ## v20261219 - 2026-12-19
 
