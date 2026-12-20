@@ -103,7 +103,6 @@ local function sendKey(host, key)
       addr = device.addr,
       key = key,
       keyId = device:keyId(),
-      device = tointeger(C4:GetDeviceID()),
     }, true)
   end
 end

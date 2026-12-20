@@ -5,7 +5,7 @@
 --- (class SHELLY_BLU), which gives it its address. Every message is one parameter, body, a serialized table.
 ---
 --- Shelly driver to Shelly BLU, each with addr = its address and host = the Shelly driver's device id:
----   BLU_ASSIGN  { name } Over the binding, at a bind and in answer to REFRESH_STATE: this connection's device.
+---   BLU_ASSIGN  {} Over the binding, at a bind and in answer to REFRESH_STATE: this connection's device.
 ---   BLU_STATE   BluState What the Shelly last heard of the device: at each sync, when it changes, when a device with
 ---               readings is heard again, and in answer to BLU_REFRESH.
 ---   BLU_EVENT   BluEvent A button press or turn, as the Shelly reported it.
@@ -26,7 +26,7 @@
 ---   BLU_SPREAD  { addr, device } Look for the device and add it, when the Shelly can hear it and doesn't have it.
 ---   BLU_SPREAD_RESULT { addr, host, hostName, result } To `device`: how that went, one of BluProtocol.SPREAD_RESULTS.
 --- Shelly BLU to Shelly drivers, by device id:
----   BLU_KEY     { addr, key, keyId, device } The key of a device that encrypts its reports, as 32 hex digits, or no
+---   BLU_KEY     { addr, key, keyId } The key of a device that encrypts its reports, as 32 hex digits, or no
 ---               key to forget it: each Shelly that has the device takes it. Sent to every Shelly driver when the key
 ---               is typed, and to one whose BLU_STATE says its Shelly has no key, or one that doesn't fit and isn't
 ---               the one held, while the Shelly BLU holds one. keyId says which typed key it is, and nothing of it.
@@ -72,7 +72,6 @@
 --- @field addr string
 --- @field key string|nil 32 hex digits; nil to forget the key.
 --- @field keyId string|nil Which typed key it is.
---- @field device integer The Shelly BLU that sends it.
 
 require("drivers-common-public.global.lib")
 require("lib.utils")

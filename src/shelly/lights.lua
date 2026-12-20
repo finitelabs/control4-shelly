@@ -224,7 +224,6 @@ function Lights.info(item, maxFadeMs, minFadeMs, methods, fades)
   local minK, maxK = whiteRange(item)
   local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
   return {
-    kind = item.kind,
     color = SHOWS_COLOR[item.kind] == true,
     minK = minK,
     maxK = maxK,

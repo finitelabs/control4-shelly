@@ -403,7 +403,7 @@ function Blu:_connect(device)
       return
     end
     SendToProxy(idBinding, Protocol.ASSIGN, {
-      body = SerializeSafe({ addr = device.addr, host = self.host, name = device.name }),
+      body = SerializeSafe({ addr = device.addr, host = self.host }),
     }, "NOTIFY")
     -- One brought back from before a restart is told once the Shelly is read.
     if self.devices[device.key or ""] == device then
