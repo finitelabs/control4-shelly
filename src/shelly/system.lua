@@ -154,8 +154,8 @@ function System:new(call, onUpdateAvailable)
   }, self)
 end
 
---- Forget the device, as when the driver is pointed at another Shelly: its firmware and offer, its mode, and an update
---- or a mode change under way. The channel stays, being a setting of the driver's.
+--- Forget the device, as when the driver is pointed at another Shelly: its firmware and offer, its mode, its Zigbee
+--- state, and an update or a mode change under way. The channel stays, being a setting of the driver's.
 function System:forget()
   self.device = self.device + 1
   self:_endUpdate()
@@ -163,7 +163,10 @@ function System:forget()
   self.version, self.available, self.announced, self.uptime, self.progress = nil, nil, nil, nil, nil
   self.seeded, self.starting, self.failed = false, false, false
   self.mode, self.modeNames, self.changingTo = nil, nil, nil
+  self.zigbee = false
   SetPropertyVisible(System.DEVICE_MODE, false)
+  UpdateProperty(System.ZIGBEE, "")
+  SetPropertyVisible(System.ZIGBEE, false)
   self:_show()
 end
 
