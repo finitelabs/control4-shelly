@@ -32,6 +32,9 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   just then, rather than kept for its next wake
 - Fixed a battery Shelly that wakes within a few seconds of going to sleep not
   being read until its next wake
+- Fixed a battery flood or smoke sensor's new alarm firing no event and not
+  reaching its connection when the Shelly's word that the last one ended was
+  lost
 
 ## v20261219 - 2026-12-19
 

@@ -29,6 +29,10 @@
 --- proxies' own Opened and Closed. Each sensor's number and last state are kept across a restart, so a report that
 --- arrives before the device is reached, such as a sleeping device's webhook, shows and fires as it would have before.
 --- Only a sensor's first state, with none kept, is no change, so it fires nothing.
+---
+--- A battery flood or smoke sensor calls once as its alarm starts and once as it ends, and a call can be lost. So an
+--- alarm that starts while the last one still shows is a new one: its connection closes and opens again, and its
+--- Detected event fires.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -57,6 +61,7 @@ require("lib.utils")
 --- @field bindingId integer|nil Its CONTACT_SENSOR connection.
 --- @field detected boolean|nil Whether it detects what it senses, or is open, as last shown; nil until the device says.
 --- @field unplugged boolean|nil Whether a flood sensor says its cable is unplugged; nil for one not known to say so.
+--- @field alarmedAt number|nil When it last said its alarm started, in milliseconds; nil since the driver started.
 
 --- @class ShellySensors
 --- @field measurements table<string, ShellyMeasurement> The temperature and humidity sensors, by component key.
@@ -89,6 +94,10 @@ local BATTERY_LOW_EVENT = "battery:low"
 
 --- The error a flood sensor reports while its sensing cable is out.
 local CABLE_UNPLUGGED = "cable_unplugged"
+
+-- A device tells one alarm both by its status and by its call, and might repeat the call while the alarm lasts, so one
+-- this soon after the last is the same alarm. Longer would risk taking a new alarm for the old one.
+local SAME_ALARM_MS = 30 * ONE_SECOND
 
 -- Within a second of a bind, a consumer's ask is answered by the bind's own tell.
 local ASKED_WITH_BIND_MS = ONE_SECOND
@@ -492,6 +501,7 @@ function Sensors:_reportContact(item, status)
   if type(detected) == "boolean" and detected ~= item.detected then
     local first = item.detected == nil
     item.detected = detected
+    item.alarmedAt = detected and C4:GetTime() or nil
     tellContact(item, detected, first)
     if not first then
       log:info("%s: %s", item.name, detected and spec.on.says or spec.off.says)
@@ -770,6 +780,26 @@ function Sensors:sync(config, status)
     end
   end
   self:_save()
+end
+
+--- A flood or smoke sensor said its alarm started. One that already shows an alarm lost the call that ended it, so tell
+--- this one as new.
+--- @param key string
+function Sensors:alarmed(key)
+  local item = self.contacts[key]
+  if not item or not item.detected or (item.kind ~= "flood" and item.kind ~= "smoke") then
+    return
+  end
+  local now, last = C4:GetTime(), item.alarmedAt
+  item.alarmedAt = now
+  if last and now >= last and now - last < SAME_ALARM_MS then
+    return
+  end
+  local spec = CONTACTS[item.kind]
+  log:info("%s: %s again, with no word that the last time ended", item.name, spec.on.says)
+  tellContact(item, false, false)
+  tellContact(item, true, false)
+  events:fire(Sensors.EVENTS_NAMESPACE, item.key .. ":" .. spec.on.key)
 end
 
 --- Show a component's new status, when it is a sensor's; a change of state fires its event.
