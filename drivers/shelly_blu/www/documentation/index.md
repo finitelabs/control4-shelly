@@ -102,7 +102,9 @@ Works with the BLU buttons and sensors below, on a Shelly that can host them.
 1. The Shelly driver adds one **Shelly BLU** for the device and binds it. If one
    is missing, run the Shelly driver's **Set Up Connected Devices** action.
 1. To add one by hand, add a **Shelly BLU** and bind its
-   [Shelly](#shelly-consumer) connection.
+   [Shelly](#shelly-consumer) connection. If Composer's Search tab doesn't list
+   it, install `shelly_blu.c4z` from the same download as the Shelly driver
+   first.
 1. For a device that encrypts its reports, type its key in [BLU Key](#blu-key).
    [Driver Status](#driver-status-read-only) asks for it until then.
 1. For a device in range of more than one Shelly, pick `Add to Shellys in Range`

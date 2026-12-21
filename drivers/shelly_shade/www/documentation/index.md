@@ -90,7 +90,9 @@ Works with the covers of these Shellys.
    calibrated. If one is missing, run the Shelly driver's **Set Up Connected
    Devices** action.
 1. To add one by hand, add a **Shelly Shade** and bind its
-   [Shelly](#shelly-consumer) connection.
+   [Shelly](#shelly-consumer) connection. If Composer's Search tab doesn't list
+   it, install `shelly_shade.c4z` from the same download as the Shelly driver
+   first.
 1. If [Calibrated](#calibrated-read-only) reads `No`, pick `Calibrate` in
    [Device Specific Actions](#device-specific-actions).
 
