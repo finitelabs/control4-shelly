@@ -808,7 +808,6 @@ local BUILT = {
   DimmerG3 = "Dimmer Gen3",
   HTG3 = "H&T Gen3",
   EMG3 = "EM Gen3",
-  ["3EMG3"] = "3EM Gen3",
   S3EMG3 = "3EM Gen3",
   BluGwG3 = "BLU Gateway Gen3",
   S1G4 = "1 Gen4",

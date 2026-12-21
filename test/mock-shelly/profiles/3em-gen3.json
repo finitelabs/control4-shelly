@@ -2,7 +2,7 @@
   "name": "Mock 3EM Gen3",
   "gen": 3,
   "model": "S3EM-003CXCEU63",
-  "app": "3EMG3",
+  "app": "S3EMG3",
   "id_prefix": "shelly3emg3",
   "mac": "02000000A004",
   "ip": "192.0.2.14",

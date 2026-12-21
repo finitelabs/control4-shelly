@@ -317,10 +317,16 @@ function Power:sync(config, status)
 end
 
 --- Forget whether each output is in use, and its last reading, as the driver is pointed at another Shelly: its first
---- readings are no change.
+--- readings are no change. A saved In Use goes to idle, or a first reading between the levels would keep the last one's.
 function Power:forget()
   for _, item in pairs(self.meters) do
     item.inUse, item.watts = nil, nil
+  end
+  for n = 1, Power.LEVEL_OUTPUTS do
+    local saved = values:getValue(variableName(n, IN_USE))
+    if saved and not saved.deleted and saved.value == true then
+      showInUse(n, false)
+    end
   end
 end
 

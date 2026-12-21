@@ -83,7 +83,7 @@ phases.id = 0
 phases.total_act_power = 300.0
 local s = socket()
 s.established(s)
-s:reply({ id = "shelly3emg3-02000000a004", mac = "02000000A004", gen = 3, app = "3EMG3", ver = "1.6.0" })
+s:reply({ id = "shelly3emg3-02000000a004", mac = "02000000A004", gen = 3, app = "S3EMG3", ver = "1.6.0" })
 s:reply(config)
 s:reply({
   ["em:0"] = phases,
