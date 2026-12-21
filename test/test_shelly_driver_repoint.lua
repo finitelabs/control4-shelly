@@ -144,6 +144,34 @@ do
   net.stop()
 end
 
+for _, how in ipairs({ "typed", "picked", "picked after a driver restart" }) do
+  T.section("a running load, and another Shelly's between its levels, " .. how)
+  local a, b = S.plus1("192.0.2.30", MAC_A), S.plus1("192.0.2.31", MAC_B)
+  a.status["switch:0"].output, a.status["switch:0"].apower = true, 500
+  b.status["switch:0"].output, b.status["switch:0"].apower = true, 50
+  local net = S.start({ a, b }, { ip = a.ip })
+  net.run(5)
+  net.pick("Output 1 In Use Level", "100")
+  net.pick("Output 1 Idle Level", "10")
+  T.eq("the first is in use", Variables["Output 1 In Use"], "1")
+  local idle, inUse = net.event("power", "switch:0:idle"), net.event("power", "switch:0:in_use")
+  local before = { net.count(idle), net.count(inUse) }
+  if how == "picked after a driver restart" then
+    net.restart("restart", function()
+      a.awake = false
+    end)
+  end
+  if how == "typed" then
+    net.pick("IP Address", b.ip)
+  else
+    net.pickDevice(b)
+  end
+  net.run(5)
+  T.eq("the other isn't", Variables["Output 1 In Use"], "0")
+  T.eq("and nothing fires", { net.count(idle), net.count(inUse) }, before)
+  net.stop()
+end
+
 for _, how in ipairs({ "typed", "picked" }) do
   T.section("a Shelly on a Zigbee network, and another one " .. how .. " that isn't read yet")
   local a, b = S.plus1("192.0.2.30", MAC_A), S.plus1("192.0.2.31", MAC_B)

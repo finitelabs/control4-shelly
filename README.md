@@ -867,6 +867,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Fixed a battery flood or smoke sensor's new alarm firing no event and not
   reaching its connection when the Shelly's word that the last one ended was
   lost
+- Fixed Firmware Update going blank for a sleeping battery Shelly after the
+  driver or the controller restarts, until its next wake
+- Fixed an output's In Use variable carrying over from the last Shelly after the
+  driver is pointed at another one
 
 ## v20261219 - 2026-12-19
 

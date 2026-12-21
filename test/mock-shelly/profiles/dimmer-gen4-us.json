@@ -1,7 +1,7 @@
 {
   "name": "Mock Dimmer Gen4 US",
   "gen": 4,
-  "model": "S4DM-0A1WW",
+  "model": "S4DM-0A102US",
   "app": "DimmerG4US",
   "id_prefix": "shellydimmerg4us",
   "mac": "02000000A002",

@@ -15,6 +15,10 @@ require("lib.utils")
 --- Persist key for the last version offered, so one already told isn't told again after a driver restart.
 local ANNOUNCED_PERSIST_KEY = "ShellyFirmwareAnnounced"
 
+--- Persist key for the device's version and what it offers, shown again after a driver restart until it is read: a
+--- battery one may sleep for hours.
+local OFFER_PERSIST_KEY = "ShellyFirmwareOffer"
+
 --- @class ShellySystem
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @field onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
@@ -167,6 +171,7 @@ function System:forget()
   CancelTimer(System.MODE_TIMER)
   self.version, self.available, self.announced, self.uptime, self.progress = nil, nil, nil, nil, nil
   persist:delete(ANNOUNCED_PERSIST_KEY)
+  persist:delete(OFFER_PERSIST_KEY)
   self.seeded, self.starting, self.failed = false, false, false
   self.mode, self.modeNames, self.changingTo = nil, nil, nil
   self.zigbee = false
@@ -210,10 +215,38 @@ function System:_show()
   end
 end
 
---- Pick up the last version offered before a driver restart.
+--- Pick up the last version offered before a driver restart, and what the device offered when last read, which
+--- setChannel() then shows.
 function System:restore()
   local kept = persist:get(ANNOUNCED_PERSIST_KEY)
   self.announced = type(kept) == "string" and kept or nil
+  local offer = persist:get(OFFER_PERSIST_KEY)
+  if type(offer) == "table" then
+    self.version = offer.version
+    self.available = {
+      stable = offer.stable and { version = offer.stable } or nil,
+      beta = offer.beta and { version = offer.beta } or nil,
+    }
+  end
+end
+
+--- Keep the device's version and what it offers, when either changed.
+--- @private
+function System:_keepOffer()
+  local offer = {
+    version = self.version,
+    stable = versionOf(Select(self.available, "stable")),
+    beta = versionOf(Select(self.available, "beta")),
+  }
+  local kept = persist:get(OFFER_PERSIST_KEY)
+  if
+    type(kept) ~= "table"
+    or kept.version ~= offer.version
+    or kept.stable ~= offer.stable
+    or kept.beta ~= offer.beta
+  then
+    persist:set(OFFER_PERSIST_KEY, offer)
+  end
 end
 
 --- Keep a version as the last one offered; none leaves the one before.
@@ -231,6 +264,7 @@ end
 --- @param available ShellyFirmwareOffers|nil
 function System:_offer(available)
   self.available = type(available) == "table" and available or {}
+  self:_keepOffer()
   local v = self:offered()
   if not self.seeded then
     self.seeded = true

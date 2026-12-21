@@ -67,4 +67,34 @@ for _, how in ipairs({ "typed", "picked" }) do
   net.stop()
 end
 
+for _, how in ipairs(S.STOPS) do
+  T.section("a sleeping battery Shelly, after a driver " .. how)
+  local a, b = S.flood(IP_A, MAC_A), S.flood(IP_B, MAC_B)
+  a.status.sys.available_updates = { stable = { version = "2.0.3" }, beta = { version = "2.1.0-beta1" } }
+  local net = S.start({ a, b }, { ip = IP_A })
+  net.wake(a, 5)
+  net.run(60)
+  T.eq("its offer shows while it sleeps", Properties["Firmware Update"], "2.0.3 available")
+  net.restart(how)
+  net.run(60)
+  T.eq("and still does after the driver " .. how, Properties["Firmware Update"], "2.0.3 available")
+  net.pick("Firmware Channel", "Beta")
+  T.eq("on either channel", Properties["Firmware Update"], "Beta 2.1.0-beta1 available")
+  T.eq("with nothing told", net.count(UPDATE_AVAILABLE), 0)
+
+  a.info.ver, a.status.sys.available_updates = "2.1.0-beta1", {}
+  a.awake = true
+  net.report(a, "flood.alarm_off")
+  net.wake(a, 5)
+  net.restart(how)
+  net.run(60)
+  T.eq("once it is updated, none shows", Properties["Firmware Update"], "Up to date")
+
+  net.pick("IP Address", IP_B)
+  net.restart(how)
+  net.run(60)
+  T.eq("and another Shelly not read yet shows none of its own", Properties["Firmware Update"], "")
+  net.stop()
+end
+
 T.finish()

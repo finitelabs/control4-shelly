@@ -1,7 +1,7 @@
 {
   "name": "Mock BLU Gateway Gen3",
   "gen": 3,
-  "model": "MOCK-BLUGWG3",
+  "model": "S3GW-1DBT001",
   "app": "BluGwG3",
   "id_prefix": "shellyblugwg3",
   "mac": "02000000A00D",
