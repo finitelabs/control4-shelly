@@ -37,33 +37,25 @@ end
 
 T.section("facts")
 local dimmer = Adapter:new(5002)
-local device = dimmer:declare({ kind = "light", color = false })
+local device = dimmer:declare({ color = false })
 T.eq("a dimmer dims, in whole percent", { device.dims, device.levelSteps }, { true, 100 })
 T.eq("with no color or whites", { device.color, device.cct }, { false, nil })
 T.eq("and fades itself", device.fade.kind, "device")
 T.eq("where a command for one aspect re-times the other's fade", device.fade.retimes, true)
 T.eq("as long as the proxy asks, with no limit given", device.fade.maxMs, nil)
 T.eq("and as short, with no shortest given", device.fade.minMs, nil)
-T.eq(
-  "never shorter than the device's shortest",
-  Adapter:new(5002):declare({ kind = "light", minFadeMs = 500 }).fade.minMs,
-  500
-)
-T.eq(
-  "a Gen1 light's fades are capped at its limit",
-  Adapter:new(5002):declare({ kind = "light", maxFadeMs = 5000 }).fade.maxMs,
-  5000
-)
+T.eq("never shorter than the device's shortest", Adapter:new(5002):declare({ minFadeMs = 500 }).fade.minMs, 500)
+T.eq("a Gen1 light's fades are capped at its limit", Adapter:new(5002):declare({ maxFadeMs = 5000 }).fade.maxMs, 5000)
 local instant = Adapter:new(5002)
-device = instant:declare({ kind = "light", fades = false, maxFadeMs = 5000 })
+device = instant:declare({ fades = false, maxFadeMs = 5000 })
 T.eq(
   "a light that doesn't fade changes at once, however long a fade the proxy asks",
   device.fade,
   { kind = "own", own = { onMs = 0, offMs = 0, changeMs = 0 }, maxMs = 5000 }
 )
-T.eq("while one that says it fades does", instant:declare({ kind = "light", fades = true }).fade.kind, "device")
+T.eq("while one that says it fades does", instant:declare({ fades = true }).fade.kind, "device")
 local strip = Adapter:new(5002)
-device = strip:declare({ kind = "rgbcct", color = true, minK = 2700, maxK = 6500 })
+device = strip:declare({ color = true, minK = 2700, maxK = 6500 })
 T.eq("a strip has color and its Kelvin range", { device.color, device.cct }, { true, { minK = 2700, maxK = 6500 } })
 
 T.section("reports")

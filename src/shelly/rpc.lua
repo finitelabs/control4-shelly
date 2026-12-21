@@ -18,6 +18,10 @@ local NULL = setmetatable({}, {
   end,
 })
 
+--- The errors that are no refusal by the device: the connection dropped, the login or too many calls stopped the call,
+--- it ran out of time, or the device couldn't just then.
+local NOT_REFUSED = { [-1] = true, [401] = true, [429] = true, [-104] = true, [-114] = true }
+
 --- @class RpcError
 --- @field code integer The JSON-RPC error code, 401 for auth and 429 for backoff.
 --- @field message string The device's message.
@@ -201,6 +205,13 @@ function RpcClient:failAll(reason)
   for _, call in pairs(pending) do
     call.d:reject({ code = -1, message = reason })
   end
+end
+
+--- Whether an error is no refusal by the device, so the call is worth making again.
+--- @param err any What the call was rejected with.
+--- @return boolean notRefused
+function RpcClient.notRefused(err)
+  return NOT_REFUSED[Select(err, "code")] == true
 end
 
 return RpcClient

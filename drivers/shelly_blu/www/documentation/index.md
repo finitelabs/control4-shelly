@@ -149,6 +149,14 @@ Displays the current status of the driver.
 
 </div>
 
+<!-- #ifdef DRIVERCENTRAL -->
+
+When the Shelly driver that has the device has no active license, Driver Status
+reads `Offline: the Shelly driver that has the device has no active license`;
+see [Cloud Status](#cloud-status-read-only).
+
+<!-- #endif -->
+
 #### Driver Version (read-only)
 
 Displays the current version of the driver.

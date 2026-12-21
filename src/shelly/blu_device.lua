@@ -95,6 +95,8 @@ require("lib.utils")
 --- @field addr string|nil Its Bluetooth address, lowercase.
 --- @field hosts table<integer, BluHost> The Shellys that have the device, by driver id.
 --- @field lastHost integer|nil The Shelly driver that last heard it.
+--- @field reasons table<integer, string> Why each Shelly driver that can't reach the device said it can't, by driver id,
+--- until it reports the device again.
 --- @field buttons table<integer, BluDeviceButton> By idx.
 --- @field sensors table<string, BluDeviceSensor> By obj:idx.
 --- @field battery number|nil
@@ -182,9 +184,6 @@ local KINDS = {
     label = "Temperature",
     class = "TEMPERATURE_VALUE",
     scale = "CELSIUS",
-    variables = function(prefix)
-      return { prefix .. " C", prefix .. " F" }
-    end,
     show = function(prefix, celsius)
       values:update(prefix .. " C", round(celsius, 1), "NUMBER")
       values:update(prefix .. " F", round(c2f(celsius), 1), "NUMBER")
@@ -194,27 +193,18 @@ local KINDS = {
     label = "Humidity",
     class = "HUMIDITY_VALUE",
     scale = "PERCENT",
-    variables = function(prefix)
-      return { prefix }
-    end,
     show = function(prefix, percent)
       values:update(prefix, round(percent, 1), "NUMBER")
     end,
   },
   illuminance = {
     label = "Illuminance",
-    variables = function(prefix)
-      return { prefix }
-    end,
     show = function(prefix, lux)
       values:update(prefix, round(lux, 0), "NUMBER")
     end,
   },
   rotation = {
     label = "Rotation",
-    variables = function(prefix)
-      return { prefix }
-    end,
     show = function(prefix, degrees)
       values:update(prefix, round(degrees, 1), "NUMBER")
     end,
@@ -231,6 +221,7 @@ function BluDevice:new(onStatus, onHost)
   instance.onStatus = onStatus
   instance.onHost = onHost
   instance.hosts = {}
+  instance.reasons = {}
   instance.buttons = {}
   instance.sensors = {}
   instance.newest = {}
@@ -244,6 +235,18 @@ end
 --- @return boolean online
 function BluDevice:online()
   return next(self.hosts) ~= nil
+end
+
+--- Whether a Shelly driver that can't reach the device gave this reason.
+--- @param reason string One of the reasons shelly.blu_protocol lists for BLU_GONE.
+--- @return boolean
+function BluDevice:goneFor(reason)
+  for _, each in pairs(self.reasons) do
+    if each == reason then
+      return true
+    end
+  end
+  return false
 end
 
 --- The Shellys that have the device, strongest signal first, each with the signal it last heard it at.
@@ -627,6 +630,7 @@ function BluDevice:_heard(body)
   entry.name = type(body.hostName) == "string" and body.hostName or entry.name or tostring(host)
   entry.rssi = rssi or entry.rssi
   self.hosts[host] = entry
+  self.reasons[host] = nil
   if not was then
     self.onStatus(true)
   end
@@ -856,7 +860,12 @@ end
 --- @param body table
 function BluDevice:gone(body)
   local host = tointeger(body.host)
-  if not host or not self.hosts[host] then
+  if not host then
+    return
+  end
+  -- Also from one not reporting the device, as when it answers an ask after a restart.
+  self.reasons[host] = type(body.reason) == "string" and body.reason or nil
+  if not self.hosts[host] then
     return
   end
   self.hosts[host] = nil

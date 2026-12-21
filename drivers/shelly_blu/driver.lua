@@ -76,6 +76,10 @@ local function showStatus()
     status = "Key entered: waiting for the device's next report"
   elseif device:online() then
     status = "Online"
+  --#ifdef DRIVERCENTRAL
+  elseif device:goneFor(Protocol.UNLICENSED) then
+    status = "Offline: the Shelly driver that has the device has no active license"
+  --#endif
   else
     status = "Offline: no Shelly has the device"
   end
@@ -103,7 +107,6 @@ local function sendKey(host, key)
       addr = device.addr,
       key = key,
       keyId = device:keyId(),
-      device = tointeger(C4:GetDeviceID()),
     }, true)
   end
 end

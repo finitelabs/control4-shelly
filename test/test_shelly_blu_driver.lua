@@ -126,7 +126,7 @@ T.falsy("a report before it has an address is dropped", shown["Heard By"])
 
 T.section("its address")
 ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
-  body = SerializeSafe({ addr = ADDR:upper(), host = HOST_A, name = "Hall" }),
+  body = SerializeSafe({ addr = ADDR:upper(), host = HOST_A }),
 })
 T.eq("shown", shown["Bluetooth Address"], ADDR)
 T.eq("in Address, where the Shelly drivers look", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
@@ -297,7 +297,7 @@ function C4:Unbind(consumer, binding)
 end
 devices = {}
 ReceivedFromProxy(Protocol.CONSUMER_BINDING, Protocol.ASSIGN, {
-  body = SerializeSafe({ addr = "7C:C6:B6:00:00:02", host = HOST_B, name = "Porch" }),
+  body = SerializeSafe({ addr = "7C:C6:B6:00:00:02", host = HOST_B }),
 })
 T.eq("keeps its own address", Properties["Bluetooth Address"], ADDR)
 T.eq("and ADDRESS", Variables[Protocol.ADDRESS_VARIABLE], ADDR)
@@ -498,7 +498,6 @@ typeKey(" 00112233 44556677 8899AABB CCDDEEFF ")
 local sent, sentTo = keysSent()
 T.eq("a key goes to every Shelly driver", sentTo, HOST_A .. "," .. HOST_B)
 T.eq("for this device", Select(sent, 1, "body", "addr"), ADDR)
-T.eq("from this Shelly BLU", Select(sent, 1, "body", "device"), ME)
 T.eq("as 32 lowercase hex digits, spaces dropped", Select(sent, 1, "body", "key"), SECRET)
 T.eq("kept out of the controller's log", Select(sent, 1, "logCommand"), false)
 T.eq("the property keeps it", shown["BLU Key"], nil)

@@ -116,7 +116,8 @@ Properties["Log Mode"] = "Print"
 
 local MODE, HOLD = "Flood Alarm Mode", "Flood Hold Time"
 
---- A Flood Gen4 as a real one answers: its flood sensor takes four alarm modes and refuses any other.
+--- A Flood Gen4 as a real one answers: its flood sensor takes four alarm modes and refuses any other. One set
+--- unavailable can't take a change just then.
 local MODES = { disabled = true, normal = true, intense = true, rain = true }
 local function floodDevice(mac, mode, hold)
   return {
@@ -161,7 +162,9 @@ local function serve(s, device)
       elseif call.method == "Flood.SetConfig" then
         local flood = device.config["flood:" .. tostring(call.params.id)]
         local change = call.params.config
-        if not flood then
+        if device.unavailable then
+          failure = { code = -114, message = "Unavailable" }
+        elseif not flood then
           failure = { code = -105, message = "Argument 'id', value " .. tostring(call.params.id) .. " not found!" }
         elseif change.alarm_mode ~= nil and not MODES[change.alarm_mode] then
           failure = { code = -103, message = "Invalid argument 'alarm_mode': not supported mode!" }
@@ -393,6 +396,22 @@ do
   T.eq("and isn't tried again at the next wake", #changes(), 9)
 end
 
+T.section("a mode the Shelly can't take just then")
+do
+  sleep()
+  pick(MODE, "Flood: Economic")
+  flood.unavailable = true
+  alarm(flood)
+  flood.unavailable = nil
+  T.eq("is asked for at its wake", changes()[10].config, { alarm_mode = "disabled" })
+  T.eq("still shows", Properties[MODE], "Flood: Economic")
+  sleep()
+  T.eq("and waits, as Driver Status says", Properties["Driver Status"], WAITS)
+  alarm(flood)
+  T.eq("the next wake sends it again", changes()[11], { id = 0, config = { alarm_mode = "disabled" } })
+  T.eq("and the Shelly takes it", flood.config["flood:0"].alarm_mode, "disabled")
+end
+
 T.section("a change that waits is forgotten once another Shelly answers at a typed IP Address")
 do
   sleep()
@@ -403,7 +422,7 @@ do
   T.eq("the driver connects there", socket().url, "ws://192.0.2.18/rpc")
   local other = floodDevice("02000000A008", "intense", 0)
   wake(other)
-  T.eq("another Shelly there is sent nothing", #changes(), 9)
+  T.eq("another Shelly there is sent nothing", #changes(), 11)
   T.eq("and has nothing to wait for", Properties["Driver Status"], "Connected")
   T.eq("and keeps its mode", other.config["flood:0"].alarm_mode, "intense")
   T.eq("which shows", Properties[MODE], "Flood: Intense")
@@ -429,7 +448,7 @@ do
   T.eq("to a Shelly never heard from", Properties["Last Heard"], "Never")
   local picked = floodDevice("02000000A030", "normal", 0)
   wake(picked)
-  T.eq("and it is sent nothing", #changes(), 9)
+  T.eq("and it is sent nothing", #changes(), 11)
   T.eq("so it keeps its mode", picked.config["flood:0"].alarm_mode, "normal")
   T.eq("which shows", Properties[MODE], "Flood: Normal")
   T.eq("with its time", Properties[HOLD], "0")
@@ -446,7 +465,7 @@ do
     ExecuteCommand("Execute Action", { Action = "Set Flood Alarm Mode to Rain" })
     serve(socket(), relay)
   end)
-  T.eq("and a flood action programmed before sends it nothing", #changes(), 9)
+  T.eq("and a flood action programmed before sends it nothing", #changes(), 11)
   T.contains("but says why", out, "this Shelly has no flood alarm mode")
 end
 

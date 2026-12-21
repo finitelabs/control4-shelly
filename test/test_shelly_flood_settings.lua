@@ -33,9 +33,10 @@ local FloodSettings = require("shelly.flood_settings")
 
 local MODE, HOLD = FloodSettings.MODE_PROPERTY, FloodSettings.HOLD_PROPERTY
 
---- A device that answers when the test says so. Each call waits in `calls` with its promise.
+--- A device that answers when the test says so, and sleeps between wakes if battery is set. Each call waits in `calls`
+--- with its promise.
 local calls, connected = {}, true
-local function make()
+local function make(battery)
   calls, connected = {}, true
   return FloodSettings:new(function(method, params)
     local d = deferred.new()
@@ -43,8 +44,19 @@ local function make()
     return d
   end, function()
     return connected
+  end, function()
+    return battery == true
   end)
 end
+
+--- The errors a Shelly gives a change it couldn't take just then. A refused login also ends the connection.
+local PASSING = {
+  { code = 401, message = "Unauthorized", drops = true },
+  { code = 429, message = "Too many requests" },
+  { code = -104, message = "Deadline exceeded" },
+  { code = -114, message = "Unavailable" },
+}
+
 local function flood(mode, hold)
   return { id = 0, name = nil, alarm_mode = mode, report_holdoff = hold }
 end
@@ -140,7 +152,7 @@ end
 T.section("a sleeping device takes a mode when it wakes")
 do
   persist:delete("ShellyFloodSettings")
-  local settings = make()
+  local settings = make(true)
   settings:sync({ ["flood:0"] = flood("rain", 0) })
   connected = false
   T.truthy("takes the pick", settings:setMode("Flood: Normal"))
@@ -148,7 +160,7 @@ do
   T.eq("shows the pick", Properties[MODE], "Flood: Normal")
 
   S.freshPersist()
-  local restarted = make()
+  local restarted = make(true)
   connected = false
   restarted:restore()
   T.eq("a driver restart keeps the property shown", hidden[MODE], 0)
@@ -179,6 +191,68 @@ do
   restarted:sync({ ["flood:0"] = flood("rain", 0) })
   T.eq("nor does a pick the Shelly app made first", #calls, 2)
   T.eq("which leaves nothing waiting", Select(persist:get("ShellyFloodSettings"), "wanted", "alarm_mode"), nil)
+end
+
+T.section("a sleeping device that can't take a mode just then")
+do
+  for _, failure in ipairs(PASSING) do
+    local why = " (" .. failure.message .. ")"
+    local settings = make(true)
+    settings:sync({ ["flood:0"] = flood("rain", 0) })
+    connected = false
+    settings:setMode("Flood: Normal")
+    connected = true
+    settings:sync({ ["flood:0"] = flood("rain", 0) })
+    connected = not failure.drops
+    last().d:reject({ code = failure.code, message = failure.message })
+    T.eq("keeps the pick" .. why, Properties[MODE], "Flood: Normal")
+    T.truthy("which still waits" .. why, settings:waiting())
+    T.eq(
+      "through a driver restart" .. why,
+      Select(persist:get("ShellyFloodSettings"), "wanted", "alarm_mode"),
+      "normal"
+    )
+    T.eq("and isn't sent again until then" .. why, #calls, 1)
+    connected = true
+    settings:sync({ ["flood:0"] = flood("rain", 0) })
+    T.eq(
+      "the next wake sends it again" .. why,
+      calls[2] and calls[2].params,
+      { id = 0, config = { alarm_mode = "normal" } }
+    )
+    last().d:resolve({ restart_required = false })
+    T.falsy("and once it is taken nothing waits" .. why, settings:waiting())
+  end
+end
+
+T.section("a powered device that can't take a mode just then")
+do
+  for _, failure in ipairs(PASSING) do
+    local why = " (" .. failure.message .. ")"
+    local settings = make(false)
+    settings:sync({ ["flood:0"] = flood("rain", 0) })
+    settings:setMode("Flood: Normal")
+    connected = not failure.drops
+    last().d:reject({ code = failure.code, message = failure.message })
+    T.eq("shows the device's mode again" .. why, Properties[MODE], "Rain")
+    T.falsy("with nothing waiting" .. why, settings:waiting())
+    connected = true
+    settings:sync({ ["flood:0"] = flood("rain", 0) })
+    T.eq("and doesn't try again" .. why, #calls, 1)
+  end
+
+  local settings = make(false)
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  settings:setMode("Flood: Normal")
+  -- A dropped connection fails its calls before it counts as closed.
+  last().d:reject({ code = -1, message = "disconnected" })
+  T.eq("one that drops before it answers keeps the pick", Properties[MODE], "Flood: Normal")
+  settings:sync({ ["flood:0"] = flood("rain", 0) })
+  T.eq(
+    "and sends it once it connects again",
+    calls[2] and calls[2].params,
+    { id = 0, config = { alarm_mode = "normal" } }
+  )
 end
 
 T.section("the hold time")
@@ -219,7 +293,7 @@ end
 
 T.section("the mode refused while the hold time is taken")
 do
-  local settings = make()
+  local settings = make(true)
   settings:sync({ ["flood:0"] = flood("rain", 0) })
   connected = false
   settings:setMode("Flood: Normal")

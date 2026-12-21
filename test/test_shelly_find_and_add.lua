@@ -695,11 +695,13 @@ for _, s in ipairs(sentTo) do
     given[#given + 1] = string.format("%s %s=%s", s.command, s.params.Name, s.params.Value)
   end
 end
+-- give() sends the settings in no set order.
+table.sort(given)
 -- As UPDATE_PROPERTY, the new driver would share the settings back to every other one.
 T.eq("given the device's IP Address and this driver's update settings", given, {
-  "UPDATE_PROPERTY IP Address=192.0.2.12",
   "SET_UPDATE_SETTING Automatic Updates=Off",
   "SET_UPDATE_SETTING Update Channel=Prerelease",
+  "UPDATE_PROPERTY IP Address=192.0.2.12",
 })
 T.eq("and once added, Device leaves it out", items(), {
   "(Select)",

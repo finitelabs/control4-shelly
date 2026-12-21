@@ -144,6 +144,27 @@ do
   net.stop()
 end
 
+for _, how in ipairs({ "typed", "picked" }) do
+  T.section("a Shelly on a Zigbee network, and another one " .. how .. " that isn't read yet")
+  local a, b = S.plus1("192.0.2.30", MAC_A), S.plus1("192.0.2.31", MAC_B)
+  a.config.zigbee, a.status.zigbee = { enable = true }, { network_state = "joined" }
+  b.awake = false
+  local net = S.start({ a, b }, { ip = a.ip })
+  net.run(5)
+  T.eq("Zigbee shows the first one's", { Properties["Zigbee"], net.hidden["Zigbee"] }, { "On (joined)", false })
+  if how == "typed" then
+    net.pick("IP Address", b.ip)
+  else
+    net.pickDevice(b)
+  end
+  net.run(60)
+  T.eq("Zigbee is hidden and blank", { Properties["Zigbee"], net.hidden["Zigbee"] }, { "", true })
+  net.pick("IP Address", a.ip)
+  net.run(60)
+  T.eq("until the first one is read again", { Properties["Zigbee"], net.hidden["Zigbee"] }, { "On (joined)", false })
+  net.stop()
+end
+
 T.section("the same battery Shelly, given by host name")
 do
   local a = S.flood("192.0.2.16", MAC_A)

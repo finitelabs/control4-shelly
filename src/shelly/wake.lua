@@ -238,10 +238,8 @@ end
 --- @param owner string|number The driver's device id.
 --- @param key string The driver's key.
 --- @param shared? boolean Whether another driver in the project is set up for the device, so none count as left.
---- @param limit? integer Webhooks the device keeps, BATTERY_HOOK_LIMIT when not given.
 --- @return ShellyWakePlan plan
-function Wake.plan(hooks, wanted, owner, key, shared, limit)
-  limit = limit or BATTERY_HOOK_LIMIT
+function Wake.plan(hooks, wanted, owner, key, shared)
   local prefix = Wake.prefix(owner)
   local plan = { create = {}, update = {}, delete = {}, skipped = {} }
   local own, foreign = {}, 0
@@ -286,7 +284,7 @@ function Wake.plan(hooks, wanted, owner, key, shared, limit)
     end
   end
   table.sort(plan.delete)
-  local room = math.max(limit - used, 0)
+  local room = math.max(BATTERY_HOOK_LIMIT - used, 0)
   while #plan.create > room do
     table.insert(plan.skipped, table.remove(plan.create))
   end

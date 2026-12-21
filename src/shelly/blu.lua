@@ -70,6 +70,8 @@ require("lib.utils")
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the Shelly.
 --- @field replace fun(key: string, status: table)|nil Takes a component's status read whole, in place of the one held.
 --- @field connected (fun(): boolean)|nil Whether the Shelly can be reached now; taken as reachable when nil.
+--- @field reason string|nil Why the Shelly can't be reached, which each Shelly BLU is told with it: one of the reasons
+--- shelly.blu_protocol lists for BLU_GONE; nil for none.
 --- @field host integer This driver's device id.
 --- @field devices table<string, BluHosted> By component key.
 --- @field found BluFound[] What the last scan found that the Shelly doesn't have yet.
@@ -117,10 +119,6 @@ local KEY_IDS_PERSIST_KEY = "ShellyBluKeyIds"
 
 --- The error a Shelly gives for a method it doesn't have.
 local NO_HANDLER = 404
-
---- The errors that are no refusal by the Shelly, so the call is worth making again: the connection dropped, the login
---- or too many calls stopped it, it ran out of time, or the Shelly couldn't just then.
-local NOT_REFUSED = { [-1] = true, [401] = true, [429] = true, [-104] = true, [-114] = true }
 
 --- What a Shelly says to a Bluetooth call while its Bluetooth is off.
 local BLUETOOTH_STOPPED = "Bluetooth is stopped"
@@ -345,7 +343,7 @@ end
 --- @param to integer|nil
 function Blu:_tell(device, to)
   if self.connected and not self.connected() then
-    self:_send(device, Protocol.GONE, {}, to)
+    self:_send(device, Protocol.GONE, { reason = self.reason }, to)
     return
   end
   local buttons, readings = {}, {}
@@ -385,7 +383,7 @@ end
 --- Tell each device's Shelly BLU this Shelly no longer reports it: it can't be reached, or its driver is going.
 function Blu:lost()
   for _, device in pairs(self.devices) do
-    self:_send(device, Protocol.GONE, {})
+    self:_send(device, Protocol.GONE, { reason = self.reason })
   end
 end
 
@@ -403,7 +401,7 @@ function Blu:_connect(device)
       return
     end
     SendToProxy(idBinding, Protocol.ASSIGN, {
-      body = SerializeSafe({ addr = device.addr, host = self.host, name = device.name }),
+      body = SerializeSafe({ addr = device.addr, host = self.host }),
     }, "NOTIFY")
     -- One brought back from before a restart is told once the Shelly is read.
     if self.devices[device.key or ""] == device then
@@ -709,9 +707,8 @@ function Blu:_addSensor(device, obj, idx)
       Protocol.READINGS[obj],
       tostring(Select(err, "message") or err)
     )
-    local code = Select(err, "code")
     -- One with no code never left the driver.
-    if code == nil or NOT_REFUSED[code] then
+    if Select(err, "code") == nil or RpcClient.notRefused(err) then
       self.adding[key] = nil
     end
     return nil

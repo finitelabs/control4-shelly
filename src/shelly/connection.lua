@@ -328,18 +328,10 @@ function Connection:connect()
       self:_scheduleReconnect()
     end
   end
-  local offline, closed = dropped, dropped
-  --#ifdef DRIVERCENTRAL
-  -- The module catches what these raise and says nothing of it.
-  established = diagnostics:wrap(established, "Shelly.WsEstablished")
-  message = diagnostics:wrap(message, "Shelly.WsMessage")
-  offline = diagnostics:wrap(offline, "Shelly.WsOffline")
-  closed = diagnostics:wrap(closed, "Shelly.WsClosedByRemote")
-  --#endif
   socket:SetEstablishedFunction(established)
   socket:SetProcessMessageFunction(message)
-  socket:SetOfflineFunction(offline)
-  socket:SetClosedByRemoteFunction(closed)
+  socket:SetOfflineFunction(dropped)
+  socket:SetClosedByRemoteFunction(dropped)
   self:_setStatus(STATUS.CONNECTING, false)
   SetTimer(self.timerPrefix .. "Handshake", HANDSHAKE_TIMEOUT_S * ONE_SECOND, function()
     if current() then

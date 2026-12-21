@@ -261,6 +261,11 @@ local function isConnected()
   return driver.connection:isConnected()
 end
 
+--- @return boolean sleeps Whether the device sleeps between wakes.
+local function sleeps()
+  return driver.battery.battery
+end
+
 local outputs = Outputs:new(call, isConnected)
 local inputs = Inputs:new()
 local lights = Lights:new(call, isConnected, function(key, status)
@@ -271,7 +276,7 @@ local thermostats = Thermostats:new(call, isConnected, function(key, status)
   driver.connection.status[key] = status
 end)
 local sensors = Sensors:new()
-local floodSettings = FloodSettings:new(call, isConnected)
+local floodSettings = FloodSettings:new(call, isConnected, sleeps)
 local blu = Blu:new(call, nil, function(key, status)
   driver.connection:apply("NotifyFullStatus", { [key] = status })
 end, isConnected)
@@ -1041,6 +1046,7 @@ function OnDriverInit()
   inputs:restore()
   sensors:restore()
   floodSettings:restore()
+  system:restore()
   gas:restore()
   blu:restore()
   bluList:showProperties(next(bindings:getDynamicBindings(Blu.NAMESPACE)) ~= nil)
@@ -1058,6 +1064,13 @@ end
 function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
   gStopping = true
+  --#ifdef DRIVERCENTRAL
+  -- The license gate stopped the connection already, so stopping it won't tell the Shelly BLUs this driver is going.
+  if blu.reason then
+    blu.reason = nil
+    blu:lost()
+  end
+  --#endif
   persist:flush()
   stopFollowing()
   Discovery.stop()
@@ -1100,7 +1113,10 @@ function OnDriverLateInit()
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(diagnostics:wrap(function(licensed)
     showDriverStatus(licensed and "Online" or drivercentral.UNLICENSED_STATUS)
+    -- Each Shelly BLU this Shelly reports shows why it stopped, and stops saying so once the license is back.
+    blu.reason = not licensed and BluProtocol.UNLICENSED or nil
     if licensed then
+      blu:lost()
       driver.battery:restore()
       start()
     else
@@ -1301,8 +1317,8 @@ for n = 1, Power.LEVEL_OUTPUTS do
   end
 end
 
---- Look for Shellys and add a driver, in this driver's room, for each Gen2 or later one the
---- project doesn't have yet.
+--- Look for Shellys and add a driver, in this driver's room, for each one this driver connects to that the project
+--- doesn't have yet.
 function EC.Find_and_Add_Shellys()
   log:trace("EC.Find_and_Add_Shellys()")
   --#ifdef DRIVERCENTRAL

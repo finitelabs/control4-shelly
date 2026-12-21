@@ -275,7 +275,7 @@ T.eq("with no read of the Shelly", #s:calls("Shelly.GetComponents"), lists0)
 T.section("a Shelly BLU gives its device's key")
 local secret = "0123456789abcdef0123456789abcdef"
 local function keyed(addr, key)
-  ExecuteCommand(Protocol.KEY, { body = SerializeSafe({ addr = addr, key = key, device = COMPANION }) })
+  ExecuteCommand(Protocol.KEY, { body = SerializeSafe({ addr = addr, key = key }) })
 end
 printed = {}
 told = {}
@@ -307,7 +307,7 @@ s:answer("BTHomeDevice.GetStatus", { id = 200, rssi = -62, battery = 90, key = t
 T.eq("and its Shelly BLU told the Shelly has a key", Select(toldTo(COMPANION, Protocol.STATE), 2, "keyed"), true)
 T.falsy("no log line or handler dump of the driver's own holds the key, at the fullest log level", said(secret))
 T.falsy("nor in any other case", said(secret:upper()))
-T.falsy("nor the message that carried it", said(SerializeSafe({ addr = HALL, key = secret, device = COMPANION })))
+T.falsy("nor the message that carried it", said(SerializeSafe({ addr = HALL, key = secret })))
 T.truthy("the command is named with its address only", said("EC." .. Protocol.KEY .. "(" .. HALL .. ")"))
 T.truthy(
   "while other commands are still shown",
@@ -896,7 +896,7 @@ ReceivedFromProxy(hall.bindingId, Protocol.REFRESH, {})
 T.eq("as is one that asks on its connection", #toldTo(COMPANION, Protocol.GONE), 1)
 T.eq("which gets no state either", #toldTo(COMPANION, Protocol.STATE), 0)
 told = {}
-ExecuteCommand(Protocol.KEY, { body = SerializeSafe({ addr = HALL, key = secret, device = COMPANION }) })
+ExecuteCommand(Protocol.KEY, { body = SerializeSafe({ addr = HALL, key = secret }) })
 T.eq("nor does one that gives a key", #toldTo(COMPANION, Protocol.STATE), 0)
 OPC.IP_Address("192.0.2.10")
 s = sockets[#sockets]

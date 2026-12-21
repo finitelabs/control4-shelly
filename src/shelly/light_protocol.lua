@@ -11,7 +11,6 @@
 ---   CALIBRATE         {} Have the dimmer learn its load (Light.Calibrate), on a light whose info says it calibrates.
 
 --- @class ShellyLightInfo
---- @field kind ShellyLightKind
 --- @field color boolean It shows full color.
 --- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
 --- @field maxK integer|nil Its coolest white in Kelvin.
@@ -36,14 +35,6 @@
 --- @field rgb integer[]|nil A color to show.
 --- @field ct integer|nil A white to show, in Kelvin.
 --- @field seconds number|nil How long the change takes; absent for an instant change.
-
---- @alias ShellyLightKind
---- | "light" # One dimmed channel: light:N.
---- | "rgb" # A color light: rgb:N.
---- | "rgbw" # A color light with a white channel: rgbw:N.
---- | "cct" # A tunable white light: cct:N.
---- | "rgbcct" # A light with color and tunable white: rgbcct:N.
---- | "joined" # A color light and a tunable white light on one strip: rgb:N and cct:N, as one light.
 
 local LightProtocol = {}
 

@@ -11,6 +11,7 @@ require("drivers-common-public.global.timer")
 require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
+local updateSettings = require("lib.update-settings")
 --#ifdef DRIVERCENTRAL
 local diagnostics = require("lib.diagnostics")
 --#endif
@@ -24,10 +25,6 @@ local ADD_SPACING_MS = 5 * ONE_SECOND
 --- never answers mustn't hold up the rest.
 local ADD_TIMEOUT_MS = 30 * ONE_SECOND
 
---- The settings every Shelly driver keeps the same. lib.update-settings shares one only when someone changes it, so a
---- new driver is given them.
-local UPDATE_SETTINGS = { "Automatic Updates", "Update Channel" }
-
 --- @class ShellyKnown
 --- @field id integer The driver's device id.
 --- @field mac string|nil The MAC Address it shows, as 12 lowercase hex digits.
@@ -37,7 +34,6 @@ local UPDATE_SETTINGS = { "Automatic Updates", "Update Channel" }
 --- @field added integer Drivers added.
 --- @field failed integer Adds the controller refused or never answered.
 --- @field skipped integer Devices another driver was set up for while the adds ran.
---- @field names string[] The names the added drivers got, in order.
 
 local Finder = {}
 
@@ -148,11 +144,7 @@ local function add(file, room, device)
     if deviceId then
       -- Even one added after its timeout is pointed at its device, so it isn't left unset.
       SetDeviceProperties(deviceId, { ["IP Address"] = device.ip })
-      for _, setting in ipairs(UPDATE_SETTINGS) do
-        if Properties[setting] ~= nil then
-          SendToDevice(deviceId, "SET_UPDATE_SETTING", { Name = setting, Value = Properties[setting] })
-        end
-      end
+      updateSettings:give(deviceId)
     end
     if settled then
       if deviceId then
@@ -186,7 +178,7 @@ function Finder.add(file, room, devices)
   end
   Finder.running = true
   --- @type ShellyAddResult
-  local result = { added = 0, failed = 0, skipped = 0, names = {} }
+  local result = { added = 0, failed = 0, skipped = 0 }
   local done = deferred.new()
   local i = 0
   local function nextOne()
@@ -207,7 +199,6 @@ function Finder.add(file, room, devices)
       :next(function(id)
         if id then
           result.added = result.added + 1
-          result.names[#result.names + 1] = Finder.nameFor(device)
         else
           result.failed = result.failed + 1
         end

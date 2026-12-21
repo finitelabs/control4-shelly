@@ -5,20 +5,24 @@
 --- full, and each part of the driver rebuilds from what it finds.
 
 local log = require("lib.logging")
+local persist = require("lib.persist")
 local PropertyList = require("shelly.property_list")
 
 require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
 require("lib.utils")
 
+--- Persist key for the last version offered, so one already told isn't told again after a driver restart.
+local ANNOUNCED_PERSIST_KEY = "ShellyFirmwareAnnounced"
+
 --- @class ShellySystem
 --- @field call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @field onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
---- @field modes ShellyModes How the device lists and changes its modes.
 --- @field channel string "stable" or "beta": the channel Update Firmware takes.
 --- @field version string|nil The device's version; nil until read.
 --- @field available ShellyFirmwareOffers|nil What the device offers; nil until read.
---- @field announced string|nil The last version offered, kept while none is; nil until there is one.
+--- @field announced string|nil The last version offered, kept while none is and across restarts; nil until there is
+---   one.
 --- @field seeded boolean Whether that first read has happened.
 --- @field starting boolean Whether an Update Firmware is between its check and the update request.
 --- @field updatingTo string|nil The version an update the driver started is going to.
@@ -55,14 +59,14 @@ System.GEN1_START_S = 20
 System.MODE_TIMER = "ShellyModeChange"
 System.MODE_TIMEOUT_MS = 3 * ONE_MINUTE
 
---- How a device lists and changes its modes. Gen2+ calls them profiles; Gen1 would read and set its /settings mode.
+--- How the device lists and changes its modes, which a Gen1 connection answers in the same form.
 --- @class ShellyModes
 --- @field current fun(info: table): string|nil The mode the device is in, or nil for one with a single mode.
 --- @field list fun(call: function): Deferred Resolves with the mode names.
 --- @field set fun(call: function, name: string): Deferred Resolves once the device takes the mode.
 
 --- @type ShellyModes
-System.PROFILES = {
+local PROFILES = {
   current = function(info)
     return type(info) == "table" and type(info.profile) == "string" and info.profile or nil
   end,
@@ -130,13 +134,11 @@ end
 --- Create it with nothing known of the device, on the stable channel until setChannel() says otherwise.
 --- @param call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
---- @param modes? ShellyModes How the device lists and changes its modes; PROFILES by default.
 --- @return ShellySystem system
-function System:new(call, onUpdateAvailable, modes)
+function System:new(call, onUpdateAvailable)
   return setmetatable({
     call = call,
     onUpdateAvailable = onUpdateAvailable,
-    modes = modes or System.PROFILES,
     channel = "stable",
     version = nil,
     available = nil,
@@ -157,16 +159,20 @@ function System:new(call, onUpdateAvailable, modes)
   }, self)
 end
 
---- Forget the device, as when the driver is pointed at another Shelly: its firmware and offer, its mode, and an update
---- or a mode change under way. The channel stays, being a setting of the driver's.
+--- Forget the device, as when the driver is pointed at another Shelly: its firmware and offer, its mode, its Zigbee
+--- state, and an update or a mode change under way. The channel stays, being a setting of the driver's.
 function System:forget()
   self.device = self.device + 1
   self:_endUpdate()
   CancelTimer(System.MODE_TIMER)
   self.version, self.available, self.announced, self.uptime, self.progress = nil, nil, nil, nil, nil
+  persist:delete(ANNOUNCED_PERSIST_KEY)
   self.seeded, self.starting, self.failed = false, false, false
   self.mode, self.modeNames, self.changingTo = nil, nil, nil
+  self.zigbee = false
   SetPropertyVisible(System.DEVICE_MODE, false)
+  UpdateProperty(System.ZIGBEE, "")
+  SetPropertyVisible(System.ZIGBEE, false)
   self:_show()
 end
 
@@ -204,6 +210,22 @@ function System:_show()
   end
 end
 
+--- Pick up the last version offered before a driver restart.
+function System:restore()
+  local kept = persist:get(ANNOUNCED_PERSIST_KEY)
+  self.announced = type(kept) == "string" and kept or nil
+end
+
+--- Keep a version as the last one offered; none leaves the one before.
+--- @private
+--- @param version string|nil
+function System:_announce(version)
+  if version and version ~= self.announced then
+    self.announced = version
+    persist:set(ANNOUNCED_PERSIST_KEY, version)
+  end
+end
+
 --- Take what the device offers. The first offer of a driver's run is taken in silence; a new one after it is told. None
 --- offered isn't news: a device that just started offers nothing until it has checked, then the same version again.
 --- @param available ShellyFirmwareOffers|nil
@@ -212,9 +234,9 @@ function System:_offer(available)
   local v = self:offered()
   if not self.seeded then
     self.seeded = true
-    self.announced = v
+    self:_announce(v)
   elseif v and v ~= self.announced then
-    self.announced = v
+    self:_announce(v)
     log:print("Firmware %s is available for this Shelly", v)
     self.onUpdateAvailable(v)
   end
@@ -226,7 +248,7 @@ end
 function System:setChannel(channel)
   self.channel = channel == "Beta" and "beta" or "stable"
   -- A channel change isn't news from the device.
-  self.announced = self:offered() or self.announced
+  self:_announce(self:offered())
   self:_show()
 end
 
@@ -443,7 +465,7 @@ function System:restart()
 end
 
 function System:_syncMode(info, connected)
-  local mode = self.modes.current(info)
+  local mode = PROFILES.current(info)
   self.mode = mode
   SetPropertyVisible(System.DEVICE_MODE, mode ~= nil)
   if not mode then
@@ -461,7 +483,7 @@ function System:_syncMode(info, connected)
   end
   if connected or not self.modeNames then
     local device = self.device
-    self.modes.list(self.call):next(function(names)
+    PROFILES.list(self.call):next(function(names)
       if device ~= self.device then
         return
       end
@@ -541,7 +563,7 @@ function System:setMode(value)
     end
   end)
   local device = self.device
-  return self.modes.set(self.call, name):next(nil, function(err)
+  return PROFILES.set(self.call, name):next(nil, function(err)
     if device ~= self.device then
       return
     end

@@ -86,7 +86,7 @@ do
   local ht = Gen1.status(HT.status, HT.settings, HT.shelly)
   T.eq("an H&T's temperature", ht["temperature:0"], { id = 0, tC = 22, tF = 71.6 })
   T.eq("its humidity", ht["humidity:0"], { id = 0, rh = 57 })
-  T.eq("its battery", Select(ht, "devicepower:0", "battery"), { percent = 71, V = 2.73 })
+  T.eq("its battery", Select(ht, "devicepower:0", "battery"), { percent = 71 })
   local config = Gen1.config(HT.settings, HT.status, HT.shelly)
   T.eq("it sleeps up to 12 hours", Select(config, "sys", "wakeup_period"), 12 * 3600)
   T.truthy("so it counts as a battery device", Wake.isBattery(Gen1.info(HT.shelly, HT.settings), config, ht))

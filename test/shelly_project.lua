@@ -137,6 +137,8 @@ function Project.new()
   project.nextId = 9000
   --- How long a message over a connection takes, so there is a time in which a new Shelly BLU doesn't know its device.
   project.messageMs = 100
+  --- The build every driver runs, as S.driver takes it.
+  project.build = "oss"
   --- Whether the controller adds the item a driver asks for, nil when it never answers; the test may put its own here.
   --- @type fun(from: integer, file: string): boolean|nil
   project.adds = function()
@@ -312,7 +314,7 @@ function Project:_add(file, room, name)
   function G.C4:UpdateProperty(property, value)
     G.Properties[property] = value
   end
-  self.drivers[id].run = G.require("shelly_fixtures").driver(folder)
+  self.drivers[id].run = G.require("shelly_fixtures").driver(folder, nil, self.build)
   self.drivers[id].run.start()
   return id
 end
@@ -338,6 +340,7 @@ function Project:shelly(id, name, device)
   driver.net = G.require("shelly_fixtures").start({ device }, {
     id = id,
     ip = device.ip,
+    build = self.build,
     controller = function()
       self:_join(G, id)
     end,

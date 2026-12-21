@@ -16,6 +16,14 @@ require("drivers-common-public.global.lib")
 require("drivers-common-public.global.timer")
 require("lib.utils")
 
+--- @alias ShellyLightKind
+--- | "light" # One dimmed channel: light:N.
+--- | "rgb" # A color light: rgb:N.
+--- | "rgbw" # A color light with a white channel: rgbw:N.
+--- | "cct" # A tunable white light: cct:N.
+--- | "rgbcct" # A light with color and tunable white: rgbcct:N.
+--- | "joined" # A color light and a tunable white light on one strip: rgb:N and cct:N, as one light.
+
 --- @class ShellyLightItem
 --- @field key string Its connection's key: its component; rgbcct:N for a joined light, and native:N for a light that is
 ---   one rgbcct component.
@@ -224,7 +232,6 @@ function Lights.info(item, maxFadeMs, minFadeMs, methods, fades)
   local minK, maxK = whiteRange(item)
   local calibrates, calibrated, calibrating = Lights.calibration(item, methods)
   return {
-    kind = item.kind,
     color = SHOWS_COLOR[item.kind] == true,
     minK = minK,
     maxK = maxK,
