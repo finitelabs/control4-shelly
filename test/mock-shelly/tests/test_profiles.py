@@ -159,3 +159,17 @@ async def test_overlapping_reboots_stay_down_until_the_last(mock):
     assert inst.down is True
     await second
     assert inst.down is False
+
+
+async def test_a_gen4_on_zigbee_has_the_zigbee_component(mock, rpc):
+    inst, client = await mock("2pm-gen4-zigbee")
+    r = await rpc(client)
+    config, status = {"enable": True}, {"network_state": "joined"}
+    assert (await r.call("Zigbee.GetConfig"))["result"] == config
+    assert (await r.call("Zigbee.GetStatus"))["result"] == status
+    assert (await r.call("Shelly.GetConfig"))["result"]["zigbee"] == config
+    assert (await r.call("Shelly.GetStatus"))["result"]["zigbee"] == status
+    params = {"include": ["config", "status"], "keys": ["zigbee"]}
+    found = (await r.call("Shelly.GetComponents", params))["result"]["components"]
+    assert found == [{"key": "zigbee", "status": status, "config": config}]
+    assert "Zigbee.GetStatus" in (await r.call("Shelly.ListMethods"))["result"]["methods"]

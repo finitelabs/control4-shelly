@@ -21,6 +21,7 @@ INVALID_ARGUMENT = -103
 NOT_FOUND = -105
 RESOURCE_EXHAUSTED = -108
 FAILED_PRECONDITION = -109
+UNAVAILABLE = -114
 NO_HANDLER = 404
 
 # What a bthomedevice's status lists while the Shelly can't read the device's reports: with no key for them,
@@ -132,6 +133,8 @@ class Device:
         self.update_requests = []
         self.updating = False
         self.ota_error = None
+        # The error a method's next calls answer with, by method, and how many calls still do.
+        self.busy = {}
         self.webhook_log = []
         # The calls BluTrv.Call passed to a TRV, in order.
         self.trv_calls = []
@@ -256,6 +259,10 @@ class Device:
     # ---- RPC ---------------------------------------------------------------------------------
 
     def call(self, method, params, source="WS_in"):
+        busy = self.busy.get(method)
+        if busy and busy["times"] > 0:
+            busy["times"] -= 1
+            raise RpcError(busy["code"], busy["message"])
         params = params or {}
         if not isinstance(params, dict):
             raise RpcError(INVALID_ARGUMENT, "params must be an object")
