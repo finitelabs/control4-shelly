@@ -862,6 +862,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   power cut
 - Fixed a flood setting being dropped when a battery Shelly couldn't take it
   just then, rather than kept for its next wake
+- Fixed a battery Shelly that wakes within a few seconds of going to sleep not
+  being read until its next wake
 
 ## v20261219 - 2026-12-19
 
