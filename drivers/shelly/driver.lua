@@ -809,6 +809,8 @@ local callbacks = {
       driver.connection:reloadConfig()
     elseif event.component == "sys" and (event.event == "component_added" or event.event == "component_removed") then
       driver.connection:loadComponents()
+    elseif event.event == "alarm" then
+      part("sensors", sensors.alarmed, sensors, event.component)
     elseif not system:event(event) and not blu:event(event) and not virtuals:event(event) then
       inputs:event(event)
     end

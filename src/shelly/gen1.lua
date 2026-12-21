@@ -819,6 +819,7 @@ end
 --- @param params table<string, string> The call's query: a, the action's name; u, the temperature scale; then readings.
 --- @return table<string, table> patches Each component's changed fields.
 --- @return string|nil press The press kind a push action reports.
+--- @return ShellyNotifyEvent|nil alarm The Gen2 event a flood or fire action stands for, as its water or smoke comes.
 function Gen1.report(params)
   params = list(params)
   local name, extra = tostring(params.a or ""):match("^([^?]*)%??(.*)$")
@@ -857,7 +858,8 @@ function Gen1.report(params)
   if state then
     patch(state[1], state[2], state[3])
   end
-  return patches, PUSH_ACTIONS[name]
+  local alarm = state and state[2] == "alarm" and state[3] and { component = state[1], id = 0, event = "alarm" } or nil
+  return patches, PUSH_ACTIONS[name], alarm
 end
 
 --- The Gen2 events a press of one kind stands for, on input n (from 0).

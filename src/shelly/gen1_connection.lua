@@ -1130,11 +1130,11 @@ function Gen1Connection:setSleepy(sleepy)
   end
 end
 
---- An action URL call arrived: show what it reports, then tell its press. A press the next read also finds is told
---- once.
+--- An action URL call arrived: show what it reports, then tell its alarm or its press. A press the next read also finds
+--- is told once.
 --- @param params table<string, string> The call's query.
 function Gen1Connection:report(params)
-  local patches, press = Gen1.report(params)
+  local patches, press, alarm = Gen1.report(params)
   if next(patches) then
     self.reports = self.reports + 1
   end
@@ -1147,6 +1147,9 @@ function Gen1Connection:report(params)
     if self.opts.onChange then
       self.opts.onChange(key, entry)
     end
+  end
+  if alarm and self.opts.onEvent then
+    self.opts.onEvent(alarm)
   end
   if press then
     local readAt = self.pressReadAt[0]
