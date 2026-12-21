@@ -203,7 +203,7 @@ for setting it up.
 
 1. Extract and
    [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
-   all `.c4z` files.
+   `shelly.c4z`. The other drivers come with it.
 
 1. Use the "Search" tab to find the "Shelly" driver and add it to your project.
 
@@ -225,7 +225,7 @@ for setting it up.
 
 1. Extract and
    [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
-   all `.c4z` files.
+   `shelly.c4z`. The other drivers come with it.
 
 1. Use the "Search" tab to find the "Shelly" driver and add it to your project.
 
@@ -260,6 +260,9 @@ a [**Shelly BLU**](#shelly-blu). If one is missing, run
 [Set Up Connected Devices](#set-up-connected-devices). Delete a companion you
 don't want rather than unbind it, since another Shelly driver in the room can
 take an unbound one.
+
+A companion driver has its own `.c4z` in the same download. Install it only to
+add one by hand before the Shelly driver has added any of its kind.
 
 ### Battery Shellys
 

@@ -162,7 +162,7 @@ listed below.
 
 1. Extract and
    [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
-   all `.c4z` files.
+   `shelly.c4z`. The other drivers come with it.
 
 1. Use the "Search" tab to find the "Shelly" driver and add it to your project.
 
@@ -195,6 +195,9 @@ a [**Shelly BLU**](#shelly-blu). If one is missing, run
 [Set Up Connected Devices](#set-up-connected-devices). Delete a companion you
 don't want rather than unbind it, since another Shelly driver in the room can
 take an unbound one.
+
+A companion driver has its own `.c4z` in the same download. Install it only to
+add one by hand before the Shelly driver has added any of its kind.
 
 ### Battery Shellys
 
@@ -850,10 +853,12 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
-## Unreleased
+## v20261221 - 2026-12-21
 
 ### Fixed
 
+- Fixed a new flood or smoke alarm firing no event, and not reaching the
+  sensor's connection, when the driver never heard that the last one had ended
 - Fixed a powered Gen1 Shelly that refuses the driver's URL being asked again
   every 15 seconds without end
 - Fixed Zigbee showing the last Shelly's state after the driver is pointed at
@@ -864,9 +869,6 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   just then, rather than kept for its next wake
 - Fixed a battery Shelly that wakes within a few seconds of going to sleep not
   being read until its next wake
-- Fixed a battery flood or smoke sensor's new alarm firing no event and not
-  reaching its connection when the Shelly's word that the last one ended was
-  lost
 - Fixed Firmware Update going blank for a sleeping battery Shelly after the
   driver or the controller restarts, until its next wake
 - Fixed an output's In Use variable carrying over from the last Shelly after the
