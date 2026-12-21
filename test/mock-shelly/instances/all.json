@@ -202,6 +202,10 @@
     {
       "port": 18149,
       "profile": "rgbcct-bulb-gen3"
+    },
+    {
+      "port": 18150,
+      "profile": "2pm-gen4-zigbee"
     }
   ]
 }

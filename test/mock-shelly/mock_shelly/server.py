@@ -14,13 +14,14 @@ app, a password set elsewhere.
 import asyncio
 import json
 import logging
+import re
 import socket
 import ssl
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
 from .auth import AuthError, www_authenticate
-from .device import INVALID_ARGUMENT, UNAUTHENTICATED, Device, RpcError
+from .device import INVALID_ARGUMENT, UNAUTHENTICATED, UNAVAILABLE, Device, RpcError
 from .gen1 import Gen1Device
 
 log = logging.getLogger("mock_shelly")
@@ -44,6 +45,10 @@ ACTIONS = {
     " (Gen1: {version, beta?}, full firmware ids, seen 2 s after /ota/check)",
     "press": "{input, event} a Gen1 press on an input: S, L, SS or SSS, or on an i3 SL or LS",
     "ota_error": "{msg} makes the next update fail with this message; null clears it",
+    "refuse": "{match} a Gen1 device refuses, with a 400, every request whose path and query match"
+    " this regex; null clears it",
+    "busy": "{method, code?, message?, times?} a Gen2+ method's next calls, 1 unless times is given,"
+    " answer this error (-114, Resource unavailable); times 0 clears it",
     "drop": "{} closes every WebSocket client",
     "add_component": "{key, spec?} adds a dynamic component, as the app or a script does",
     "remove_component": "{key} removes a dynamic component",
@@ -110,6 +115,8 @@ class Instance:
         self.webhooks_sent = 0
         self.runner = None
         self.motion = None
+        # What a Gen1 device refuses: a regex on the request's path and query.
+        self.refuse = None
         if self.gen1:
             self.device.listeners.append(self._coiot)
             self.coiot_sent = 0
@@ -213,6 +220,10 @@ class Instance:
             host = request.url.host or self.host
             suffix = "" if port == 443 else f":{port}"
             raise web.HTTPMovedPermanently(f"https://{host}{suffix}{request.path_qs}")
+        if self.refuse and self.refuse.search(request.raw_path):
+            if request.path != "/shelly":
+                self.basic_auth(request)
+            raise web.HTTPBadRequest(text="Refused")
         return await handler(request)
 
     # ---- notifications -----------------------------------------------------------------------
@@ -681,6 +692,14 @@ class Instance:
                 d.press(int(body.get("input", 0)), body.get("event", "S"))
             elif action == "ota_error" and not self.gen1:
                 d.ota_error = body.get("msg")
+            elif action == "refuse" and self.gen1:
+                self.refuse = re.compile(body["match"]) if body.get("match") else None
+            elif action == "busy" and not self.gen1:
+                d.busy[body["method"]] = {
+                    "code": body.get("code", UNAVAILABLE),
+                    "message": body.get("message", "Resource unavailable"),
+                    "times": body.get("times", 1),
+                }
             elif action == "drop":
                 await self.drop_clients()
             elif action == "add_component" and not self.gen1:
@@ -691,6 +710,8 @@ class Instance:
                 raise web.HTTPNotFound(text=f"no action {action} for this device")
         except KeyError as e:
             raise web.HTTPBadRequest(text=f"missing {e}")
+        except re.error as e:
+            raise web.HTTPBadRequest(text=f"bad regex: {e}")
         except RpcError as e:
             raise web.HTTPBadRequest(text=e.message)
         if not self.gen1:

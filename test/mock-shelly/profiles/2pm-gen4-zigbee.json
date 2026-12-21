@@ -1,0 +1,44 @@
+{
+  "name": "Mock 2PM Gen4 on Zigbee",
+  "gen": 4,
+  "model": "S4SW-002P16EU",
+  "app": "S2PMG4",
+  "id_prefix": "shelly2pmg4",
+  "mac": "02000000A011",
+  "ip": "192.0.2.74",
+  "profile": "switch",
+  "cover_travel_s": 8,
+  "components": {
+    "input:0": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "input:1": {
+      "config": {
+        "type": "switch"
+      },
+      "status": {}
+    },
+    "ble": {},
+    "bthome": {},
+    "zigbee": {
+      "config": {
+        "enable": true
+      },
+      "status": {
+        "network_state": "joined"
+      }
+    }
+  },
+  "profiles": {
+    "switch": {
+      "switch:0": {},
+      "switch:1": {}
+    },
+    "cover": {
+      "cover:0": {}
+    }
+  }
+}
