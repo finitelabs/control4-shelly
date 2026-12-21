@@ -765,9 +765,10 @@ function Connection:setSleepy(sleepy)
 end
 
 --- The device woke: connect, unless a connection is open or under way, or the device refused the login: a wake
---- must not send a refused password again, nor cut a lockout's wait short.
+--- must not send a refused password again, nor cut a lockout's wait short. One within seconds of a drop connects once
+--- the old socket has closed.
 function Connection:wake()
-  if not self.held and not self.socket and not self.closing then
+  if not self.held and not self.socket then
     self:connect()
   end
 end

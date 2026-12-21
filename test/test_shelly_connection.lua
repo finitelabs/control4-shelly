@@ -1014,6 +1014,38 @@ do
     T.eq("and an event", h.events[#h.events].event, "alarm")
   end
 
+  -- The WebSocket module takes 3 seconds to close a socket.
+  do
+    local h = newHarness({ deferDelete = true })
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.16", "")
+    sync(h)
+    local s = h.socket()
+    s.offline(s)
+    T.eq("asleep, with the old socket still closing", h.status(), Connection.STATUS.SLEEPING)
+    h.conn:wake()
+    T.eq("a wake waits for it", #h.sockets, 1)
+    s.finishDelete()
+    T.eq("then connects", #h.sockets, 2)
+    sync(h)
+    T.eq("and reads the device", h.status(), Connection.STATUS.CONNECTED)
+  end
+
+  do
+    local h = newHarness({ deferDelete = true })
+    h.conn:setSleepy(true)
+    h.conn:configure("192.0.2.16", "wrong")
+    local s = h.socket()
+    s.established(s)
+    s:reply(INFO)
+    s:fail(401, challenge())
+    s:fail(401, challenge("Tk9OQ0UtMg=="))
+    s:fail(401, challenge("Tk9OQ0UtMw=="))
+    h.conn:wake()
+    s.finishDelete()
+    T.eq("one after a refused password sends it no second time", #h.sockets, 1)
+  end
+
   T.section("a device found to sleep while it retries")
   do
     local h = newHarness()
