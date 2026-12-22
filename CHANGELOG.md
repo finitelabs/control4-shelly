@@ -24,6 +24,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 - Added a light connection for each relay output, so a Shelly Light can control
   a light the relay switches, in scenes and load groups too
+- Added Reset Energy, in Device Specific Actions and Execute Action, which sets
+  a Gen2 or later Shelly's energy counts back to zero
+- Added a Smoke Test event for a smoke sensor that tells of its tests
+- Added Boost Active for a BLU TRV, which only a Gen1 TRV had
 
 ### Changed
 

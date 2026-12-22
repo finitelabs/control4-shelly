@@ -138,6 +138,8 @@ class Device:
         self.webhook_log = []
         # The calls BluTrv.Call passed to a TRV, in order.
         self.trv_calls = []
+        # The boost each TRV was last given, by component key.
+        self.trv_boosts = {}
         # Each BLU device's key, by component key. A Shelly takes a key and never gives it back.
         self.bthome_keys = {}
         self.travel_s = float(profile.get("cover_travel_s", 0))
@@ -1038,10 +1040,42 @@ class Device:
             duration = inner.get("duration")
             if duration is not None and (not isinstance(duration, int) or duration <= 0):
                 raise RpcError(INVALID_ARGUMENT, "duration must be a positive number of seconds")
+            boost = {"started_at": int(self.wall()), "duration": duration or 1800}
+            if method == "TRV.ClearBoost":
+                boost = None
+            self.trv_boosts[key] = boost
+            rsv = self.components[key]["status"]["rsv"]
+            self.set_status(key, {"pos": 100 if boost else 0, "rsv": rsv + 1})
             return None
         if method == "TRV.Calibrate":
             return None
         raise RpcError(NO_HANDLER, f"No handler for {method}")
+
+    def blutrv_remote_status(self, params, source):
+        """BluTrv.GetRemoteStatus: the gateway's copy of the TRV's own status. It has a boost while one runs, and keeps
+        one that ran out until the TRV's next change of state, as seen on a BLU Gateway Gen3 (2.0.3).
+        """
+        key = self.need(params, "blutrv")
+        status = self.components[key]["status"]
+        trv = {"id": 0, "pos": status["pos"], "target_C": status["target_C"], "errors": []}
+        if self.trv_boosts.get(key):
+            trv["boost"] = dict(self.trv_boosts[key])
+        return {"v": status["rsv"], "ts": int(self.wall()), "status": {"trv:0": trv}}
+
+    # ---- Energy counters ---------------------------------------------------------------------
+
+    def _reset_counters(self, kind, params):
+        """ResetCounters: sets the energy totals to zero, only those `type` names where the component takes it."""
+        key = self.need(params, kind)
+        status = self.components[key]["status"]
+        if kind in ("emdata", "em1data"):
+            self.set_status(key, {k: 0.0 for k in status if k != "id"})
+            return None
+        types = params.get("type") or ["aenergy", "ret_aenergy"]
+        fields = [t for t in types if t in status]
+        old = {t: {"total": status[t]["total"]} for t in fields}
+        self.set_status(key, {t: {"total": 0.0} for t in fields})
+        return old
 
     # ---- Smoke and virtual components ---------------------------------------------------------
 
@@ -1145,6 +1179,13 @@ class Device:
         "BTHome.DeleteDevice": bthome_delete,
         "BTHomeDevice.GetKnownObjects": bthome_known_objects,
         "BluTrv.Call": blutrv_call,
+        "BluTrv.GetRemoteStatus": blutrv_remote_status,
+        "Switch.ResetCounters": lambda self, p, s: self._reset_counters("switch", p),
+        "Cover.ResetCounters": lambda self, p, s: self._reset_counters("cover", p),
+        "Light.ResetCounters": lambda self, p, s: self._reset_counters("light", p),
+        "PM1.ResetCounters": lambda self, p, s: self._reset_counters("pm1", p),
+        "EMData.ResetCounters": lambda self, p, s: self._reset_counters("emdata", p),
+        "EM1Data.ResetCounters": lambda self, p, s: self._reset_counters("em1data", p),
         "Smoke.Mute": smoke_mute,
         "Boolean.Set": lambda self, p, s: self._virtual_set("boolean", p, s),
         "Number.Set": lambda self, p, s: self._virtual_set("number", p, s),

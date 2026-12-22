@@ -6,6 +6,7 @@
 ---   a Flood Detected variable, true while it does. One that can say its sensing cable is unplugged, and so can't
 ---   detect water, has a Flood Cable Unplugged variable, true while it is.
 --- - smoke:N: a CONTACT_SENSOR connection, Opened while it detects smoke, Smoke Detected and Smoke Cleared events, a
+---   Smoke Test event on one that says when it is tested, a
 ---   Smoke Detected variable, true while it does, and a Smoke Muted variable, true while its alarm is muted.
 --- - presencezone:N: a CONTACT_SENSOR connection, Opened while the zone is occupied, Zone Occupied and Zone Vacant
 ---   events, and a Zone N Objects variable with the number of people in it.
@@ -60,6 +61,7 @@ require("lib.utils")
 --- @field number integer|nil Its number among its kind, from 1; nil until a sync numbers it.
 --- @field bindingId integer|nil Its CONTACT_SENSOR connection.
 --- @field detected boolean|nil Whether it detects what it senses, or is open, as last shown; nil until the device says.
+--- @field testedAt integer|nil When a smoke sensor last told of a test, as os.time().
 --- @field unplugged boolean|nil Whether a flood sensor says its cable is unplugged; nil for one not known to say so.
 --- @field alarmedAt number|nil When it last said its alarm started, in milliseconds; nil since the driver started.
 
@@ -94,6 +96,12 @@ local BATTERY_LOW_EVENT = "battery:low"
 
 --- The error a flood sensor reports while its sensing cable is out.
 local CABLE_UNPLUGGED = "cable_unplugged"
+
+--- What follows a smoke sensor's key in the key of its Test event.
+local TEST_EVENT = ":test"
+
+--- How long a test told again is the same one: a sensor that is awake tells it by its webhook and its connection both.
+local TEST_REPEAT_S = 5
 
 -- A device tells one alarm both by its status and by its call, and might repeat the call while the alarm lasts, so one
 -- this soon after the last is the same alarm. Longer would risk taking a new alarm for the old one.
@@ -546,6 +554,44 @@ function Sensors:_reportCable(item, status)
   values:update(cableUnplugged(item.number), unplugged, "BOOL")
 end
 
+--- Add or rename a smoke sensor's Test event.
+--- @param item ShellySensorContact
+local function addTestEvent(item)
+  events:getOrAddEvent(
+    Sensors.EVENTS_NAMESPACE,
+    item.key .. TEST_EVENT,
+    item.name .. " Test",
+    "When " .. item.name .. " is tested"
+  )
+end
+
+--- The device says when its smoke alarm is tested, so give each smoke sensor its event before it ever is.
+function Sensors:tellsTest()
+  for _, item in pairs(self.contacts) do
+    if item.kind == "smoke" then
+      addTestEvent(item)
+    end
+  end
+end
+
+--- A smoke alarm was tested. Its contact and Smoke Detected stay as they were.
+--- @param key string
+function Sensors:tested(key)
+  local item = self.contacts[key]
+  if not item or item.kind ~= "smoke" then
+    return
+  end
+  local now = os.time()
+  local last = item.testedAt
+  item.testedAt = now
+  if last and now >= last and now - last < TEST_REPEAT_S then
+    return
+  end
+  log:info("%s: tested", item.name)
+  addTestEvent(item)
+  events:fire(Sensors.EVENTS_NAMESPACE, key .. TEST_EVENT)
+end
+
 --- The device says when a flood sensor's cable is unplugged, so show that before it ever is.
 function Sensors:tellsCable()
   for _, item in pairs(self.contacts) do
@@ -680,6 +726,9 @@ function Sensors:sync(config, status)
         elseif kind == "smoke" then
           -- Kept while the sensor is, though a wake may report the alarm alone.
           liveVariables[smokeMuted(number)] = true
+          if item and Select(events:getEvents(), Sensors.EVENTS_NAMESPACE, key .. TEST_EVENT) then
+            addTestEvent(item)
+          end
         end
         if item then
           self:_reportContact(item, status[key])

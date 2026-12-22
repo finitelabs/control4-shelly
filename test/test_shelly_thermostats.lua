@@ -59,12 +59,23 @@ local isConnected = true
 local answer = nil
 --- What a call other than a read answers.
 local callAnswer = nil
+--- The trv:0 BluTrv.GetRemoteStatus answers, while set; it is refused while not.
+local remote = nil
+local remoteReads = 0
 --- Reads left unanswered until the test answers them, while set.
 local held = nil
 --- Every call left unanswered until the test answers it, while set.
 local heldAll = nil
 local function newThermostats()
   return Thermostats:new(function(method, params)
+    if method == "BluTrv.GetRemoteStatus" then
+      -- Kept out of calls, as a valve's every change of state asks for one.
+      remoteReads = remoteReads + 1
+      if not remote then
+        return deferred.new():reject({ code = 404, message = "No handler" })
+      end
+      return deferred.new():resolve({ v = 1, status = { ["trv:0"] = remote } })
+    end
     calls[#calls + 1] = { method = method, params = params }
     if refuse then
       return deferred.new():reject(refusal)
@@ -215,6 +226,47 @@ ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op =
 T.eq("stopping it", lastCall().params, { id = 200, method = "TRV.ClearBoost", params = { id = 0 } })
 ReceivedFromProxy(den.bindingId, "ENTITY_COMMAND", { body = SerializeSafe({ op = "calibrate", id = 0 }) })
 T.eq("a calibration", lastCall().params, { id = 200, method = "TRV.Calibrate", params = { id = 0 } })
+
+T.section("a BLU TRV's boost")
+do
+  local function change(rsv)
+    proxied = {}
+    thermostats:changed("blutrv:200", bluStatus({ rsv = rsv, target_C = 22 }))
+    return toldTo(den.bindingId)
+  end
+  info, state = change(50)
+  T.eq("not known on a gateway that can't tell", { info.boostKnown, state.boosting }, { false, nil })
+  remote = { id = 0, pos = 0 }
+  info, state = change(50)
+  T.eq("known once it can", { info.boostKnown, state.boosting }, { true, false })
+  local reads = remoteReads
+  change(50)
+  T.eq("not read again without a change of state", remoteReads, reads)
+  T.eq("so told once", #proxied, 1)
+  remote = { id = 0, pos = 100, boost = { started_at = os.time() - 10, duration = 60 } }
+  info, state = change(54)
+  T.eq("boosting while one runs", state.boosting, true)
+  remote = { id = 0, pos = 0 }
+  info, state = change(55)
+  T.eq("not once it is stopped", state.boosting, false)
+  remote = { id = 0, pos = 100, boost = { started_at = os.time() - 100, duration = 60 } }
+  info, state = change(56)
+  T.eq("nor once it ran out, though the gateway still has it", state.boosting, false)
+  remote = { id = 0, pos = 100, boost = { started_at = os.time() - 10, duration = 60 } }
+  info, state = change(1)
+  T.eq("read when the count starts over", state.boosting, true)
+  local realTime = os.time
+  local later = realTime() + 60
+  os.time = function(...)
+    return select("#", ...) > 0 and realTime(...) or later
+  end
+  thermostats:tell(thermostats.items["blutrv:200"], "report")
+  info, state = toldTo(den.bindingId)
+  T.eq("over at its end", state.boosting, false)
+  os.time = realTime
+  remote = { id = 0, pos = 0 }
+  change(2)
+end
 
 T.section("a refused command")
 refuse = true

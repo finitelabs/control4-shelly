@@ -115,4 +115,48 @@ for _, model in ipairs(MODELS) do
   net.stop()
 end
 
+T.section("a smoke alarm's test")
+do
+  local a = plusSmoke("192.0.2.70", "02000000B071")
+  a.answers = {
+    ["Webhook.ListSupported"] = function()
+      return { types = { ["smoke.alarm"] = {}, ["smoke.alarm_off"] = {}, ["smoke.alarm_test"] = {} } }
+    end,
+  }
+  local net = S.start({ a }, { ip = a.ip })
+  net.wake(a, 5)
+  net.run(60)
+  local tested, detected = net.event("sensor", "smoke:0:test"), net.event("sensor", "smoke:0:detected")
+  T.truthy("has its event before any test", tested)
+  local sent = #net.proxied
+  a.awake = true
+  T.eq("its call is answered", net.report(a, "smoke.alarm_test"), "200")
+  T.eq("fires it once", net.count(tested), 1)
+  net.report(a, "smoke.alarm_test")
+  T.eq("not again when told twice", net.count(tested), 1)
+  T.eq("fires no Smoke Detected", net.count(detected), 0)
+  local moved = 0
+  for i = sent + 1, #net.proxied do
+    if net.proxied[i].command == "OPENED" then
+      moved = moved + 1
+    end
+  end
+  T.eq("and leaves the connection as it was", moved, 0)
+  net.wake(a, 5)
+  net.run(60)
+  net.report(a, "smoke.alarm_test")
+  T.eq("a later test fires again", net.count(tested), 2)
+  net.restart(S.STOPS[1])
+  net.run(60)
+  T.eq("the event stays after a restart", net.event("sensor", "smoke:0:test"), tested)
+  net.stop()
+
+  local plain = plusSmoke("192.0.2.71", "02000000B072")
+  net = S.start({ plain }, { ip = plain.ip })
+  net.wake(plain, 5)
+  net.run(60)
+  T.eq("one that doesn't tell of tests has none", net.event("sensor", "smoke:0:test"), nil)
+  net.stop()
+end
+
 T.finish()

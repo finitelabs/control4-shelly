@@ -29,6 +29,10 @@ require("lib.utils")
 ---   yet, and the id of the command that asked for it.
 --- @field sending number|nil The target on its way to a Gen1 TRV.
 --- @field unsent number|nil A Gen1 TRV's target, in Celsius, that didn't reach it; sent again once it answers.
+--- @field boostRsv integer|nil The BLU TRV's state revision its boost was last read at; the gateway raises it with each
+---   change of the valve's state, and it starts over.
+--- @field boostUntil number|nil When its boost ends, as os.time(), 0 while none runs; nil while that isn't known.
+--- @field readingBoost boolean|nil Whether a read of its boost is on its way.
 --- @field reading boolean|nil Whether a read of it is on its way.
 --- @field again ShellyThermostatChange|nil How to tell the read to make once that one is answered, when one is due.
 
@@ -107,7 +111,7 @@ end
 --- @return ShellyThermostatInfo info
 function Thermostats.info(item)
   local limits = Thermostats.LIMITS[item.kind]
-  return { minC = limits.minC, maxC = limits.maxC, boostKnown = item.kind == "trv" }
+  return { minC = limits.minC, maxC = limits.maxC, boostKnown = item.kind == "trv" or item.boostUntil ~= nil }
 end
 
 --- @param value any
@@ -166,6 +170,8 @@ function Thermostats.state(item)
   local boosting = nil
   if boost then
     boosting = boost > 0
+  elseif item.boostUntil then
+    boosting = os.time() < item.boostUntil
   end
   return {
     currentC = currentC,
@@ -195,6 +201,58 @@ function Thermostats:tell(item, change, refused)
   params.refused, params.waiting = refused, item.unsent
   SendToProxy(item.bindingId, Protocol.STATE, params, "NOTIFY")
   self:_watch(item)
+  self:_readBoost(item)
+end
+
+--- Read whether a BLU TRV's boost runs, once for each state revision its gateway reports: the gateway's own status of
+--- the valve doesn't say, and its copy of the valve's has each revision by the time it reports it.
+--- @param item ShellyThermostatItem
+function Thermostats:_readBoost(item)
+  local rsv = item.kind == "blutrv" and tointeger(Select(item.status, "rsv")) or nil
+  if not rsv or rsv == item.boostRsv or item.readingBoost then
+    return
+  end
+  item.readingBoost = true
+  item.boostRsv = rsv
+  self.call("BluTrv.GetRemoteStatus", { id = item.id }):next(function(result)
+    item.readingBoost = nil
+    if self.items[item.key] ~= item then
+      return
+    end
+    local trv = Select(result, "status", "trv:0")
+    if type(trv) == "table" then
+      local started, seconds = finite(Select(trv, "boost", "started_at")), finite(Select(trv, "boost", "duration"))
+      local known, boosting = item.boostUntil ~= nil, Select(Thermostats.state(item), "boosting")
+      item.boostUntil = started and seconds and started + seconds or 0
+      self:_watchBoost(item)
+      if not known or Select(Thermostats.state(item), "boosting") ~= boosting then
+        return self:tell(item, "report")
+      end
+    end
+    -- One reported meanwhile is read now.
+    self:_readBoost(item)
+  end, function(err)
+    item.readingBoost, item.boostRsv = nil, nil
+    log:debug("%s: could not read its boost: %s", item.name, tostring(err and err.message))
+    return nil
+  end)
+end
+
+--- Tell a BLU TRV's boost as over at its end: the gateway's copy of the valve's status keeps one that ran out until the
+--- valve's next change.
+--- @param item ShellyThermostatItem
+function Thermostats:_watchBoost(item)
+  local timer = "ThermostatBoost" .. item.key
+  CancelTimer(timer)
+  local left = (item.boostUntil or 0) - os.time()
+  if left <= 0 then
+    return
+  end
+  SetTimer(timer, (left + 1) * ONE_SECOND, function()
+    if self.items[item.key] == item then
+      self:tell(item, "report")
+    end
+  end)
 end
 
 --- Look at a BLU TRV again once it would count as not heard: the gateway's status changes only with the valve's
@@ -557,6 +615,7 @@ function Thermostats:sync(config, status)
       present[found.key] = true
       item.status = Select(status, found.key)
       item.room = nil
+      item.boostRsv = nil
       self.taken[found.key] = (self.taken[found.key] or 0) + 1
     end
   end
@@ -572,6 +631,7 @@ function Thermostats:sync(config, status)
         SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
       end
       CancelTimer("ThermostatHeard" .. key)
+      CancelTimer("ThermostatBoost" .. key)
       log:info("The Shelly no longer has %s; removing its thermostat connection", key)
       bindings:retireBinding(Thermostats.BINDINGS_NAMESPACE, key)
       self.items[key] = nil
@@ -626,6 +686,7 @@ end
 function Thermostats:lost()
   for _, item in pairs(self.items) do
     CancelTimer("ThermostatHeard" .. item.key)
+    CancelTimer("ThermostatBoost" .. item.key)
     if item.bindingId then
       SendToProxy(item.bindingId, Protocol.OFFLINE, {}, "NOTIFY")
     end

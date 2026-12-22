@@ -65,9 +65,16 @@ do
   T.truthy("so a Shelly with a flood sensor is asked for its list", Wake.needsSupported({ ["flood:0"] = {} }))
   T.falsy("and no other is", Wake.needsSupported(HT_STATUS))
   local smoke = Wake.wanted({ ["smoke:0"] = {}, ["devicepower:0"] = {} }, OWNER, BASE, KEY)
-  T.eq("smoke alarm and alarm off", #smoke, 2)
+  T.eq("smoke alarm, alarm off and test", #smoke, 3)
   T.eq("smoke alarm", smoke[1].event, "smoke.alarm")
   T.eq("smoke alarm off", smoke[2].event, "smoke.alarm_off")
+  T.eq("smoke test", smoke[3].event, "smoke.alarm_test")
+  T.truthy("which isn't added while it isn't known to be told", smoke[3].onlyKept)
+  local untold = { ["smoke.alarm"] = {}, ["smoke.alarm_off"] = {} }
+  T.eq("nor on one that doesn't tell it", #Wake.wanted({ ["smoke:0"] = {} }, OWNER, BASE, KEY, nil, untold), 2)
+  local tested = Wake.parse({ c = "smoke:0", e = "alarm_test" })
+  T.eq("a test changes no state", tested and tested.patch, nil)
+  T.eq("and is an event", tested and tested.event.event, "alarm_test")
   for _, hook in ipairs(Wake.wanted(HT_STATUS, OWNER, BASE, KEY, MAC)) do
     T.truthy("within the URL limit: " .. hook.name, #hook.url <= 300)
   end

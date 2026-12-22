@@ -76,9 +76,16 @@ async def test_boost_and_clear(mock, rpc):
     inst, client = await mock("blu-gateway-g3")
     r = await rpc(client)
     boost = {"id": 200, "method": "TRV.SetBoost", "params": {"id": 0, "duration": 900}}
+    remote = (await r.call("BluTrv.GetRemoteStatus", {"id": 200}))["result"]
+    assert "boost" not in remote["status"]["trv:0"]
     assert (await r.call("BluTrv.Call", boost))["result"] is None
+    boosted = (await r.call("BluTrv.GetRemoteStatus", {"id": 200}))["result"]
+    assert boosted["v"] > remote["v"]
+    assert boosted["status"]["trv:0"]["boost"]["duration"] == 900
     clear = {"id": 200, "method": "TRV.ClearBoost", "params": {"id": 0}}
     assert (await r.call("BluTrv.Call", clear))["result"] is None
+    remote = (await r.call("BluTrv.GetRemoteStatus", {"id": 200}))["result"]
+    assert "boost" not in remote["status"]["trv:0"]
     calibrate = {"id": 200, "method": "TRV.Calibrate", "params": {"id": 0}}
     assert (await r.call("BluTrv.Call", calibrate))["result"] is None
     assert [c["method"] for c in inst.device.trv_calls] == [

@@ -246,9 +246,33 @@ T.eq("an output it lacks sends nothing", #s.sent, before)
 T.eq(
   "a switch lists only its own actions, no sensor's",
   table.concat(GetCommandParamList("Execute Action", "Action"), ","),
-  "Restart Device"
+  "Restart Device,Reset Energy"
 )
 config["switch:1"].name = nil
+
+T.section("resetting the energy")
+before = #s.sent
+ExecuteCommand("Execute Action", { Action = "Reset Energy" })
+local resets = {}
+for i = before + 1, #s.sent do
+  resets[#resets + 1] = s.sent[i]
+end
+T.truthy("asks for something", #resets > 0)
+for _, sent in ipairs(resets) do
+  T.eq("only output energy counters", sent.method, "Switch.ResetCounters")
+  T.truthy(
+    "naming the energy, so the on time and switch count stay",
+    sent.params.type and sent.params.type[1] == "aenergy"
+  )
+end
+before = #s.sent
+for i, sent in ipairs(resets) do
+  T.eq("nothing is read until all are answered", #s.sent, before)
+  s.message(s, JSON:encode({ id = sent.id, src = "dev", result = { aenergy = { total = 5 } } }))
+  if i == #resets then
+    T.truthy("then the Shelly is read again", #s.sent > before)
+  end
+end
 
 T.section("config changed")
 s.message(

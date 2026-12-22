@@ -38,6 +38,7 @@ local Inputs = require("shelly.inputs")
 local Lights = require("shelly.lights")
 local Meters = require("shelly.meters")
 local Gas = require("shelly.gas")
+local Energy = require("shelly.energy")
 local Outputs = require("shelly.outputs")
 local Power = require("shelly.power")
 local Sensors = require("shelly.sensors")
@@ -811,6 +812,8 @@ local callbacks = {
       driver.connection:loadComponents()
     elseif event.event == "alarm" then
       part("sensors", sensors.alarmed, sensors, event.component)
+    elseif event.event == "alarm_test" then
+      part("sensors", sensors.tested, sensors, event.component)
     elseif not system:event(event) and not blu:event(event) and not virtuals:event(event) then
       inputs:event(event)
     end
@@ -914,6 +917,9 @@ driver.battery = Battery:new({
   onSupported = function(supported)
     if supported["flood.cable_unplugged"] then
       sensors:tellsCable()
+    end
+    if supported["smoke.alarm_test"] then
+      sensors:tellsTest()
     end
   end,
   onUnknown = function(path, address)
@@ -1816,6 +1822,32 @@ local function muteSmokeAlarm()
   end
 end
 
+--- Set the Shelly's energy counters back to zero, then read it again, as it doesn't tell them until it next counts.
+local function resetEnergy()
+  if not canAct("resetting the energy") then
+    return
+  end
+  local resets = Energy.resets(driver.connection.status)
+  local waiting = #resets
+  if waiting == 0 then
+    log:warn("Not resetting the energy: this Shelly has no energy counter the driver can reset")
+    return
+  end
+  local function done()
+    waiting = waiting - 1
+    if waiting == 0 and driver.connection:isConnected() then
+      driver.connection:refresh()
+    end
+  end
+  log:print("Setting the Shelly's energy counters back to zero")
+  for _, reset in ipairs(resets) do
+    call(reset.method, reset.params):next(done, function(err)
+      log:warn("Could not reset the energy with %s: %s", reset.method, tostring(Select(err, "message")))
+      done()
+    end)
+  end
+end
+
 --- @param label string A Flood Alarm Mode item.
 local function setFloodAlarmMode(label)
   if canAct("changing the flood alarm mode", true) then
@@ -1842,6 +1874,13 @@ do
     run = function()
       EC.Restart_Device()
     end,
+  }
+  ACTIONS[#ACTIONS + 1] = {
+    label = "Reset Energy",
+    has = function()
+      return persist:get(GEN_PERSIST_KEY) ~= 1 and #Energy.resets(driver.connection.status) > 0
+    end,
+    run = resetEnergy,
   }
   ACTIONS[#ACTIONS + 1] = {
     label = "Gen1: Use This Controller for Updates",

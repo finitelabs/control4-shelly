@@ -51,5 +51,15 @@ async def test_a_meter_with_no_output_gives_its_energy_beside_its_power(mock, rp
     assert "total" in pm["aenergy"] and "total" in pm["ret_aenergy"]
 
 
+async def test_a_meters_energy_is_reset_by_name(mock, rpc):
+    inst, client = await mock("pm-mini-gen3")
+    r = await rpc(client)
+    totals = {"aenergy": {"total": 12.5}, "ret_aenergy": {"total": 3.0}}
+    await client.post("/_mock/status", json={"key": "pm1:0", "status": totals})
+    await r.call("PM1.ResetCounters", {"id": 0, "type": ["aenergy"]})
+    pm = (await r.call("Shelly.GetStatus"))["result"]["pm1:0"]
+    assert (pm["aenergy"]["total"], pm["ret_aenergy"]["total"]) == (0.0, 3.0)
+
+
 def test_every_meter_kind_has_a_builder():
     assert {"em", "emdata", "em1", "em1data", "pm1"} <= set(components.TYPES)
