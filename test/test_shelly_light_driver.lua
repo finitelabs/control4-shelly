@@ -152,6 +152,59 @@ state({}, { calibrates = true, calibrated = false })
 ReceivedFromProxy(SHELLY, "UPDATE_DISCONNECT", {})
 T.eq("an uncalibrated light that goes offline shows it", updates["Driver Status"], "Disconnected")
 
+T.section("a relay output")
+do
+  local function sets(run)
+    proxied = {}
+    run()
+    local out = {}
+    for _, p in ipairs(proxied) do
+      if p.id == SHELLY and p.command == "ENTITY_COMMAND" then
+        out[#out + 1] = DeserializeSafe(p.params.body).on
+      end
+    end
+    return out
+  end
+  local function relay(on)
+    state({ on = on, brightness = on and 100 or 0 }, { dims = false, fades = false, calibrates = false })
+  end
+  relay(false)
+  T.eq(
+    "ON",
+    sets(function()
+      ReceivedFromProxy(5001, "ON", {})
+    end),
+    { true }
+  )
+  relay(true)
+  T.eq(
+    "OFF",
+    sets(function()
+      ReceivedFromProxy(5001, "OFF", {})
+    end),
+    { false }
+  )
+  relay(false)
+  ReceivedFromProxy(5001, "JOIN_GROUP", { GROUP_ID = "900", KEEP_SYNC = "0" })
+  T.eq(
+    "a load group's on",
+    sets(function()
+      ReceivedFromProxy(5001, "GROUP_SET_LEVEL", { GROUP_ID = "900", LEVEL = "100" })
+    end),
+    { true }
+  )
+  relay(true)
+  T.eq(
+    "a load group's off",
+    sets(function()
+      ReceivedFromProxy(5001, "GROUP_SET_LEVEL", { GROUP_ID = "900", LEVEL = "0" })
+    end),
+    { false }
+  )
+  relay(false)
+  ReceivedFromProxy(5001, "LEAVE_GROUP", { GROUP_ID = "900" })
+end
+
 for _, how in ipairs(S.STOPS) do
   T.section("a driver " .. how)
   state({ power = 40.5, energy = 12.345 })

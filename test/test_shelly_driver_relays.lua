@@ -127,6 +127,10 @@ T.truthy("a button link and a contact", link and contact)
 T.eq("states shown on sync", lastTo(relay1.bindingId), "STATE_CLOSED")
 T.eq("variable set on sync", Variables["Output 2 State"], "1")
 
+local light0 = bindings:getDynamicBinding("output_light", "switch:0")
+T.eq("and each output's light is told its state", light0 and lastTo(light0.bindingId), "UPDATE_STATE")
+T.eq("while no Shelly Light is added for one", bindings:getDynamicBinding("light", "switch:0"), nil)
+
 T.section("notifications")
 s.message(s, '{"src":"dev","method":"NotifyStatus","params":{"switch:0":{"id":0,"output":true}}}')
 T.eq("an output's status reaches its relay", lastTo(relay0.bindingId), "CLOSED")
@@ -140,6 +144,7 @@ T.eq("a button event reaches its link", lastTo(link.bindingId), "DO_PUSH")
 
 T.section("a press while the Shelly is read again after a drop")
 s.offline(s)
+T.eq("the drop reaches an output's light", lastTo(light0.bindingId), "UPDATE_DISCONNECT")
 ShimFireTimers("ShellyReconnect")
 s = socket()
 s.established(s)

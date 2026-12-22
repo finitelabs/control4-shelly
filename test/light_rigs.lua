@@ -1,6 +1,6 @@
 -- shelly_light's rigs for the conformance run (test/test_light_conformance.lua). Each loads the Shelly Light as it
--- ships, bound to the Shelly driver's lights (src/shelly/lights.lua), and fakes only the device: a Shelly light
--- component that takes Light.Set, RGB.Set, RGBW.Set, CCT.Set and RGBCCT.Set, runs each change over its transition_duration, stops
+-- ships, bound to the Shelly driver's lights (src/shelly/lights.lua) or to one of its relay outputs
+-- (src/shelly/outputs.lua), and fakes only the device: a relay that takes Switch.Set, or a Shelly light component that takes Light.Set, RGB.Set, RGBW.Set, CCT.Set and RGBCCT.Set, runs each change over its transition_duration, stops
 -- a level fade where it is when a call leaves the level out, and pushes its status as it starts and as it ends. The
 -- connection between the two drivers is carried on the case's clock, as Director carries it.
 
@@ -10,11 +10,12 @@ local F = require("c4_fixtures")
 local Light = require("lib.light")
 local Color = require("lib.light.color")
 local Lights = require("shelly.lights")
+local Outputs = require("shelly.outputs")
 local bindings = require("lib.bindings")
 local deferred = require("deferred")
 
 local DRIVER = D.path(D.root(), "shelly_light")
-local SHELLY_BINDING, LIGHT_BINDING = 5002, 5013
+local SHELLY_BINDING, LIGHT_BINDING, RELAY_BINDING = 5002, 5013, 10
 
 --- One fake Shelly light component: its status now, and the change it is running.
 --- @param kind string
@@ -46,6 +47,9 @@ local function component(kind, id, clock)
   end
 
   function c.status()
+    if kind == "switch" then
+      return { id = id, source = "WS_in", output = c.output, apower = 0.0 }
+    end
     local status = { id = id, source = "WS_in", output = c.output, brightness = c.brightness, apower = 0.0 }
     status.rgb = c.rgb and { c.rgb[1], c.rgb[2], c.rgb[3] } or nil
     status.white, status.ct, status.mode = c.white, c.ct, c.mode
@@ -81,6 +85,7 @@ local function device(keys, clock, push, fades)
   --- Take one Set call, as a Shelly does.
   function d.call(method, params)
     local kind = ({
+      ["Switch.Set"] = "switch",
       ["Light.Set"] = "light",
       ["RGB.Set"] = "rgb",
       ["RGBW.Set"] = "rgbw",
@@ -180,7 +185,7 @@ local function place(d, keys, state)
     if state.on ~= nil then
       c.output = lit == true
     end
-    if state.level then
+    if state.level and c.kind ~= "switch" then
       c.brightness = math.max(1, math.floor(state.level * 100 + 0.5))
     end
     if color then
@@ -195,7 +200,7 @@ local function place(d, keys, state)
   end
 end
 
---- A rig over a fake Shelly with the given light components.
+--- A rig over a fake Shelly with the given components: its lights, or one relay output.
 --- @param name string
 --- @param keys string[]
 --- @param fades boolean|nil false for a Gen1 light that takes no fade time.
@@ -216,8 +221,8 @@ local function rig(name, keys, fades)
       place(d, keys, state)
     end
 
-    bindings.getOrAddDynamicBinding = function()
-      return { bindingId = LIGHT_BINDING }
+    bindings.getOrAddDynamicBinding = function(_, _, _, _, _, _, class)
+      return { bindingId = class == "RELAY" and RELAY_BINDING or LIGHT_BINDING }
     end
     bindings.getDynamicBindings = function()
       return {}
@@ -243,7 +248,7 @@ local function rig(name, keys, fades)
     OnDriverInit()
     ShimLateInit()
 
-    lights = Lights:new(function(method, params)
+    lights = (keys[1]:match("^switch:") and Outputs or Lights):new(function(method, params)
       return d.call(method, params)
     end, function()
       return connected
@@ -285,6 +290,7 @@ return {
     shelly_light = {
       rig("shelly_light, a dimmer", { "light:0" }),
       rig("shelly_light, a light that takes no fade time", { "light:0" }, false),
+      rig("shelly_light, a relay output", { "switch:0" }),
       rig("shelly_light, a tunable white", { "cct:0" }),
       rig("shelly_light, a color light", { "rgb:0" }),
       rig("shelly_light, color and tunable white as one light", { "rgb:0", "cct:0" }),

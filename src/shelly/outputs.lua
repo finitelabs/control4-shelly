@@ -6,11 +6,16 @@
 --- connection back. A command while the device is not connected is not sent. The connection, variable and events are
 --- keyed by component, so they stay put when the device's name for an output changes, and go when the device no longer
 --- has the output.
+---
+--- Each output also has a SHELLY_LIGHT connection, for a load that is a light: a Shelly Light bound to it by hand
+--- shows the output as an on and off light (shelly.light_protocol).
 
 local deferred = require("deferred")
 local log = require("lib.logging")
 local bindings = require("lib.bindings")
 local events = require("lib.events")
+local LightProtocol = require("shelly.light_protocol")
+local Metering = require("shelly.metering")
 local Programming = require("shelly.programming")
 local values = require("lib.values")
 
@@ -24,6 +29,8 @@ require("lib.utils")
 --- @field id integer Its Shelly id, N.
 --- @field name string Its name: the device's, or Output N+1.
 --- @field bindingId integer|nil Its RELAY connection.
+--- @field lightId integer|nil Its SHELLY_LIGHT connection.
+--- @field status table|nil Its component's status, as last read or reported.
 --- @field state boolean|nil Its state as the device last reported it, nil until it does.
 --- @field shown boolean|nil The state its connection shows, which leads `state` while a command is pending.
 --- @field pending { expected: boolean|nil, at: number }|nil The latest command not yet confirmed, refused or given up.
@@ -36,6 +43,7 @@ local Outputs = {}
 Outputs.__index = Outputs
 
 Outputs.BINDINGS_NAMESPACE = "relay"
+Outputs.LIGHTS_NAMESPACE = "output_light"
 Outputs.EVENTS_NAMESPACE = "relay"
 
 --- How long a command's expected state outlasts reports that still show the state from before it, and how long the
@@ -82,6 +90,23 @@ function Outputs:_show(item, on)
   if item.bindingId then
     SendToProxy(item.bindingId, (first and "STATE_" or "") .. (on and "CLOSED" or "OPENED"), {}, "NOTIFY")
   end
+end
+
+--- Tell the Shelly Light on an output what its connection shows, or that it can't be reached.
+--- @param item ShellyOutput
+function Outputs:_tellLight(item)
+  if not item.lightId then
+    return
+  end
+  if item.shown == nil or not self.connected() then
+    SendToProxy(item.lightId, LightProtocol.OFFLINE, {}, "NOTIFY")
+    return
+  end
+  local power, energy = Metering.read(item.status)
+  SendToProxy(item.lightId, LightProtocol.STATE, {
+    light = SerializeSafe({ dims = false, color = false, fades = false, calibrates = false }),
+    state = SerializeSafe({ on = item.shown, brightness = item.shown and 100 or 0, power = power, energy = energy }),
+  }, "NOTIFY")
 end
 
 --- End the wait for an output's pending command.
@@ -148,6 +173,7 @@ function Outputs:_send(item, method, params, expected)
       if item.state ~= nil then
         self:_show(item, item.state)
       end
+      self:_tellLight(item)
     end
   end)
   return self.call(method, params):next(nil, function(err)
@@ -157,6 +183,7 @@ function Outputs:_send(item, method, params, expected)
       if item.state ~= nil then
         self:_show(item, item.state)
       end
+      self:_tellLight(item)
     end
     return reject(err)
   end)
@@ -267,7 +294,48 @@ function Outputs:_add(key, name)
       SendToProxy(idBinding, item.shown and "STATE_CLOSED" or "STATE_OPENED", {}, "NOTIFY")
     end
   end
+  self:_addLight(item)
   return item
+end
+
+--- Add or rename an output's light connection, and take a Shelly Light's messages on it.
+--- @param item ShellyOutput
+function Outputs:_addLight(item)
+  local binding = bindings:getOrAddDynamicBinding(
+    Outputs.LIGHTS_NAMESPACE,
+    item.key,
+    "PROXY",
+    true,
+    item.name .. " Light",
+    LightProtocol.CLASS
+  )
+  if not binding then
+    log:warn("%s: could not add its light connection", item.name)
+    return
+  end
+  item.lightId = binding.bindingId
+  RFP[binding.bindingId] = function(_, command, params)
+    log:trace("%s light: %s", item.name, command)
+    if command == LightProtocol.SET then
+      local on = Select(DeserializeSafe(Select(params, "body")), "on")
+      if type(on) ~= "boolean" then
+        log:warn("%s: a light command without on or off is dropped", item.name)
+        return
+      end
+      -- A refusal is logged and told to the light where it is found.
+      self:set(item, on):next(nil, function() end)
+      if not self.connected() then
+        self:_tellLight(item)
+      end
+    elseif command == LightProtocol.REFRESH then
+      self:_tellLight(item)
+    end
+  end
+  OBC[binding.bindingId] = function(_, _, bound)
+    if toboolean(bound) then
+      self:_tellLight(item)
+    end
+  end
 end
 
 --- Take commands on the outputs saved from before, until the device is reached.
@@ -284,6 +352,11 @@ function Outputs:_remove(key)
   local id = idOf(key)
   log:info("The Shelly no longer has %s; removing its connection", key)
   bindings:retireBinding(Outputs.BINDINGS_NAMESPACE, key)
+  local light = bindings:getDynamicBinding(Outputs.LIGHTS_NAMESPACE, key)
+  if light then
+    SendToProxy(light.bindingId, LightProtocol.OFFLINE, {}, "NOTIFY")
+    bindings:retireBinding(Outputs.LIGHTS_NAMESPACE, key)
+  end
   Programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":on")
   Programming.dropEvent(Outputs.EVENTS_NAMESPACE, key .. ":off")
   if id then
@@ -327,7 +400,9 @@ function Outputs:sync(config, status)
     if not present[key] then
       self.items[key] = nil
     else
-      self:report(item, Select(status, key, "output"))
+      item.status = Select(status, key)
+      self:report(item, Select(item.status, "output"))
+      self:_tellLight(item)
     end
   end
 end
@@ -338,7 +413,18 @@ end
 function Outputs:changed(key, status)
   local item = self.items[key]
   if item and type(status) == "table" then
+    item.status = status
     self:report(item, status.output)
+    self:_tellLight(item)
+  end
+end
+
+--- The device can't be reached: tell the Shelly Light on each output.
+function Outputs:lost()
+  for _, item in pairs(self.items) do
+    if item.lightId then
+      SendToProxy(item.lightId, LightProtocol.OFFLINE, {}, "NOTIFY")
+    end
   end
 end
 

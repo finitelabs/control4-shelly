@@ -42,7 +42,7 @@ function Adapter:declare(info)
     fade = { kind = "own", own = { onMs = 0, offMs = 0, changeMs = 0 }, maxMs = maxMs }
   end
   return {
-    dims = true,
+    dims = info.dims ~= false,
     color = info.color == true,
     cct = minK and maxK and { minK = minK, maxK = maxK } or nil,
     colorWhileOff = "send",

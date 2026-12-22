@@ -819,6 +819,7 @@ local callbacks = {
     UpdateProperty("Encrypted Connection", "No")
     part("inputs", inputs.lost, inputs)
     part("blu", blu.lost, blu)
+    part("outputs", outputs.lost, outputs)
     part("lights", lights.lost, lights)
     part("shades", shades.lost, shades)
     part("thermostats", thermostats.lost, thermostats)
