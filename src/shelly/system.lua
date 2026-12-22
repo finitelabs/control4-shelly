@@ -1,8 +1,9 @@
 --- The Shelly as a whole: its firmware and updates, Restart, its mode (profile), and Zigbee.
 ---
 --- An update, a restart or a mode change runs only from an action or a property a person sets, but for one restart: a
---- device that still asks for one after an update the driver started gets it, unless it sleeps. A mode change and an update both restart the device; the connection then reads it again in
---- full, and each part of the driver rebuilds from what it finds.
+--- device that still asks for one after an update the driver started gets it, unless it sleeps. A mode change and an
+--- update both restart the device; the connection then reads it again in full, and each part of the driver rebuilds
+--- from what it finds.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
