@@ -521,7 +521,9 @@ Displays the device's installed firmware version.
 Displays newer firmware the Shelly offers on
 [Firmware Channel](#firmware-channel--stable--beta-), as `1.7.0 available`, or
 `Up to date`. While an update runs it shows its progress, and a failed update
-shows the Shelly's reason.
+shows the Shelly's reason. A Shelly restarts to finish an update. If it asks for
+another restart right after one the driver started, the driver restarts it once
+more, unless it is a [battery Shelly](#battery-shellys).
 
 ##### Firmware Channel \[ **_Stable_** | Beta \]
 

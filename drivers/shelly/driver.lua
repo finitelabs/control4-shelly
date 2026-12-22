@@ -286,7 +286,7 @@ local gas = Gas:new()
 local virtuals = Virtuals:new(call)
 local system = System:new(call, function()
   C4:FireEventByID(EVENT.FIRMWARE_UPDATE_AVAILABLE)
-end)
+end, sleeps)
 local power = Power:new(function()
   return gInitialized == true
 end)

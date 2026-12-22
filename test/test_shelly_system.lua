@@ -175,6 +175,77 @@ do
   T.eq("a finished update stops the timeout", shown[System.FIRMWARE_UPDATE], System.UP_TO_DATE)
 end
 
+T.section("a restart the device asks for after an update")
+do
+  local realTime = os.time
+  local now = realTime()
+  os.time = function()
+    return now
+  end
+  local function reboots()
+    local n = 0
+    for _, c in ipairs(calls) do
+      n = n + (c.method == "Shelly.Reboot" and 1 or 0)
+    end
+    return n
+  end
+  local function updated(sleeps, needed)
+    CancelTimer(System.RESTART_TIMER)
+    calls = {}
+    local u = System:new(call, function() end, sleeps and function()
+      return true
+    end)
+    u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 900 } }, true)
+    u:_beginUpdate("1.7.0")
+    u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 5, restart_required = needed } }, true)
+    return u
+  end
+  local function waits()
+    return Timer[System.RESTART_TIMER] ~= nil
+  end
+
+  local u = updated(false, true)
+  T.eq("isn't given before the reads are done", reboots(), 0)
+  ShimFireTimers(System.RESTART_TIMER)
+  T.eq("then once", reboots(), 1)
+  u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 4, restart_required = true } }, true)
+  T.eq("not again if it still asks", waits(), false)
+
+  u = updated(false, false)
+  T.eq("none when it doesn't ask", waits(), false)
+  now = now + System.RESTART_WINDOW_S
+  u:changed("sys", { restart_required = true })
+  T.eq("one it asks for a little later is given", waits(), true)
+  u:changed("sys", { restart_required = false })
+  ShimFireTimers(System.RESTART_TIMER)
+  T.eq("but not once it stops asking", reboots(), 0)
+
+  u = updated(false, false)
+  now = now + System.RESTART_WINDOW_S + 1
+  u:changed("sys", { restart_required = true })
+  T.eq("one asked for long after is a person's to give", waits(), false)
+
+  updated(true, true)
+  T.eq("a device that sleeps isn't restarted", waits(), false)
+
+  u = updated(false, true)
+  u:_beginUpdate("1.8.0")
+  ShimFireTimers(System.RESTART_TIMER)
+  T.eq("nor one that is updating again", reboots(), 0)
+  u:forget()
+
+  u = updated(false, true)
+  u:forget()
+  T.eq("nor once the driver is pointed at another", waits(), false)
+
+  calls = {}
+  u = System:new(call, function() end)
+  u:sync({ ver = "1.6.0" }, {}, { sys = { uptime = 900 } }, true)
+  u:sync({ ver = "1.7.0" }, {}, { sys = { uptime = 5, restart_required = true } }, true)
+  T.eq("nor after an update started elsewhere", waits(), false)
+  os.time = realTime
+end
+
 T.section("a reply lost to a disconnect")
 do
   local DROPPED = { code = -1, message = "disconnected" }
