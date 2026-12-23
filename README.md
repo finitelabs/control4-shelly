@@ -627,7 +627,7 @@ A `CONTACT_SENSOR` connection for each sensor in the table below.
 | Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                     |
 | Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                       |
 | Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                              |
-| Smoke Test                                        | Fires when a smoke sensor's alarm is tested, on one that tells of its tests. Smoke Detected doesn't fire.                                         |
+| Smoke Test                                        | Fires when a smoke sensor's alarm is tested, if the sensor reports its tests. Smoke Detected doesn't fire.                                        |
 | Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses.                                                                                              |
 | Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                              |
 | `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                      |
