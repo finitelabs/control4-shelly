@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v0.10.27
+_commit: v0.10.30
 _src_path: git@github.com:finitelabs/control4-driver-template.git
 cloud_diagnostics: true
 dc_pid: 1008
@@ -10,6 +10,7 @@ embedded_drivers: shelly:shelly_light,shelly_shade,shelly_thermostat,shelly_blu
 extra_build_secrets: ''
 extra_required_checks: mock-shelly
 github_org: finitelabs
+icon_source: sketch
 icon_style: square
 numbered_releases: false
 primary_color: '#4594D1'
