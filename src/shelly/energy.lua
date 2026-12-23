@@ -21,10 +21,7 @@ local METERS = { emdata = "EMData.ResetCounters", em1data = "EM1Data.ResetCounte
 --- @param status table<string, table>|nil The device's status by component key.
 --- @return { method: string, params: table }[] calls
 function Energy.resets(status)
-  local keys = {}
-  for key in pairs(type(status) == "table" and status or {}) do
-    keys[#keys + 1] = key
-  end
+  local keys = TableKeys(status)
   table.sort(keys)
   local calls = {}
   for _, key in ipairs(keys) do
