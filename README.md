@@ -888,7 +888,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 ### Fixed
 
 - Fixed keypad buttons linked to a Shelly light not lighting their LEDs as the
-  light turns on and off.
+  light turns on and off
 
 ## v20261221 - 2026-12-21
 
