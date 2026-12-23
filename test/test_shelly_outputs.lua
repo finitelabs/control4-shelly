@@ -12,7 +12,13 @@ local S = require("shelly_fixtures")
 local deferred = require("deferred")
 
 local sent = {}
+-- What the outputs' lights are told, apart from the relays' messages.
+local told = {}
 function C4:SendToProxy(idBinding, command, params, message)
+  if command == "UPDATE_STATE" or command == "UPDATE_DISCONNECT" then
+    told[#told + 1] = { id = idBinding, command = command, params = params }
+    return
+  end
   sent[#sent + 1] = { id = idBinding, command = command, params = params, message = message }
 end
 local fired = {}
@@ -350,6 +356,87 @@ guarded.items["switch:1"].shown = shownOn1
 sent = {}
 OBC[b1.bindingId](b1.bindingId, "RELAY", 0)
 T.eq("an unbind gets nothing", #sent, 0)
+
+T.section("an output as a light")
+do
+  local reachable = true
+  local lit = Outputs:new(call, function()
+    return reachable
+  end)
+  local function light(id)
+    return bindings:getDynamicBinding("output_light", "switch:" .. id)
+  end
+  local function last()
+    local t = told[#told]
+    if not t or t.command ~= "UPDATE_STATE" then
+      return t and t.command
+    end
+    return DeserializeSafe(t.params.state), DeserializeSafe(t.params.light)
+  end
+  local function send(on)
+    RFP[light(0).bindingId](
+      light(0).bindingId,
+      "ENTITY_COMMAND",
+      { body = SerializeSafe({ on = on, brightness = 100 }) }
+    )
+  end
+  told = {}
+  lit:sync(config2pm({ "Porch" }), {
+    ["switch:0"] = { id = 0, output = true, apower = 12.5, aenergy = { total = 1500 } },
+  })
+  local id = light(0).bindingId
+  T.eq("a connection of its own", ShimDynamicBindings()[id].class, "SHELLY_LIGHT")
+  T.eq("named after the output", ShimDynamicBindings()[id].name, "Porch Light")
+  RFP[id](id, "REFRESH_STATE", {})
+  local state, info = last()
+  T.eq("on, with its power and energy", state, { on = true, brightness = 100, power = 12.5, energy = 1.5 })
+  T.eq("which doesn't dim", info.dims, false)
+  RFP[light(1).bindingId](light(1).bindingId, "REFRESH_STATE", {})
+  T.eq("an output not reported yet can't be reached", last(), "UPDATE_DISCONNECT")
+
+  calls, sent, told = {}, {}, {}
+  send(false)
+  T.eq("its OFF goes to the output", { calls[1].method, calls[1].params.on }, { "Switch.Set", false })
+  T.eq("and shows on the relay connection", lastSent().command, "OPENED")
+  send(true)
+  lit:changed("switch:0", { id = 0, output = false })
+  T.eq("the echo of an OFF before an ON doesn't turn the light off", last().on, true)
+  lit:changed("switch:0", { id = 0, output = true })
+  lit:changed("switch:0", { id = 0, output = false })
+  T.eq("a wall switch does", last().on, false)
+
+  calls = {}
+  send(true)
+  calls[1].d:reject({ code = -103, message = "busy" })
+  T.eq("a refusal puts the light back", last().on, false)
+  told = {}
+  send(true)
+  ShimFireTimers("ShellyOutputPendingswitch:0")
+  T.eq("and so does no report", last().on, false)
+  calls = {}
+  RFP[id](id, "ENTITY_COMMAND", { body = "{" })
+  T.eq("a command it can't read sends nothing", #calls, 0)
+
+  told = {}
+  OBC[id](id, "SHELLY_LIGHT", true)
+  T.eq("a bind gets the state", last().on, false)
+  reachable = false
+  lit:lost()
+  T.eq("a lost Shelly takes it offline", last(), "UPDATE_DISCONNECT")
+  calls, told = {}, {}
+  send(true)
+  T.eq("where a command isn't sent", #calls, 0)
+  T.eq("and the light hears it's offline", last(), "UPDATE_DISCONNECT")
+  reachable = true
+
+  local gone = light(1).bindingId
+  told = {}
+  lit:sync({ ["switch:0"] = { id = 0 } }, { ["switch:0"] = { output = false } })
+  T.eq("an output that is gone takes its light's connection", { light(1), ShimDynamicBindings()[gone] }, {})
+  T.eq("telling the light first", { told[1].id, told[1].command }, { gone, "UPDATE_DISCONNECT" })
+  T.eq("the one still there keeps its own", light(0).bindingId, id)
+  lit:sync(config2pm(), status2pm(false, false))
+end
 
 T.section("restore")
 S.freshPersist()

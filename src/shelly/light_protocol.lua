@@ -11,6 +11,7 @@
 ---   CALIBRATE         {} Have the dimmer learn its load (Light.Calibrate), on a light whose info says it calibrates.
 
 --- @class ShellyLightInfo
+--- @field dims boolean|nil False for a relay output, which only switches; every other light dims.
 --- @field color boolean It shows full color.
 --- @field minK integer|nil Its warmest white in Kelvin, on a light with tunable white.
 --- @field maxK integer|nil Its coolest white in Kelvin.

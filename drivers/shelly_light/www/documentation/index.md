@@ -23,7 +23,7 @@ ______________________________________________________________________
 > Control4 or Shelly.
 
 A Control4 light for one dimmer, tunable white light or color light of a Shelly,
-used with the **Shelly** driver.
+or for a relay that switches a light, used with the **Shelly** driver.
 
 # <span style="color:#4594D1">Index</span>
 
@@ -72,7 +72,8 @@ used with the **Shelly** driver.
 
 # <span style="color:#4594D1">Compatibility</span>
 
-Works with the dimmers and lights of these Shellys.
+Works with the dimmers and lights of these Shellys, and with the relays of any
+Shelly.
 
 <div style="font-size: small">
 
@@ -96,6 +97,8 @@ Works with the dimmers and lights of these Shellys.
    [Shelly](#shelly-consumer) connection. If Composer's Search tab doesn't list
    it, install `shelly_light.c4z` from the same download as the Shelly driver
    first.
+1. For a relay that switches a light, add a **Shelly Light** by hand and bind
+   its [Shelly](#shelly-consumer) connection to the output's **Output N Light**.
 1. If [Calibrated](#calibrated-read-only) reads `No`, pick `Calibrate` in
    [Device Specific Actions](#device-specific-actions).
 
@@ -208,6 +211,7 @@ programming use. Control4 shows the controls the light has:
 
 | Light                    | Controls in Control4                                    |
 | ------------------------ | ------------------------------------------------------- |
+| Relay                    | On and off                                              |
 | Dimmer                   | On, off and dimming                                     |
 | Color                    | On, off, dimming and the color wheel                    |
 | Color with white         | On, off, dimming and the color wheel                    |
@@ -223,7 +227,8 @@ so holding a button takes them straight to full or off.
 ### Shelly (consumer)
 
 A `SHELLY_LIGHT` connection. Bind it to the light's connection on the **Shelly**
-driver, named for the light or **Light N**.
+driver, named for the light or **Light N**, or for a relay the output's name or
+**Output N** followed by **Light**.
 
 ### On Button Link / Toggle Button Link / Off Button Link (provider)
 

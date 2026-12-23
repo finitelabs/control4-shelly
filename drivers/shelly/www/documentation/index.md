@@ -105,7 +105,8 @@ One Shelly device on the local network, Gen1 to Gen4. Add one per Shelly.
 
 ## Shelly Light
 
-A Control4 light for one dimmer, tunable white light or color light of a Shelly.
+A Control4 light for one dimmer, tunable white light or color light of a Shelly,
+or for a relay that switches a light.
 
 **Key features:**
 
@@ -260,6 +261,11 @@ a [**Shelly BLU**](#shelly-blu). If one is missing, run
 [Set Up Connected Devices](#set-up-connected-devices). Delete a companion you
 don't want rather than unbind it, since another Shelly driver in the room can
 take an unbound one.
+
+A relay gets no Shelly Light by itself, since the driver can't tell what it
+switches. To use one as a light in Control4, add a **Shelly Light** to the room
+and bind its Shelly connection to
+[Output N Light](#output-n-light-provider-dynamic).
 
 A companion driver has its own `.c4z` in the same download. Install it only to
 add one by hand before the Shelly driver has added any of its kind.
@@ -659,6 +665,12 @@ bindings. Count and Analog inputs get no connection; their readings are
 ### Output N (provider, dynamic)
 
 A `RELAY` connection for each output, which a relay driver binds to.
+
+### Output N Light (provider, dynamic)
+
+A `SHELLY_LIGHT` connection for each output, for a relay that switches a light.
+Bind a [**Shelly Light**](#shelly-light) to it to turn the light on and off from
+Control4, in Advanced Lighting Scenes and load groups too.
 
 ### Input N (provider, dynamic)
 
