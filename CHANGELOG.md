@@ -27,8 +27,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 ### Changed
 
-- Changed a powered Shelly that still asks for a restart after an update the
-  driver started to be restarted by the driver, once
+- Changed firmware updates started from Control4 to restart the Shelly once more
+  if it still needs it, except a battery Shelly
 
 ### Fixed
 
