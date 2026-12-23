@@ -40,6 +40,7 @@ local EVENTS = {
   smoke = {
     { event = "alarm", status = { alarm = true } },
     { event = "alarm_off", status = { alarm = false } },
+    { event = "alarm_test", varies = true },
   },
 }
 

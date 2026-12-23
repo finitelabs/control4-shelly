@@ -51,7 +51,8 @@ valves and BLU devices.
 
 ### Shelly Light
 
-A Control4 light for one dimmer, color or tunable white channel of a Shelly.
+A Control4 light for one dimmer, color or tunable white channel of a Shelly, or
+for a relay that switches a light.
 
 - Advanced Lighting Scenes and Control4 load groups
 - Power and energy variables on a Shelly that meters its lights

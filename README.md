@@ -370,6 +370,7 @@ now. Picking one runs it, and the list goes back to `(Select)`.
 | --------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Update Firmware`                       | The Shelly offers newer firmware                                             | Installs the newest firmware on [Firmware Channel](#firmware-channel--stable--beta-); [Firmware Update](#firmware-update-read-only) shows progress. The driver never updates firmware on its own. |
 | `Restart Device`                        | The driver has reached a Shelly that doesn't sleep                           | Restarts the Shelly.                                                                                                                                                                              |
+| `Reset Energy`                          | A Gen2 or later Shelly counts energy it can set back to zero                 | Sets every energy count of the Shelly back to zero, and so the Energy variables. An energy meter keeps its stored history. This can't be undone.                                                  |
 | `Gen1: Use This Controller for Updates` | The Shelly is a Gen1                                                         | Has the Shelly send its changes to this controller; see [Gen1 Shellys](#gen1-shellys).                                                                                                            |
 | `Detach Buttons from Lights`            | A light's own buttons control it on the Shelly, as on a Gen2 or later dimmer | Sets those buttons' inputs to Detached, so the buttons only send their presses to Control4. While the controller is offline, they don't control the light.                                        |
 | `Reattach Buttons to Lights`            | Buttons that `Detach Buttons from Lights` detached are still detached        | Gives those buttons back the input mode they had.                                                                                                                                                 |
@@ -626,6 +627,7 @@ A `CONTACT_SENSOR` connection for each sensor in the table below.
 | Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                     |
 | Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                       |
 | Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                              |
+| Smoke Test                                        | Fires when a smoke sensor's alarm is tested, on one that tells of its tests. Smoke Detected doesn't fire.                                         |
 | Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses.                                                                                              |
 | Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                              |
 | `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                      |
@@ -873,6 +875,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 - Added a light connection for each relay output, so a Shelly Light can control
   a light the relay switches, in scenes and load groups too
+- Added Reset Energy, in Device Specific Actions and Execute Action, which sets
+  a Gen2 or later Shelly's energy counts back to zero
+- Added a Smoke Test event for a smoke sensor that tells of its tests
+- Added Boost Active for a BLU TRV, which only a Gen1 TRV had
 
 ### Changed
 
@@ -882,7 +888,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 ### Fixed
 
 - Fixed keypad buttons linked to a Shelly light not lighting their LEDs as the
-  light turns on and off.
+  light turns on and off
 
 ## v20261221 - 2026-12-21
 

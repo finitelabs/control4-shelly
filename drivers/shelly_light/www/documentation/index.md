@@ -220,9 +220,9 @@ programming use. Control4 shows the controls the light has:
 
 On a color light with white, picking a color turns the white channel off.
 
-A Gen2 or later Shelly takes at least half a second for any change, and a Gen1
-light at most 5 seconds. The Gen1 RGBW, Bulb and first Vintage change at once,
-so holding a button takes them straight to full or off.
+On a light that dims, a Gen2 or later Shelly takes at least half a second for
+any change, and a Gen1 light at most 5 seconds. The Gen1 RGBW, Bulb and first
+Vintage change at once, so holding a button takes them straight to full or off.
 
 ### Shelly (consumer)
 

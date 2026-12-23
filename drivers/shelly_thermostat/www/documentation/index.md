@@ -267,7 +267,7 @@ thermostat, with the variables and commands below as well.
 | Connected      | BOOL   | True while [Driver Status](#driver-status-read-only) is `Connected`.   |
 | Valve Position | NUMBER | How far the valve is open, 0 to 100, or -1 while unknown.              |
 | Battery        | NUMBER | The valve's battery, 0 to 100, or -1 until the valve first reports it. |
-| Boost Active   | BOOL   | True while a boost runs, on a Gen1 TRV.                                |
+| Boost Active   | BOOL   | True while a boost runs.                                               |
 
 </div>
 
