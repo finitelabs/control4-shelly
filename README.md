@@ -394,7 +394,9 @@ Displays the device's installed firmware version.
 Displays newer firmware the Shelly offers on
 [Firmware Channel](#firmware-channel--stable--beta-), as `1.7.0 available`, or
 `Up to date`. While an update runs it shows its progress, and a failed update
-shows the Shelly's reason.
+shows the Shelly's reason. A Shelly restarts to finish an update. If it still
+asks for a restart right after an update the driver started, the driver restarts
+it once more, unless it is a [battery Shelly](#battery-shellys).
 
 ##### Firmware Channel \[ **_Stable_** | Beta \]
 
@@ -871,6 +873,11 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 - Added a light connection for each relay output, so a Shelly Light can control
   a light the relay switches, in scenes and load groups too
+
+### Changed
+
+- Changed firmware updates started from Control4 to restart the Shelly once more
+  if it still needs it, except a battery Shelly
 
 ### Fixed
 

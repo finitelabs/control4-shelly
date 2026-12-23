@@ -1,8 +1,9 @@
 --- The Shelly as a whole: its firmware and updates, Restart, its mode (profile), and Zigbee.
 ---
---- Nothing here writes to the device on its own: an update, a restart or a mode change runs only from an action or a
---- property a person sets. A mode change and an update both restart the device; the connection then reads it again in
---- full, and each part of the driver rebuilds from what it finds.
+--- An update, a restart or a mode change runs only from an action or a property a person sets, but for one restart: a
+--- device that still asks for one after an update the driver started gets it, unless it sleeps. A mode change and an
+--- update both restart the device; the connection then reads it again in full, and each part of the driver rebuilds
+--- from what it finds.
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
@@ -34,6 +35,8 @@ local OFFER_PERSIST_KEY = "ShellyFirmwareOffer"
 --- @field gen1AskedAt integer|nil When a Gen1 device took the update request, as os.time().
 --- @field uptime number|nil The device's uptime when last read.
 --- @field restarted boolean Whether the device restarted since the update began; a reconnect alone isn't one.
+--- @field restartNeeded boolean Whether the device last said it waits for a restart.
+--- @field restartUntil integer|nil Until when, as os.time(), a restart the device asks for is the finished update's.
 --- @field progress string|nil What an update is doing or did, shown in place of the offer.
 --- @field failed boolean Whether that is a failure, kept until the next try.
 --- @field onShown fun()|nil Called each time Firmware Update is shown, so what follows the offer can follow it.
@@ -57,6 +60,12 @@ System.UPDATE_TIMEOUT_MS = 15 * ONE_MINUTE
 --- Seconds a Gen1 device has to show it is updating after it took the request; a reading after that which isn't
 --- updating, with no restart, is an update that didn't run.
 System.GEN1_START_S = 20
+
+--- After an update the driver started: how many seconds the device has to ask for a restart, which is then given to it
+--- once, and how long that waits, so the reads that follow the connect are done.
+System.RESTART_WINDOW_S = 120
+System.RESTART_TIMER = "ShellyRestartAfterUpdate"
+System.RESTART_DELAY_MS = 10 * ONE_SECOND
 
 --- How long a mode change is waited on. The device restarts to apply one, and the reconnect that follows tells how
 --- it went; a device that takes the call and never restarts would otherwise refuse every later pick.
@@ -138,11 +147,15 @@ end
 --- Create it with nothing known of the device, on the stable channel until setChannel() says otherwise.
 --- @param call fun(method: string, params: table|nil): Deferred Calls a method on the device.
 --- @param onUpdateAvailable fun(version: string) Called when the device offers a firmware it didn't before.
+--- @param sleeps (fun(): boolean)|nil Whether the device sleeps between wakes; none given doesn't.
 --- @return ShellySystem system
-function System:new(call, onUpdateAvailable)
+function System:new(call, onUpdateAvailable, sleeps)
   return setmetatable({
     call = call,
     onUpdateAvailable = onUpdateAvailable,
+    sleeps = sleeps or function()
+      return false
+    end,
     channel = "stable",
     version = nil,
     available = nil,
@@ -152,6 +165,8 @@ function System:new(call, onUpdateAvailable)
     updatingTo = nil,
     uptime = nil,
     restarted = false,
+    restartNeeded = false,
+    restartUntil = nil,
     progress = nil,
     failed = false,
     onShown = nil,
@@ -168,6 +183,8 @@ end
 function System:forget()
   self.device = self.device + 1
   self:_endUpdate()
+  CancelTimer(System.RESTART_TIMER)
+  self.restartNeeded, self.restartUntil = false, nil
   CancelTimer(System.MODE_TIMER)
   self.version, self.available, self.announced, self.uptime, self.progress = nil, nil, nil, nil, nil
   persist:delete(ANNOUNCED_PERSIST_KEY)
@@ -301,6 +318,7 @@ function System:sync(info, config, status, connected)
         log:print("The Shelly updated to %s", self.version)
         self.progress = nil
         self:_endUpdate()
+        self.restartUntil = os.time() + System.RESTART_WINDOW_S
       elseif self.restarted then
         log:warn("The Shelly restarted on %s, not %s", tostring(self.version), self.updatingTo)
         self.progress = "Update did not finish"
@@ -316,6 +334,7 @@ function System:sync(info, config, status, connected)
     end
   end
   self:_seeUpdateState(Select(status, "sys", "update_state"))
+  self:_seeRestartNeeded(Select(status, "sys", "restart_required"))
   self:_offer(Select(status, "sys", "available_updates"))
   self:_syncMode(info, connected)
   self:_syncZigbee(config, status)
@@ -328,6 +347,7 @@ function System:changed(key, status)
   if key == "sys" then
     self:_seeUptime(Select(status, "uptime"))
     self:_seeUpdateState(Select(status, "update_state"))
+    self:_seeRestartNeeded(Select(status, "restart_required"))
     self:_offer(Select(status, "available_updates"))
   elseif key == "zigbee" then
     self:_showZigbee(status)
@@ -366,6 +386,26 @@ function System:_seeUpdateState(state)
     self:_endUpdate()
     self:_show()
   end
+end
+
+--- Give the device the restart it asks for after an update the driver started, once.
+--- @param needed any The device's restart_required; anything but a boolean says nothing.
+function System:_seeRestartNeeded(needed)
+  if type(needed) ~= "boolean" then
+    return
+  end
+  self.restartNeeded = needed
+  if not needed or not self.restartUntil or os.time() > self.restartUntil or self.sleeps() then
+    return
+  end
+  self.restartUntil = nil
+  SetTimer(System.RESTART_TIMER, System.RESTART_DELAY_MS, function()
+    if not self.restartNeeded or self.starting or self.updatingTo or self.changingTo then
+      return
+    end
+    log:print("The Shelly needs a restart to finish the update to %s; restarting it", tostring(self.version))
+    self:restart()
+  end)
 end
 
 --- An uptime lower than the last one read means the device restarted.

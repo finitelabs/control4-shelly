@@ -25,6 +25,11 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added a light connection for each relay output, so a Shelly Light can control
   a light the relay switches, in scenes and load groups too
 
+### Changed
+
+- Changed firmware updates started from Control4 to restart the Shelly once more
+  if it still needs it, except a battery Shelly
+
 ### Fixed
 
 - Fixed keypad buttons linked to a Shelly light not lighting their LEDs as the
