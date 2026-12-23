@@ -627,7 +627,7 @@ A `CONTACT_SENSOR` connection for each sensor in the table below.
 | Gas Heavy Leak                                    | Fires when a gas sensor reports a heavy leak.                                                                                                     |
 | Gas Self-Test Passed / Gas Sensor Fault           | Fires when a gas sensor's self-test completes, and when it reports a fault.                                                                       |
 | Smoke Detected / Smoke Cleared                    | Fires when a smoke sensor detects smoke, and when it no longer does.                                                                              |
-| Smoke Test                                        | Fires when a smoke sensor's alarm is tested, on one that tells of its tests. Smoke Detected doesn't fire.                                         |
+| Smoke Test                                        | Fires when a smoke sensor's alarm is tested, if the sensor reports its tests. Smoke Detected doesn't fire.                                        |
 | Input `{N}` Count Changed                         | Fires when an input set to Count counts more pulses.                                                                                              |
 | Input `{N}` Changed                               | Fires when an input set to Analog reads a new level.                                                                                              |
 | `{Name}` Changed                                  | Fires when a virtual boolean, number, text or enum component's value changes; see [Virtual Components](#virtual-components).                      |
@@ -869,7 +869,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
-## Unreleased
+## v20261223 - 2026-12-23
 
 ### Added
 
@@ -877,8 +877,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   a light the relay switches, in scenes and load groups too
 - Added Reset Energy, in Device Specific Actions and Execute Action, which sets
   a Gen2 or later Shelly's energy counts back to zero
-- Added a Smoke Test event for a smoke sensor that tells of its tests
-- Added Boost Active for a BLU TRV, which only a Gen1 TRV had
+- Added a Smoke Test event for smoke sensors that report when they are tested
+- Added the Boost Active variable for a BLU TRV. Before, only a Gen1 TRV had it.
 
 ### Changed
 
