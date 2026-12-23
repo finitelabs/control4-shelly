@@ -32,6 +32,7 @@ require("lib.utils")
 --- @field boostRsv integer|nil The BLU TRV's state revision its boost was last read at; the gateway raises it with each
 ---   change of the valve's state, and it starts over.
 --- @field boostUntil number|nil When its boost ends, as os.time(), 0 while none runs; nil while that isn't known.
+--- @field boostUntold boolean|nil Whether its gateway has no call that tells its boost.
 --- @field readingBoost boolean|nil Whether a read of its boost is on its way.
 --- @field reading boolean|nil Whether a read of it is on its way.
 --- @field again ShellyThermostatChange|nil How to tell the read to make once that one is answered, when one is due.
@@ -55,6 +56,9 @@ local UNSENT_PERSIST_KEY = "ShellyThermostatUnsent"
 --- How long a BLU TRV may go unheard before its gateway is asked again, and the valve shown as not heard if the
 --- gateway still has nothing newer. Generous, as a valve's report interval isn't known.
 Thermostats.STALE_S = 30 * 60
+
+--- The code a Shelly refuses a call it doesn't have with.
+local NO_HANDLER = 404
 
 --- How far from a Gen1 TRV's target one it reports may be and still be that target: a valve set to Fahrenheit may
 --- round it to a whole degree.
@@ -111,7 +115,13 @@ end
 --- @return ShellyThermostatInfo info
 function Thermostats.info(item)
   local limits = Thermostats.LIMITS[item.kind]
-  return { minC = limits.minC, maxC = limits.maxC, boostKnown = item.kind == "trv" or item.boostUntil ~= nil }
+  local boostKnown = nil
+  if item.kind == "trv" or item.boostUntil then
+    boostKnown = true
+  elseif item.boostUntold then
+    boostKnown = false
+  end
+  return { minC = limits.minC, maxC = limits.maxC, boostKnown = boostKnown }
 end
 
 --- @param value any
@@ -234,6 +244,11 @@ function Thermostats:_readBoost(item)
   end, function(err)
     item.readingBoost, item.boostRsv = nil, nil
     log:debug("%s: could not read its boost: %s", item.name, tostring(err and err.message))
+    -- Told once, as telling reads again.
+    if Select(err, "code") == NO_HANDLER and not item.boostUntold and self.items[item.key] == item then
+      item.boostUntold = true
+      self:tell(item, "report")
+    end
     return nil
   end)
 end

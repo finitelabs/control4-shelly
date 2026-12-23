@@ -62,6 +62,9 @@ local callAnswer = nil
 --- The trv:0 BluTrv.GetRemoteStatus answers, while set; it is refused while not.
 local remote = nil
 local remoteReads = 0
+--- The error a BluTrv.GetRemoteStatus is refused with, and its answers left waiting, while set.
+local remoteError = { code = 404, message = "No handler" }
+local heldRemote = nil
 --- Reads left unanswered until the test answers them, while set.
 local held = nil
 --- Every call left unanswered until the test answers it, while set.
@@ -71,8 +74,12 @@ local function newThermostats()
     if method == "BluTrv.GetRemoteStatus" then
       -- Kept out of calls, as a valve's every change of state asks for one.
       remoteReads = remoteReads + 1
+      if heldRemote then
+        heldRemote[#heldRemote + 1] = deferred.new()
+        return heldRemote[#heldRemote]
+      end
       if not remote then
-        return deferred.new():reject({ code = 404, message = "No handler" })
+        return deferred.new():reject(remoteError)
       end
       return deferred.new():resolve({ v = 1, status = { ["trv:0"] = remote } })
     end
@@ -159,8 +166,15 @@ T.eq("none for a switch", bindings:getDynamicBinding("thermostat", "switch:0"), 
 
 local info, state, params = toldTo(den.bindingId)
 T.eq("its Shelly Thermostat is told the limits a BLU TRV takes", info, { minC = 4, maxC = 30, boostKnown = false })
+local firstTold = nil
+for _, message in ipairs(proxied) do
+  if message.id == den.bindingId and not firstTold then
+    firstTold = message.params
+  end
+end
 T.eq("and its readings", state, { currentC = 19.5, targetC = 21, valve = 40, battery = 90, errors = {} })
-T.eq("as a snapshot", params.change, "snapshot")
+T.eq("as a snapshot", firstTold.change, "snapshot")
+T.eq("which doesn't say yet whether it tells its boost", DeserializeSafe(firstTold.entity).boostKnown, nil)
 
 T.section("the device's reports")
 thermostats:changed("blutrv:200", bluStatus({ target_C = 22, errors = { "not_mounted", 7 } }))
@@ -266,6 +280,33 @@ do
   os.time = realTime
   remote = { id = 0, pos = 0 }
   change(2)
+
+  -- A driver restarted while its valve boosts.
+  local restarted = newThermostats()
+  heldRemote, proxied = {}, {}
+  restarted:sync(config, { ["blutrv:200"] = bluStatus({ rsv = 3 }) })
+  info, state = toldTo(den.bindingId)
+  T.eq("after a restart nothing is said of a boost", { info.boostKnown, state.boosting }, {})
+  heldRemote[1]:resolve({
+    status = { ["trv:0"] = { id = 0, boost = { started_at = os.time() - 10, duration = 60 } } },
+  })
+  info, state = toldTo(den.bindingId)
+  T.eq("until its gateway tells of the one still running", { info.boostKnown, state.boosting }, { true, true })
+  heldRemote = nil
+
+  restarted = newThermostats()
+  remote, remoteError = nil, { code = -1, message = "Deadline exceeded" }
+  proxied = {}
+  restarted:sync(config, { ["blutrv:200"] = bluStatus({ rsv = 3 }) })
+  info = toldTo(den.bindingId)
+  T.eq("nor when the read only failed", info.boostKnown, nil)
+  remoteError = { code = 404, message = "No handler" }
+  proxied = {}
+  restarted:changed("blutrv:200", bluStatus({ rsv = 3 }))
+  info = toldTo(den.bindingId)
+  T.eq("a gateway without the call can't say", info.boostKnown, false)
+  T.eq("told once", #proxied, 2)
+  thermostats:sync(config, { ["blutrv:200"] = bluStatus({ target_C = 22 }) })
 end
 
 T.section("a refused command")

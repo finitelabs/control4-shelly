@@ -16,7 +16,7 @@
 --- @class ShellyThermostatInfo
 --- @field minC number The lowest target it takes, in Celsius.
 --- @field maxC number The highest target it takes, in Celsius.
---- @field boostKnown boolean It reports whether a boost is running.
+--- @field boostKnown boolean|nil Whether it can say that a boost is running; nil while that isn't known yet.
 
 --- @class ShellyThermostatState
 --- @field currentC number|nil The temperature it reads, in Celsius.
