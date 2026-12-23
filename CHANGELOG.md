@@ -18,7 +18,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
-## Unreleased
+## v20261223 - 2026-12-23
 
 ### Added
 
@@ -26,8 +26,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   a light the relay switches, in scenes and load groups too
 - Added Reset Energy, in Device Specific Actions and Execute Action, which sets
   a Gen2 or later Shelly's energy counts back to zero
-- Added a Smoke Test event for a smoke sensor that tells of its tests
-- Added Boost Active for a BLU TRV, which only a Gen1 TRV had
+- Added a Smoke Test event for smoke sensors that report when they are tested
+- Added the Boost Active variable for a BLU TRV. Before, only a Gen1 TRV had it.
 
 ### Changed
 
