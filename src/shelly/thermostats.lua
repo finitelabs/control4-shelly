@@ -439,10 +439,12 @@ function Thermostats:_keep()
   end
 end
 
---- Forget the targets that wait for a valve, as when the driver is pointed at another Shelly.
+--- Forget the targets that wait for a valve and the boosts that run, as when the driver is pointed at another Shelly.
 function Thermostats:forget()
   for _, item in pairs(self.items) do
     item.wanted, item.unsent = nil, nil
+    item.boostUntil, item.boostUntold, item.boostRsv = nil, nil, nil
+    CancelTimer("ThermostatBoost" .. item.key)
   end
   self:_keep()
 end

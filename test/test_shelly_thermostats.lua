@@ -274,14 +274,14 @@ do
   os.time = function(...)
     return select("#", ...) > 0 and realTime(...) or later
   end
-  thermostats:tell(thermostats.items["blutrv:200"], "report")
+  proxied = {}
+  ShimFireTimers("ThermostatBoostblutrv:200")
   info, state = toldTo(den.bindingId)
-  T.eq("over at its end", state.boosting, false)
+  T.eq("over at its end", state and state.boosting, false)
   os.time = realTime
   remote = { id = 0, pos = 0 }
   change(2)
 
-  -- A driver restarted while its valve boosts.
   local restarted = newThermostats()
   heldRemote, proxied = {}, {}
   restarted:sync(config, { ["blutrv:200"] = bluStatus({ rsv = 3 }) })
@@ -306,6 +306,23 @@ do
   info = toldTo(den.bindingId)
   T.eq("a gateway without the call can't say", info.boostKnown, false)
   T.eq("told once", #proxied, 2)
+
+  remote, remoteError = { id = 0, pos = 100, boost = { started_at = os.time() - 10, duration = 60 } }, nil
+  local moved = newThermostats()
+  proxied = {}
+  moved:sync(config, { ["blutrv:200"] = bluStatus({ rsv = 3 }) })
+  info, state = toldTo(den.bindingId)
+  T.eq("a valve boosts", { info.boostKnown, state.boosting }, { true, true })
+  moved:forget()
+  T.eq("another gateway's valve doesn't end that boost", Timer["ThermostatBoostblutrv:200"], nil)
+  heldRemote, proxied = {}, {}
+  moved:sync(config, { ["blutrv:200"] = bluStatus({ rsv = 3 }) })
+  info, state = toldTo(den.bindingId)
+  T.eq("nor is it told as boosting", { info.boostKnown, state.boosting }, {})
+  heldRemote[1]:reject({ code = 404, message = "No handler" })
+  info, state = toldTo(den.bindingId)
+  T.eq("nor once its gateway can't say", { info.boostKnown, state.boosting }, { false })
+  heldRemote, remote, remoteError = nil, nil, { code = 404, message = "No handler" }
   thermostats:sync(config, { ["blutrv:200"] = bluStatus({ target_C = 22 }) })
 end
 
