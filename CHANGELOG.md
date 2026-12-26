@@ -18,6 +18,16 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
+## Unreleased
+
+### Fixed
+
+- Fixed the Shelly Thermostat's Temperature connection being listed under
+  Audio/Video in Composer and never sending a reading. It is now a Control
+  connection that gives the temperature to another driver. A thermostat already
+  in a project gets it with the update, and the old entry goes away when the
+  controller next restarts.
+
 ## v20261223 - 2026-12-23
 
 ### Added
